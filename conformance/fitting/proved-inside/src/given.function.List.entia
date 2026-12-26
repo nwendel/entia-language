@@ -1,0 +1,7 @@
+function given(numbers: List<Int>): List<Positive> {
+    requires {
+        all: numbers |> all(lambda n => n > 3)
+    }
+
+    return numbers
+}

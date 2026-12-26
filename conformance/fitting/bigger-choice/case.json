@@ -1,0 +1,104 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.1",
+    "7.63.2",
+    "7.29.4"
+  ],
+  "description": "A choice fits a choice that takes each of its cases, also inside lists, options and functions, as a side of `=` and `else`, through a choice that is a case, and in proofs.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 3
+            }
+          },
+          {
+            "Voucher": {
+              "code": "z"
+            }
+          },
+          {
+            "Card": {
+              "number": 3
+            }
+          },
+          {
+            "Card": {
+              "number": 3
+            }
+          },
+          {
+            "Card": {
+              "number": 3
+            }
+          },
+          {
+            "Card": {
+              "number": 3
+            }
+          },
+          {
+            "Card": {
+              "number": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "through",
+      "trace": false,
+      "output": {
+        "function": "through",
+        "result": "ok",
+        "value": [
+          {
+            "Cash": {
+              "amount": 3
+            }
+          },
+          {
+            "Voucher": {
+              "code": "q"
+            }
+          },
+          {
+            "Cash": {
+              "amount": 3
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "goOptions",
+      "trace": false,
+      "output": {
+        "function": "goOptions",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 3
+            }
+          },
+          null,
+          {
+            "Cash": {
+              "amount": 2
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

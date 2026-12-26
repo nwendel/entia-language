@@ -1,0 +1,8 @@
+function a(): List<Int> {
+    let c := Card {
+        number := 3
+    }
+    let p: Payment := c
+    let o: Object := p
+    return [show(c), show(p), show(o), show2(c), show2(p), show2(none)]
+}

@@ -1,0 +1,42 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.24.5",
+    "7.63.3"
+  ],
+  "description": "Of two choices that a value becomes, the one that becomes the other is closer: a `Payment` before a choice with more cases, and before an `Option`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "function": "a",
+        "result": "ok",
+        "value": [
+          1,
+          1,
+          2,
+          1,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "command": "goWide",
+      "trace": false,
+      "output": {
+        "function": "goWide",
+        "result": "ok",
+        "value": [
+          1,
+          1,
+          2,
+          2
+        ]
+      }
+    }
+  ]
+}

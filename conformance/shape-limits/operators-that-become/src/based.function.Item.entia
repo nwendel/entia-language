@@ -1,0 +1,5 @@
+function based<Item: Priced>(a: Item): List<Payment> {
+    let x := Item.base
+    let y := priceOf(a)
+    return [x]
+}

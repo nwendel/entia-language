@@ -256,6 +256,11 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
   (do
     let m ← field j "listAll"
     return .listAll (← exprIn names hook (← field m "of")) (← exprIn names hook (← field m "item"))) <|>
+  -- What holds for whatever a function is given is proved, and no run asks it
+  -- (SPEC.md §7.63.7).
+  (do
+    let _ ← field j "forEvery"
+    return .bool true) <|>
   (do
     let o ← field j "once"
     return .once (← ty (← field o "ty")) (← exprIn names hook (← field o "of")) (← exprIn names hook (← field o "item"))) <|>

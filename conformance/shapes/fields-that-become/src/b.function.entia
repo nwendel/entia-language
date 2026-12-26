@@ -1,0 +1,8 @@
+function b(): Int {
+    return a(Order {
+        n := 1
+        pay := Card {
+            number := 1
+        }
+    })
+}

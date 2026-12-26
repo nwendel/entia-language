@@ -1,0 +1,25 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7",
+    "7.42.6.2"
+  ],
+  "description": "A constant that becomes another type for what it holds is worked out and its items are tested.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "function": "a",
+        "result": "ok",
+        "value": [
+          1,
+          2,
+          3
+        ]
+      }
+    }
+  ]
+}

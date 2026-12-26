@@ -1,0 +1,35 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.1",
+    "7.63.3"
+  ],
+  "description": "A choice with a case that the other does not take, or that two of its cases take, does not fit.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "given.function.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "inside.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "smaller.function.Refund.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "two.function.Refund.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

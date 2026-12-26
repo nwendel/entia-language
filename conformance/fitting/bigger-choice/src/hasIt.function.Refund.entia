@@ -1,0 +1,6 @@
+function hasIt(p: Refund): Bool {
+    if p is Voucher {
+        return true
+    }
+    return false
+}

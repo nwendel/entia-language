@@ -1,0 +1,20 @@
+import standard {
+    type Option
+    value Int
+    value String
+    shape Value
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function append(List, Item)
+    function count(List)
+    function select(List, function)
+    function where(List, function)
+}

@@ -1,0 +1,3 @@
+function options(): List<Option<Positive>> {
+    return [maybe(5), maybe(none)]
+}

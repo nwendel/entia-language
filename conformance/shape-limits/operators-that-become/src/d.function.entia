@@ -1,0 +1,7 @@
+function d(): Bool {
+    return Card {
+        number := 3
+    } < Card {
+        number := 5
+    }
+}

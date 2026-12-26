@@ -1,0 +1,7 @@
+value Holder {
+    items: List<Int>
+
+    invariants {
+        good: up(items) = items
+    }
+}

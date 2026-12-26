@@ -1,0 +1,7 @@
+function is1<Item: Paid>(one: Item): Int {
+    if one.pay is Card {
+        return one.pay.number
+    }
+    let p := one.pay
+    return p.amount
+}

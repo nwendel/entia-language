@@ -572,6 +572,22 @@ theorem picked_ranks (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t
     obtain ⟨q1, q2, q3, q4⟩ := Classical.choose_spec ex
     exact inj _ _ q1 q2 q3 a b c q4
 
+/-- A rule holds of every item that was appended exactly when it holds of
+what every round that appends does (SPEC.md §7.63.7): so a rule on every
+item of a list that a loop made is one on its rounds. -/
+theorem picked_every {f : Int → Int} {lo hi n : Int} {rank place : Int → Int}
+    (ranks : ∀ j, 0 ≤ j → j < n → lo ≤ rank j ∧ rank j ≤ hi ∧ f (rank j) = 1 ∧ place (rank j) = j)
+    (places : ∀ p, lo ≤ p → p ≤ hi → f p = 1 → 0 ≤ place p ∧ place p < n ∧ rank (place p) = p)
+    (rule : Int → Prop) :
+    (∀ j, 0 ≤ j → j < n → rule (rank j)) ↔ (∀ p, lo ≤ p → p ≤ hi → f p = 1 → rule p) := by
+  constructor
+  · intro h p a b c
+    obtain ⟨x, y, z⟩ := places p a b c
+    exact z ▸ h (place p) x y
+  · intro h j a b
+    obtain ⟨x, y, z, _⟩ := ranks j a b
+    exact h (rank j) x y z
+
 /-! ## The first round that counts (SPEC.md §7.46.8)
 
 For a count of 0s and 1s that is at least 1, the prover names its first

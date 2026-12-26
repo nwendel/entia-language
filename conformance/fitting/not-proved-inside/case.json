@@ -1,0 +1,77 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7",
+    "7.23.3"
+  ],
+  "description": "What cannot be proved of what a type holds is reported where the one becomes the other, as a rule of the refinement: with an example, or as one that is not known.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "box.function.Box.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "functions.function.entia",
+      "line": 3,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "gives.function.Box.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "kept.function.Box.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "list.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "looped.function.List.entia",
+      "line": 4,
+      "column": 16
+    },
+    {
+      "code": "E0310",
+      "file": "nested.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "option.function.Option.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "orElse.function.Option.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "tree.function.Int.entia",
+      "line": 24,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "where0.function.List.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

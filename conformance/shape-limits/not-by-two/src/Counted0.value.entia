@@ -1,0 +1,3 @@
+value Counted0 {
+    n: Int
+}

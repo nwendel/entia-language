@@ -1,0 +1,28 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.2",
+    "7.63.7"
+  ],
+  "description": "A function that gives an `Int` is one that gives a `Positive` where that is proved for whatever it is given, and one that takes a `Positive` is none that takes an `Int`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": [
+          2,
+          2,
+          7,
+          2,
+          10
+        ]
+      }
+    }
+  ],
+  "certify": true
+}

@@ -1,0 +1,6 @@
+function named(n: Int): Int {
+    if n > 0 {
+        return n
+    }
+    return 2
+}

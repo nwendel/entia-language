@@ -1,0 +1,40 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7"
+  ],
+  "description": "What becomes another in an action, a command, a lambda, a promise and an invariant is proved there.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Holder.value.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "Order.setAll.action.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0310",
+      "file": "go.command.entia",
+      "line": 7,
+      "column": 32
+    },
+    {
+      "code": "E0310",
+      "file": "inLambda.function.List.entia",
+      "line": 2,
+      "column": 52
+    },
+    {
+      "code": "E0310",
+      "file": "promise.function.List.entia",
+      "line": 3,
+      "column": 15
+    }
+  ]
+}

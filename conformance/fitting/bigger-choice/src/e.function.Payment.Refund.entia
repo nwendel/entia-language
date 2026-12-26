@@ -1,0 +1,3 @@
+function e(p: Payment, r: Refund): Refund {
+    return pick(true, p, r)
+}

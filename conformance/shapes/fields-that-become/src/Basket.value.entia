@@ -1,0 +1,4 @@
+value Basket {
+    pays: List<Card>
+    n: Int
+}

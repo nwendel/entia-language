@@ -13,8 +13,8 @@ use crate::generics::substitute;
 use crate::standard::{CONSTANTS_OF, Template};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
-    BinaryOp, Decl, Function, Name, ShapeSignature, TypeRef, UnaryOp, ValueExpr, ValueExprKind,
-    called_name, operator_word,
+    BinaryOp, Decl, Field, Function, Name, ShapeSignature, TypeRef, UnaryOp, ValueExpr,
+    ValueExprKind, called_name, operator_word,
 };
 use std::collections::HashMap;
 
@@ -363,29 +363,11 @@ impl<'a> Checker<'a> {
             Ty::ValueRef(name) => self.declared.get(name.as_str()).map(|d| &d.decl.fields),
             _ => None,
         };
-        for field in &shape.fields {
-            let own = fields.and_then(|f| f.iter().find(|f| f.name.text == field.name.text));
-            match own {
-                None => problems.push(format!(
-                    "it has no field `{}: {}`",
-                    field.name.text,
-                    crate::generics::type_text(&field.ty)
-                )),
-                Some(own) => {
-                    if let (Some(have), Some(want)) =
-                        (self.resolve(&own.ty), self.resolve(&field.ty))
-                        && have != want
-                    {
-                        problems.push(format!(
-                            "its field `{}` is `{}`, not `{}`",
-                            field.name.text,
-                            ty_text(&have),
-                            ty_text(&want)
-                        ));
-                    }
-                }
-            }
-        }
+        // Nothing is proved of a type, so its fields fit without a proof.
+        let fields = fields.map_or(&[][..], |f| &f[..]);
+        problems.extend(self.field_misses(fields, &shape.fields, |have, want| {
+            self.fits_as_held(have, want)
+        }));
         for signature in &shape.signatures {
             let Some(types) = signature
                 .params
@@ -420,14 +402,13 @@ impl<'a> Checker<'a> {
             };
             match found {
                 None => problems.push(format!("it has no {}", what.trim_start_matches("the "))),
-                Some(found) if found.result.is_some() && found.result != wanted => {
-                    problems.push(format!(
+                Some(found) if !self.gives(found.result.as_ref(), wanted.as_ref()) => problems
+                    .push(format!(
                         "its {} gives `{}`, not `{}`",
                         what.trim_start_matches("the "),
                         found.result.as_ref().map(ty_text).unwrap_or_default(),
                         wanted.as_ref().map(ty_text).unwrap_or_default()
-                    ))
-                }
+                    )),
                 Some(found) if found.requires => problems.push(format!(
                     "its {} states `requires`, and the shape does not",
                     what.trim_start_matches("the ")
@@ -454,15 +435,26 @@ impl<'a> Checker<'a> {
             };
             match have {
                 None => problems.push(format!("it has no constant `{full}`")),
-                Some(have) if have.is_some() && have != wanted => problems.push(format!(
-                    "its constant `{full}` is `{}`, not `{}`",
-                    have.as_ref().map(ty_text).unwrap_or_default(),
-                    wanted.as_ref().map(ty_text).unwrap_or_default()
-                )),
+                Some(have) if !self.gives(have.as_ref(), wanted.as_ref()) => {
+                    problems.push(format!(
+                        "its constant `{full}` is `{}`, not `{}`",
+                        have.as_ref().map(ty_text).unwrap_or_default(),
+                        wanted.as_ref().map(ty_text).unwrap_or_default()
+                    ))
+                }
                 Some(_) => {}
             }
         }
         problems
+    }
+
+    /// Whether what gives a `found` gives the `asked` of a shape, where the two
+    /// are known: nothing is proved of it for a type.
+    fn gives(&self, found: Option<&Ty>, asked: Option<&Ty>) -> bool {
+        match (found, asked) {
+            (Some(found), Some(asked)) => self.fits_as_held(found, asked),
+            _ => found.is_none(),
+        }
     }
 
     /// What a type parameter's shape says of `symbol` or of a function for
@@ -472,13 +464,19 @@ impl<'a> Checker<'a> {
             let Ty::ValueRef(type_parameter) = ty.plain() else {
                 continue;
             };
-            for asked in self.asked_by(type_parameter, operator, name, types.len()) {
-                if (asked.params.iter().zip(types)).all(|(p, t)| p.erased() == t.erased()) {
-                    return Some(Found {
-                        result: asked.result,
-                        requires: false,
-                    });
-                }
+            let mut all = self.asked_by(type_parameter, operator, name, types.len());
+            let very = |asked: &Asked| {
+                (asked.params.iter().zip(types)).all(|(p, t)| p.erased() == t.erased())
+            };
+            let wider = |asked: &Asked| {
+                (asked.params.iter().zip(types)).all(|(p, t)| self.fits_as_held(t, p))
+            };
+            let found = (all.iter().position(very)).or_else(|| all.iter().position(wider));
+            if let Some(k) = found {
+                return Some(Found {
+                    result: all.swap_remove(k).result,
+                    requires: false,
+                });
             }
         }
         None
@@ -551,6 +549,8 @@ impl<'a> Checker<'a> {
             self.declared_for(cx, symbol, types, depth, &|key| !self.of_library(key))
         {
             return Some(found);
+        } else if let Some(key) = self.wider_for(cx, symbol, types) {
+            return self.declared_as_wider(cx, key, types);
         }
         // Written once for a shape: there where what its body uses is.
         if depth > DEPTH {
@@ -582,6 +582,54 @@ impl<'a> Checker<'a> {
         let library = |key: &str| self.of_library(key);
         (self.declared_for(cx, name, types, depth, &library))
             .or_else(|| self.declared_for(cx, name, types, depth, &|key| !library(key)))
+            .or_else(|| self.declared_as_wider(cx, self.wider_for(cx, name, types)?, types))
+    }
+
+    /// The function or operator of the program that is meant for arguments of
+    /// these types where none is for the very types: one that takes each as what it
+    /// becomes without a proof, as a `<` of two `Payment`s takes two `Card`s (SPEC.md
+    /// §7.24.3).
+    fn wider_for(&self, cx: &Cx<'_, 'a>, name: &str, types: &[Ty]) -> Option<&'a str> {
+        // The limits of one with type parameters may ask for another.
+        let depth = self.wider_depth.get();
+        if depth >= DEPTH {
+            return None;
+        }
+        self.wider_depth.set(depth + 1);
+        let found = self.wider_within(cx, name, types);
+        self.wider_depth.set(depth);
+        found
+    }
+
+    fn wider_within(&self, cx: &Cx<'_, 'a>, name: &str, types: &[Ty]) -> Option<&'a str> {
+        let names = stand_ins(types.len());
+        let scope = parameters_scope("", named(&names, types));
+        let args: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        let args: Vec<&ValueExpr> = args.iter().collect();
+        let takes = |key: &&'a str| {
+            (self.params_for(cx, &scope, key, &args)).is_some_and(|params| {
+                (types.iter().zip(&params)).all(|(ty, param)| self.fits_as_held(ty, param))
+            })
+        };
+        let keys: Vec<&'a str> = (cx.overloads.get(name)?.iter().copied())
+            .filter(takes)
+            .collect();
+        match self.meant_of(cx, &scope, &args, &keys, None, false) {
+            Meant::One(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// What `key`, which [`Self::wider_for`] found, gives for these types.
+    fn declared_as_wider(&self, cx: &Cx<'_, 'a>, key: &'a str, types: &[Ty]) -> Option<Found> {
+        let names = stand_ins(types.len());
+        let scope = parameters_scope("", named(&names, types));
+        let args: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        let args: Vec<&ValueExpr> = args.iter().collect();
+        Some(Found {
+            result: Some(self.given_by(cx, &scope, key, &args)?),
+            requires: cx.requires.contains(key),
+        })
     }
 
     /// The function or the operator with a body that `find_function` and
@@ -606,6 +654,11 @@ impl<'a> Checker<'a> {
             .or_else(|| match self.refined_for(cx, name, types) {
                 Meant::One(key) => Some(key),
                 _ => None,
+            })
+            .or_else(|| {
+                let plain: Vec<Ty> = types.iter().map(Ty::erased).collect();
+                (self.library.operator(name, &plain).is_none())
+                    .then(|| self.wider_for(cx, name, types))?
             })
     }
 
@@ -1506,17 +1559,40 @@ impl<'a> Checker<'a> {
 impl Checker<'_> {
     /// Whether a value of the type `found` has the fields of the shape.
     pub(super) fn has_fields_of(&self, found: &Ty, shape: &str) -> bool {
-        let Ty::ValueRef(name) = found.plain() else {
-            return false;
-        };
-        let decl = |name: &str| self.declared.get(name).map(|d| d.decl);
-        let (Some(from), Some(to)) = (decl(name), decl(shape)) else {
-            return false;
-        };
-        (to.fields.iter()).all(|field| {
-            let own = (from.fields.iter()).find(|f| f.name.text == field.name.text);
-            own.is_some_and(|own| self.resolve(&own.ty) == self.resolve(&field.ty))
-        })
+        self.fits_as_held(found, &Ty::ValueRef(shape.to_string()))
+    }
+
+    /// What the fields of a value lack to fit the shape `to`, a line for each
+    /// (SPEC.md §7.18.3): each has to be there, and to become what the shape asks
+    /// for in the way that `fits` says.
+    pub(super) fn field_misses(
+        &self,
+        from: &[Field],
+        to: &[Field],
+        fits: impl Fn(&Ty, &Ty) -> bool,
+    ) -> Vec<String> {
+        let mut problems = Vec::new();
+        for field in to {
+            let Some(own) = from.iter().find(|f| f.name.text == field.name.text) else {
+                problems.push(format!(
+                    "it has no field `{}: {}`",
+                    field.name.text,
+                    crate::generics::type_text(&field.ty)
+                ));
+                continue;
+            };
+            if let (Some(have), Some(want)) = (self.resolve(&own.ty), self.resolve(&field.ty))
+                && !fits(&have, &want)
+            {
+                problems.push(format!(
+                    "its field `{}` is `{}`, not `{}`",
+                    field.name.text,
+                    ty_text(&have),
+                    ty_text(&want)
+                ));
+            }
+        }
+        problems
     }
 
     /// Whether an argument of the type `found` is of the type `param`, without
@@ -1524,9 +1600,7 @@ impl Checker<'_> {
     /// what has its fields (SPEC.md §7.18.3).
     pub(super) fn is_as_asked(&self, param: &Ty, found: &Ty) -> bool {
         match (param, found) {
-            (Ty::ValueRef(name), _)
-                if self.is_shape(name) && !self.limits.contains_key(name) && !self.asks(name) =>
-            {
+            (Ty::ValueRef(name), _) if self.is_fit_by_fields(name) => {
                 self.has_fields_of(found, name)
             }
             (Ty::List(param), Ty::List(found)) | (Ty::Option(param), Ty::Option(found)) => {

@@ -1,0 +1,11 @@
+function goOptions(): List<Option<Refund>> {
+    return options([
+        Card {
+            number := 3
+        },
+        none,
+        Cash {
+            amount := 2
+        }
+    ])
+}

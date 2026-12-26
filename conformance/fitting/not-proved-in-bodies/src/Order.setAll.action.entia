@@ -1,0 +1,3 @@
+action Order.setAll(all: List<Int>) {
+    self.counts := all
+}

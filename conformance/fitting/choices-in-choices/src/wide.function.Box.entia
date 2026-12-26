@@ -1,0 +1,3 @@
+function wide(box: Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<Bool>>>>>>>>>>>>): D12 {
+    return box
+}

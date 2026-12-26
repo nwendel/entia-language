@@ -1,0 +1,3 @@
+value Voucher {
+    code: String
+}

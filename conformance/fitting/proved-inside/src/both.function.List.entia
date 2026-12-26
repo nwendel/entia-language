@@ -1,0 +1,3 @@
+function both(all: List<Int>): List<Small> {
+    return all |> where(lambda n => n > 2 and n < 7)
+}

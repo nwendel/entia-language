@@ -4,7 +4,7 @@
     "7.63.2",
     "7.63.3"
   ],
-  "description": "A type that holds a wider one is none that holds a narrower one, a function goes the other way for what it takes, and siblings, identities, entities and other choices stay apart inside as outside.",
+  "description": "A type that holds a wider one is none that holds a narrower one, a function goes the other way for what it takes, and siblings, identities, entities and a choice with more cases stay apart inside as outside.",
   "verdict": "rejected",
   "diagnostics": [
     {

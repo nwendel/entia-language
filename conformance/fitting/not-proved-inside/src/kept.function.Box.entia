@@ -1,0 +1,3 @@
+function kept(b: Box<function(Positive): Int>): Box<function(Int): Int> {
+    return b
+}

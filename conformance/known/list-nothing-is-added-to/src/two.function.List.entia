@@ -1,0 +1,16 @@
+function two(all: List<Int>): Int {
+    ensures {
+        n: result = count(all)
+    }
+
+    var kept: List<Int> := []
+    var others: List<Int> := []
+    for each item in all {
+        if 1 > 2 {
+            kept := kept |> append(item)
+        } else {
+            others := others |> append(item)
+        }
+    }
+    return count(kept) + count(others)
+}

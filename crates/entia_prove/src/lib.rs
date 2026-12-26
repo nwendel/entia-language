@@ -367,7 +367,10 @@ struct Unit<'p> {
     /// they are valid, where the call is reached.
     extra: Vec<Stated>,
     /// The functions being read: the one proved, then the ones called.
-    stack: Vec<usize>,
+    stack: Vec<Entered>,
+    /// How many calls were read inside themselves because what they are given
+    /// has fewer parts (`Unit::parts`).
+    inside_themselves: usize,
     self_calls: Vec<SelfCall>,
     /// The places of the subject where a refinement is proved, with the
     /// refinement.
@@ -908,6 +911,25 @@ fn no_function() -> Sym {
     }
 }
 
+/// A function being read, and what it is given; nothing for the one that is
+/// proved.
+#[derive(Debug, Clone)]
+struct Entered {
+    function: usize,
+    args: Vec<Sym>,
+}
+
+impl Entered {
+    fn whole(function: usize) -> Self {
+        let args = Vec::new();
+        Entered { function, args }
+    }
+}
+
+/// How many calls a proof reads inside themselves for values written out
+/// part by part.
+const READ_INSIDE_THEMSELVES: usize = 1000;
+
 /// How often a function that is a value, or a lambda, is read inside itself: a
 /// function made of functions (`twice(twice(f))`) ends, but may be large.
 const CALLS_THROUGH_FUNCTIONS: usize = 16;
@@ -1282,6 +1304,7 @@ impl<'p> Unit<'p> {
             trying: None,
             extra: Vec::new(),
             stack: Vec::new(),
+            inside_themselves: 0,
             self_calls: Vec::new(),
             refine_sites,
             uses_length: false,
@@ -2685,11 +2708,24 @@ impl<'p> Unit<'p> {
                         let position = self.each_name();
                         let mark = self.mark();
                         let old = self.item_at(list, element, &position);
-                        let term = read(self, old);
-                        match self.kept(&mark) {
+                        let mut term = read(self, old);
+                        let range =
+                            format!("(and (<= 0 {position}) (<= {position} (- {count} 1)))");
+                        let mut kept = self.kept(&mark);
+                        // What is not known of an item is a function of its
+                        // position, as in the rounds of a loop (SPEC.md §7.46.6).
+                        if !kept && self.position.is_empty() && self.bound == self.rounds.len() {
+                            let mark = self.mark();
+                            self.rounds.push(position.clone());
+                            self.guards.push(range.clone());
+                            let old = self.item_at(list, element, &position);
+                            term = read(self, old);
+                            self.guards.pop();
+                            kept = self.round_kept(&mark);
+                        }
+                        match kept {
                             true => Sym::Bool(format!(
-                                "(forall (({position} Int)) (=> (and (<= 0 {position}) (<= \
-                                 {position} (- {count} 1))) {term}))"
+                                "(forall (({position} Int)) (=> {range} {term}))"
                             )),
                             false => Sym::Bool(self.unknown("Bool")),
                         }
@@ -2697,6 +2733,29 @@ impl<'p> Unit<'p> {
                     Sym::Items(..) => Sym::Bool(self.unknown("Bool")),
                     other => unreachable!("every item of {other:?}"),
                 }
+            }
+            // Of values nothing is known about but what their types say. What
+            // is said here is about those values only, which is what is to be
+            // proved; as a fact it says less than it could.
+            Expr::ForEvery { params, item } => {
+                let mut valid = vec!["true".to_string()];
+                let mut given = Vec::new();
+                for (k, ty) in params.iter().enumerate() {
+                    let sym = self.any(ty, &format!("argument {}", k + 1), true);
+                    self.valid(ty, &sym, &mut valid);
+                    given.push(sym);
+                }
+                given.extend(env.params.iter().cloned());
+                let inner = Env {
+                    params: given,
+                    lets: env.lets.clone(),
+                    function: env.function,
+                    runs: false,
+                };
+                let Sym::Bool(term) = self.eval(&inner, item, path) else {
+                    unreachable!("whether something holds is a Bool");
+                };
+                Sym::Bool(format!("(=> (and {}) {term})", valid.join(" ")))
             }
             Expr::Record { value, fields } => Sym::Record(
                 *value,
@@ -3635,6 +3694,22 @@ impl<'p> Unit<'p> {
         self.learn(format!("(=> {reached} {fact})"));
     }
 
+    /// How many parts are known one by one in what a call is given. The items of
+    /// a list that is not known are none, so a function that calls itself for
+    /// what is inside a value is given fewer each time only while the value is
+    /// written out.
+    fn parts(syms: &[Sym]) -> usize {
+        let parts = |sym: &Sym| match sym {
+            Sym::Bool(_) | Sym::Int(_) | Sym::Dec(_) | Sym::Text(_) | Sym::Items(..) => 0,
+            Sym::Record(_, fields) => Self::parts(fields),
+            Sym::Option { value, .. } => Self::parts(std::slice::from_ref(value)),
+            Sym::List(items) => Self::parts(items),
+            Sym::Choice { cases, .. } => Self::parts(cases),
+            Sym::Entity { fields, held, .. } => Self::parts(fields) + Self::parts(held),
+        };
+        syms.iter().map(|sym| 1 + parts(sym)).sum()
+    }
+
     /// The result of the call of a kept function that is not known: each
     /// part of it a function of the arguments, where they are made of
     /// parts that are terms; otherwise a value about which nothing is
@@ -3967,7 +4042,16 @@ impl<'p> Unit<'p> {
         if callee.name.contains(".lambda") || self.calls_read.contains(&function) {
             again = CALLS_THROUGH_FUNCTIONS;
         }
-        if self.stack.iter().filter(|f| **f == function).count() >= again
+        // What walks a value written out part by part ends where that does.
+        if again == 1
+            && self.inside_themselves < READ_INSIDE_THEMSELVES
+            && let Some(outer) = self.stack.iter().rev().find(|r| r.function == function)
+            && Self::parts(&args) < Self::parts(&outer.args)
+        {
+            self.inside_themselves += 1;
+            again = usize::MAX;
+        }
+        if self.stack.iter().filter(|r| r.function == function).count() >= again
             && !self.reads_in_itself(function)
         {
             let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
@@ -4022,7 +4106,10 @@ impl<'p> Unit<'p> {
             function: Some(callee),
             runs: true,
         };
-        self.stack.push(function);
+        self.stack.push(Entered {
+            function,
+            args: env.params.clone(),
+        });
         // What it needs was asked before it.
         let calling = self.calling.take();
         let result = match callee.asks() {
@@ -4427,7 +4514,8 @@ impl<'p> Unit<'p> {
                 count: r(&count),
                 round,
                 item: self.renamed(item, from, to, since),
-                rank,
+                // Inside other rounds the ranks are a function of them too.
+                rank: r(&rank),
                 since: before,
             },
         };
@@ -4667,13 +4755,32 @@ impl<'p> Unit<'p> {
         }
         // What each round did to each list: when it appended, and what.
         let mut made = Vec::new();
-        for (l, after) in lists.iter().zip(after) {
+        let (mut appended, mut same) = (Vec::new(), Vec::new());
+        // One that no round appends to is what it was before the loop.
+        let mut out: Vec<(usize, Sym)> = Vec::new();
+        for (l, after) in lists.into_iter().zip(after) {
             let Sym::Items(_, Some(list)) = after else {
                 return None;
             };
-            let (cond, item) = self.appended(list, l.since)?;
-            let item = item?;
-            made.push((cond, item));
+            match self.appended(list, l.since)? {
+                (cond, Some(item)) => {
+                    made.push((cond, item));
+                    appended.push(l);
+                }
+                (_, None) => {
+                    facts.retain(|f| !f.said.contains(&l.name));
+                    out.push((l.k, self.get(env, &changes.cells[l.k])));
+                    same.push(l);
+                }
+            }
+        }
+        let lists = appended;
+        if same.iter().any(|l| {
+            made.iter().any(|(cond, item)| {
+                cond.contains(&l.name) || self.reads_marker(item, &l.name, l.since)
+            })
+        }) {
+            return None;
         }
         // No item reads a list before the round, or another place.
         if made.iter().any(|(cond, item)| {
@@ -4760,7 +4867,6 @@ impl<'p> Unit<'p> {
         // rounds, else for every one of them.
         let binders: Vec<String> = outer.iter().map(|r| format!("({r} Int)")).collect();
         let binders = binders.join(" ");
-        let mut out: Vec<(usize, Sym)> = Vec::new();
         let mut pending: Vec<(usize, usize, usize)> = Vec::new();
         for (k, (l, (cond, (_, item)))) in lists.iter().zip(conds.iter().zip(made)).enumerate() {
             self.fresh += 1;
@@ -7269,16 +7375,22 @@ impl<'p> Unit<'p> {
                 let term = self.boolean(&inner, &requires.expr, None);
                 self.obligations.push(Obligation {
                     site,
-                    goal: Goal::Requires {
-                        function: callee.name.clone(),
-                        name: requires.name.clone(),
+                    goal: match &requires.of {
+                        Some(refinement) => Goal::Invariant {
+                            value: refinement.clone(),
+                            name: requires.name.clone(),
+                        },
+                        None => Goal::Requires {
+                            function: callee.name.clone(),
+                            name: requires.name.clone(),
+                        },
                     },
                     path: facts.to_vec(),
                     term,
                     approximate: self.unsure(),
                 });
             }
-            if self.stack.first() == Some(function) {
+            if self.stack.first().is_some_and(|r| r.function == *function) {
                 self.self_calls.push(SelfCall {
                     site,
                     path: facts.to_vec(),
@@ -8121,6 +8233,10 @@ impl Unit<'_> {
                 },
                 _ => shown_value(value),
             };
+            // The same argument of a function may be asked about twice.
+            if parts.iter().any(|p| p.name == *name && p.value == value) {
+                continue;
+            }
             parts.push(ExampleValue {
                 name: name.clone(),
                 value,
@@ -8359,7 +8475,7 @@ fn prove_subject(
             });
         }
         Body::Function(k) => {
-            unit.stack.push(k);
+            unit.stack.push(Entered::whole(k));
             let function = &program.functions[k];
             let returned = unit.block(&mut env, &function.body, Some(&[]));
             // What it promises holds of what it returns (SPEC.md §7.43.3).

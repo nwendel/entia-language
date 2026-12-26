@@ -1,0 +1,9 @@
+function a(): List<Int> {
+    let o := Order {
+        n := 1
+        pay := Card {
+            number := 6
+        }
+    }
+    return numbers([o]) |> append(is1(o))
+}

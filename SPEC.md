@@ -2836,11 +2836,13 @@ name of a shape is `E0226`: a shape is not built.
 7.18.3 **What fits.** An argument for a parameter of shape `S` is an
 expression whose place says no type (§7.17.5) and whose type is `S`, a
 value, or another shape, that has every field of `S` under the same name
-with the same type; it may have more fields, in any order. Types of fields
-are compared as written: a `String` field does not fit an `Option<String>`
-field of the shape, and a value-typed field fits only the same value. An
+with a type that becomes the one of the shape (§7.63.1); it may have more fields, in any order. So
+`pay: Card` fits a shape that asks for `pay: Payment`, `name: String` one that asks for `name:
+Option<String>`, and `n: Int` one that asks for `n: Positive` where the rule of `Positive` is
+proved of the field there (§7.63.7; `E0310` or `E0311` otherwise). In the body the field is what the shape says. (Until
+2026-12-26, G9, the type had to be the very one.) An
 argument that does not fit is `E0226`, at the argument, naming each field
-that is missing or of another type. An aggregate or an entity does not fit a
+that is missing or of a type that never becomes that of the shape. An aggregate or an entity does not fit a
 shape yet, whatever fields it has (`E0226`).
 
 7.18.4 **A shape is read-only.** An expression whose type is a shape (the
@@ -3537,8 +3539,9 @@ its type (§7.17.5):
   (§7.19.3): every own rule of each refinement between the type found and
   the refinement, of the value there. A literal and built-in arithmetic
   are read as the base first (`return 0` in a function with the result
-  `PositiveInt` is the obligation `0 > 0`). Inside a `List`, an
-  `Option` or another type that holds it only literals become a refinement this way (§7.63.2);
+  `PositiveInt` is the obligation `0 > 0`). So for what a `List`, an
+  `Option` or another type holds: a `List<Int>` fits a `List<PositiveInt>` where every item is
+  proved to be one (§7.63.7);
 - `Name { ... }` of a refinement of a value builds the base with these
   fields and is an obligation of the refinement's rules; for a
   refinement of a built-in type it is `E0226`, at the name;
@@ -3710,12 +3713,15 @@ Ordered>`, where a shape with only fields may be written too.
   `shape Described<Item: Value>` an `Order` does not fit, whatever functions
   it has. A shape without a type parameter asks for fields only, which only values
   have so far (§7.18.3), so its limit counts as `Value`;
-- it has every field of the shape, as in §7.18.3;
+- it has every field of the shape, as in §7.18.3, where nothing has to be proved: an `n: Int`
+  does not fit a limit that asks for `n: Positive`, as the header of a function speaks of a type and
+  not of a value of it;
 - for every operator the shape asks for, with the type in place of the
   shape's type parameter: the operator exists for those operand types (declared by the
   program, declared by the standard library, or written once with a body that has a
-  meaning for them, §7.24.4), gives exactly the result type asked for, and
-  states no `requires`;
+  meaning for them, §7.24.4), gives the result type asked for or one that becomes it with nothing to prove, and
+  states no `requires`. Where the program has none for the very types, the one is meant that `a < b` would mean there: with a
+  `<` for two `Payment`s only, `Card` fits `Ordered`, and `cards |> max()` goes by that `<` (G9). Two that fit as well are none;
 - for every function the shape asks for, likewise: a function of that
   name for those parameter types (§7.24.5). One for exactly those types comes before
   one for their bases (`Int` for a `PositiveInt`). An operator likewise: of the program's for refinements
@@ -3738,7 +3744,9 @@ limit of the shape's own type parameter allows: `=` and `/=` when that is `Value
 a function limited to `Ordered` does not compare with `=` (`E0226`; before
 2026-12-26 every shape allowed it), unless its header puts the type parameter in a
 value (`counts: List<Counted<Key>>`): it then stands for values only (§7.22.4), and is a
-`Value` in the body. Any other operator on it is
+`Value` in the body. What the limit says of a field, an operator, a function or a constant is its type in the body, also in a use
+where the type itself says a narrower one: with `shape Paid { pay: Payment }`, `item.pay is Card` is a question
+for an `Order` whose `pay` is a `Card` too. Any other operator on it is
 `E0255`, at the operator. A call of a function the shape asks for, or a use of
 its operator, is one when a type parameter with that limit is in the type of an
 argument; its arguments are then read as those of any function (§7.22.4): `none`, `[]`, a
@@ -3871,7 +3879,8 @@ only, those fit that its expression can be read as. The call means
    of (a base of its refinement, a shape), of two of those the one that is one of
    the other; then a refinement that it has to be proved to be, of two of those
    the wider one; then a type it becomes another value of (a `Decimal` of `3`, a
-   `Payment` of `Cash`);
+   `Payment` of `Cash`), of two of those the one for which nothing has to be proved, and then the one that becomes
+   the other: `Payment` before a choice of the cases of `Payment` and more, or before an `Option<Payment>`;
 2. where none fits, or several and none is the closest, the place of the call is
    asked too: it says what type parameters stand for (`[card] + Cash` where a
    `List<Payment>` is expected, §7.22.4), and tells apart those that give
@@ -4988,6 +4997,8 @@ is a case of a choice may be given where that choice is expected: a
 assignment to a `var` of the choice, an argument, a field of a value, an
 element of a list of the choice. It becomes the choice holding that case. A `List`, an
 `Option`, a value or a function that holds a case fits likewise where it is expected to hold the choice (§7.63).
+A choice fits a bigger one: a `Payment` that is `Card or Cash` is given where a `Refund` that is `Card or Cash or
+Voucher` is expected, and becomes the one that holds the same case (§7.63.1).
 Nothing else turns into a choice: `let hint := TooLow` has the type
 `TooLow`.
 
@@ -7398,6 +7409,15 @@ case for each value the formula compares that round with, and the facts
 
 That every item's key is among the keys `countBy` gives is §7.46.8.
 
+**When no round appends (G9, 2026-12-26).** A list that the test of the loop never lets a round append to is what
+it was before the loop: `numbers |> where(lambda n => n > 3 and n < 2)` gives an empty list. Such a `where`
+was refused before, with `E0311` inside `standard`. **[Lean: `Entia.Sums.steps_stay`: a count is what it was until a round counts.]**
+
+**A rule on every item, read by rounds (G9).** `all` over such a list, inside another `all`, a `select` or a loop, is one on the
+rounds: what the test and the item of each round are is a function of the rounds around it. So
+`all |> select(lambda one => one |> where(lambda n => n > 0))` is known to be lists of numbers above 0, at any
+depth. **[Lean: `Entia.Sums.picked_every`.]**
+
 7.46.8 **The first round that counts (Y2d, 2026-12-20).** Niklas,
 2026-12-20, on what Y2c left: "why does the proof still fail?", then
 "Yes queue". Nothing new is written. This is proved, for a list a
@@ -9691,11 +9711,16 @@ The type found **becomes** the type expected in one of these ways, tried in this
 1. it is the same type, or a refinement of it; or, with its rules to prove, it is
    refined by the type expected (§7.23.3);
 2. it is a combination, and one of its sides becomes it (§7.31.4);
-3. a choice is expected, and it becomes one of the cases: the case it is, or the only one
+3. a choice is expected, and it becomes one of the cases: the case it is, or, where it is a
+   choice itself and **each of its cases** becomes the choice expected, the case that its own case becomes; or else the only one
    that takes it (§7.29.4);
 4. an `Option` is expected, and it becomes what that holds (§7.17.5);
-5. **both are the same type that holds others**, and what the one holds becomes what
-   the other holds, with nothing to prove (§7.63.2).
+5. a shape is expected, and it has the fields, each of which becomes the one of the shape (§7.18.3);
+6. **both are the same type that holds others**, and what the one holds becomes what
+   the other holds (§7.63.2).
+
+What has to be proved on the way, of the value itself or of what it holds, is proved where the
+one becomes the other (§7.63.7).
 
 A type that **holds** others is a `List`, an `Option`, a value with type parameters
 (§7.49) and a function type (§7.50). They hold each other at any depth:
@@ -9721,13 +9746,6 @@ becomes `Box<List<Payment>>`. The ways are also taken one after another: a
   so for a function that takes functions, at any depth. A lambda may write the wider type itself: `cards |>
   select(lambda payment: Payment => payment)` gives a `List<Payment>`.
 
-**Nothing inside is proved.** A `List<Int>` is no `List<Positive>`, an
-`Option<Int>` no `Option<Positive>` and a `function(Positive): Int` no
-`function(Int): Int`: a list has any number of items, a
-function is called later, and each of them would have to keep the rules (`E0226`; literals in a list that
-is written there are read one by one, §7.23.3). For a list, say it item by
-item: `counts |> where(lambda n => n > 0)` with a promise, or a `select` whose lambda is proved.
-
 7.63.3 **What does not become another**, inside or not:
 
 - the wider type the narrower one: a `List<Payment>` is no `List<Card>`;
@@ -9735,8 +9753,7 @@ item: `counts |> where(lambda n => n > 0)` with a promise, or a `select` whose l
 - an entity, an aggregate, an `Identity<...>`, `Unidentified<...>` or
   `Deleted<...>` another: each is that one thing, and what is stored or changed through it is
   the very one (`Identity<Order>` is no `Identity<Person>`, whatever fields the two have);
-- a choice another choice, also where that has all its cases: the choice expected takes
-  it only as a case;
+- a choice another choice that does not take each of its cases: a `Refund` that may be a `Voucher` is no `Payment`;
 - a type where two cases of the choice expected take it, and it is neither.
 
 What a **type parameter** stands for follows (§7.22.4): `pick(true, cards, payments)` is for two
@@ -9745,7 +9762,7 @@ taken: `cards |> select(amountOf)` with `amountOf(payment: Payment)`.
 
 Of **functions that share a name** (§7.24.5) the closest is meant, as before: for a
 `List<Card>` the one for a `List<Card>` comes before one for a `List<Payment>`, and that before one for a
-`List<Object>` where `Object` has `Payment` as a case. Where none of two is closer (`List<Payment>` and `List<Paper>`, each with a case
+`List<Refund>` where every `Payment` is a `Refund`. Where none of two is closer (`List<Payment>` and `List<Paper>`, each with a case
 `Card`), it is `E0247`.
 
 7.63.4 **When the program runs.** A value becomes another one, as `Cash` becomes a
@@ -9779,9 +9796,60 @@ is that of `cards` at its place, and that the same list made the same way twice 
 this is `E0311`: that two lists made from different ones differ, or that two unknown functions of two types that
 are equal, one read as the other, give equal results.
 
-7.63.7 **Not yet.** A shape (§7.18.3) is fit by a value whose fields have the very types of the shape's
-fields, not by one whose fields become them. A `List<Int>` where a `List<Positive>` is
-expected, proved for each item. A choice as a wider choice.
+7.63.7 **What a type holds is proved (G9, 2026-12-26).** Niklas, 2026-12-26, on what G6 had left out: "Queue all of them".
+A `List<Int>` is a `List<Positive>` where every item is above 0, and that is proved where the one is given
+for the other, as it is for an `Int` given for a `Positive` (§7.23.3). Nothing new is written:
+
+```entia
+function positives(numbers: List<Int>): List<Positive> {
+    return numbers |> where(lambda n => n > 0)
+}
+
+function largest(numbers: List<Positive>): Positive {
+    requires {
+        some: count(numbers) > 0
+    }
+
+    return numbers |> max()
+}
+
+function largestOf(numbers: List<Int>): Int {
+    requires {
+        some: count(numbers) > 0
+        positive: numbers |> all(lambda n => n > 0)
+    }
+
+    return largest(numbers)
+}
+```
+
+- **What is asked**: the own rules of each refinement on the way, of everything inside that has to become one,
+  at any depth: of every item of a list, of what an option holds where it holds something, of the field of a value,
+  of a choice for each case. A value that holds itself is asked all the way down.
+- **Of a function**, that it holds whatever it is given: a `function(Int): Int` is a `function(Int): Positive` where every result
+  is proved to be above 0 for every `Int`. And as a function goes the other way for what it takes (§7.63.2), a `function(Positive):
+  Int` would be a `function(Int): Int` only where every `Int` is a `Positive`, which is never so.
+- **Where**: in every body and every place in it that can prove something else, in a constant (whose run tests it, §7.42.6.2),
+  and in what is promised, required or an invariant.
+- **What is known there helps**, as for any rule: a `requires`, an `if`, the invariants of a loop or a value, what a
+  function promises, and what is written out (`where`, `select`, a loop, §7.46).
+
+What can be false is `E0310` and what is neither proved nor shown false `E0311`, at the expression, as in §7.23.3:
+
+```
+error[E0310] the invariant `isPositive` of `Positive` does not hold here when count(numbers) = 1
+```
+
+In the example of a function, `argument 1` is the first that it is given.
+
+In the run form this is a rule that the function which makes the one of the other `requires` (§7.63.4). Where only the
+types change and no value does, as of a list of numbers, that is all that function does. A rule about whatever a function is given (`forEvery`) is only
+proved: no run can ask it, so a constant that needs it is proved and not run. `entia run --audit` does not test it either.
+
+**What is not proved** and is `E0311`, where it may be true: a rule about each part of a value that holds itself and is not known, such as a
+`Tree<Int>` that a function is given (nor can a function of the program say it in a `requires`: one that calls itself
+for the parts of a value is not known to end, `E0312`); and a rule about the functions in a list that is not
+known.
 
 ## 8. Formatting
 

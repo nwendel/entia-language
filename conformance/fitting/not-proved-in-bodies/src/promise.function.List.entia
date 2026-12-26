@@ -1,0 +1,7 @@
+function promise(all: List<Int>): List<Int> {
+    ensures {
+        x: up(all) = result
+    }
+
+    return all
+}

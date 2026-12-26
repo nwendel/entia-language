@@ -1,0 +1,3 @@
+function a(o: Order): Int {
+    return f(n, o) + ([o, o] |> sum(n))
+}

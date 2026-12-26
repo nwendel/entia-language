@@ -1,0 +1,19 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7"
+  ],
+  "description": "A constructor, an action and a command read what is known in them, as for any rule.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "2\n"
+    }
+  ],
+  "certify": true
+}

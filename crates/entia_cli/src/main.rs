@@ -1227,10 +1227,11 @@ fn check_constants(
     let runner = Runner::for_constants(&module, Some(CHECK_FUEL))
         .map_err(|e| format!("cannot work out the constants: {e:?}"))?;
     let spans = constant_spans(front);
-    // What a constructor needs is proved, not run.
+    // What a constructor needs is proved, not run, and so is what holds of
+    // whatever a function is given.
     let makes: Vec<String> = checked
         .iter()
-        .filter(|&&k| program.calls_constructor(k))
+        .filter(|&&k| program.calls_constructor(k) || program.asks_for_every(k))
         .map(|&k| program.functions[k].name.clone())
         .collect();
     constants::fold(

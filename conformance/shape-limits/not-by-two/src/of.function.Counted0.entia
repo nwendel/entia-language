@@ -1,0 +1,3 @@
+function of(o: Counted0): Int {
+    return f(o)
+}

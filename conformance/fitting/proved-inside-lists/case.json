@@ -1,0 +1,54 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7",
+    "7.46.6"
+  ],
+  "description": "A rule on every item of every list of a list, at any depth: what a `where` inside a `select` or a loop keeps, also through a function that promises it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": [
+          [
+            4
+          ],
+          [],
+          [
+            7
+          ],
+          [
+            4
+          ],
+          [
+            4
+          ],
+          [
+            8
+          ],
+          [
+            4
+          ]
+        ]
+      }
+    },
+    {
+      "command": "goMaybe",
+      "trace": false,
+      "output": {
+        "function": "goMaybe",
+        "result": "ok",
+        "value": [
+          4,
+          null
+        ]
+      }
+    }
+  ],
+  "certify": true
+}

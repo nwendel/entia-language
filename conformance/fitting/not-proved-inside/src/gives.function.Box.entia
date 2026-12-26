@@ -1,0 +1,3 @@
+function gives(b: Box<function(Int): Int>): Box<function(Int): Positive> {
+    return b
+}

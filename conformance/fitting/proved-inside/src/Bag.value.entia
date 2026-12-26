@@ -1,0 +1,7 @@
+value Bag<Item: Value> {
+    items: List<Item>
+
+    invariants {
+        notEmpty: count(items) > 0
+    }
+}

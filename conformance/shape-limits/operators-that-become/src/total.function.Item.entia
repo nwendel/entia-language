@@ -1,0 +1,3 @@
+function total<Item: Priced>(a: Item): Int {
+    return priceOf(a) else 0
+}

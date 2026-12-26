@@ -1,0 +1,3 @@
+function wide(a: Refund): Int {
+    return 2
+}

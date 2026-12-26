@@ -1,0 +1,3 @@
+function cards(cards: List<Card>): List<C12> {
+    return cards
+}

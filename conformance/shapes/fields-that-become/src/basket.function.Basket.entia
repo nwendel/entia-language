@@ -1,0 +1,14 @@
+function basket(b: Basket): Int {
+    requires {
+        x: b.n > 4
+    }
+
+    return countOf(b) + countOf(Basket {
+        pays := [
+            Card {
+                number := 1
+            }
+        ]
+        n := 1
+    })
+}

@@ -1,0 +1,11 @@
+constructor Order.create(number: Identity<Order>, all: List<Int>) {
+    requires {
+        ok: all |> all(lambda n => n > 0)
+    }
+
+    return Order {
+        number := number
+        counts := all
+        one := none
+    }
+}

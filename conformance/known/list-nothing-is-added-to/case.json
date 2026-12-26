@@ -1,0 +1,21 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.46.7"
+  ],
+  "description": "A loop in which no round appends leaves the list as it was: a `where` that keeps nothing gives an empty list.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "trace": false,
+      "output": {
+        "function": "go",
+        "result": "ok",
+        "value": []
+      }
+    }
+  ],
+  "certify": true
+}

@@ -3,10 +3,12 @@
 //! the closest. Also what a call gives where its place says it, at any depth
 //! (§7.22.4).
 
+use super::fitting::Place;
 use super::shapes::literal_as;
-use super::{Cx, OperatorUse, Scope, operator_use};
+use super::{Cx, OperatorUse, Scope, Typed, operator_use};
 use crate::Checker;
 use crate::core::Ty;
+use crate::run::Expr;
 use entia_syntax::ast::{ValueExpr, ValueExprKind};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -313,6 +315,53 @@ impl<'a> Checker<'a> {
         self.limit_uses.insert(used, params);
     }
 
+    /// Notes that `e` is what a type parameter's limit asks for, which says its
+    /// type (SPEC.md §7.24.3).
+    pub(super) fn gives_of_limit(&mut self, scope: &Scope<'_>, e: &ValueExpr, typed: &Typed) {
+        if let Some(ty) = &typed.ty {
+            let place = (scope.path.to_string(), e.span);
+            self.limit_gives.insert(place, ty.clone());
+        }
+    }
+
+    /// In a use of a generic function, the type that the limit says of `e`,
+    /// where what it is for this use, a `found`, is of another.
+    pub(super) fn limit_type(&self, scope: &Scope<'_>, e: &ValueExpr, found: &Ty) -> Option<Ty> {
+        if self.type_parameters.is_empty() || self.limit_gives.is_empty() {
+            return None;
+        }
+        let asked = self.limit_gives.get(&(scope.path.to_string(), e.span))?;
+        let asked = self.stands_for(asked, &self.type_parameters);
+        (asked != *found && self.fits_as_held(found, &asked)).then_some(asked)
+    }
+
+    /// `typed`, what `e` is, as the limit says that it is.
+    pub(super) fn as_limit_gives(
+        &mut self,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        typed: Typed,
+    ) -> Typed {
+        let Some(found) = typed.ty.clone() else {
+            return typed;
+        };
+        let Some(asked) = self.limit_type(scope, e, &found) else {
+            return typed;
+        };
+        let way = self.way(&found, &asked).expect("what fits");
+        let pair = |(f, t, _): &(Ty, Ty, Expr)| *f == found && *t == asked;
+        if self.witnessing.is_none() && !self.given_as_limit.iter().any(pair) {
+            let place = Place {
+                path: scope.path,
+                span: e.span,
+                proves: false,
+            };
+            let made = self.follow(place, &way, Expr::Param(0));
+            (self.given_as_limit).push((found.clone(), asked.clone(), made));
+        }
+        self.taken(scope.path, e.span, typed.expr, &way, &asked)
+    }
+
     /// Whether a use of `name` with these arguments means what a limit asks
     /// for, whatever its type parameter stands for now.
     pub(super) fn of_a_limit(&self, scope: &Scope<'_>, name: &str, args: &[&ValueExpr]) -> bool {
@@ -552,6 +601,24 @@ impl<'a> Checker<'a> {
                 || matches!(b, Ty::ValueRef(shape)
                     if self.is_shape(shape) && self.has_fields_of(a, shape))
         };
+        // Of those it becomes another value of, one that nothing is to be proved
+        // for, and of these one that becomes the other: a `Payment` before a
+        // choice with more cases.
+        if let (Some(found), Some((Step::Other, _))) = (found, steps) {
+            let proof = |of: &Ty| !self.fits_as_held(found, of);
+            match (proof(a), proof(b)) {
+                (false, true) => return Some(Ordering::Less),
+                (true, false) => return Some(Ordering::Greater),
+                (false, false) => {
+                    return match (self.fits_as_held(a, b), self.fits_as_held(b, a)) {
+                        (true, false) => Some(Ordering::Less),
+                        (false, true) => Some(Ordering::Greater),
+                        _ => None,
+                    };
+                }
+                (true, true) => {}
+            }
+        }
         // Of those it already is one of, the narrowest; of those it has to be
         // proved to be one of, the widest.
         let (a_in_b, b_in_a) = match steps.map(|(a, _)| a) {

@@ -1189,8 +1189,12 @@ A type that holds a `Card` fits where the same type holding a `Payment` is expec
 depth (SPEC.md §7.63): give a `List<Card>` for a `List<Payment>`, an `Option<Card>` for an
 `Option<Payment>`, a `Box<Card>` for a `Box<Payment>`; do not write `select` for it. A
 function goes the other way for what it takes: a `function(Payment): Int` is a
-`function(Card): Int`. Never the wider for the narrower, and nothing inside is proved: a
-`List<Int>` is no `List<Positive>`.
+`function(Card): Int`. Never the wider for the narrower. A choice fits a choice that takes each of
+its cases, and a field `pay: Card` a shape that asks for `pay: Payment`.
+
+What a type holds is proved like the value itself: `numbers |> where(lambda n => n > 0)` is a
+`List<Positive>`, and so is a `List<Int>` after `requires { positive: numbers |> all(lambda n => n >
+0) }`. Do not copy a list item by item to change its type.
 
 A field that every case left has with the same type is read without asking
 further; where one of them has none it is an option:

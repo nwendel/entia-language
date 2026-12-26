@@ -332,6 +332,14 @@ pub enum Expr {
         of: Box<Expr>,
         item: Box<Expr>,
     },
+    /// Whether `item` is true for all valid values of these types, which it reads
+    /// as its first parameters, with the parameters around it after them: what
+    /// is proved of a function that becomes one of another type (SPEC.md
+    /// §7.63.7). Only what such a function `requires` has it.
+    ForEvery {
+        params: Vec<Ty>,
+        item: Box<Expr>,
+    },
     /// Works `of` out, once, and gives `item`, which reads it as parameter
     /// 0 and the parameters around it after it: what is written once and
     /// read twice, and what is read in another order than it is written
@@ -403,6 +411,7 @@ macro_rules! children {
             | Expr::EntityState { of, .. }
             | Expr::StateField { of, .. }
             | Expr::Case { of, .. }
+            | Expr::ForEvery { item: of, .. }
             | Expr::CaseOf { of, .. } => vec![of.$unbox()],
             Expr::List { items, .. } | Expr::Record { fields: items, .. } | Expr::Join(items) => {
                 items.$iter().collect()
@@ -526,6 +535,7 @@ impl Expr {
             Expr::ListMap { of, item, .. }
             | Expr::ListAll { of, item, .. }
             | Expr::Once { of, item, .. } => of.reads_of(k) + item.reads_of(k + 1),
+            Expr::ForEvery { params, item } => item.reads_of(k + params.len()),
             e => e.children().into_iter().map(|e| e.reads_of(k)).sum(),
         }
     }
@@ -834,6 +844,17 @@ impl Expr {
                 of: m(of),
                 item: item(i),
             },
+            Expr::ForEvery { params, item: i } => {
+                let count = params.len();
+                let inner = |k: usize| match k.checked_sub(count) {
+                    None => Expr::Param(k),
+                    Some(k) => f(k).map_params(&|j| j + count),
+                };
+                Expr::ForEvery {
+                    params: params.clone(),
+                    item: Box::new(i.rebuilt(&inner, l, at)),
+                }
+            }
             Expr::Once { ty, of, item: i } => Expr::Once {
                 ty: ty.clone(),
                 of: m(of),
@@ -890,6 +911,35 @@ impl Program {
         let mut called = Vec::new();
         crate::functions::typed_block_calls(&self.functions[k].body, &mut called);
         called.iter().any(|k| self.functions[*k].makes().is_some())
+    }
+
+    /// Whether nothing but a proof tells that what the body of the function at `k`
+    /// calls is given what it requires: that a function gives what a type asks
+    /// for whatever it is given (SPEC.md §7.63.7).
+    pub fn asks_for_every(&self, k: usize) -> bool {
+        fn asks(program: &Program, e: &Expr, looked: &mut Vec<usize>) -> bool {
+            match e {
+                Expr::ForEvery { .. } => return true,
+                Expr::Call { function, .. } if !looked.contains(function) => {
+                    looked.push(*function);
+                    let mut inside = false;
+                    crate::functions::typed_each(&program.functions[*function].body, &mut |e| {
+                        inside |= matches!(e, Expr::ForEvery { .. })
+                            || matches!(e, Expr::Call { .. }) && asks(program, e, looked);
+                    });
+                    if inside {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+            (e.children().into_iter()).any(|e| asks(program, e, looked))
+        }
+        let mut called = Vec::new();
+        crate::functions::typed_block_calls(&self.functions[k].body, &mut called);
+        called.iter().any(|k| {
+            (self.functions[*k].requires.iter()).any(|rule| asks(self, &rule.expr, &mut Vec::new()))
+        })
     }
 
     /// What a report calls the step of a `let` that keeps the new aggregate
@@ -1101,6 +1151,10 @@ pub fn is_trimmed_away(c: char) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Requires {
     pub name: String,
+    /// The refinement whose rule it is, where a value becomes another type
+    /// because of what it holds (SPEC.md §7.63.7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<String>,
     pub expr: Expr,
 }
 

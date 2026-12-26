@@ -1,0 +1,12 @@
+function through(): List<Refund> {
+    let cash: Payment := Cash {
+        amount := 3
+    }
+    return [
+        flat(cash),
+        flat(Voucher {
+            code := "q"
+        }),
+        flat(nested(flat(cash)))
+    ]
+}

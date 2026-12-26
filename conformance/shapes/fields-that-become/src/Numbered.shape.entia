@@ -1,0 +1,4 @@
+shape Numbered {
+    n: Positive
+    pays: Option<List<Payment>>
+}

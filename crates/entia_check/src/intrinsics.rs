@@ -392,6 +392,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::ListMap { .. }
         | Expr::Once { .. }
         | Expr::ListAll { .. }
+        | Expr::ForEvery { .. }
         | Expr::Choose { .. }
         | Expr::Case { .. }
         | Expr::CaseOf { .. } => return None,

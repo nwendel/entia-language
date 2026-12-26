@@ -1,0 +1,3 @@
+function priceOf(p: Payment): Positive {
+    return 4
+}

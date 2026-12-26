@@ -1,0 +1,7 @@
+value Holder {
+    items: List<Int>
+
+    invariants {
+        pos: items |> all(lambda n => n > 0)
+    }
+}

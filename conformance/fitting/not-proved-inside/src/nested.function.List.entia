@@ -1,0 +1,3 @@
+function nested(all: List<List<Int>>): List<List<Positive>> {
+    return all |> select(lambda inner => inner |> where(lambda n => n > -1))
+}

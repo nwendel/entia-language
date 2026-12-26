@@ -1,0 +1,3 @@
+function none1(all: List<Int>): List<Int> {
+    return all |> where(lambda n => false)
+}

@@ -1911,9 +1911,7 @@ impl Gen<'_> {
                 .ty
                 .clone(),
             Expr::ListMap { to, .. } => Ty::List(Box::new(to.clone())),
-            Expr::ListAll { .. } => {
-                unreachable!("only proof steps have {e:?}")
-            }
+            Expr::ListAll { .. } | Expr::ForEvery { .. } => Ty::Bool,
             Expr::Param(p) => match p.checked_sub(self.items.len()) {
                 Some(p) => function.params[p].ty.clone(),
                 None => self.items[self.items.len() - 1 - p].1.clone(),
@@ -2209,9 +2207,38 @@ impl Gen<'_> {
             | Expr::StateField { .. }
             | Expr::Entity { .. }
             | Expr::ListRemoveAt { .. } => self.change_expr(f, function, lets, e),
-            Expr::ListAll { .. } | Expr::Distinct { .. } => {
-                unreachable!("only proof steps have {e:?}")
+            // Whether every item keeps a rule, tested on a constant (SPEC.md
+            // §7.63.7).
+            Expr::ListAll { element, of, item } => {
+                let rep = self.rep(element);
+                let array = self.array_of(rep);
+                let list = f.local(rf(array));
+                self.expr(f, function, lets, of);
+                f.set(list);
+                let (i, n) = (f.local(ValType::I32), f.local(ValType::I32));
+                let all = f.local(ValType::I32);
+                let old = f.local(rep);
+                f.ops([
+                    I::I32Const(1),
+                    I::LocalSet(all),
+                    I::LocalGet(list),
+                    I::ArrayLen,
+                    I::LocalSet(n),
+                ]);
+                count_loop(f, i, n, |f| {
+                    f.ops([I::LocalGet(list), I::LocalGet(i)]);
+                    self.element(f, element);
+                    f.set(old);
+                    self.items.push((old, element.clone()));
+                    self.expr(f, function, lets, item);
+                    f.ops([I::LocalGet(all), I::I32And, I::LocalSet(all)]);
+                    self.items.pop();
+                });
+                f.get(all);
             }
+            // The proofs tell (SPEC.md §7.63.7): no run asks it.
+            Expr::ForEvery { .. } => f.op(I::I32Const(1)),
+            Expr::Distinct { .. } => unreachable!("only proof steps have {e:?}"),
             Expr::Param(p) => match p.checked_sub(self.items.len()) {
                 Some(p) => f.get(p as u32),
                 None => f.get(self.items[self.items.len() - 1 - p].0),
@@ -2578,6 +2605,12 @@ impl Gen<'_> {
             site,
             rule,
         };
+        let invariant = |value: &str, name: &str| {
+            check(CheckedRule::Invariant {
+                value: value.to_string(),
+                name: name.to_string(),
+            })
+        };
         let requires = |function: &str, name: &str| {
             check(CheckedRule::Requires {
                 function: function.to_string(),
@@ -2593,19 +2626,11 @@ impl Gen<'_> {
             f.set(value);
             self.unless_failed(f, function, lets);
             let name = &program.refinements[refinement].name;
-            for (index, invariant) in program.invariants.iter().enumerate() {
-                if invariant.refinement && invariant.value == refinement {
+            for (index, rule) in program.invariants.iter().enumerate() {
+                if rule.refinement && rule.value == refinement {
                     f.get(value);
                     f.op(I::Call(self.rule_fn(index)));
-                    self.test(
-                        f,
-                        function,
-                        lets,
-                        check(CheckedRule::Invariant {
-                            value: name.clone(),
-                            name: invariant.name.clone(),
-                        }),
-                    );
+                    self.test(f, function, lets, invariant(name, &rule.name));
                 }
             }
             f.get(value);
@@ -2703,7 +2728,11 @@ impl Gen<'_> {
                         f.get(*local);
                     }
                     f.op(I::Call(self.requires_fn(*callee, r)));
-                    self.test(f, function, lets, requires(&called.name, &rule.name));
+                    let broken = match &rule.of {
+                        Some(refinement) => invariant(refinement, &rule.name),
+                        None => requires(&called.name, &rule.name),
+                    };
+                    self.test(f, function, lets, broken);
                 }
                 for local in &locals {
                     f.get(*local);
@@ -2741,10 +2770,7 @@ impl Gen<'_> {
                         f,
                         function,
                         lets,
-                        check(CheckedRule::Invariant {
-                            value: name.clone(),
-                            name: program.invariants[index].name.clone(),
-                        }),
+                        invariant(name, &program.invariants[index].name),
                     );
                 }
                 f.get(value);

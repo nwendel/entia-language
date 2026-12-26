@@ -1,0 +1,6 @@
+function changed(all: List<Int>): List<Box<Positive>> {
+    return all |> where(lambda n => n > 2) |> select(lambda n => Box {
+        of := n - 1
+        label := "x"
+    })
+}

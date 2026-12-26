@@ -1,0 +1,17 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7",
+    "7.42.6.2"
+  ],
+  "description": "A constant of which one item breaks the rule.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Int.up.constant.entia",
+      "line": 1,
+      "column": 36
+    }
+  ]
+}

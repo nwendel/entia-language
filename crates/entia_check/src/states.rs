@@ -902,7 +902,8 @@ impl<'p> Making<'p> {
             | Expr::Distinct { .. }
             | Expr::EntityState { .. }
             | Expr::ListFind { .. }
-            | Expr::ListAll { .. } => true,
+            | Expr::ListAll { .. }
+            | Expr::ForEvery { .. } => true,
             Expr::EntityWith { .. } | Expr::EntityMove { .. } | Expr::ListUpdate { .. } => false,
             Expr::ListAt { of, .. } | Expr::ListRemoveAt { of, .. } => sub(of),
             Expr::Choose {

@@ -175,10 +175,14 @@ impl<'a> Checker<'a> {
                 Some(self.constant_of_stand_in(shape, &asked.ty, &owner.text))
             });
             return match found {
-                Some(Some(ty)) => Typed {
-                    ty: Some(ty),
-                    expr: None,
-                },
+                Some(Some(ty)) => {
+                    let asked = Typed {
+                        ty: Some(ty),
+                        expr: None,
+                    };
+                    self.gives_of_limit(scope, e, &asked);
+                    asked
+                }
                 Some(None) => Typed::failed(),
                 None => {
                     let Some(limit) = self.shape_limit_name(&owner.text) else {

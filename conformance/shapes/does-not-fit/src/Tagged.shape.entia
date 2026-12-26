@@ -1,5 +1,5 @@
 shape Tagged {
-    name: Option<String>
+    name: String
     amount: Decimal
     tags: List<String>
 }

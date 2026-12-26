@@ -1,0 +1,3 @@
+function j(all: List<Payment>): List<Refund> {
+    return all |> select(lambda p => p)
+}

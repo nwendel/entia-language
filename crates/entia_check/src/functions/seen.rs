@@ -78,16 +78,21 @@ impl<'a> Checker<'a> {
         result
     }
 
+    fn peeked_as_limit(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
+        let ty = self.peeked(cx, scope, e)?;
+        Some(self.limit_type(scope, e, &ty).unwrap_or(ty))
+    }
+
     /// The type an expression is seen to have without checking it, so
     /// that nothing is reported; `None` when it is not seen that way.
     pub(super) fn peek(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> Option<Ty> {
         if !has_parts(e) {
-            return self.peeked(cx, scope, e);
+            return self.peeked_as_limit(cx, scope, e);
         }
         let entered = self.seen.borrow_mut().enter(scope);
         let found = self.found(e);
         let ty = found.unwrap_or_else(|| {
-            let ty = self.peeked(cx, scope, e);
+            let ty = self.peeked_as_limit(cx, scope, e);
             let uses = self.instances.len();
             if let Some((_, seen)) = self.seen.borrow_mut().0.last_mut() {
                 let here = seen.types.entry(e.span).or_default();

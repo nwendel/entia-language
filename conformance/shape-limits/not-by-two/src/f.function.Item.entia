@@ -1,0 +1,3 @@
+function f<Item: Paid>(i: Item): Int {
+    return i.n
+}

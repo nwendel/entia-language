@@ -1,0 +1,3 @@
+operator "<"(a: Payment, b: Payment): Bool {
+    return false
+}

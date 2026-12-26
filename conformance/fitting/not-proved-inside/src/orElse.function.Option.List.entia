@@ -1,0 +1,3 @@
+function orElse(a: Option<List<Int>>, b: List<Positive>): List<Positive> {
+    return a else b
+}

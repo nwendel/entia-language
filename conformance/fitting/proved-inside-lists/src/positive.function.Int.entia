@@ -1,0 +1,6 @@
+function positive(n: Int): Option<Int> {
+    if n > 0 {
+        return n
+    }
+    return none
+}

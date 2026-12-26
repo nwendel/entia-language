@@ -1,0 +1,22 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.24.3"
+  ],
+  "description": "Two operators that fit as well, or a field that would have to be proved, do not fit a limit.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "a.function.entia",
+      "line": 9,
+      "column": 10
+    },
+    {
+      "code": "E0226",
+      "file": "of.function.Counted0.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

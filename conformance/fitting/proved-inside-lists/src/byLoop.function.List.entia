@@ -1,0 +1,7 @@
+function byLoop(all: List<List<Int>>): List<List<Positive>> {
+    var kept: List<List<Int>> := []
+    for each one in all {
+        kept := kept |> append(one |> where(lambda n => n > 0))
+    }
+    return kept
+}

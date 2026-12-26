@@ -1,0 +1,7 @@
+function looped(all: List<Int>): List<Positive> {
+    var pos: List<Positive> := []
+    for each n in all {
+        pos := all
+    }
+    return pos
+}
