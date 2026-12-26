@@ -13,24 +13,21 @@
       "arguments": [
         "A-1"
       ],
-      "stdout": "placed Order/1\n",
-      "external": false
+      "stdout": "placed Order/1\n"
     },
     {
       "command": "placeOrder",
       "arguments": [
         "A-2"
       ],
-      "stdout": "placed Order/2\n",
-      "external": false
+      "stdout": "placed Order/2\n"
     },
     {
       "command": "confirmOrder",
       "arguments": [
         "2"
       ],
-      "stdout": "confirmed Order/2: true\n",
-      "external": false
+      "stdout": "confirmed Order/2: true\n"
     },
     {
       "command": "listOrders",
@@ -52,8 +49,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

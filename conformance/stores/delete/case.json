@@ -26,8 +26,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "openOrder",
@@ -35,8 +34,7 @@
         "A-2",
         "20"
       ],
-      "stdout": "",
-      "external": false
+      "stdout": ""
     },
     {
       "command": "openOrder",
@@ -44,8 +42,7 @@
         "A-3",
         "4"
       ],
-      "stdout": "",
-      "external": false
+      "stdout": ""
     },
     {
       "command": "confirmOrder",
@@ -53,8 +50,7 @@
         "3",
         "Ada"
       ],
-      "stdout": "",
-      "external": false
+      "stdout": ""
     },
     {
       "command": "purgeOrder",
@@ -82,16 +78,14 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "hasOrder",
       "arguments": [
         "1"
       ],
-      "stdout": "no\n",
-      "external": false
+      "stdout": "no\n"
     },
     {
       "command": "purgeOrder",
@@ -119,8 +113,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "purgeOrder",
@@ -148,8 +141,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "purgeOrder",
@@ -178,8 +170,7 @@
           }
         ]
       },
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "openOrder",
@@ -187,8 +178,7 @@
         "A-6",
         "2"
       ],
-      "stdout": "",
-      "external": false
+      "stdout": ""
     },
     {
       "command": "wrongStore",
@@ -225,8 +215,7 @@
           }
         ]
       },
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "purgeIfDraft",
@@ -255,8 +244,7 @@
           }
         ],
         "Order/id": 4
-      },
-      "external": false
+      }
     },
     {
       "command": "purgeIfDraft",
@@ -285,8 +273,7 @@
           }
         ],
         "Order/id": 4
-      },
-      "external": false
+      }
     },
     {
       "command": "openAndPurge",
@@ -316,8 +303,7 @@
           }
         ],
         "Order/id": 5
-      },
-      "external": false
+      }
     },
     {
       "command": "openOrder",
@@ -355,8 +341,7 @@
           }
         ],
         "Order/id": 5
-      },
-      "external": false
+      }
     },
     {
       "command": "confirmOrder",
@@ -365,7 +350,6 @@
         "Bo"
       ],
       "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":4}},\"aggregates\":[]}\n",
-      "external": false,
       "exit": 1
     },
     {
@@ -373,16 +357,14 @@
       "arguments": [
         "5"
       ],
-      "stdout": "no\n",
-      "external": false
+      "stdout": "no\n"
     },
     {
       "command": "inMemory",
       "arguments": [
         "A-5"
       ],
-      "stdout": "gone\n",
-      "external": false
+      "stdout": "gone\n"
     },
     {
       "command": "purgeThenConfirm",
@@ -421,7 +403,6 @@
         ],
         "Order/id": 5
       },
-      "external": false,
       "exit": 1
     }
   ]

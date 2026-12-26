@@ -62,12 +62,18 @@ impl Gen<'_> {
         (declared.key, declared.fields[declared.key].ty.clone())
     }
 
+    /// The name a store knows the aggregates of a type by, with the field
+    /// their identity is in: `Order/number` (SPEC.md §7.33.6).
+    pub(super) fn stored_name(&self, a: usize) -> String {
+        let declared = &self.program.aggregates[a];
+        format!("{}/{}", declared.name, declared.fields[declared.key].name)
+    }
+
     /// What a store is asked for (SPEC.md §7.33.6) into the buffer in local
     /// `buf`: `Order/number/` and the identity in local `key` as JSON.
     fn put_key(&mut self, f: &mut Fb, buf: u32, a: usize, key: u32) {
-        let (k, ty) = self.key_of(a);
-        let declared = &self.program.aggregates[a];
-        let prefix = format!("{}/{}/", declared.name, declared.fields[k].name);
+        let (_, ty) = self.key_of(a);
+        let prefix = self.stored_name(a) + "/";
         self.put(f, buf, &prefix);
         f.get(buf);
         f.get(key);
@@ -422,8 +428,7 @@ impl Gen<'_> {
                             unreachable!("the let of an `Unidentified<...>`");
                         };
                         let number = f.local(ValType::I64);
-                        let asked =
-                            format!("{aggregate}/{}", self.program.aggregates[a].fields[k].name);
+                        let asked = self.stored_name(a);
                         self.name_out(f, &asked);
                         f.op(self.store_import(store, StoreImport::Insert));
                         f.op(I::LocalSet(number));
@@ -460,8 +465,7 @@ impl Gen<'_> {
                         let array = f.local(rf(array_ty));
                         // A type is asked for with its identity's field
                         // (SPEC.md §7.33.6).
-                        let asked =
-                            format!("{aggregate}/{}", self.program.aggregates[a].fields[k].name);
+                        let asked = self.stored_name(a);
                         self.name_out(f, &asked);
                         f.op(self.store_import(store, StoreImport::All));
                         f.ops([

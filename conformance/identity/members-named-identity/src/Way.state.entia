@@ -1,0 +1,10 @@
+state Way {
+    start Waiting {
+    }
+    Going {
+    }
+
+    transitions {
+        Waiting to Going
+    }
+}

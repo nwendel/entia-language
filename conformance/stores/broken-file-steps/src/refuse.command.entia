@@ -1,0 +1,16 @@
+command refuse(number: Identity<Order>, total: Int, limit: Int): Int {
+    uses {
+        FileDb
+        MemoryDb
+    }
+
+    let order := FileDb.get(number)
+    order.add(5)
+    MemoryDb.insert(Order.create(number, 7))
+    if total > limit {
+        fail Refused {
+            left := order.total
+        }
+    }
+    return order.total
+}

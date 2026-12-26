@@ -11,28 +11,23 @@
   "run": [
     {
       "command": "inMemory",
-      "stdout": "caught at 10\n1: 10\n",
-      "external": false
+      "stdout": "caught at 10\n1: 10\n"
     },
     {
       "command": "inFile",
-      "stdout": "caught at 10\n10\n",
-      "external": false
+      "stdout": "caught at 10\n10\n"
     },
     {
       "command": "deep",
-      "stdout": "caught at 10\n1: 10\n",
-      "external": false
+      "stdout": "caught at 10\n1: 10\n"
     },
     {
       "command": "argument",
-      "stdout": "caught\n1: 11\n",
-      "external": false
+      "stdout": "caught\n1: 11\n"
     },
     {
       "command": "gone",
-      "stdout": "gone\n",
-      "external": false
+      "stdout": "gone\n"
     }
   ]
 }

@@ -12,61 +12,53 @@
   "run": [
     {
       "command": "largest",
-      "stdout": "4: 1140\n{\"command\":\"largest\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":2,\"total\":20},{\"aggregate\":\"Order\",\"number\":3,\"total\":30}]}\n",
-      "external": false
+      "stdout": "4: 1140\n{\"command\":\"largest\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":2,\"total\":20},{\"aggregate\":\"Order\",\"number\":3,\"total\":30}]}\n"
     },
     {
       "command": "draft",
       "arguments": [
         "true"
       ],
-      "stdout": "1 b\n{\"command\":\"draft\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n",
-      "external": false
+      "stdout": "1 b\n{\"command\":\"draft\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n"
     },
     {
       "command": "draft",
       "arguments": [
         "false"
       ],
-      "stdout": "1 a\n",
-      "external": false
+      "stdout": "1 a\n"
     },
     {
       "command": "gone",
-      "stdout": "true false\n",
-      "external": false
+      "stdout": "true false\n"
     },
     {
       "command": "found",
       "arguments": [
         "15"
       ],
-      "stdout": "2: 23\n{\"command\":\"found\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n",
-      "external": false
+      "stdout": "2: 23\n{\"command\":\"found\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n"
     },
     {
       "command": "found",
       "arguments": [
         "99"
       ],
-      "stdout": "none\n{\"command\":\"found\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":2,\"total\":20}]}\n",
-      "external": false
+      "stdout": "none\n{\"command\":\"found\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":2,\"total\":20}]}\n"
     },
     {
       "command": "either",
       "arguments": [
         "5"
       ],
-      "stdout": "1: 11\n",
-      "external": false
+      "stdout": "1: 11\n"
     },
     {
       "command": "either",
       "arguments": [
         "50"
       ],
-      "stdout": "9: 1\n{\"command\":\"either\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n",
-      "external": false
+      "stdout": "9: 1\n{\"command\":\"either\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n"
     }
   ]
 }

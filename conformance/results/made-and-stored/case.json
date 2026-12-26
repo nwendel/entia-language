@@ -12,33 +12,27 @@
   "run": [
     {
       "command": "givenIdentity",
-      "stdout": "{\"command\":\"givenIdentity\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"id\":4,\"text\":\"a\"},{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n",
-      "external": false
+      "stdout": "{\"command\":\"givenIdentity\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"id\":4,\"text\":\"a\"},{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n"
     },
     {
       "command": "numbered",
-      "stdout": "{\"command\":\"numbered\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n",
-      "external": false
+      "stdout": "{\"command\":\"numbered\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Memo\",\"text\":\"a\"}]}\n"
     },
     {
       "command": "insertedFromList",
-      "stdout": "{\"command\":\"insertedFromList\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":3,\"total\":30}]}\n",
-      "external": false
+      "stdout": "{\"command\":\"insertedFromList\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10},{\"aggregate\":\"Order\",\"number\":3,\"total\":30}]}\n"
     },
     {
       "command": "notTaken",
-      "stdout": "1\n{\"command\":\"notTaken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":20}]}\n",
-      "external": false
+      "stdout": "1\n{\"command\":\"notTaken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":20}]}\n"
     },
     {
       "command": "undone",
-      "stdout": "0\n{\"command\":\"undone\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n",
-      "external": false
+      "stdout": "0\n{\"command\":\"undone\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n"
     },
     {
       "command": "loaded",
-      "stdout": "{\"command\":\"loaded\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n",
-      "external": false
+      "stdout": "{\"command\":\"loaded\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n"
     }
   ]
 }

@@ -52,8 +52,7 @@
         "good"
       ],
       "stdout": "rung\n",
-      "exit": 0,
-      "external": false
+      "exit": 0
     },
     {
       "command": "ring",
@@ -61,8 +60,7 @@
         "top"
       ],
       "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"top\",\"field\":null,\"type\":\"Box\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "ring",
@@ -70,8 +68,7 @@
         "line"
       ],
       "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"line\",\"field\":\"lines[L2]\",\"type\":\"Line\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "ring",
@@ -79,8 +76,7 @@
         "parcel"
       ],
       "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"parcel\",\"field\":\"lines[L2].parcels[P3]\",\"type\":\"Parcel\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "ring",
@@ -88,8 +84,7 @@
         "acrossLines"
       ],
       "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"acrossLines\",\"field\":\"lines[L2].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "ring",
@@ -97,8 +92,7 @@
         "oneLine"
       ],
       "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.get\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "ring",
@@ -106,8 +100,7 @@
         "acrossDepths"
       ],
       "stdout": "{\"command\":\"ring\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"acrossDepths\",\"field\":\"spare[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "ring",
@@ -115,8 +108,7 @@
         "otherTypes"
       ],
       "stdout": "rung\n",
-      "exit": 0,
-      "external": false
+      "exit": 0
     },
     {
       "command": "lookUp",
@@ -124,8 +116,7 @@
         "top"
       ],
       "stdout": "not possible\n",
-      "exit": 0,
-      "external": false
+      "exit": 0
     },
     {
       "command": "lookUp",
@@ -133,8 +124,7 @@
         "acrossLines"
       ],
       "stdout": "not possible\n",
-      "exit": 0,
-      "external": false
+      "exit": 0
     },
     {
       "command": "lookUp",
@@ -142,14 +132,12 @@
         "good"
       ],
       "stdout": "there\n",
-      "exit": 0,
-      "external": false
+      "exit": 0
     },
     {
       "command": "ringAll",
       "stdout": "{\"command\":\"ringAll\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.all\",\"identity\":\"acrossDepths\",\"field\":\"spare[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"acrossLines\",\"field\":\"lines[L2].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"line\",\"field\":\"lines[L2]\",\"type\":\"Line\",\"invariant\":\"runningIsOn\"},{\"operation\":\"FileDb.all\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"oneLine\",\"field\":\"lines[L1].parcels[P1]\",\"type\":\"Parcel\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"parcel\",\"field\":\"lines[L2].parcels[P3]\",\"type\":\"Parcel\",\"invariant\":\"runningIsOn\"},{\"operation\":\"FileDb.all\",\"identity\":\"top\",\"field\":null,\"type\":\"Box\",\"invariant\":\"runningIsOn\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     }
   ]
 }

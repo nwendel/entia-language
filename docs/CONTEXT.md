@@ -2750,8 +2750,7 @@ the file is written to `db.json.next` and renamed. Each run works on a
 copy and keeps it only when it ends without failing, which is also what a
 web-server host keeping MemoryDb in memory needs. Built details: the
 insert operation's parameter is `stored` (`aggregate` and `value` are
-keywords); stores are not in the run form yet, so an external executor
-refuses those commands; the module reads aggregates back through a host
+keywords); stores were not in the run form then (they are since 2026-12-26); the module reads aggregates back through a host
 cursor; a file of another form is `BrokenDatabase { reason }`.
 
 `order.id` (S2, 2026-12-11; Niklas wanted it here, after A1 brought
@@ -2866,8 +2865,8 @@ shared state of an effect, which needs its own design first (Niklas
 without a value in the identity slot, erased before Core and the run form
 (the run form lists these constructors as `drafts`), so Lean needed no
 change. Only in commands with effects; the type is not written anywhere
-but after `return`. Stores are outside the Lean executor, so the insert
-is tested on the Rust side only.
+but after `return`. Stores were outside the Lean executor then (in it
+since 2026-12-26).
 
 **`withIdentity` (Niklas 2026-12-11).** He asked for an intrinsic function
 in `standard` that makes a `T` from an `Unidentified<T>` and an
@@ -5581,4 +5580,32 @@ Queue item "Show every aggregate a run made" (Niklas 2026-12-23, "queue those 3"
   order declared, `a > b` with one's own `<` made `b` first, and `box() is Yak or Zebra` ran `box()` once per case. Nothing showed
   it before aggregates were listed. The rule is set once, where an expression becomes the run form (`Expr::in_turn`, and the
   form `once`), so what runs, the proofs and Lean read the same; none of them has a rule of its own about it.
-- **Left**: stores, `withIdentity` and `Unidentified<...>` do not run in Lean yet (queue item "Run every command in Lean").
+- **Left then**: stores, `withIdentity` and `Unidentified<...>` did not run in Lean; done in the next section.
+
+## Every command runs in Lean (queued 2026-12-23, built 2026-12-26)
+
+Queue item "Run every command in Lean" (Niklas 2026-12-23, "queue those 3"). SPEC §7.28.8.
+
+- **The rule**: the run form carries every command the compiler accepts, and the reference runs what it carries. There is no
+  list of what it cannot run, so nothing new can be added to the language and left out quietly: the refusal is gone.
+- **One model of a store, for every store**: `FileDb` and `MemoryDb` differ only in what is there at the start and what is
+  kept at the end, which is the host's. The operations are written once, by the store's name, and a third store needs nothing in Lean.
+- **A store holds JSON, not values**, as the file does. So the model says what happens with a file edited by hand, and members
+  the program does not know. That what is written reads back the same is a theorem (`read_write`) and not an assumption.
+- **What a failed command undoes is one record** (`Run`): the aggregates it made and its stores. `try`, a failed run and a failed
+  argument all go back to it, so "all or nothing" is one proof and what is added to a run later is undone with the rest.
+- **What a store gives is checked in Lean by the run form's types** (`members`, with refinements), which the code generator
+  now reads too; before it worked them out for itself.
+- **The reference executor runs the model that the theorems are about**: it adds only the terminal, the file and the trace.
+- **Found on the way, fixed in the compiled side**: a run that ended because of a broken `db.json` lost its `--trace`; two
+  identities in a hand-written file that are no numbers were ordered as they stood; a case in a list was called a "state" when its value had a
+  member of that name. All three from comparing the two on random changes of `db.json`.
+- **One reading of `db.json`** (found by the review): the compiled side read it with a library that rounded numbers no command
+  uses, wrote `\b` where §12.4 says `\u0008`, and stopped at a depth nobody had said. Both sides now have the same small reader and writer,
+  so the bytes and the words of a refusal agree, and the limit of 128 levels is in the SPEC.
+- **An aggregate goes to a store under a name beside it** (`Order/number/{...}`, as `get`, `all` and `delete` ask), not with a member
+  `identity` mixed in with its own: a field or a state of that name was lost when it was stored. Older than this work; the review found it.
+- **The audit is of what a statement leaves**, not of steps: an aggregate a function made and a store was given is in no step
+  and no result, so it was checked nowhere.
+- **Left**: that the text of the file is read as the JSON it is, and the replacing of the file, are trusted. A rule whose
+  numbers pass the largest `Int` on the way still ends the reference and not the program (SPEC §7.26.8), since rules are proved and not run.

@@ -40,8 +40,7 @@
       "arguments": [
         "A-1"
       ],
-      "stdout": "A-1\n",
-      "external": false
+      "stdout": "A-1\n"
     },
     {
       "command": "showOrder",
@@ -49,14 +48,12 @@
         "A-2"
       ],
       "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"customer\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"trimmed\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"total\",\"type\":\"Money\",\"invariant\":\"notNegative\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"note\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"trimmed\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1].quantity\",\"type\":\"Quantity\",\"invariant\":\"positive\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1].price\",\"type\":\"Money\",\"invariant\":\"notNegative\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1].status.by\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"notEmpty\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1]\",\"type\":\"OrderLine\",\"invariant\":\"billedMeansPicked\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"lines[L1]\",\"type\":\"OrderLine\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":\"backorders[L1]\",\"type\":\"OrderLine\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.get\",\"identity\":\"A-2\",\"field\":null,\"type\":\"Order\",\"invariant\":\"confirmedMeansPicked\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "listOrders",
       "stdout": "{\"command\":\"listOrders\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"customer\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"trimmed\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"total\",\"type\":\"Money\",\"invariant\":\"notNegative\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"note\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"trimmed\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"lines[L1].quantity\",\"type\":\"Quantity\",\"invariant\":\"positive\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"lines[L1].price\",\"type\":\"Money\",\"invariant\":\"notNegative\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"lines[L1].status.by\",\"type\":\"TrimmedNotEmptyString\",\"invariant\":\"notEmpty\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"lines[L1]\",\"type\":\"OrderLine\",\"invariant\":\"billedMeansPicked\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"lines[L1]\",\"type\":\"OrderLine\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":\"backorders[L1]\",\"type\":\"OrderLine\",\"invariant\":\"uniqueIdentity\"},{\"operation\":\"FileDb.all\",\"identity\":\"A-2\",\"field\":null,\"type\":\"Order\",\"invariant\":\"confirmedMeansPicked\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     }
   ]
 }

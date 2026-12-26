@@ -1,0 +1,3 @@
+action Tag.rename(name: String) {
+    self.identity := name
+}

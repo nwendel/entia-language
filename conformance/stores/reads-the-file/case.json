@@ -15,8 +15,7 @@
       "arguments": [
         "2"
       ],
-      "stdout": "A-1002\n1 Main Street\nAda Lovelace\n",
-      "external": false
+      "stdout": "A-1002\n1 Main Street\nAda Lovelace\n"
     },
     {
       "command": "pickLine",
@@ -24,8 +23,7 @@
         "2",
         "L9"
       ],
-      "stdout": "",
-      "external": false
+      "stdout": ""
     },
     {
       "command": "pickLine",
@@ -80,8 +78,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "showOrder",
@@ -89,8 +86,7 @@
         "4"
       ],
       "stdout": "{\"command\":\"showOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":4}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     }
   ]
 }

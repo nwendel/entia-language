@@ -1,0 +1,4 @@
+aggregate Tag {
+    identity number: Int
+    identity: String
+}

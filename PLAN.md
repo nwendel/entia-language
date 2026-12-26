@@ -64,40 +64,40 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
 
-## Now and next (kept current; last updated 2026-12-25)
+## Now and next (kept current; last updated 2026-12-26)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Show every aggregate a run made"
-  (Niklas 2026-12-23, "queue those 3"; item 8 below, SPEC §12.4.1).
+- Nothing: the first of the list below is next. Last done: "Run every command in Lean"
+  (Niklas 2026-12-23, "queue those 3"; item 9 below, SPEC §7.28.8).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Run every command in Lean": item 9 below.
-2. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
+1. "Enforce type parameter limits at calls": `<Item: Value>` is told at the call and
    not inside the function ("Left by 3c-1").
-3. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
-4. "Make all comparisons work with your own operator": `card > Cash` with only `<`
+2. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
+3. "Make all comparisons work with your own operator": `card > Cash` with only `<`
    for `Payment`; `=` and `/=`.
-5. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-6. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+4. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+5. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-7. "Change states with an assignment": `order.status := before`.
-8. "Let values contain themselves": through an `Option`, a choice or a state.
-9. "Let commands take any argument type". A value with several fields cannot be typed after
+6. "Change states with an assignment": `order.status := before`.
+7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+   be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
+8. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-10. "Let actions call any action" (decided 2026-12-22, was missing here; see
+9. "Let actions call any action" (decided 2026-12-22, was missing here; see
     5b below).
-11. "Let shapes fit entities and aggregates".
-12. "Allow dates and decimals in texts".
-13. "Allow identities with their own rules"; generated ones stay plain `Int`.
-14. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+10. "Let shapes fit entities and aggregates".
+11. "Allow dates and decimals in texts".
+12. "Allow identities with their own rules"; generated ones stay plain `Int`.
+13. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-15. "Allow type parameters on every value".
-16. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+14. "Allow type parameters on every value".
+15. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
@@ -373,8 +373,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - A rule that is needed two or more constructor calls below the one a body
     writes is reported as what that inner constructor needs, not by its name
     (SPEC §7.15.1); so a call asks no more things however deep they go.
-  - Item 9: commands with stores and `Unidentified<...>` do not run in Lean
-    yet.
+  - (Closed by item 9: commands with stores and `Unidentified<...>` run in
+    Lean.)
   Limits found in 2c-2 (correct code refused, not unsound; not queued):
   - Entities made from the entities of a list
     (`lines |> select(lambda line => OrderLine.create(line.lineId, line.quantity))`)
@@ -428,8 +428,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - A `when` over what `try` gives names every case; one block for "any
     other", which passes the rest on, is not there (SPEC §7.60.9; not
     queued).
-  - Item 9: that a store is undone when a call is caught is tested, not
-    proved in Lean, since stores are not in the run form.
+  - (Closed by item 9: that a store is undone when a call is caught is
+    proved in Lean.)
   Limits found in 2c-1 (correct code refused, not unsound; not queued). An
   `if` right before the call settles each:
   - In a loop that adds, drops or changes entities, and after it, what was
@@ -609,8 +609,8 @@ ten steps queued before were pieces of three general rules; rule 10):
      and entities, actions and deletions in a command's body run in the
      Lean executor (`Effects.runCommand`) and are audited there as the
      older commands are today (initial states and steps of the lowered
-     aggregate, every invariant on every aggregate made); today a command
-     with effects that makes an aggregate is not carried (§7.28.8).
+     aggregate, every invariant on every aggregate made); before
+     it a command with effects that made an aggregate was not carried.
    - What `entia run` prints, one rule for every command: when the
      command ends, the result (§12.4) is printed when it failed or when
      the command holds aggregates that no store was given (what a store
@@ -689,8 +689,8 @@ ten steps queued before were pieces of three general rules; rule 10):
      store-deletion`. Aggregates only: an entity is dropped by an action
      of its aggregate (Niklas). Code generator: store import `delete`;
      prover: nothing new (a store gives an unknown valid aggregate, and
-     the deletion's rules are refuted as any call's); Lean: stores are
-     not carried (§7.28.8). Cases `stores/delete`,
+     the deletion's rules are refuted as any call's); Lean:
+     item 9. Cases `stores/delete`,
      `stores/delete-errors`, `stores/rejected-uses`.
      Whether a store holds a let is known on every path: one a store
      holds on some paths only (an `insert` inside an `if`) is deleted
@@ -709,7 +709,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      always-failing calls after one and an action's `DuplicateKey`
      (step 4); the other always-failing calls (step 7); aggregates made
      in an earlier round of a loop missing from the result (step 8);
-     commands the Lean executor does not run (step 9).
+     commands the Lean executor did not run (step 9, done).
 3. (Done: merged 2026-12-23, pull request 63.) A type name means the
    whole thing (decided by Niklas 2026-12-22;
    CONTEXT "A type name means the whole thing"; replaces "References are
@@ -967,14 +967,27 @@ ten steps queued before were pieces of three general rules; rule 10):
      (SPEC §7.17.3): fields as written, not as declared, and what is written
      once is worked out once (`is Yak or Zebra`, `when`, `>` with one's own
      `<`). In the run form as `Once`, with its typing and evaluation proved in Lean.
-   - Left to item 9: commands with stores, `withIdentity` or an
-     `Unidentified<...>` are tested in the compiled module only.
-9. Run every command in Lean (queued by Niklas 2026-12-23; left out of
-   step 2). Commands that use a store (`FileDb`, `MemoryDb`, their
-   `delete` too) or `withIdentity`, or make an `Unidentified<...>`, are
-   not carried to the run form and the Lean executor (§7.28.8;
-   `entia --executor` refuses them). A model of a store in Lean, as
-   `World` is of the terminal, and every command carried and audited.
+9. (Done 2026-12-26.) Run every command in Lean (queued by Niklas 2026-12-23; left out of
+   step 2; SPEC §7.28.8). The rule: the run form carries every command, and the
+   Lean reference runs and audits what it carries.
+   - [x] A model of a store in Lean (`Stores.lean`), one for every store, as `World` is of
+     the terminal; `insert`, `assign`, changes of a stored aggregate, `get`, `exists`,
+     `all`, `delete`, `withIdentity`, `Unidentified<...>`.
+   - [x] The refusal of `entia --executor` and `"external": false` for these are gone:
+     50 conformance cases run on both.
+   - [x] What a store gives is checked in Lean too (SPEC §7.37), by one list of types
+     (`members`) that the code generator reads as well.
+   - [x] Proved, 0 `sorry`: a failed run, and a call caught by `try`, leave every store as
+     it was; a new number is new; what is kept reads back the same; no store is
+     touched that `uses` does not name.
+   - [x] `store_differential.rs`: every case with a store on a `db.json` changed at
+     random, its text too, gives the same on both, the bytes of the file included.
+   - [x] The audit checks what every statement leaves (also what a store is given), and
+     that commands name the stores they use, which "all or nothing" asks.
+   - [x] `--trace` of a run that a broken `db.json` ended has its steps.
+   - Open, trusted: reading the text of `db.json` as JSON and replacing the file
+     (`proofs/Entia/Json.lean`, `proofs/Main.lean`); that the compiled module
+     does the same is tested, as for all it does.
 10. (Done: merged 2026-12-23, pull request 65.) List what each build takes on faith (queued by Niklas
     2026-12-23): each build says what its proofs trust and did not
     prove. Niklas: proving the compiler may take some of these off the
@@ -1446,8 +1459,7 @@ step since 2026-12-08; one milestone each:
         invariant steps with the values (V1/V2a), the Lean audit makes them
         again with `createStep`. Fixed on the way: `=` on entities (and
         lists of them) was accepted and gave `false`; now `E0226`. 3 cases
-        (conformance/entities-made). Open: the Lean executor does not run
-        it (`"external": false`, as every statement of §7.28); a command
+        (conformance/entities-made). Open: a command
         without effects cannot use such a constructor (`E0900`).
   - [x] X1b-2 `if` inside constructors (2026-12-22, SPEC §7.57): `if`,
         `else if`, `else` as in functions, each branch ending with its own
@@ -2017,10 +2029,10 @@ step since 2026-12-08; one milestone each:
       another form fails with `BrokenDatabase { reason }`. Prover: what a
       store gives is valid and otherwise unknown. 7 conformance cases
       (runner: `db`, `external`), examples/shop. Open:
-  - [ ] Stores in the run form and Lean (the external executor refuses
-        these commands with exit code 2); deleting (`FileDb.delete` with
-        `Deleted<T>`); queries; making entities in a command;
-        invariants checked on what a store gives; a host that keeps
+  - [x] Stores in the run form and Lean (2026-12-26, item 9 of "Now and
+        next"); deleting; making entities in a command; invariants checked
+        on what a store gives.
+  - [ ] Queries; a host that keeps
         MemoryDb across runs (the web server); finer or optimistic
         locking; a command named `memory` clashes with the module's
         exported memory.

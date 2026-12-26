@@ -16,6 +16,7 @@
 
 mod constants;
 mod faith;
+mod json;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
@@ -346,15 +347,15 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
             ));
         }
         if let Some(external) = executor {
-            // Stores are not in the run form yet (SPEC.md §7.28.8).
-            if !entia_check::run::carried(effects, &program) {
-                return Err(format!(
-                    "`{command}` uses a store or an aggregate without its identity, which the \
-                     run form does not carry yet; an external executor cannot run it"
-                ));
-            }
             let input = serde_json::to_value(&program).expect("the run form serializes");
-            return external_console(external, &input, command, arguments, trace, compact);
+            return external_console(
+                external,
+                &input,
+                Path::new(dir),
+                command,
+                arguments,
+                (trace, compact),
+            );
         }
         return console(&module, Path::new(dir), command, arguments, trace, compact)
             .map_err(|e| format!("cannot run: {e:?}"));
@@ -608,13 +609,22 @@ fn console(
         // nothing (SPEC.md §7.28.6).
         Err(error) => match store.data_mut().stores.broken.take() {
             Some(reason) => {
-                let failure = serde_json::json!({
-                    "command": command,
-                    "result": "failed",
-                    "failure": { "name": "BrokenDatabase", "fields": { "reason": reason } },
-                    "aggregates": [],
-                });
-                let failure = failure.to_string();
+                let mut steps = String::new();
+                if trace {
+                    let trace = entia_codegen::TRACE;
+                    let trace = instance.get_typed_func::<(), i32>(&mut store, trace)?;
+                    let length = usize::try_from(trace.call(&mut store, ())?)?;
+                    let memory = instance.get_memory(&mut store, entia_codegen::MEMORY);
+                    let memory = memory.expect("the module exports its memory");
+                    let written = String::from_utf8_lossy(&memory.data(&store)[..length]);
+                    steps = format!("\"trace\":[{written}],");
+                }
+                let failure = format!(
+                    "{{\"command\":{},\"result\":\"failed\",\"failure\":{{\"name\":\
+                     \"BrokenDatabase\",\"fields\":{{\"reason\":{}}}}},{steps}\"aggregates\":[]}}",
+                    json::quoted(command),
+                    json::quoted(&reason),
+                );
                 let mut line = String::new();
                 if !store.data().at_line_start {
                     line.push('\n');
@@ -641,7 +651,7 @@ fn console(
         String::from_utf8_lossy(&memory.data(&store)[..usize::try_from(length)?]).into_owned();
     let failed = result.starts_with(&format!(
         "{{\"command\":{},\"result\":\"failed\"",
-        serde_json::Value::from(command)
+        json::quoted(command)
     ));
     let mut line = String::new();
     if !store.data().at_line_start {
@@ -673,8 +683,8 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
             store,
             "save",
             move |mut caller: C<'_>, length: i32| -> wasmtime::Result<()> {
-                let json = read_memory(&mut caller, length)?;
-                caller.data_mut().stores.save(store, &json)
+                let kept = text(&mut caller, length)?;
+                caller.data_mut().stores.save(store, &kept)
             },
         )?;
         linker.func_wrap(
@@ -828,16 +838,17 @@ fn external_execute(
 
 /// Runs a command with an external executor (SPEC.md §12.7):
 /// the run form as JSON on the first line of its standard input, then what
-/// this process reads, `run <command> --arguments <argument>...` as
-/// arguments; what the command writes goes straight to standard output.
+/// this process reads, `run <command> --folder <folder> --arguments
+/// <argument>...` as arguments, `folder` being the program's, where
+/// `FileDb` keeps its file; what the command writes goes straight to standard output.
 /// `Ok(false)` when the command failed (exit code 1).
 fn external_console(
     executor: &[String],
     program: &serde_json::Value,
+    folder: &Path,
     command: &str,
     arguments: &[&String],
-    trace: bool,
-    compact: bool,
+    (trace, compact): (bool, bool),
 ) -> Result<bool, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -849,6 +860,8 @@ fn external_console(
         .arg(command)
         .args(trace.then_some("--trace"))
         .args(compact.then_some("--compact"))
+        .arg("--folder")
+        .arg(folder)
         .arg("--arguments")
         .args(arguments)
         .stdin(Stdio::piped())

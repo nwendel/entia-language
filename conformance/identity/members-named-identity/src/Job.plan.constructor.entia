@@ -1,0 +1,6 @@
+constructor Job.plan(number: Identity<Job>) {
+    return Job {
+        number := number
+        identity: Waiting
+    }
+}

@@ -10,8 +10,7 @@
   "run": [
     {
       "command": "go",
-      "stdout": "got 4\nno 2\n",
-      "external": false
+      "stdout": "got 4\nno 2\n"
     }
   ]
 }

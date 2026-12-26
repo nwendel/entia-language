@@ -78,9 +78,9 @@ struct Run {
     /// §7.28.6), compared as JSON; `null`: there is no such file.
     #[serde(default, deserialize_with = "present")]
     db: Option<Value>,
-    /// `false`: the run form does not carry what the command does yet
-    /// (SPEC.md §7.28.8), so an implementation that runs commands with an
-    /// external executor must refuse it (exit code 2).
+    /// `false`: the reference does not say how the run ends (SPEC.md
+    /// §7.26.8), so an implementation that runs commands with an external
+    /// executor must refuse it (exit code 2).
     #[serde(default = "yes")]
     external: bool,
 }

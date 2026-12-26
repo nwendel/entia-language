@@ -9,7 +9,7 @@ nothing but each other and `Entia.Text`, so `entia check --certify` can
 hand them to `lean` as they are and run the reference evaluator on the
 constants of a program (SPEC.md §7.42.6.2).
 
-TRUSTED DEFINITIONS: `Value`, `Value.eq`, `Failure`, `REntity`, `entitiesIn`,
+TRUSTED DEFINITIONS: `Holder`, `Value`, `Value.eq`, `Failure`, `REntity`, `entitiesIn`,
 `firstRepeat`, `clash`. Review them like spec text.
 -/
 
@@ -18,11 +18,19 @@ open Entia.Core
 
 /-! ## Values -/
 
+/-- Who holds an aggregate (SPEC §12.4.1, §7.28.2): nobody yet; the run, which
+made it, by its number among those the run made, from 1; or the store of this
+name, which gave it or was given it. -/
+inductive Holder where
+  | nobody
+  | run (n : Nat)
+  | store (name : Name)
+  deriving Repr, DecidableEq, Inhabited
+
 /-- A value at run time. `text` is a `String`, `Date` or `Instant`; `dec` a
 `Decimal` with its digits as written; an `entity` has its fields and, per
-dimension, the state it is in with that state's fields. `made` is, for an
-aggregate the run made, its number among them (SPEC §12.4), from 1; 0 for any
-other. No program reads it. -/
+dimension, the state it is in with that state's fields. `holder` is, for an
+aggregate, who holds it; no program reads it. -/
 inductive Value where
   | bool (b : Bool)
   | int (n : Int)
@@ -32,7 +40,7 @@ inductive Value where
   | some (v : Value)
   | list (items : List Value)
   | record (name : Name) (fields : List Value)
-  | entity (name : Name) (fields : List Value) (dims : List (Nat × List Value)) (made : Nat := 0)
+  | entity (name : Name) (fields : List Value) (dims : List (Nat × List Value)) (holder : Holder := .nobody)
   /-- A choice holding its case `index` (SPEC §7.29.6); `name` is the
   case's name, as JSON writes it. -/
   | case (name : Name) (index : Nat) (v : Value)
@@ -112,14 +120,14 @@ structure Ent where
   name : Name := ""
   fields : List Value := []
   dims : List DimVal := []
-  made : Nat := 0
+  holder : Holder := .nobody
   deriving Repr, Inhabited
 
 def Value.toEnt : Value → Ent
-  | .entity name fields dims made => ⟨name, fields, dims, made⟩
+  | .entity name fields dims holder => ⟨name, fields, dims, holder⟩
   | _ => {}
 
-def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims e.made
+def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims e.holder
 
 /-- The state a dimension is in. -/
 def stateOf (dims : List DimVal) (d : Nat) : Nat := (dims.getD d (0, [])).1
@@ -140,8 +148,8 @@ among them (§7.36), and its dimensions. -/
 structure AggVal where
   fields : List Value
   dims : List DimVal
-  /-- Its number among the aggregates the run made (`Value.entity`). -/
-  made : Nat := 0
+  /-- Who holds it (`Value.entity`). -/
+  holder : Holder := .nobody
   deriving Repr, Inhabited
 
 /-- What running needs of an aggregate or an entity: its identity among its

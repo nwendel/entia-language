@@ -3,8 +3,8 @@
 //! `MemoryDb`, kept in memory; and the cursor through which the module
 //! reads what a store gives.
 
+use crate::json::Json;
 use entia_check::dates::{is_date, is_decimal, is_instant, one_way};
-use serde_json::{Map, Value};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,11 +15,11 @@ enum Kept {
     /// The aggregates as they are, each with its identity among its
     /// fields, in the order of their identities once the program has put
     /// one.
-    Listed(Vec<Value>),
+    Listed(Vec<Json>),
     /// A type the file has as an object: read as no aggregates when the
     /// object is empty, and otherwise not a store's (§7.36); kept as it
     /// is while the program does not use the type.
-    Object(Map<String, Value>),
+    Object(Vec<(String, Json)>),
 }
 
 /// The aggregates of one store: per type, in the order the types first got
@@ -33,23 +33,6 @@ pub struct Data {
     given: Vec<(String, i64)>,
 }
 
-/// The order of two identities: numbers by size, texts by their bytes.
-fn key_order(a: &Value, b: &Value) -> std::cmp::Ordering {
-    match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x.as_i64().cmp(&y.as_i64()),
-        (Value::String(x), Value::String(y)) => x.as_bytes().cmp(y.as_bytes()),
-        // A value of several fields: by its fields, in the order declared
-        // (SPEC.md §7.35.3).
-        (Value::Object(x), Value::Object(y)) => x
-            .values()
-            .zip(y.values())
-            .map(|(x, y)| key_order(x, y))
-            .find(|order| order.is_ne())
-            .unwrap_or_else(|| x.len().cmp(&y.len())),
-        _ => a.to_string().cmp(&b.to_string()),
-    }
-}
-
 /// Why a type the file has as an object with aggregates in it is not used.
 fn object(ty: &str) -> String {
     format!(
@@ -58,9 +41,16 @@ fn object(ty: &str) -> String {
     )
 }
 
+/// The aggregates in the order of their identities, the member `field`
+/// (SPEC.md §7.33.4).
+fn sort(items: &mut [Json], field: &str) {
+    let key = |item: &Json| item.get(field).cloned().unwrap_or(Json::Null);
+    items.sort_by(|a, b| key(a).order(&key(b)));
+}
+
 impl Data {
     /// The aggregates of a type.
-    fn listed(&self, ty: &str) -> Result<&[Value], String> {
+    fn listed(&self, ty: &str) -> Result<&[Json], String> {
         match self.types.iter().find(|(name, _)| name == ty) {
             None => Ok(&[]),
             Some((_, Kept::Listed(items))) => Ok(items),
@@ -75,7 +65,7 @@ impl Data {
         Ok(self
             .listed(ty)?
             .iter()
-            .filter_map(|item| item.get(field)?.as_i64())
+            .filter_map(|item| item.get(field)?.int())
             .max()
             .unwrap_or(0)
             .max(0))
@@ -102,7 +92,7 @@ impl Data {
 
     /// Keeps an aggregate whose identity is its member `field`: in place
     /// of the one with that identity, or as a new one.
-    fn put_listed(&mut self, ty: &str, field: &str, value: Value) -> Result<(), String> {
+    fn put_listed(&mut self, ty: &str, field: &str, value: Json) -> Result<(), String> {
         let index = match self.types.iter().position(|(name, _)| name == ty) {
             Some(index) => index,
             None => {
@@ -117,31 +107,25 @@ impl Data {
         let Kept::Listed(items) = kept else {
             return Err(object(ty));
         };
-        let key = value.get(field).cloned().unwrap_or(Value::Null);
+        let key = value.get(field).cloned().unwrap_or(Json::Null);
         match items.iter().position(|item| item.get(field) == Some(&key)) {
             Some(at) => items[at] = value,
             None => items.push(value),
         }
-        let null = Value::Null;
-        items.sort_by(|a, b| {
-            key_order(a.get(field).unwrap_or(&null), b.get(field).unwrap_or(&null))
-        });
+        sort(items, field);
         Ok(())
     }
 
     /// Takes the aggregate of the type whose member `field` is `key` out;
     /// whether there was one.
-    fn take_listed(&mut self, ty: &str, field: &str, key: &Value) -> Result<bool, String> {
+    fn take_listed(&mut self, ty: &str, field: &str, key: &Json) -> Result<bool, String> {
         let Some((_, kept)) = self.types.iter_mut().find(|(name, _)| name == ty) else {
             return Ok(false);
         };
         let highest = match kept {
             Kept::Listed(items) => {
                 let before = items.len();
-                let highest = items
-                    .iter()
-                    .filter_map(|item| item.get(field)?.as_i64())
-                    .max();
+                let highest = items.iter().filter_map(|item| item.get(field)?.int()).max();
                 items.retain(|item| item.get(field) != Some(key));
                 if items.len() == before {
                     return Ok(false);
@@ -167,24 +151,21 @@ impl Data {
     }
 
     /// The store as the file has it (SPEC.md §7.28.6, §7.33.5).
-    fn to_json(&self) -> Value {
-        let mut out = Map::new();
-        for (ty, kept) in &self.types {
+    fn to_json(&self) -> Json {
+        let types = self.types.iter().map(|(ty, kept)| {
             let value = match kept {
-                Kept::Listed(items) => Value::Array(items.clone()),
-                Kept::Object(members) => Value::Object(members.clone()),
+                Kept::Listed(items) => Json::List(items.clone()),
+                Kept::Object(members) => Json::Object(members.clone()),
             };
-            out.insert(ty.clone(), value);
-        }
-        for (name, highest) in &self.given {
-            out.insert(name.clone(), Value::from(*highest));
-        }
-        Value::Object(out)
+            (ty.clone(), value)
+        });
+        let given = self.given.iter().map(|(n, k)| (n.clone(), Json::Int(*k)));
+        Json::Object(types.chain(given).collect())
     }
 
     /// Reads the file's JSON, or says why it is not a store.
-    fn from_json(json: &Value) -> Result<Data, String> {
-        let Value::Object(types) = json else {
+    fn from_json(json: Json) -> Result<Data, String> {
+        let Json::Object(types) = json else {
             return Err("the file is not a JSON object".to_string());
         };
         let mut data = Data::default();
@@ -192,25 +173,28 @@ impl Data {
             // `"Order/number": 5`: the highest number given (§7.34.5).
             if ty.contains('/') {
                 let (Some(highest), [_, _]) = (
-                    aggregates.as_i64(),
+                    aggregates.int(),
                     ty.split('/').collect::<Vec<_>>().as_slice(),
                 ) else {
                     return Err(format!("`{ty}` is not the highest number given"));
                 };
-                data.given.push((ty.clone(), highest));
+                data.given.push((ty, highest));
                 continue;
             }
             let kept = match aggregates {
-                Value::Array(items) => {
-                    if let Some(at) = items.iter().position(|item| !item.is_object()) {
+                Json::List(items) => {
+                    if let Some(at) = items
+                        .iter()
+                        .position(|item| !matches!(item, Json::Object(_)))
+                    {
                         return Err(format!("`{ty}[{at}]` is not an object"));
                     }
-                    Kept::Listed(items.clone())
+                    Kept::Listed(items)
                 }
-                Value::Object(members) => Kept::Object(members.clone()),
+                Json::Object(members) => Kept::Object(members),
                 _ => return Err(format!("`{ty}` is not a list of aggregates")),
             };
-            data.types.push((ty.clone(), kept));
+            data.types.push((ty, kept));
         }
         Ok(data)
     }
@@ -219,13 +203,14 @@ impl Data {
 /// What the module names when it asks a store for aggregates (SPEC.md
 /// §7.28.7, §7.33.6): `Order/number` for the aggregates of a type whose
 /// identity is `number`, `Order/number/"A-1"` for one of them, the
-/// identity written as JSON.
+/// identity written as JSON, and `Order/number/{...}` for one to keep.
 struct Asked<'t> {
     ty: &'t str,
     /// The identity field.
     field: &'t str,
-    /// The identity as JSON, when one aggregate is asked for.
-    key: Option<&'t str>,
+    /// The identity as JSON, when one aggregate is asked for, or the
+    /// aggregate to keep.
+    rest: Option<&'t str>,
 }
 
 fn asked(text: &str) -> Result<Asked<'_>, Trap> {
@@ -233,15 +218,15 @@ fn asked(text: &str) -> Result<Asked<'_>, Trap> {
         return Err(Trap::msg(format!("`{text}` does not name an identity")));
     };
     Ok(match rest.split_once('/') {
-        Some((field, key)) => Asked {
+        Some((field, rest)) => Asked {
             ty,
             field,
-            key: Some(key),
+            rest: Some(rest),
         },
         None => Asked {
             ty,
             field: rest,
-            key: None,
+            rest: None,
         },
     })
 }
@@ -269,7 +254,7 @@ struct FileDb {
 /// Where the cursor is: the value and its path for a message; for what
 /// `all` gave, the path of each item.
 struct Frame {
-    value: Value,
+    value: Json,
     path: String,
     paths: Option<Vec<String>>,
 }
@@ -280,6 +265,9 @@ pub struct Stores {
     file: Option<FileDb>,
     pub memory: Db,
     cursor: Vec<Frame>,
+    /// Whether the last name the module read is that of a case, and not of a
+    /// state.
+    of_case: bool,
     /// What the stores held at each `try` the run is in (SPEC.md §7.60.5):
     /// `FileDb` when it was open, `MemoryDb`, and how deep the cursor was.
     marks: Vec<(Option<Db>, Db, usize)>,
@@ -291,6 +279,11 @@ pub struct Stores {
 /// A failure of the host that stops the run.
 type Trap = wasmtime::Error;
 
+/// What the module wrote.
+fn read(json: &[u8]) -> Result<Json, Trap> {
+    Json::parse(json).map_err(Trap::msg)
+}
+
 impl Stores {
     pub fn new(dir: &Path) -> Stores {
         Stores {
@@ -298,6 +291,7 @@ impl Stores {
             file: None,
             memory: Db::default(),
             cursor: Vec::new(),
+            of_case: false,
             marks: Vec::new(),
             broken: None,
         }
@@ -338,9 +332,8 @@ impl Stores {
             .map_err(|e| format!("cannot lock db.json.lock: {e}"))?;
         let working = match std::fs::read(&path) {
             Ok(bytes) => {
-                let json: Value = serde_json::from_slice(&bytes)
-                    .map_err(|e| format!("db.json is not JSON: {e}"))?;
-                Data::from_json(&json).map_err(|reason| format!("db.json: {reason}"))?
+                let json = Json::parse(&bytes).map_err(|e| format!("db.json is not JSON: {e}"))?;
+                Data::from_json(json).map_err(|reason| format!("db.json: {reason}"))?
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Data::default(),
             Err(e) => return Err(format!("cannot read db.json: {e}")),
@@ -367,7 +360,7 @@ impl Stores {
         if let Some(file) = &self.file
             && file.db.changed
         {
-            let mut text = serde_json::to_string_pretty(&file.db.working.to_json())?;
+            let mut text = file.db.working.to_json().pretty();
             text.push('\n');
             let next = file.path.with_extension("json.next");
             std::fs::write(&next, text)?;
@@ -413,31 +406,22 @@ impl Stores {
         next.map_err(|reason| self.broken(reason))
     }
 
-    /// Keeps an aggregate written as §12.4 writes it, with its identity's
-    /// field named as `identity` (SPEC.md §7.33.6).
-    pub fn save(&mut self, store: &str, json: &[u8]) -> Result<(), Trap> {
-        let value: Value = serde_json::from_slice(json)?;
-        let Value::Object(mut members) = value else {
-            return Err(Trap::msg("an aggregate is a JSON object"));
-        };
-        let ty = match members.shift_remove("aggregate") {
-            Some(Value::String(ty)) => ty,
-            _ => return Err(Trap::msg("an aggregate names its type")),
-        };
-        let Some(Value::String(field)) = members.shift_remove("identity") else {
-            return Err(Trap::msg("an aggregate names its identity"));
-        };
+    /// Keeps the aggregate named after its type and identity field
+    /// (`Order/number/{...}`, SPEC.md §7.33.6).
+    pub fn save(&mut self, store: &str, text: &str) -> Result<(), Trap> {
+        let asked = asked(text)?;
+        let value = read(asked.rest.unwrap_or("null").as_bytes())?;
         let db = self.db(store)?;
         db.changed = true;
-        let put = Arc::make_mut(&mut db.working).put_listed(&ty, &field, Value::Object(members));
+        let put = Arc::make_mut(&mut db.working).put_listed(asked.ty, asked.field, value);
         put.map_err(|reason| self.broken(reason))
     }
 
     /// 1 and the cursor on the aggregate with this identity, or 0.
     pub fn get(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
         let asked = asked(id)?;
-        let key_text = asked.key.unwrap_or("null");
-        let key: Value = serde_json::from_str(key_text)?;
+        let key_text = asked.rest.unwrap_or("null");
+        let key = read(key_text.as_bytes())?;
         let found = self.db(store)?.working.listed(asked.ty).map(|items| {
             items
                 .iter()
@@ -461,7 +445,7 @@ impl Stores {
     /// when it has none (SPEC.md §7.28.3).
     pub fn delete(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
         let asked = asked(id)?;
-        let key: Value = serde_json::from_str(asked.key.unwrap_or("null"))?;
+        let key = read(asked.rest.unwrap_or("null").as_bytes())?;
         let db = self.db(store)?;
         let taken = Arc::make_mut(&mut db.working).take_listed(asked.ty, asked.field, &key);
         match taken {
@@ -479,21 +463,18 @@ impl Stores {
         let field = asked.field;
         let items = self.db(store)?.working.listed(asked.ty).map(<[_]>::to_vec);
         let mut items = items.map_err(|reason| self.broken(reason))?;
-        let null = Value::Null;
-        items.sort_by(|a, b| {
-            key_order(a.get(field).unwrap_or(&null), b.get(field).unwrap_or(&null))
-        });
+        sort(&mut items, field);
+        let count = i32::try_from(items.len())?;
         let frame = Frame {
             paths: Some(
                 items
                     .iter()
-                    .map(|item| format!("{}/{}", asked.ty, item.get(field).unwrap_or(&null)))
+                    .map(|item| format!("{}/{}", asked.ty, item.get(field).unwrap_or(&Json::Null)))
                     .collect(),
             ),
-            value: Value::Array(items),
+            value: Json::List(items),
             path: asked.ty.to_string(),
         };
-        let count = i32::try_from(frame.value.as_array().map_or(0, Vec::len))?;
         self.cursor.push(frame);
         Ok(count)
     }
@@ -516,10 +497,10 @@ impl Stores {
     pub fn enter(&mut self, name: &str) -> Result<(), Trap> {
         let frame = self.here();
         let path = format!("{}.{name}", frame.path);
-        let Some(value) = frame.value.as_object().map(|m| m.get(name).cloned()) else {
+        if !matches!(frame.value, Json::Object(_)) {
             return Err(self.not("an object"));
-        };
-        let Some(value) = value else {
+        }
+        let Some(value) = frame.value.get(name).cloned() else {
             return Err(self.broken(format!("{path} is missing")));
         };
         self.cursor.push(Frame {
@@ -533,7 +514,10 @@ impl Stores {
     pub fn item(&mut self, index: i32) -> Result<(), Trap> {
         let index = usize::try_from(index)?;
         let frame = self.here();
-        let value = frame.value.as_array().and_then(|a| a.get(index)).cloned();
+        let value = match &frame.value {
+            Json::List(items) => items.get(index).cloned(),
+            _ => None,
+        };
         let path = match &frame.paths {
             Some(paths) => paths[index].clone(),
             None => format!("{}[{index}]", frame.path),
@@ -554,25 +538,26 @@ impl Stores {
     }
 
     pub fn int(&mut self) -> Result<i64, Trap> {
-        match self.here().value.as_i64() {
+        match self.here().value.int() {
             Some(n) => Ok(n),
             None => Err(self.not("an `Int`")),
         }
     }
 
     pub fn boolean(&mut self) -> Result<i32, Trap> {
-        match self.here().value.as_bool() {
-            Some(b) => Ok(i32::from(b)),
-            None => Err(self.not("a `Bool`")),
+        match self.here().value {
+            Json::Bool(b) => Ok(i32::from(b)),
+            _ => Err(self.not("a `Bool`")),
         }
     }
 
     pub fn is_null(&self) -> i32 {
-        i32::from(self.here().value.is_null())
+        i32::from(matches!(self.here().value, Json::Null))
     }
 
     pub fn text(&mut self) -> Result<String, Trap> {
-        match self.here().value.as_str() {
+        self.of_case = false;
+        match self.here().value.text() {
             Some(text) => Ok(text.to_string()),
             None => Err(self.not("a text")),
         }
@@ -580,7 +565,7 @@ impl Stores {
 
     /// The text of a value of a type that not every text is of.
     fn text_of(&mut self, what: &str, one: fn(&str) -> Option<String>) -> Result<String, Trap> {
-        let text = self.here().value.as_str().and_then(one);
+        let text = self.here().value.text().and_then(one);
         text.ok_or_else(|| self.not(what))
     }
 
@@ -602,17 +587,17 @@ impl Stores {
     }
 
     pub fn count(&mut self) -> Result<i32, Trap> {
-        match self.here().value.as_array().map(Vec::len) {
-            Some(n) => Ok(i32::try_from(n)?),
-            None => Err(self.not("a list")),
+        match &self.here().value {
+            Json::List(items) => Ok(i32::try_from(items.len())?),
+            _ => Err(self.not("a list")),
         }
     }
 
     /// The name of the one member of what the cursor is on.
     pub fn case(&mut self) -> Result<String, Trap> {
-        let members = self.here().value.as_object();
-        match members.map(|m| m.keys().collect::<Vec<_>>()).as_deref() {
-            Some([name]) => Ok(name.to_string()),
+        self.of_case = true;
+        match &self.here().value {
+            Json::Object(members) if members.len() == 1 => Ok(members[0].0.clone()),
             _ => Err(self.not("a case of a choice")),
         }
     }
@@ -620,10 +605,7 @@ impl Stores {
     /// The state or the case the cursor is on is none of those declared.
     pub fn undeclared(&mut self) -> Trap {
         let frame = self.here();
-        let what = match &frame.value {
-            Value::Object(members) if !members.contains_key("state") => "case",
-            _ => "state",
-        };
+        let what = if self.of_case { "case" } else { "state" };
         let reason = format!("{} is a {what} that is not declared", frame.path);
         self.broken(reason)
     }
@@ -633,33 +615,52 @@ impl Stores {
 mod tests {
     use super::*;
 
+    fn json(text: &str) -> Json {
+        Json::parse(text.as_bytes()).unwrap()
+    }
+
+    fn read_data(text: &str) -> Result<Data, String> {
+        Data::from_json(json(text))
+    }
+
     #[test]
     fn an_identity_keys_a_list_in_the_order_of_the_identities() {
-        use serde_json::json;
         let mut data = Data::default();
         for (number, n) in [("B", 1), ("A", 2), ("B", 3)] {
-            data.put_listed("Order", "number", json!({"number": number, "n": n}))
-                .unwrap();
+            data.put_listed(
+                "Order",
+                "number",
+                json(&format!(r#"{{"number": "{number}", "n": {n}}}"#)),
+            )
+            .unwrap();
         }
         assert_eq!(
             data.to_json(),
-            json!({"Order": [{"number": "A", "n": 2}, {"number": "B", "n": 3}]})
+            json(r#"{"Order": [{"number": "A", "n": 2}, {"number": "B", "n": 3}]}"#)
         );
         // Numbers are in the order of their size, not of their text.
         let mut data = Data::default();
         for n in [10, 9, -1] {
-            data.put_listed("Item", "id", json!({"id": n})).unwrap();
+            data.put_listed("Item", "id", json(&format!(r#"{{"id": {n}}}"#)))
+                .unwrap();
         }
         assert_eq!(
             data.to_json(),
-            json!({"Item": [{"id": -1}, {"id": 9}, {"id": 10}]})
+            json(r#"{"Item": [{"id": -1}, {"id": 9}, {"id": 10}]}"#)
         );
         assert_eq!(data.next_identity("Item", "id"), Ok(11));
         assert_eq!(data.next_identity("Line", "id"), Ok(1));
+        // What is no number of the program's comes after them.
+        let mut data =
+            read_data(r#"{"Item": [{"id": 9223372036854775808}, {}, {"id": 3}]}"#).unwrap();
+        data.put_listed("Item", "id", json(r#"{"id": 5}"#)).unwrap();
+        assert_eq!(
+            data.to_json(),
+            json(r#"{"Item": [{"id": 3}, {"id": 5}, {"id": 9223372036854775808}, {}]}"#)
+        );
         // A type is kept as a list; an empty object is read as one.
         let read =
-            Data::from_json(&json!({"Order": {"Order/1": {}}, "Item": [{"id": 1}], "Note": {}}))
-                .unwrap();
+            read_data(r#"{"Order": {"Order/1": {}}, "Item": [{"id": 1}], "Note": {}}"#).unwrap();
         assert!(read.listed("Order").is_err());
         assert_eq!(read.listed("Item").unwrap().len(), 1);
         assert_eq!(read.listed("Note").unwrap().len(), 0);
@@ -667,31 +668,33 @@ mod tests {
 
     #[test]
     fn a_number_taken_out_is_not_given_again() {
-        use serde_json::json;
-        let mut data = Data::from_json(&json!({"Item": [{"id": 1}, {"id": 2}]})).unwrap();
+        let mut data = read_data(r#"{"Item": [{"id": 1}, {"id": 2}]}"#).unwrap();
         // Taking out one below the highest remembers nothing.
-        assert_eq!(data.take_listed("Item", "id", &json!(1)), Ok(true));
-        assert_eq!(data.to_json(), json!({"Item": [{"id": 2}]}));
+        assert_eq!(data.take_listed("Item", "id", &json(r#"1"#)), Ok(true));
+        assert_eq!(data.to_json(), json(r#"{"Item": [{"id": 2}]}"#));
         // Taking out the highest remembers it beside the data.
-        assert_eq!(data.take_listed("Item", "id", &json!(2)), Ok(true));
+        assert_eq!(data.take_listed("Item", "id", &json(r#"2"#)), Ok(true));
         assert_eq!(data.next_identity("Item", "id"), Ok(3));
-        assert_eq!(data.to_json(), json!({"Item": [], "Item/id": 2}));
-        let read = Data::from_json(&data.to_json()).unwrap();
+        assert_eq!(data.to_json(), json(r#"{"Item": [], "Item/id": 2}"#));
+        let read = Data::from_json(data.to_json()).unwrap();
         assert_eq!(read.next_identity("Item", "id"), Ok(3));
         // A higher one kept counts as well.
-        data.put_listed("Item", "id", json!({"id": 7})).unwrap();
+        data.put_listed("Item", "id", json(r#"{"id": 7}"#)).unwrap();
         assert_eq!(data.next_identity("Item", "id"), Ok(8));
-        assert!(Data::from_json(&json!({"Item/id": "two"})).is_err());
-        assert!(Data::from_json(&json!({"Item/id/x": 2})).is_err());
+        assert!(read_data(r#"{"Item/id": "two"}"#).is_err());
+        assert!(read_data(r#"{"Item/id/x": 2}"#).is_err());
     }
 
     #[test]
     fn what_the_module_asks_for() {
         assert!(asked("Order").is_err());
         let a = asked("Order/number").unwrap();
-        assert_eq!((a.ty, a.field, a.key), ("Order", "number", None));
+        assert_eq!((a.ty, a.field, a.rest), ("Order", "number", None));
         let a = asked("Order/number/\"A/1\"").unwrap();
-        assert_eq!((a.ty, a.field, a.key), ("Order", "number", Some("\"A/1\"")));
+        assert_eq!(
+            (a.ty, a.field, a.rest),
+            ("Order", "number", Some("\"A/1\""))
+        );
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -707,10 +710,7 @@ mod tests {
         let mut stores = Stores::new(&dir);
         assert_eq!(stores.insert("FileDb", "Order/id").unwrap(), 1);
         stores
-            .save(
-                "FileDb",
-                br#"{"aggregate":"Order","identity":"id","id":1,"number":"A-1","quantity":3}"#,
-            )
+            .save("FileDb", r#"Order/id/{"id":1,"number":"A-1","quantity":3}"#)
             .unwrap();
         assert!(!dir.join("db.json").exists());
         stores.commit("FileDb").unwrap();
@@ -723,10 +723,7 @@ mod tests {
         let mut stores = Stores::new(&dir);
         assert_eq!(stores.insert("FileDb", "Order/id").unwrap(), 2);
         stores
-            .save(
-                "FileDb",
-                br#"{"aggregate":"Order","identity":"id","id":2,"number":"B"}"#,
-            )
+            .save("FileDb", r#"Order/id/{"id":2,"number":"B"}"#)
             .unwrap();
         drop(stores);
         assert_eq!(std::fs::read_to_string(dir.join("db.json")).unwrap(), text);
@@ -736,19 +733,19 @@ mod tests {
     fn what_a_caught_call_stored_is_undone() {
         let dir = folder("undo");
         let mut stores = Stores::new(&dir);
-        let order = |n: i64| format!(r#"{{"aggregate":"Order","identity":"id","id":{n}}}"#);
+        let order = |n: i64| format!(r#"Order/id/{{"id":{n}}}"#);
         let has = |stores: &mut Stores, store: &str, n: i64| {
             let found = stores.get(store, &format!("Order/id/{n}")).unwrap() == 1;
             found.then(|| stores.leave()).is_some()
         };
         // The file is first opened in the call.
-        stores.save("MemoryDb", order(1).as_bytes()).unwrap();
+        stores.save("MemoryDb", &order(1)).unwrap();
         stores.mark();
-        stores.save("FileDb", order(1).as_bytes()).unwrap();
+        stores.save("FileDb", &order(1)).unwrap();
         // One call in another: the inner one stays when it ended well, and
         // goes with the outer one.
         stores.mark();
-        stores.save("MemoryDb", order(2).as_bytes()).unwrap();
+        stores.save("MemoryDb", &order(2)).unwrap();
         stores.keep();
         assert!(has(&mut stores, "MemoryDb", 2));
         assert!(stores.get("FileDb", "Order/id/1").unwrap() == 1);

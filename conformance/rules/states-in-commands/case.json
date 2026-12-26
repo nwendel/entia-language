@@ -24,8 +24,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "report",
@@ -43,8 +42,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "keepConfirmed",
@@ -69,8 +67,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "report",
@@ -95,8 +92,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

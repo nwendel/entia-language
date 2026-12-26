@@ -41,8 +41,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "go",
@@ -53,8 +52,7 @@
       "db": {
         "Order": [],
         "Order/id": 3
-      },
-      "external": false
+      }
     },
     {
       "command": "go",
@@ -74,8 +72,7 @@
           }
         ],
         "Order/id": 3
-      },
-      "external": false
+      }
     }
   ]
 }

@@ -27,8 +27,7 @@
     {
       "command": "go",
       "stdout": "{\"command\":\"go\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":1}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     }
   ]
 }

@@ -45,8 +45,7 @@
             "parts": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -84,8 +83,7 @@
             "parts": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -123,8 +121,7 @@
             "parts": []
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

@@ -143,8 +143,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -278,8 +277,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -414,8 +412,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -550,8 +547,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -686,8 +682,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -822,8 +817,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "read",
@@ -957,8 +951,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

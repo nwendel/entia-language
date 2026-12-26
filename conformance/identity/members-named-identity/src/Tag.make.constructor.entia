@@ -1,0 +1,6 @@
+constructor Tag.make(number: Identity<Tag>, identity: String) {
+    return Tag {
+        number := number
+        identity := identity
+    }
+}

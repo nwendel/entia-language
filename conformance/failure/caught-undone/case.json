@@ -70,8 +70,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryTwo",
@@ -116,8 +115,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryPurge",
@@ -162,8 +160,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryPurge",
@@ -208,8 +205,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "fillUp",
@@ -257,8 +253,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "fillUp",
@@ -321,8 +316,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryLate",
@@ -383,8 +377,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryLate",
@@ -454,8 +447,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "purge",
@@ -517,8 +509,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "purge",
@@ -581,8 +572,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "countAll",
@@ -641,8 +631,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryGet",
@@ -704,8 +693,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryGet",
@@ -767,8 +755,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

@@ -22,8 +22,7 @@
           }
         },
         "Note": {}
-      },
-      "external": false
+      }
     },
     {
       "command": "addOrder",
@@ -40,8 +39,7 @@
           }
         },
         "Note": {}
-      },
-      "external": false
+      }
     },
     {
       "command": "listOrders",
@@ -55,8 +53,7 @@
           }
         },
         "Note": {}
-      },
-      "external": false
+      }
     },
     {
       "command": "addNote",
@@ -76,8 +73,7 @@
             "title": "todo"
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

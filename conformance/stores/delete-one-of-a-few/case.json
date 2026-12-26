@@ -21,16 +21,14 @@
       "arguments": [
         "true"
       ],
-      "stdout": "2: 20\n",
-      "external": false
+      "stdout": "2: 20\n"
     },
     {
       "command": "fetched",
       "arguments": [
         "false"
       ],
-      "stdout": "1: 10\n",
-      "external": false
+      "stdout": "1: 10\n"
     }
   ]
 }
