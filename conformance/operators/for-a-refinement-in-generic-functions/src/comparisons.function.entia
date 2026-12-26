@@ -1,0 +1,7 @@
+function comparisons(): List<List<Bool>> {
+    let a: Turned := 2
+    let b: Turned := 3
+    let s: Small := 2
+    let t: Small := 3
+    return [[a < b, a > b, a <= b, a >= b], compared(a, b), compared(s, t), compared(2, 3)]
+}

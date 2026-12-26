@@ -1,0 +1,14 @@
+function every(): List<Bool> {
+    let w := Weight {
+        grams := 5
+    }
+    let kronor := Money {
+        amount := 5
+        currency := "SEK"
+    }
+    let euros := Money {
+        amount := 1
+        currency := "EUR"
+    }
+    return [w > 3, w > -3, w <= 3, 3 >= w, go(kronor, euros), kronor >= kronor]
+}

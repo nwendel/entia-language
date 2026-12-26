@@ -1,0 +1,13 @@
+import goods {
+    value Weight
+    operator "<"(Weight, Weight)
+}
+
+import standard {
+    value Bool
+    operator ">"(Item, Item)
+}
+
+function heavier(a: Weight, b: Weight): Bool {
+    return a > b
+}

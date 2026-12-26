@@ -1,0 +1,5 @@
+operator "<"(a: Turned, b: Turned): Bool {
+    let x: Int := a
+    let y: Int := b
+    return y < x
+}

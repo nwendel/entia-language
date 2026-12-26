@@ -1,0 +1,20 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.3",
+    "7.20.3"
+  ],
+  "description": "What a limit asks for of a refinement is the program's `<` for it, also for a refinement of that one: a generic function, `orderBy` and `max` follow the same order as `a < b`; of plain `Int`s they keep the library's.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "comparisons",
+      "stdout": "{\"function\":\"comparisons\",\"result\":\"ok\",\"value\":[[false,true,false,true],[false,true,false,true],[false,true,false,true],[true,false,true,false]]}\n"
+    },
+    {
+      "command": "ordered",
+      "stdout": "{\"function\":\"ordered\",\"result\":\"ok\",\"value\":[[3,2,1],[1,2,3],[1,3]]}\n"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+function go(): List<Bool> {
+    let net: Net := 3.0
+    let tax: Tax := 5.0
+    return [net < tax, tax > net, tax <= net, net >= tax]
+}

@@ -1,0 +1,17 @@
+import standard {
+    value Bool
+    value Int
+    shape Ordered
+    operator "/="(Item, Item)
+    operator "<"(Int, Int)
+    operator "<="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
+    operator ">="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function max(List)
+    function orderBy(List, function)
+}

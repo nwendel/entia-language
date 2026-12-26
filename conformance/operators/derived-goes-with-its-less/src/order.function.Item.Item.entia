@@ -1,0 +1,3 @@
+function order<Item: Ordered>(a: Item, b: Item): List<Bool> {
+    return [a > b, a < b, a >= b, a <= b]
+}

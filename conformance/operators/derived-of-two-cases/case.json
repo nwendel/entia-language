@@ -1,0 +1,15 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "`>`, `<=` and `>=` of two cases of a choice, `card > Cash`, come from the `<` for the choice, whichever case comes first.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[false,true,true,false,true,false,false,true,true]}\n"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4",
+    "7.20.3"
+  ],
+  "description": "Where two `<` for refinements fit equally well, `<` is `E0255`, and so are `>` and `>=`, which are never the library's instead.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0255",
+      "file": "go.function.Turned.Int.entia",
+      "line": 2,
+      "column": 29
+    },
+    {
+      "code": "E0255",
+      "file": "go.function.Turned.Int.entia",
+      "line": 2,
+      "column": 36
+    },
+    {
+      "code": "E0255",
+      "file": "go.function.Turned.Int.entia",
+      "line": 2,
+      "column": 43
+    }
+  ]
+}

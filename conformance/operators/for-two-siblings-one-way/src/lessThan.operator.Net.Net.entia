@@ -1,0 +1,3 @@
+operator "<"(a: Net, b: Net): Bool {
+    return false
+}

@@ -1,0 +1,3 @@
+function go(net: Net, tax: Tax): List<Bool> {
+    return [net < tax, tax < net, net > tax, net = tax]
+}

@@ -1,0 +1,3 @@
+function without(list: List<Int>): Bool {
+    return list >= [1]
+}

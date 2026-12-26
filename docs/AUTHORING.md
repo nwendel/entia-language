@@ -968,7 +968,11 @@ proved at every `+`, as for a call.
   differ (`times.operator.Money.Int`, `times.operator.Money.Decimal`, `times.operator.Int.Money`).
   The types of the two sides pick one, as for functions that share a name; none
   that fits is `E0255`.
-- Declare each comparison you use: `<` does not give you `>`.
+- Declare `<` only: `>`, `<=` and `>=` come from it, for whatever operands it is for.
+  `a > b` is `b < a`, `a <= b` is `not (b < a)`, `a >= b` is `not (a < b)`, so `card > Cash` works with
+  a `<` for two `Payment`s, and what the `<` `requires` is proved where they are used. Between two
+  types, `operator "<"(a: Weight, b: Int)` gives `weight >= 3` and `3 > weight`;
+  `weight > 3` is `3 < weight` and needs an `operator "<"(a: Int, b: Weight)` as well (`E0255`).
 - Your own `and`, `or` and `implies` always work out both sides. Only
   between two `Bool`s is the right side skipped.
 - An operator may use itself in its body (it is then proved to end); two
@@ -1043,9 +1047,9 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
 
 - `Ordered` is in the standard library; do not declare it. `Int`,
   `Decimal`, `String`, `Date`, `Instant` and every value of yours with `operator "<"` fit it.
-- A value with `<` gets `>`, `<=` and `>=` for free. Declare one of them
-  yourself only for a reason such as speed: it is then proved to give
-  the same (`E0310` when it does not).
+- What has `<` gets `>`, `<=` and `>=` for free, also where its `<` has a `requires` and
+  so does not fit `Ordered`. Declare one of them yourself only for a reason such as speed: it is then
+  proved to give the same (`E0310` when it does not).
 - `<Item: Type>` after the name stands for the type that fits; write the
   limit, as for a function. Each operator or function in a shape takes
   at least one parameter with `Item` in its type, `Item` or `List<Item>` (`E0261`), and a shape that asks for something

@@ -179,7 +179,8 @@ declaration the use picks by its types (§7.20.4, §7.24.5): `a + b` on
 the program and of its libraries, and then it needs the import of the one it
 picked (`E0262`). One of the standard library that is written once for a
 shape (`operator ">"(Item, Item)`, §7.24.4) is the one picked where a
-type has no operator of its own. An operator that a type parameter's
+use has no operator of its own; the `<` it stands
+for needs no import, as the file does not write it. An operator that a type parameter's
 limit asks for needs no import (§7.24.3); the limit itself does, also
 `Type`, `Value`, `Entity` and `Aggregate` (`shape Type`, §7.21.6). Literals (`1`, `2.50`, `"text"`,
 `true`, `none`, `[...]`, and `-` before a number) and the words of the
@@ -225,7 +226,10 @@ command find(order: Int) {
 - Of what a file does not see, what fits the place is meant, and its import asked
   for: an effect in a `uses`, a shape as a limit, a function or an operator for
   these arguments. What it does see goes first: with `standard`'s `>` imported,
-  `"b" > "a"` is that one, whatever `operator ">"` another folder declares.
+  `"b" > "a"` is that one, whatever `operator ">"` another folder declares. An operator
+  of the program is meant for operands of a built-in type that has that operator only
+  where it is for that type itself, or for a refinement that they are of (§7.20.3): where the file sees an
+  `operator "<"` for two options, `"a" < "b"` still is the standard library's, and its import asked for.
 - A message that names both writes the program's as `` `NotFound` of the program ``.
 - What a declaration must be to mean something is not about its name: a program
   declares no `=` or `/=` (§7.20.1), no effect and nothing `intrinsic`
@@ -242,8 +246,8 @@ command find(order: Int) {
   - they are constants of one name, of one type;
   - they are functions of one name whose parameters have the same types, as
     §1.3.1 writes them, or one of which has none (§7.24.5);
-  - they are operators of one symbol whose parameters have the same types,
-    refinements read as their bases (§7.20.3);
+  - they are operators of one symbol whose parameters have the same types; one for a
+    refinement is not one for its base (§7.20.3);
   - one is a command of the folder and the other a function of its name.
 - A use of a declaration of another folder or of a library that its file
   does not import is `E0262 not-imported`, at the name (at the operator
@@ -3087,9 +3091,21 @@ Their types and the result type are those a function can have (§7.17.1):
 values, built-in or not, a `List` or an `Option`, a type parameter, a shape,
 an aggregate or an entity, a function type. The result need not be `Bool`
 for a comparison. An operator of the program for types that the standard library
-has it for, refinements read as their bases, is the meaning of the symbol in the
-files that do not import the library's; a file that sees both is `E0200`
-(§1.5.4), so `+` between two `Int`s means one thing in a file.
+has it for is the meaning of the symbol in the files that do not import the library's; a
+file that sees both is `E0200` (§1.5.4), so `+` between two `Int`s means one thing in a file.
+
+An operator for a refinement of such a type changes nothing for its base (2026-12-26). It is
+meant where the operands are of the refinement already, a literal read as the other operand
+asks, and every other use is that of the base:
+
+| with `operator "+"(a: Positive, b: Positive)` | is |
+|---|---|
+| `positive + positive`, `positive + 5`, `5 + positive` | the program's; the 5 is proved to be a `Positive` |
+| `positive + int`, `int + positive`, `int + int`, `2 + 5` | the one for two `Int`s |
+
+A file may see both. The operator's own body reaches the one for `Int` through a `let` with that type
+(`let x: Int := a`), as may any other place. Of several for refinements the closest is meant (§7.24.5);
+also in the rules of a refinement of `Positive`, where `value` is one. Where none is closest the use is `E0255`, and so is a `>` that stands for such a `<` (§7.24.4).
 
 7.20.4 **Use.** An expression `a op b` or `op a`, where `op` is one of
 §7.20.1, means
@@ -3101,8 +3117,8 @@ files that do not import the library's; a file that sees both is `E0200`
 2. or else the operator of the program that a call with the operands as
    arguments means in the same place, by the rule for functions that share a
    name (§7.24.5);
-3. or else what the standard library writes for every type that fits a shape
-   (§7.24.4);
+3. or else what the standard library writes once, where its body has a meaning for the
+   operands (§7.24.4): `a > b` wherever `b < a` has;
 4. or else nothing: `E0255 operator-not-declared`, at the operator, naming the
    operator, the operand types and, when several operators of the program fit,
    those. Where all operands are of built-in types it is `E0226`, at an
@@ -3563,11 +3579,13 @@ place asks for one and the obligation is proved. For `=`, `/=` and a
 comparison, the other side is read as the base, but two siblings
 (§7.23.3) are not compared: `name = id` of a `UserName` and an
 `ExternalId` is `E0226`, at the right side, as is `/=`, `<`, `<=`, `>`
-or `>=` of two siblings. Arithmetic of siblings is not limited: `net +
+or `>=` of two siblings, but where the program has an operator for just those two siblings: with
+`operator "<"(a: Net, b: Tax)`, `net < tax`, `tax > net` and `net >= tax` are its, and `tax < net` still is
+`E0226`. One for what both refine is not for siblings. Arithmetic of siblings is not limited: `net +
 tax` of two refinements of `Decimal` is a `Decimal`. An operator of the
-program may have a refinement as a parameter's type, where the file does not see
-the standard library's operator for the bases (`E0200`, §7.20.3): an operand of the
-base is then proved to be one, as for a function (§7.24.5).
+program may have a refinement as a parameter's type. Where the standard library has the
+operator for the base, an operand of the base is not one for it (§7.20.3); elsewhere, as in
+`rich + money`, it is proved to be one, as for a function (§7.24.5).
 
 7.23.5 **What is known.** In the proofs of §7.19.3 a parameter, a field
 or anything else of a refinement type is valid (§7.23.2): its rules are
@@ -3695,12 +3713,17 @@ Ordered>`, where a shape with only fields may be written too.
 - it has every field of the shape, as in §7.18.3;
 - for every operator the shape asks for, with the type in place of the
   shape's type parameter: the operator exists for those operand types (declared by the
-  program, declared by the standard library, or written once for a shape
-  the type fits, §7.24.4), gives exactly the result type asked for, and
+  program, declared by the standard library, or written once with a body that has a
+  meaning for them, §7.24.4), gives exactly the result type asked for, and
   states no `requires`;
 - for every function the shape asks for, likewise: a function of that
   name for those parameter types (§7.24.5). One for exactly those types comes before
-  one for their bases (`Int` for a `PositiveInt`).
+  one for their bases (`Int` for a `PositiveInt`). An operator likewise: of the program's for refinements
+  the one that is meant for two values of the type (§7.20.3), whichever file declares it; or else
+  the base's. So `orderBy` puts `Positive`s in the order that `a < b` says of them in a file that
+  sees that `<`. In one that sees only the base's, `a < b` is the base's (§1.5.3.1), while a limit gets
+  the same operator in every file. A `>`, `<=` or `>=` that a shape asks for follows the `<` that a shape gets
+  for the same types (§7.24.4), and an operator of the program for it wins only where it goes with that one.
 
 A use of a generic function with a type that does not fit is `E0226`, at
 the name of the function, saying what the type lacks.
@@ -3740,30 +3763,65 @@ operator ">"<Item: Ordered>(a: Item, b: Item): Bool {
 ```
 
 and likewise `<=` as `not (b < a)` and `>=` as `not (a < b)`. A use of
-such an operator is a call of a function with one type parameter: the operands
-say one type (§7.22.4), so `card > payment` is for two `Payment`s. Where that
-type fits the shape, and no operator of the program is meant (§7.20.4), it is
-checked as the body with the operands in place of the parameters (§7.21.4).
-Operands of values that say no one type (`card > Cash`) are `E0255`, naming both.
+such an operator is a use of its body, with the operands in place of the
+parameters (§7.21.4). So the one rule for all operands (2026-12-26):
 
-**A type's own operator wins.** A program may declare the operator for
-its type (`operator ">"(a: Weight, b: Weight): Bool`), for instance to
-compute it faster; a use on that type is then a use of that operator
+| for these operands | means | and has a meaning where this has |
+|---|---|---|
+| `a > b` | `b < a` | `b < a` |
+| `a <= b` | `not (b < a)` | `b < a` |
+| `a >= b` | `not (a < b)` | `a < b` |
+
+It asks nothing else of them; the header says what a type that fits `Ordered`
+gets in a generic function and in another shape (§7.24.3), not that the operands of a use
+are of one such type:
+
+- `card > Cash` is `Cash < card`, with only an `operator "<"(a: Payment, b:
+  Payment)`; the same for lists, options, functions, states, entities and aggregates.
+- What the `<` `requires` is proved at the use (§7.19.3): `price >= limit`
+  where it is known that both have one currency, and `E0310` or `E0311` elsewhere,
+  as for `price < limit`.
+- The operands may be of two types. `operator "<"(a: Weight, b: Int)` gives
+  `weight >= 3`, `3 > weight` and `3 <= weight`. It does not say when `3 <
+  weight`, so `weight > 3` and `weight <= 3` have no meaning without an
+  `operator "<"(a: Int, b: Weight)`. (`weight > 3` is not `not (weight < 3)`, which is true
+  for a weight of 3 too.)
+- A `<` that does not give a `Bool` gives none of them.
+
+Where the `<` has no meaning, or several fit equally well, the use is `E0255`, at
+the operator, naming the `<` that is needed. Where all operands are of built-in types it is
+`E0226` (§7.20.4).
+
+**An operator of the program's own wins.** A program may declare the operator
+(`operator ">"(a: Weight, b: Weight): Bool`, also for two types), for instance to
+compute it faster; a use for those operands is then a use of that operator
 (§7.20.4), but in a file that sees the standard library's and not that one
-(§1.5.3.1). It must mean the same: for all values of its parameters for
-which its `requires` hold, it is proved to give what the body written
-for the shape gives. When that can be false it is `E0310`, at the quoted
+(§1.5.3.1). It must mean the same: where the body written once has a meaning for its
+parameters, it is proved to give what that body gives, for all values for which
+its `requires` hold and what the body needs does (the `requires` of the `<`, and
+that an operand is of a refinement that it takes). When that can be false it is `E0310`, at the quoted
 operator, with example values; when it is not proved, `E0311`. The rule
 has kind `agrees`, the shape as its name, and the operator as `of`
 (§10.1). `>`, `<=` and `>=` on `Int` and on `Decimal` are such operators
 of the standard library itself: they stay `intrinsic`, and a test of the
 compiler proves them equal to the bodies above.
 
-When the type does not fit the shape and has no operator of its own, the
-use is `E0255`, at the operator, saying what the type lacks.
+It wins only where it goes with the same `<`: where the `<` that the body uses for the types of
+its parameters, in the file of that operator, is the one that it uses for the operands, in the
+file of the use. So `a < b` and `a > b` are never both true. With `<` for two `Card`s and another `<`
+for two `Payment`s, a `>` for two `Payment`s is proved to agree with the second.
+`card > other` of two `Card`s is then `other < card`, by the first, and
+never by an order that `card < other` does not follow.
+
+The same holds of the standard library's own `>`, `<=` and `>=` on `Int` and `Decimal`, which go
+with its `<` on them. Where a file sees an `operator "<"(a: Int, b: Int)` of the program in place of
+the library's (§1.5.3.1, §7.20.3), `2 > 1` is `1 < 2` by that one, and needs the import of
+`operator ">"(Item, Item)`. With one for a refinement `Positive` of `Int` the same holds of what that
+one is for: `positive > 1`, and not `value > 0` of an `Int`.
 
 An operator of the program with type parameters wins too, for each list of
-types it is used with, and is proved to agree for each of them.
+types it is used with, and is proved to agree for each of them. So does one that takes a
+function (§7.39), for each function that it is given: for all that the function reads of where it is written.
 
 7.24.5 **Functions that share a name.** Several functions may have one
 name when each is for other parameter types. Each is in its own file,

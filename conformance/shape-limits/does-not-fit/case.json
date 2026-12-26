@@ -5,15 +5,9 @@
     "7.24.3",
     "7.24.4"
   ],
-  "description": "A type that lacks what a shape asks for does not fit: `E0226` at the call, naming what it lacks; an operator with `requires` does not fit; using `>` on such a value is `E0255`. A shape that asks for operators or functions is only a limit: `E0250` as a parameter type.",
+  "description": "A type that lacks what a shape asks for does not fit: `E0226` at the call, naming what it lacks; a `<` with `requires` does not fit, though `>` is there for two such values (§7.24.4). A shape that asks for operators or functions is only a limit: `E0250` as a parameter type.",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0255",
-      "file": "above.function.Money.Money.entia",
-      "line": 2,
-      "column": 14
-    },
     {
       "code": "E0226",
       "file": "dearer.function.Money.Money.entia",

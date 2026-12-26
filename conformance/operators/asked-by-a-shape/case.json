@@ -1,0 +1,21 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.3",
+    "7.24.4",
+    "7.20.3"
+  ],
+  "description": "A shape that asks for `>`, `<=` and `>=` gets those that go with the `<` that a shape gets for the same types: for a refinement with a `<` and a `>` of its own, for plain numbers, and for cards beside a `>` of another folder that goes with another `<`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "numbers",
+      "stdout": "{\"function\":\"numbers\",\"result\":\"ok\",\"value\":[[false,true],[true,false,true],[true,false],[false,true,false]]}\n"
+    },
+    {
+      "command": "cards",
+      "stdout": "{\"function\":\"cards\",\"result\":\"ok\",\"value\":[[true,false],[false,true,false],[false,true,false,true]]}\n"
+    }
+  ]
+}

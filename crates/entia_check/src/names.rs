@@ -124,8 +124,6 @@ pub(crate) struct Declaration {
     pub(crate) path: String,
     /// The place of its name; `None` for one of a library.
     pub(crate) span: Option<entia_diagnostics::Span>,
-    /// The name of the type it is a refinement of.
-    refines: Option<String>,
     /// The type parameters of a function or an operator.
     type_parameters: Vec<String>,
     /// The names the checker knows a function by.
@@ -143,7 +141,6 @@ fn declared_in(origin: &str, path: &str, syntax: &SourceFile, library: bool) -> 
         },
         path: path.to_string(),
         span: (!library).then_some(name.span),
-        refines: None,
         type_parameters: Vec::new(),
         keys: Vec::new(),
     };
@@ -159,8 +156,7 @@ fn declared_in(origin: &str, path: &str, syntax: &SourceFile, library: bool) -> 
             DeclKind::Entity => "entity",
             DeclKind::State => "state",
         };
-        let mut found = one(concept, name);
-        found.refines = (decl.refines.as_ref()).map(|b| written(&b.name.text).to_string());
+        let found = one(concept, name);
         return vec![found];
     }
     if let Some(of) = &syntax.intrinsic_type {
@@ -504,6 +500,13 @@ impl Names {
         self.keys.get(key).map(|at| &self.declared[*at].target)
     }
 
+    /// The file of the function or operator the checker knows by `key`.
+    pub(crate) fn path_of(&self, key: &str) -> Option<&str> {
+        self.keys
+            .get(key)
+            .map(|at| self.declared[*at].path.as_str())
+    }
+
     /// Whether a file sees the function or operator `key`.
     pub(crate) fn sees_key(&self, path: &str, key: &str) -> bool {
         self.keyed(key).is_some_and(|t| self.sees(path, t))
@@ -546,23 +549,12 @@ impl Names {
             && !(is_library_function(name) && self.sees_library_function(path, name))
     }
 
-    /// The type a parameter's type is, refinements as their base when
-    /// `erased`: what tells two functions of a name apart.
-    fn param_type(&self, d: &Declaration, name: &str, erased: bool) -> Option<&Target> {
+    /// The type a parameter's type is: what tells two functions of a name apart.
+    fn param_type(&self, d: &Declaration, name: &str) -> Option<&Target> {
         if d.type_parameters.iter().any(|t| t == name) {
             return None;
         }
-        let mut of = self.upper(&self.home(d), name)?;
-        let mut steps = 0;
-        while erased
-            && steps < self.declared.len()
-            && let Some(base) = &of.refines
-            && let Some(next) = self.upper(&self.home(of), base)
-        {
-            of = next;
-            steps += 1;
-        }
-        Some(&of.target)
+        Some(&self.upper(&self.home(d), name)?.target)
     }
 
     /// Whether a file that sees both `a` and `b` could not tell them apart.
@@ -580,13 +572,11 @@ impl Names {
                 };
                 owner(a) == owner(b)
             }
-            // An operator is for what its operands are the refinements of, as
-            // what a library has for them stays what it is (SPEC.md §7.20.3).
             (Space::Operator, Some(p), Some(q)) => {
                 p.len() == q.len()
                     && (p == q || a.type_parameters.is_empty() && b.type_parameters.is_empty())
                     && (p.iter().zip(q))
-                        .all(|(x, y)| self.param_type(a, x, true) == self.param_type(b, y, true))
+                        .all(|(x, y)| self.param_type(a, x) == self.param_type(b, y))
             }
             // One without parameters shares its name with no other (SPEC.md
             // §7.24.5).
@@ -594,9 +584,8 @@ impl Names {
                 p.is_empty()
                     || q.is_empty()
                     || p == q
-                        && (p.iter().zip(q)).all(|(x, y)| {
-                            self.param_type(a, x, false) == self.param_type(b, y, false)
-                        })
+                        && (p.iter().zip(q))
+                            .all(|(x, y)| self.param_type(a, x) == self.param_type(b, y))
             }
             // A command and a function.
             _ => true,

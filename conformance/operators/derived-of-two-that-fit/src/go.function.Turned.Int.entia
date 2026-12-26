@@ -1,0 +1,3 @@
+function go(a: Turned, n: Int): List<Bool> {
+    return [a < n, n > a, a < a, a > a, a >= a]
+}

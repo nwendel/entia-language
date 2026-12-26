@@ -71,35 +71,42 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Let actions call actions, drop
-  `private`" (Niklas 2026-12-26, moved up; G7, "Left by G7" below, SPEC §7.13), and before it
-  "Let lists of cases fit wider lists" (G6, "Left by G6" below, SPEC §7.63).
+- Nothing: the first of the list below is next. Last done: "Make all comparisons work where `<`
+  does" (Niklas 2026-12-25; G8, "Left by G8" below, SPEC §7.24.4): `a > b`, `a <= b` and `a >= b`
+  mean what `<` says, for whatever operands it is for: two cases of a choice, lists, two types, and
+  a `<` with `requires`. An operator for a refinement of `Int` no longer takes over for plain `Int`s
+  (SPEC §7.20.3). Before it "Let actions call actions, drop `private`" (Niklas 2026-12-26,
+  moved up; G7, "Left by G7" below, SPEC §7.13).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Make all comparisons work with your own operator": `card > Cash` with only `<`
-   for `Payment`; `=` and `/=`.
-2. "Accept more types that fit" (Niklas 2026-12-26; the first four under "Left by G6"): a shape's
+1. "Accept more types that fit" (Niklas 2026-12-26; the first four under "Left by G6"): a shape's
    fields take narrower types, a choice fits a wider choice, `where` may match nothing, and a
    `List<Int>` counts as a `List<Positive>` where every item is proved to be one.
-3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+   Also: with an `operator "<"` for two `Payment`s only, `card < other` of two `Card`s works, but `Card` does not
+   fit a limit that asks for `<` (`E0226`: no `orderBy` or `max` of `Card`s).
+2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+3. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-5. "Change states with an assignment": `order.status := before`.
-6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+4. "Change states with an assignment": `order.status := before`.
+5. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-7. "Let commands take any argument type". A value with several fields cannot be typed after
+6. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+7. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-9. "Allow dates and decimals in texts".
-10. "Allow identities with their own rules"; generated ones stay plain `Int`.
-11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+8. "Allow dates and decimals in texts".
+9. "Allow identities with their own rules"; generated ones stay plain `Int`.
+10. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-12. "Allow type parameters on every value".
-13. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+11. "Allow type parameters on every value".
+12. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
+13. "Sort types whose comparison has requirements" (Niklas 2026-12-26; the last language build, before the
+    talk about failures, the AUDIT console rework and the web demo): any operator or function that a shape asks
+    for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
+    `Money` whose `<` requires one currency, where all are proved to have it.
 
 To review with Niklas (nothing queued):
 
@@ -333,10 +340,21 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     call: a `let` with the type written says it for an argument, and the type of
     the place where they give different ones. `[[1]] + []`, with a `+` for a list and
     an item and one for two lists, needs a name for the `[]`.
-  - `card >= Cash` with only `operator "<"(a: Payment, b: Payment)` is refused,
-    where `card < Cash` is not: `>=` is one operator for every type that has `<`,
-    and neither operand says `Payment`. A `let` with the type written says it.
+  - (Done 2026-12-26, G8: `card >= Cash` with only a `<` for two `Payment`s.)
   - (Done 2026-12-26, G5: a limit is checked at the call.)
+  Left by G8 (`>`, `<=` and `>=` from `<`; the third is queued, the others follow from what is meant):
+  - `=` and `/=` stay as they are: a program declares none (`E0253`), and `card = Cash` of a `Card` and a
+    `Cash` is `E0226`, as it is never true. (What `=` means of entities and aggregates is on hold.)
+  - With only `operator "<"(a: Weight, b: Int)`, `weight >= 3` and `3 > weight` work and `weight > 3` does
+    not (`E0255`): it is `3 < weight`, which nothing says. It takes an `operator "<"(a: Int, b: Weight)` too.
+  - A type whose `<` has `requires` has all four, but does not fit `Ordered`, as a function for any
+    `Ordered` type does not know what to prove (SPEC §7.24.3): no `max` or `orderBy` of such. A
+    piece of its own, queued as "Sort types whose comparison has requirements".
+  - In a file that does not import the program's `<` for a refinement, `a < b` is the `<` it does see, that of
+    `Int`, while `orderBy` follows the program's. There will always be this: what a file does not see changes
+    nothing in it (SPEC §1.5.3.1), and a generic function gets one operator for a type, whoever calls it.
+  - The body of a program's own `operator "<"(a: Int, b: Int)` has no library comparison of `Int`s to use: `a > b`
+    there is that `<` again. It says it in another way (`a - b = 2`), or calls a function of another folder.
   Left by G7 (actions that call actions; not queued):
   - An action gives nothing back to the action that calls it: `self.recount()` is a line, not a value.
   - Entities have no actions (on hold, "What can call what" above).
@@ -1117,8 +1135,8 @@ named here):
   through an `Option`, a choice or a state; `Size or Int`; a state as a side of a
   combination; `var next := pay` where `pay is Card`; the order of texts by
   character number.
-- Operators and what a call means ("Left by 3c-1"): `=`, `/=` and new symbols; two
-  that fit equally well; `card > Cash` with only `<` for `Payment`; `[0, positive]`.
+- Operators and what a call means ("Left by 3c-1", "Left by G8"): `=`, `/=` and new symbols; two
+  that fit equally well; `[0, positive]`; a `<` with `requires` as an `Ordered` one.
 - Functions as values ("Left by 3c-2"): a function in an aggregate, an entity or a
   failure; an operator, a constructor or an
   operation by its name; an operation called in a lambda; a lambda of several

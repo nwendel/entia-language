@@ -1,0 +1,9 @@
+state Level {
+    start Low {
+    }
+    start High {
+    }
+
+    transitions {
+    }
+}

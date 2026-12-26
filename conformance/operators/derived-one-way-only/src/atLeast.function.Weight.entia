@@ -1,0 +1,3 @@
+function atLeast(w: Weight): Bool {
+    return 3 >= w
+}

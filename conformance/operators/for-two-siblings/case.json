@@ -1,0 +1,16 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.23.4",
+    "7.24.4"
+  ],
+  "description": "A `<` that the program declares for two siblings is meant for them, and `>`, `<=` and `>=` follow it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[false,false,true,true]}\n"
+    }
+  ]
+}

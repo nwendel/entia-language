@@ -1,0 +1,3 @@
+shape Down<Item: Type> {
+    operator ">"(a: Item, b: Item): Bool
+}

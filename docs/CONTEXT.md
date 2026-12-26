@@ -1816,11 +1816,14 @@ Claude's picks (mechanics, each cheap to change):
 - Inside a `List` or an `Option` a refinement widens freely
   (`List<PositiveInt>` fits `List<Int>`); narrowing there works only for
   literals (`[1, 2]` as `List<PositiveInt>`).
-- An operator for a refinement of what the standard library has it for is `E0200`
-  where a file sees both:
-  operators come from the base, and `plus.operator.PositiveInt.PositiveInt` would
-  change what `+` on two `Int`s means. (Until 2026-12-25 no operator took a
-  refinement, `E0254`.)
+- An operator for a refinement of what the standard library has it for is meant for
+  operands that are of the refinement already, and a file may see both (2026-12-26, G8).
+  So `plus.operator.PositiveInt.PositiveInt` changes nothing of `+` on two `Int`s.
+  (Until 2026-12-25 no operator took a refinement, `E0254`; then a file that saw both
+  was `E0200`, and one that saw only the program's used it for every `Int`, with a proof
+  that it is one: a rule `value > 0` could not be written there.)
+  A limit gets the same one, so `orderBy` and `a < b` agree. For two siblings the program may
+  declare a comparison, which is then meant; otherwise they still do not mix.
 - New code `E0260 invalid-refinement` (fields, or a base that is not a
   value); refinements in a cycle are `E0208`; a command literal for a
   refinement is `E0900` (`refinement in a command`), as for values with
@@ -5704,3 +5707,29 @@ inside a `List` or an `Option`; the same for functions. SPEC §7.63.
   choices and records that were there.
 - **Found on the way, fixed**: a choice with a function type over a refinement as a case crashed the build, and so did a rule of a value with type
   parameters that calls `contains`.
+
+## What `<` gives (queued 2026-12-25, built 2026-12-26)
+
+Queue item "Make all comparisons work where `<` does". Niklas 2026-12-25 said yes to: if `a < b` works, so do the other three, with
+their meaning from the same `<`. SPEC §7.24.4.
+
+- **The rule**: `a > b` is `b < a`, `a <= b` is `not (b < a)`, `a >= b` is `not (a < b)`, wherever that has a meaning. It asks nothing of
+  the types. Before, both operands had to say one type that fits the shape `Ordered`, so `card > Cash`, a `<` with `requires`, a `<` of
+  a weight and a number and most of lists were refused though the `<` worked.
+- **Nothing special in the compiler**: an operator of `standard` with a body means its body (SPEC §7.21.4), as `/=` always did.
+  The extra condition for these three is gone. The files in `standard` say the same as before, and so do the imports.
+- **Two types, one way**: `weight < 3` says nothing of `3 < weight`, so `weight > 3` is refused where only the first is declared.
+  The other choice, `weight > 3` as `not (weight < 3)`, is wrong for a weight of 3.
+- **One's own `>` goes with the `<` it is proved to agree with.** With a `<` for cards and one for payments, a `>` for payments was meant for two
+  cards too, so `a < b` and `a > b` could both be true. Now the `<` for the operands decides, and the `>` is only a quicker way to work out that one.
+  The `<` that a `>` goes with is the one that its own file means, as that is what the proof reads; the file of the use may see another.
+- **The library's own `>` on numbers obeys that too**: it goes with the library's `<`. A program with its own `<` for `Int` gets `>` from that
+  one, by `operator ">"(Item, Item)`. What a limit asks for stays the library's in every file.
+- **A built-in type is not read as an `Option` of it for an operator**: a file that sees only the program's `<` for two options does not get it for
+  two texts, where the texts have one of their own; it is asked to import that. Before, `"x" > "a"` was false there without a word.
+- **A `>` of functions is proved for each function it is given**, like one with type parameters for each list of types: there is nothing to
+  call before that.
+- **What is proved of one's own operator is of where both have a meaning**: what the `<` `requires`, and that an operand is of the refinement
+  it takes, is assumed. That a `>` says something where the `<` does not is allowed.
+- **`=` is not part of it** (coordinator 2026-12-26, from what Niklas decided 2026-12-09): it has one meaning for all values.
+- **Nothing in Lean**: which `<` is meant is settled when a program is checked, and the run form has the call of it.

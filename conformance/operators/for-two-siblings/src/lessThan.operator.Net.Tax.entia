@@ -1,0 +1,4 @@
+operator "<"(a: Net, b: Tax): Bool {
+    let net: Decimal := a
+    return net * 2.0 < b
+}

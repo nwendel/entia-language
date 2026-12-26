@@ -1,0 +1,3 @@
+function above(price: Money, limit: Money): Bool {
+    return price > limit
+}

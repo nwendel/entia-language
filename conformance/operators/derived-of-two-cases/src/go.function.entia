@@ -1,0 +1,16 @@
+function go(): List<Bool> {
+    let card := Card {
+        digits := 1
+    }
+    return [
+        card < Cash,
+        card > Cash,
+        card >= Cash,
+        card <= Cash,
+        Cash < card,
+        Cash > card,
+        Cash >= card,
+        Cash <= card,
+        Cash >= Cash
+    ]
+}

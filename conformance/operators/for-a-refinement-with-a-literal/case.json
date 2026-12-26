@@ -1,0 +1,17 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.20.3",
+    "7.23.4"
+  ],
+  "description": "A literal next to a refinement with an operator of its own is proved to be of the refinement: `a + 0` is `E0310`; `a + n` of a plain `Int` asks for nothing.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "added.function.Turned.entia",
+      "line": 3,
+      "column": 24
+    }
+  ]
+}

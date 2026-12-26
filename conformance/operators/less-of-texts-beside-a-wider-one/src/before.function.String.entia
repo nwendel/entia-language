@@ -1,0 +1,3 @@
+function before(name: String): Bool {
+    return name < "x"
+}

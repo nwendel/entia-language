@@ -1,0 +1,3 @@
+function after(name: String): Bool {
+    return "x" > name
+}

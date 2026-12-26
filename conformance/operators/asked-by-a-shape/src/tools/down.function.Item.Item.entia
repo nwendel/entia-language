@@ -1,0 +1,11 @@
+import standard {
+    value Bool
+}
+
+import standard.collections {
+    type List
+}
+
+function down<Item: Down>(a: Item, b: Item): List<Bool> {
+    return [a > b, a <= b, a >= b]
+}

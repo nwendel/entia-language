@@ -1,0 +1,16 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "1.5.3"
+  ],
+  "description": "`<` of two texts is the standard library's, also where the file sees only an operator for options, which a text could be read as: its import is asked for.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "before.function.String.entia",
+      "line": 2,
+      "column": 17
+    }
+  ]
+}

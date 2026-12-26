@@ -1,3 +1,0 @@
-operator "<"(a: Pay, b: Pay): Bool {
-    return a = Cash and b /= Cash
-}

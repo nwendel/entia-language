@@ -1,0 +1,9 @@
+function ordered(): List<List<Int>> {
+    let turned: List<Turned> := [2, 3, 1]
+    let plain: List<Int> := [2, 3, 1]
+    return [
+        turned |> orderBy(lambda n => n),
+        plain |> orderBy(lambda n => n),
+        [turned |> max(), plain |> max()]
+    ]
+}

@@ -1,0 +1,27 @@
+import goods {
+    value Card
+}
+
+import standard {
+    value Bool
+}
+
+import standard.collections {
+    type List
+}
+
+import tools {
+    function down(Item, Item)
+    function downBeside(Item, Item, Payment)
+    function up(Item, Item)
+}
+
+function cards(): List<List<Bool>> {
+    let a := Card {
+        number := 1
+    }
+    let b := Card {
+        number := 2
+    }
+    return [up(a, b), down(a, b), downBeside(a, b, a)]
+}

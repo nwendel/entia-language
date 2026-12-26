@@ -69,12 +69,15 @@ impl<'a> Checker<'a> {
         self.made_value(generic, written, stand_in)
     }
 
-    /// Whether `ty` has a type parameter of the function or value being
-    /// checked for every type in it.
+    /// Whether `ty` has a type parameter in it: of the function or value being
+    /// checked for every type, or of another whose header is read (SPEC.md
+    /// §7.24.5), which is no declared type.
     fn mentions_type_parameter(&self, ty: &Ty) -> bool {
         match ty {
             Ty::ValueRef(name) => {
-                self.limits.contains_key(name) || self.stand_in_names.contains(name)
+                self.limits.contains_key(name)
+                    || self.stand_in_names.contains(name)
+                    || !self.declared.contains_key(name.as_str())
             }
             Ty::Identity { entity, .. } => {
                 self.mentions_type_parameter(&Ty::ValueRef(entity.clone()))

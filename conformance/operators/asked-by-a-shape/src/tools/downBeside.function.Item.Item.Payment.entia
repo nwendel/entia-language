@@ -1,0 +1,19 @@
+import goods {
+    value Payment
+}
+
+import sales {
+    operator "<"(Payment, Payment)
+}
+
+import standard {
+    value Bool
+}
+
+import standard.collections {
+    type List
+}
+
+function downBeside<Item: Down>(a: Item, b: Item, p: Payment): List<Bool> {
+    return [a > b, a <= b, a >= b, p < p]
+}

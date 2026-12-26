@@ -1,0 +1,3 @@
+operator "<"(a: List<Payment>, b: List<Payment>): Bool {
+    return count(a) < count(b)
+}

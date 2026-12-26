@@ -1,0 +1,3 @@
+operator ">"(a: Weight, b: Int): Bool {
+    return b > 0 and b < a.grams
+}

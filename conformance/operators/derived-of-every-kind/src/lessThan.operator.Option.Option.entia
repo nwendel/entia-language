@@ -1,0 +1,3 @@
+operator "<"(a: Option<Payment>, b: Option<Payment>): Bool {
+    return a = none and b /= none
+}

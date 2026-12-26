@@ -1,0 +1,3 @@
+operator "<"(a: Net, b: Tax): Bool {
+    return true
+}

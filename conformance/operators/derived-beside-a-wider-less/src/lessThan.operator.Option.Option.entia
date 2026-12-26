@@ -1,0 +1,3 @@
+operator "<"<Item: Value>(a: Option<Item>, b: Option<Item>): Bool {
+    return a = none and b /= none
+}

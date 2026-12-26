@@ -1,0 +1,6 @@
+function added(): List<Int> {
+    let a: Turned := 2
+    let b: Turned := 3
+    let n: Int := 2
+    return [a + b, a + 5, 5 + a, a + n, n + a, n + n, 2 + 3]
+}

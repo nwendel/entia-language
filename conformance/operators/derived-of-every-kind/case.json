@@ -1,0 +1,41 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "`>`, `<=` and `>=` from the `<` of lists, options, functions, states and aggregates, also of an aggregate and a number, in functions and in a command.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Level.state.entia",
+      "line": 2,
+      "column": 11
+    }
+  ],
+  "run": [
+    {
+      "command": "values",
+      "stdout": "{\"function\":\"values\",\"result\":\"ok\",\"value\":[false,true,false,false,true,true,false,true,false,true,true]}\n"
+    },
+    {
+      "command": "orders",
+      "stdout": "{\"function\":\"orders\",\"result\":\"ok\",\"value\":[false,true,true,false,true,true,false,true]}\n"
+    },
+    {
+      "command": "check",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "{\"command\":\"check\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":4,\"level\":{\"state\":\"High\"}}]}\n"
+    },
+    {
+      "command": "check",
+      "arguments": [
+        "5"
+      ],
+      "stdout": "{\"command\":\"check\",\"result\":\"failed\",\"failure\":{\"name\":\"Large\"},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "Two operators `<` with type parameters, for two options and for an item and a box of it: `box > w` is `w < box`, also in a lambda.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[false,true]}\n"
+    }
+  ]
+}

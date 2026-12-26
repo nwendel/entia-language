@@ -1,0 +1,25 @@
+function go(): List<Bool> {
+    let weight := Weight {
+        grams := 3
+    }
+    let box := Box {
+        item := 3
+    }
+    let name := Box {
+        item := "x"
+    }
+    return [
+        weight < 3,
+        weight >= 3,
+        3 <= weight,
+        3 > weight,
+        4 > weight,
+        box > 2,
+        box >= 4,
+        box <= 3,
+        3 <= box,
+        4 > box,
+        name > "a",
+        "y" >= name
+    ]
+}

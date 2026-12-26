@@ -1,0 +1,3 @@
+function atMost(w: Weight): Bool {
+    return w <= 3
+}

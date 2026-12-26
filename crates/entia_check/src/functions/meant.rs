@@ -165,9 +165,24 @@ impl<'a> Checker<'a> {
         )
     }
 
+    /// The types that the function or operator `key` takes these arguments as;
+    /// `None` where it is not for them.
+    pub(super) fn params_for(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        key: &'a str,
+        args: &[&ValueExpr],
+    ) -> Option<Vec<Ty>> {
+        let candidates = self.candidates(cx, scope, &[key], args, None);
+        let readings = [Reading::Exact, Reading::Literals, Reading::Becomes];
+        let one = (self.closest(cx, scope, args, &candidates, &readings)).pop()?;
+        one.params.iter().cloned().collect()
+    }
+
     /// The one of `keys` that these arguments mean; with `exact` only one that
     /// is for exactly their types.
-    fn meant_of(
+    pub(super) fn meant_of(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
@@ -329,7 +344,8 @@ impl<'a> Checker<'a> {
         let types: Vec<Ty> = (self.limit_use(scope, name, args)?.iter())
             .map(|p| self.stands_for(p, &self.type_parameters))
             .collect();
-        self.key_for(cx, name, &types, 0)
+        let key = self.key_for(cx, name, &types, 0)?;
+        (!self.is_for_others(cx, name, key, &types)).then_some(key)
     }
 
     /// The functions `keys` that take as many arguments.

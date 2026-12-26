@@ -1,0 +1,5 @@
+value Turned refines Int {
+    invariants {
+        some: value > 0
+    }
+}

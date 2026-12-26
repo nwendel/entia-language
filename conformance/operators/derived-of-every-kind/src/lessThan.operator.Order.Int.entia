@@ -1,0 +1,3 @@
+operator "<"(a: Order, b: Int): Bool {
+    return a.total < b
+}

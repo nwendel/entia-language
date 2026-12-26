@@ -1,0 +1,17 @@
+import goods {
+    value Card
+    operator "<"(Card, Card)
+}
+
+import sales {
+    operator ">"(Card, Card)
+}
+
+import standard {
+    value Bool
+    operator "and"(Bool, Bool)
+}
+
+function above(a: Card, b: Card): Bool {
+    return a < b and a > b
+}

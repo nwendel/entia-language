@@ -98,6 +98,14 @@ struct FunctionParameter<'s> {
     given: Option<(Given, Vec<usize>)>,
 }
 
+/// The parameters of a function in a scope and in the run form.
+pub(super) struct Parameters<'s> {
+    params: Vec<(&'s str, Option<Ty>)>,
+    /// The names in the run form, of as many.
+    names: Vec<String>,
+    functions: Vec<FunctionParameter<'s>>,
+}
+
 impl<'a> Checker<'a> {
     /// What the type parameters of `pattern` stand for when `found` is
     /// given where `pattern` is asked; a second type for the same type
@@ -2224,12 +2232,13 @@ impl<'a> Checker<'a> {
             if typed.is_none() {
                 self.unread(before, path, &function.name);
             }
+            let parameters = self.parameters_of(function, instance.given.clone());
             self.given.clear();
             self.for_every = false;
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
-                self.agreement_of(&cx, path, function, &typed.name, Some(&instance.types));
+                self.agreement_of(&cx, path, function, &typed.name, parameters);
                 out.push(typed);
             }
         }
@@ -3633,29 +3642,13 @@ impl<'a> Checker<'a> {
         reported
     }
 
-    fn function(
-        &mut self,
-        path: &'a str,
-        function: &'a Function,
-        cx: &Cx<'_, 'a>,
-    ) -> Option<RunFunction> {
-        // An entity type written in a function's header is a parameter it
-        // reads (SPEC.md §7.55), and `E0232` in an operator's; a type
-        // parameter may stand for an entity, as `Item` of `all` does for
-        // the items of an owned list (§7.45.8).
-        // The parameters that take a function are not parameters of the
-        // run form: in a use, what each was given is called by its name,
-        // and what its calls get after their own arguments comes in
-        // parameters after the others (SPEC.md §7.39.5).
-        let given = std::mem::take(&mut self.given);
-        let run_name = self
-            .run_name
-            .take()
-            .unwrap_or_else(|| function.name.text.clone());
-        self.run_name = Some(run_name.clone());
-        self.checking = Some(function.name.text.clone());
+    /// The parameters of a function whose parameters that take a function are
+    /// `given` these. Those are not parameters of the run form: in a use, what each
+    /// was given is called by its name, and what its calls get after their own
+    /// arguments comes in parameters after the others (SPEC.md §7.39.5).
+    fn parameters_of(&self, function: &'a Function, given: Vec<Given>) -> Parameters<'a> {
         let mut params: Vec<(&'a str, Option<Ty>)> = Vec::new();
-        let mut param_names: Vec<String> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         let mut functions: Vec<FunctionParameter<'a>> = Vec::new();
         for p in &function.params {
             let takes = p.ty.name.text == "function";
@@ -3670,7 +3663,7 @@ impl<'a> Checker<'a> {
                 }
                 ty => {
                     params.push((p.name.text.as_str(), ty));
-                    param_names.push(p.name.text.clone());
+                    names.push(p.name.text.clone());
                 }
             }
         }
@@ -3679,10 +3672,39 @@ impl<'a> Checker<'a> {
             for (name, ty) in &given.captures {
                 places.push(params.len());
                 params.push(("", Some(ty.clone())));
-                param_names.push(format!("{}.{name}", parameter.name));
+                names.push(format!("{}.{name}", parameter.name));
             }
             parameter.given = Some((given, places));
         }
+        Parameters {
+            params,
+            names,
+            functions,
+        }
+    }
+
+    fn function(
+        &mut self,
+        path: &'a str,
+        function: &'a Function,
+        cx: &Cx<'_, 'a>,
+    ) -> Option<RunFunction> {
+        // An entity type written in a function's header is a parameter it
+        // reads (SPEC.md §7.55), and `E0232` in an operator's; a type
+        // parameter may stand for an entity, as `Item` of `all` does for
+        // the items of an owned list (§7.45.8).
+        let given = std::mem::take(&mut self.given);
+        let run_name = self
+            .run_name
+            .take()
+            .unwrap_or_else(|| function.name.text.clone());
+        self.run_name = Some(run_name.clone());
+        self.checking = Some(function.name.text.clone());
+        let Parameters {
+            params,
+            names: param_names,
+            functions,
+        } = self.parameters_of(function, given);
         let mut scope = Scope {
             path,
             names: if is_constant(function) {
@@ -5913,12 +5935,36 @@ impl<'a> Checker<'a> {
             return Some(Typed::of(Ty::Bool, None));
         }
         let s = siblings(&b, &a)?;
+        if let Some((symbol, _, operands)) = operator_use(e)
+            && self.is_for_siblings(cx, scope, symbol, &operands)
+        {
+            return None;
+        }
         self.infer(cx, scope, left, false);
         self.infer(cx, scope, right, false);
         let expected = format!("`{}` or what it refines", ty_text(&a));
         let found = format!("`{}`{}", ty_text(&b), sibling_note(&s));
         self.type_mismatch(scope, right, &expected, &found);
         Some(Typed::of(Ty::Bool, None))
+    }
+
+    /// Whether the program has an operator for just such siblings, or the `<` that
+    /// `symbol` stands for (SPEC.md §7.23.4): not one for what both refine.
+    fn is_for_siblings(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        let key = match self.operator_for(cx, scope, symbol, operands, None) {
+            OperatorUse::Own(key) => Some(key),
+            _ => self.uses_own(cx, scope, symbol, operands),
+        };
+        key.is_some_and(|key| match &cx.signatures[key].params[..] {
+            [Some(a), Some(b)] => siblings(a, b).is_some(),
+            _ => false,
+        })
     }
 
     /// Checks an expression and gives its type and typed form.
@@ -6596,33 +6642,37 @@ impl<'a> Checker<'a> {
         }
         match meant {
             Meant::One(key) => OperatorUse::Own(key),
+            // It has a meaning without them.
+            _ if self.is_derived(cx, scope, symbol, operands) => OperatorUse::Standard,
             Meant::Several(keys) => OperatorUse::Missing(keys),
             // No operator that the file sees could be meant: what it does not see
             // changes nothing (SPEC.md §1.5.3.1).
             Meant::None if !self.sees_operator(cx, scope, symbol, operands.len()) => {
                 OperatorUse::Standard
             }
-            Meant::None => {
-                let not_built_in = |o: &&ValueExpr| match self.alone(cx, scope, o) {
-                    Some(ty) => {
-                        self.own_value(&ty)
-                            || matches!(
-                                ty.plain(),
-                                Ty::List(_)
-                                    | Ty::Option(_)
-                                    | Ty::Choice(_)
-                                    | Ty::EntityRef(_)
-                                    | Ty::Aggregate(_)
-                                    | Ty::Function { .. }
-                            )
-                    }
-                    None => !self.may_be_built_in(cx, scope, o),
-                };
-                match operands.iter().any(not_built_in) {
-                    true => OperatorUse::Missing(Vec::new()),
-                    false => OperatorUse::Standard,
-                }
+            Meant::None => match (operands.iter()).any(|o| self.is_not_built_in(cx, scope, o)) {
+                true => OperatorUse::Missing(Vec::new()),
+                false => OperatorUse::Standard,
+            },
+        }
+    }
+
+    /// Whether an operand is of no built-in type with operators.
+    fn is_not_built_in(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr) -> bool {
+        match self.alone(cx, scope, e) {
+            Some(ty) => {
+                self.own_value(&ty)
+                    || matches!(
+                        ty.plain(),
+                        Ty::List(_)
+                            | Ty::Option(_)
+                            | Ty::Choice(_)
+                            | Ty::EntityRef(_)
+                            | Ty::Aggregate(_)
+                            | Ty::Function { .. }
+                    )
             }
+            None => !self.may_be_built_in(cx, scope, e),
         }
     }
 
@@ -6657,6 +6707,9 @@ impl<'a> Checker<'a> {
     ) -> bool {
         let sees = |key: &str| self.sees(scope.path, key);
         let none = match meant {
+            Meant::One(key) if self.of_other_types(cx, scope, symbol, key, operands) => {
+                return true;
+            }
             Meant::One(key) if sees(key) => return false,
             Meant::Several(keys) if keys.iter().any(|key| sees(key)) => return false,
             meant => matches!(meant, Meant::None),
@@ -6703,9 +6756,10 @@ impl<'a> Checker<'a> {
         )
     }
 
-    /// What `symbol` means for operands of a built-in type that has it: that,
-    /// but for an operator of the program where the file sees only that one
-    /// (SPEC.md §1.5.3).
+    /// What `symbol` means for operands of a built-in type that has it, of the
+    /// operators that the file sees: the closest of the program for the
+    /// refinements that they are of, or else the one for that type itself, the
+    /// standard library's or one of the program (SPEC.md §7.20.3).
     fn instead_of_built_in(
         &self,
         cx: &Cx<'_, 'a>,
@@ -6715,10 +6769,20 @@ impl<'a> Checker<'a> {
         asked: Option<&Ty>,
     ) -> OperatorUse<'a> {
         let sees = |key: &str| self.sees(scope.path, key);
-        if self.of_a_limit(scope, symbol, operands)
-            || !(cx.overloads[symbol].iter()).any(|key| !self.of_library(key) && sees(key))
-        {
+        let own: Vec<&'a str> = (cx.overloads[symbol].iter().copied())
+            .filter(|key| !self.of_library(key) && sees(key))
+            .collect();
+        if own.is_empty() || self.of_a_limit(scope, symbol, operands) {
             return OperatorUse::Standard;
+        }
+        let (refined, plain): (Vec<&'a str>, Vec<&'a str>) =
+            (own.into_iter()).partition(|key| self.is_for_refinements(cx, key));
+        match self.meant_refined(cx, scope, &refined, operands, asked) {
+            Meant::One(key) if !self.of_other_types(cx, scope, symbol, key, operands) => {
+                return OperatorUse::Own(key);
+            }
+            Meant::Several(keys) => return OperatorUse::Missing(keys),
+            _ => {}
         }
         let built_in = (operands.iter())
             .filter_map(|o| Some(self.peek(cx, scope, o).or_else(|| natural(o))?.erased()))
@@ -6731,10 +6795,80 @@ impl<'a> Checker<'a> {
         if built_in {
             return OperatorUse::Standard;
         }
-        match self.meant(cx, scope, symbol, operands, asked) {
-            Meant::One(key) if sees(key) => OperatorUse::Own(key),
+        match self.meant_of(cx, scope, operands, &plain, asked, false) {
+            Meant::One(key)
+                if self.instead_of_library(cx, scope, symbol, key, operands)
+                    && !self.of_other_types(cx, scope, symbol, key, operands) =>
+            {
+                OperatorUse::Own(key)
+            }
             _ => OperatorUse::Standard,
         }
+    }
+
+    /// Of the operators `keys`, the one for the refinements that these operands,
+    /// of a built-in type, are of: none where nothing is one yet.
+    fn meant_refined(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        keys: &[&'a str],
+        operands: &[&ValueExpr],
+        asked: Option<&Ty>,
+    ) -> Meant<'a> {
+        let of_these: Vec<&'a str> = (keys.iter().copied())
+            .filter(|key| self.is_for_refinements(cx, key))
+            .filter(|key| self.are_already(cx, scope, key, operands))
+            .collect();
+        match of_these.is_empty() {
+            true => Meant::None,
+            false => self.meant_of(cx, scope, operands, &of_these, asked, false),
+        }
+    }
+
+    /// Whether a parameter of the operator `key` is written as a refinement or an
+    /// identity.
+    fn is_for_refinements(&self, cx: &Cx<'_, 'a>, key: &str) -> bool {
+        (cx.signatures[key].params.iter().flatten()).any(|p| *p != p.erased())
+    }
+
+    /// Whether these operands, of a built-in type, are of the types of the
+    /// parameters of `key` with nothing to prove, but for literals, which are read
+    /// as the others ask (SPEC.md §7.20.4).
+    fn are_already(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        key: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        let params = &cx.signatures[key].params;
+        let is = |o: &&ValueExpr, p: &Option<Ty>| match (self.peek(cx, scope, o), p) {
+            (Some(found), Some(p)) => widens(&found, p),
+            _ => false,
+        };
+        let literal = |o: &&ValueExpr| flexible(o);
+        params.len() == operands.len()
+            && (operands.iter().zip(params)).all(|(o, p)| literal(o) || is(o, p))
+            && (operands.iter().zip(params))
+                .any(|(o, p)| !literal(o) && p.as_ref().is_some_and(|p| *p != p.erased()))
+    }
+
+    /// Whether the operator `key` of the program is for built-in types for which
+    /// the standard library has `symbol` too, not for what holds one of them, as
+    /// an `Option` does.
+    fn instead_of_library(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        key: &'a str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        (self.params_for(cx, scope, key, operands)).is_some_and(|params| {
+            let of: Vec<Ty> = params.iter().map(Ty::erased).collect();
+            self.library.operator(symbol, &of).is_some()
+        })
     }
 
     /// Whether the standard library declares `symbol` for these operands: they
@@ -6826,6 +6960,11 @@ impl<'a> Checker<'a> {
                 Some(self.call_of_function(cx, scope, &name, key, &args, span))
             }
             OperatorUse::Missing(several) => {
+                if several.is_empty()
+                    && let Some(typed) = self.shape_miss(cx, scope, symbol, span, operands)
+                {
+                    return Some(typed);
+                }
                 let before = self.out.len();
                 let typed: Vec<Typed> = (operands.iter())
                     .map(|o| self.infer(cx, scope, o, quiet || flexible(o)))

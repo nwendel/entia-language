@@ -1,12 +1,12 @@
 //! Shapes that ask for operators and functions, and type parameters limited
 //! by them (SPEC.md §7.24): what fits a shape, what the body of a function
 //! may do with such a type parameter, the operators the standard library
-//! writes once for every type that fits a shape, and the proof that an
+//! writes once for a shape, and the proof that an
 //! operator of the program agrees with them.
 
 use super::limits::{Owner, kind_of_shape};
 use super::meant::{Asked, Meant};
-use super::{Cx, OperatorUse, Scope, Typed, flexible, natural, operator_text, ty_text};
+use super::{Cx, OperatorUse, Parameters, Scope, Typed, flexible, natural, operator_text, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use crate::generics::substitute;
@@ -71,6 +71,62 @@ fn name_expr(name: &str, span: Span) -> ValueExpr {
     ValueExpr {
         kind: ValueExprKind::Name(name.to_string()),
         span,
+    }
+}
+
+/// Where nothing is written.
+fn nowhere() -> Span {
+    let first = entia_diagnostics::Position { line: 1, column: 1 };
+    Span {
+        start: first,
+        end: first,
+    }
+}
+
+/// Parameters of these names and types.
+fn named<'s>(names: &'s [String], types: &[Ty]) -> Vec<(&'s str, Option<Ty>)> {
+    let names = names.iter().map(String::as_str);
+    names.zip(types.iter().cloned().map(Some)).collect()
+}
+
+/// Names for parameters that no program can write.
+fn stand_ins(count: usize) -> Vec<String> {
+    (0..count).map(|k| format!("<{k}>")).collect()
+}
+
+/// A scope with nothing but these parameters.
+fn parameters_scope<'s>(path: &'s str, params: Vec<(&'s str, Option<Ty>)>) -> Scope<'s> {
+    Scope {
+        path,
+        names: "a parameter of the operator",
+        params,
+        lets: Vec::new(),
+        vars: Default::default(),
+        known: Default::default(),
+        tried: Default::default(),
+        fields: None,
+        acting: None,
+        functions: Vec::new(),
+    }
+}
+
+/// The operator that the body of one written once uses on its parameters, and
+/// which of them its operands are: `<` and 1, 0 in `not (b < a)`.
+fn used_in(template: &Template) -> Option<(&'static str, Vec<usize>)> {
+    let mut e = template.expr.ungrouped();
+    loop {
+        let (symbol, _, operands) = super::operator_use(e)?;
+        let named = |e: &&ValueExpr| match &e.ungrouped().kind {
+            ValueExprKind::Name(name) => template.params.iter().position(|p| p == name),
+            _ => None,
+        };
+        if let Some(order) = operands.iter().map(named).collect() {
+            return Some((symbol, order));
+        }
+        let [inner] = operands[..] else {
+            return None;
+        };
+        e = inner.ungrouped();
     }
 }
 
@@ -477,30 +533,37 @@ impl<'a> Checker<'a> {
             return Some(found);
         }
         if let Some((result, _)) = self.library.operator(symbol, &plain) {
-            return Some(Found {
-                result: Some(result),
-                requires: false,
-            });
-        }
-        if let Some(found) =
+            match self.refined_for(cx, symbol, types) {
+                Meant::One(key) => return self.declared_as(cx, key, types, depth, false),
+                Meant::Several(_) => return None,
+                Meant::None => {}
+            }
+            // It goes with the library's `<` (SPEC.md §7.24.4).
+            let less = (self.turned(symbol, types))
+                .map(|(_, uses, turned)| self.refined_for(cx, uses, &turned));
+            if matches!(less, None | Some(Meant::None)) {
+                return Some(Found {
+                    result: Some(result),
+                    requires: false,
+                });
+            }
+        } else if let Some(found) =
             self.declared_for(cx, symbol, types, depth, &|key| !self.of_library(key))
         {
             return Some(found);
         }
-        let first = plain.first()?;
-        if plain.iter().any(|t| t != first) {
+        // Written once for a shape: there where what its body uses is.
+        if depth > DEPTH {
             return None;
         }
-        self.library
-            .of_shape(symbol, plain.len())
-            .find(|(shape, ..)| {
-                self.shape_decl(shape)
-                    .is_some_and(|decl| self.misfit(cx, first, decl, depth + 1).is_empty())
-            })
-            .map(|(_, result, _)| Found {
-                result: Some(result.clone()),
-                requires: false,
-            })
+        let (_, result, template) = self.library.of_shape(symbol, plain.len()).next()?;
+        let (uses, order) = used_in(template)?;
+        let turned: Vec<Ty> = order.iter().map(|k| types[*k].clone()).collect();
+        let found = self.find_operator(cx, uses, &turned, depth + 1)?;
+        (found.result.as_ref()?.erased() == Ty::Bool).then(|| Found {
+            result: Some(result.clone()),
+            requires: found.requires,
+        })
     }
 
     /// The function `name` for arguments of these types: of the program
@@ -534,11 +597,33 @@ impl<'a> Checker<'a> {
         (self.declared_with_key(cx, name, types, depth, &library))
             .or_else(|| {
                 let plain: Vec<Ty> = types.iter().map(Ty::erased).collect();
-                let provided = self.library.operator(name, &plain).is_some();
-                (!provided)
-                    .then(|| self.declared_with_key(cx, name, types, depth, &|key| !library(key)))?
+                match self.library.operator(name, &plain) {
+                    Some(_) => None,
+                    None => self.declared_with_key(cx, name, types, depth, &|key| !library(key)),
+                }
             })
             .map(|(key, _)| key)
+            .or_else(|| match self.refined_for(cx, name, types) {
+                Meant::One(key) => Some(key),
+                _ => None,
+            })
+    }
+
+    /// The operator of the program for refinements of built-in types that is
+    /// meant for operands of these types, whatever file sees it: the closest of
+    /// those that they are already of (SPEC.md §7.20.3, §7.24.3).
+    fn refined_for(&self, cx: &Cx<'_, 'a>, symbol: &str, types: &[Ty]) -> Meant<'a> {
+        let names = stand_ins(types.len());
+        let scope = parameters_scope("", named(&names, types));
+        let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        let operands: Vec<&ValueExpr> = operands.iter().collect();
+        let keys: Vec<&'a str> = (cx.overloads.get(symbol).into_iter().flatten().copied())
+            .filter(|key| !self.of_library(key))
+            .collect();
+        match self.meant_refined(cx, &scope, &keys, &operands, None) {
+            Meant::One(key) if self.is_for_others(cx, symbol, key, types) => Meant::None,
+            meant => meant,
+        }
     }
 
     /// Of the functions named `name`, or of the operators `name`, with a body and
@@ -737,9 +822,9 @@ impl<'a> Checker<'a> {
             .is_some_and(|keys| keys.iter().any(|k| *k != name))
     }
 
-    /// The operator the standard library writes once for a shape, for
-    /// these operands: when their types are one type that fits the shape
-    /// and has no operator `symbol` of its own (SPEC.md §7.24.4).
+    /// The operator that the standard library writes once for a shape, where
+    /// these operands mean it: where what its body uses is there for them, and
+    /// no operator `symbol` of its own (SPEC.md §7.24.4).
     pub(super) fn shape_template(
         &self,
         cx: &Cx<'_, 'a>,
@@ -747,19 +832,64 @@ impl<'a> Checker<'a> {
         symbol: &str,
         operands: &[&ValueExpr],
     ) -> Option<&'static Template> {
+        let template = self.written_once(symbol, operands.len())?;
+        // What a limit asks for, and what the program or the library has for
+        // these operands, comes first (SPEC.md §7.20.4).
+        let has = !(self.asked_for(cx, scope, true, symbol, operands, None)).is_empty()
+            || !matches!(
+                self.operator_for(cx, scope, symbol, operands, None),
+                OperatorUse::Standard
+            )
+            || self.is_of_library(cx, scope, symbol, operands);
+        (!has && self.body_uses(cx, scope, template, operands).is_some()).then_some(template)
+    }
+
+    /// Whether the standard library's own operator `symbol` for a built-in type is
+    /// the one for these operands: `>` of two `Int`s goes with its `<`, and is not
+    /// the one where `<` is an operator of the program (SPEC.md §7.24.4).
+    fn is_of_library(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        self.built_in_type(cx, scope, symbol, operands, true)
+            .is_some()
+            && (self.written_once(symbol, operands.len()))
+                .and_then(used_in)
+                .is_none_or(|(uses, order)| {
+                    let operands: Vec<&ValueExpr> = order.iter().map(|k| operands[*k]).collect();
+                    matches!(
+                        self.operator_for(cx, scope, uses, &operands, None),
+                        OperatorUse::Standard
+                    )
+                })
+    }
+
+    /// The body that the standard library writes once for the operator `symbol`.
+    fn written_once(&self, symbol: &str, count: usize) -> Option<&'static Template> {
         if self.standard {
             return None;
         }
-        self.library.of_shape(symbol, operands.len()).next()?;
-        // What the program has for these operands comes first (SPEC.md §7.20.4).
-        if let OperatorUse::Own(_) = self.operator_for(cx, scope, symbol, operands, None) {
-            return None;
-        }
-        self.template_of(cx, scope, symbol, operands)
+        let (.., template) = self.library.of_shape(symbol, count).next()?;
+        Some(template)
     }
 
-    /// Whether the file sees the operator that the standard library writes once
-    /// for a shape and that these operands fit.
+    /// Whether the operator that the standard library writes once for a shape has
+    /// a meaning for these operands, whatever the program has for them.
+    pub(super) fn is_derived(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        self.written_once(symbol, operands.len())
+            .is_some_and(|template| self.body_uses(cx, scope, template, operands).is_some())
+    }
+
+    /// The same, where the file sees that operator.
     pub(super) fn sees_template(
         &self,
         cx: &Cx<'_, 'a>,
@@ -767,99 +897,157 @@ impl<'a> Checker<'a> {
         symbol: &str,
         operands: &[&ValueExpr],
     ) -> bool {
-        !self.standard
-            && (self.template_of(cx, scope, symbol, operands))
-                .is_some_and(|template| self.sees_body(scope.path, template))
+        self.written_once(symbol, operands.len())
+            .and_then(|template| self.library.template_name(template))
+            .is_some_and(|name| self.sees(scope.path, name))
+            && self.is_derived(cx, scope, symbol, operands)
     }
 
-    fn sees_body(&self, path: &str, template: &Template) -> bool {
-        (self.library.template_name(template)).is_some_and(|name| self.sees(path, name))
+    /// Whether the operator `key` of the program is for other types than what
+    /// the body that the standard library writes once for `symbol` uses for these
+    /// operands: with `<` for two `Card`s and for two `Pay`s, a `>` for two
+    /// `Pay`s is not the one of two `Card`s, as it goes with the other `<`. The
+    /// `<` that it goes with is the one that its own file means, by which it is
+    /// proved ([`Self::agreement`]).
+    pub(super) fn of_other_types(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        key: &'a str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        let Some(template) = self.written_once(symbol, operands.len()) else {
+            return false;
+        };
+        let Some(uses) = self.body_uses(cx, scope, template, operands) else {
+            return false;
+        };
+        let Some(params) = self.params_for(cx, scope, key, operands) else {
+            return false;
+        };
+        let names = stand_ins(params.len());
+        let path = self.names().path_of(key).unwrap_or(scope.path);
+        let own = parameters_scope(path, named(&names, &params));
+        let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        let operands: Vec<&ValueExpr> = operands.iter().collect();
+        self.body_uses(cx, &own, template, &operands) != Some(uses)
     }
 
-    /// The operator that the standard library writes once for a shape, for these
-    /// operands, whatever the program has for them.
-    fn template_of(
+    /// The same for operands of these types of which a limit asks for `symbol`: the
+    /// `<` for them is the one that a limit gets, in every file (SPEC.md §7.24.3).
+    pub(super) fn is_for_others(
+        &self,
+        cx: &Cx<'_, 'a>,
+        symbol: &str,
+        key: &'a str,
+        types: &[Ty],
+    ) -> bool {
+        let Some((template, uses, turned)) = self.turned(symbol, types) else {
+            return false;
+        };
+        let erased = |types: Vec<Ty>| -> Vec<Ty> { types.iter().map(Ty::erased).collect() };
+        let limit = match self.key_for(cx, uses, &turned, 0) {
+            Some(less) => (self.params_of(cx, less, &turned)).map(|p| (less, erased(p))),
+            None => {
+                let plain = erased(turned);
+                (self.library.operator(uses, &plain).is_some()).then_some(("", plain))
+            }
+        };
+        let (Some(limit), Some(params)) = (limit, self.params_of(cx, key, types)) else {
+            return false;
+        };
+        let names = stand_ins(params.len());
+        let path = self.names().path_of(key).unwrap_or_default();
+        let own = parameters_scope(path, named(&names, &params));
+        let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        let operands: Vec<&ValueExpr> = operands.iter().collect();
+        self.body_uses(cx, &own, template, &operands) != Some(limit)
+    }
+
+    /// The types that the operator `key` takes operands of these types as.
+    fn params_of(&self, cx: &Cx<'_, 'a>, key: &'a str, types: &[Ty]) -> Option<Vec<Ty>> {
+        let names = stand_ins(types.len());
+        let scope = parameters_scope("", named(&names, types));
+        let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        self.params_for(cx, &scope, key, &operands.iter().collect::<Vec<_>>())
+    }
+
+    /// What the library writes once for `symbol`, the operator that its body uses,
+    /// and the types of that one's operands where those of `symbol` are `types`.
+    fn turned(
+        &self,
+        symbol: &str,
+        types: &[Ty],
+    ) -> Option<(&'static Template, &'static str, Vec<Ty>)> {
+        let template = self.written_once(symbol, types.len())?;
+        let (uses, order) = used_in(template)?;
+        let turned = order.iter().map(|k| types[*k].clone()).collect();
+        Some((template, uses, turned))
+    }
+
+    /// The operator that the body `template` uses for these operands, and the
+    /// types it is for: `<` with the operands of `>` the other way round.
+    /// `None` where there is none, or one that does not give a `Bool`.
+    fn body_uses(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        template: &Template,
+        operands: &[&ValueExpr],
+    ) -> Option<(&'a str, Vec<Ty>)> {
+        let (symbol, order) = used_in(template)?;
+        let operands: Vec<&ValueExpr> = order.iter().map(|k| operands[*k]).collect();
+        let (key, params, result) = self.means(cx, scope, symbol, &operands)?;
+        (result.erased() == Ty::Bool).then(|| (key, params.iter().map(Ty::erased).collect()))
+    }
+
+    /// The operator of the program that what the library writes once for `symbol`
+    /// uses for these operands.
+    pub(super) fn uses_own(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         symbol: &str,
         operands: &[&ValueExpr],
-    ) -> Option<&'static Template> {
-        self.library.of_shape(symbol, operands.len()).next()?;
-        // It is a call of a function with one type parameter: all that is said
-        // of it is one type (§7.22.4).
-        if let Some(one) = self.one_operand_type(cx, scope, operands)
-            && let Some(found) = self.template_for(cx, scope.path, symbol, &one, operands.len())
-        {
-            return Some(found);
-        }
-        // A combination is itself, or its side without fields next to
-        // another type and where it has no such operator (SPEC.md §7.31.5).
-        let side = |t: &Ty| self.plain_side(t).map_or_else(|| t.clone(), |s| s.erased());
-        let sides: Vec<Ty> = (operands.iter())
-            .filter_map(|o| self.peek(cx, scope, o).map(|t| side(&t.erased())))
-            .collect();
-        let plain = sides.first()?;
-        (sides.iter().all(|t| t == plain))
-            .then(|| self.template_for(cx, scope.path, symbol, plain, operands.len()))?
+    ) -> Option<&'a str> {
+        let template = self.written_once(symbol, operands.len())?;
+        let (key, _) = self.body_uses(cx, scope, template, operands)?;
+        (!key.is_empty()).then_some(key)
     }
 
-    /// The one type that operands say together, refinements read as their base:
-    /// what the type parameter of `operator ">"<Item: Ordered>(a: Item, b: Item)`
-    /// stands for.
-    fn one_operand_type(
+    /// What `symbol` means for these operands: the name of the operator of the
+    /// program (none for one of the library or of a limit), the types it is for and
+    /// what it gives.
+    fn means(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
-        operands: &[&ValueExpr],
-    ) -> Option<Ty> {
-        let types: Vec<Ty> = (operands.iter())
-            .filter_map(|o| self.peek(cx, scope, o).map(|t| t.erased()))
-            .collect();
-        if let Some(first) = types.first()
-            && types.iter().all(|t| t == first)
-        {
-            return Some(first.clone());
-        }
-        let item = "Item".to_string();
-        let given: Vec<(&ValueExpr, Ty)> = (operands.iter())
-            .map(|o| (*o, Ty::ValueRef(item.clone())))
-            .collect();
-        let bound = self.values_say(cx, scope, &[(item.clone(), "Type".to_string())], &given);
-        let one = bound.get(&item)?;
-        (operands.iter())
-            .all(|o| self.takes(cx, scope, o, one))
-            .then(|| one.erased())
-    }
-
-    /// The operator the standard library writes once for a shape, for
-    /// `count` operands of the type `ty`, in the file `path`.
-    fn template_for(
-        &self,
-        cx: &Cx<'_, 'a>,
-        path: &str,
         symbol: &str,
-        ty: &Ty,
-        count: usize,
-    ) -> Option<&'static Template> {
-        let all = vec![ty.clone(); count];
-        let (_, _, template) = self.library.of_shape(symbol, count).find(|(shape, ..)| {
-            self.shape_decl(shape)
-                .is_some_and(|decl| self.misfit(cx, ty, decl, 0).is_empty())
-        })?;
-        // A type's own operator wins (SPEC.md §7.24.4), but for one that the file
-        // does not see where it sees this one (§1.5.3.1).
-        let sees = self.sees_body(path, template);
-        let own = |key: &str| self.of_library(key) || !sees || self.sees(path, key);
-        let wins = self.asked_of_limit(true, symbol, &all).is_some()
-            || self.declared_for(cx, symbol, &all, 0, &own).is_some()
-            || self.library.operator(symbol, &all).is_some();
-        (!wins).then_some(template)
+        operands: &[&ValueExpr],
+    ) -> Option<(&'a str, Vec<Ty>, Ty)> {
+        let mut asked = self.asked_for(cx, scope, true, symbol, operands, None);
+        if let Some(one) = asked.pop() {
+            return (asked.is_empty()).then_some(("", one.params, one.result?));
+        }
+        match self.operator_for(cx, scope, symbol, operands, None) {
+            OperatorUse::Own(key) => {
+                let params = self.params_for(cx, scope, key, operands)?;
+                Some((key, params, self.given_by(cx, scope, key, operands)?))
+            }
+            OperatorUse::Missing(_) => None,
+            OperatorUse::Standard => {
+                let of = self.built_in_type(cx, scope, symbol, operands, true)?;
+                let all = vec![of; operands.len()];
+                let (result, _) = self.library.operator(symbol, &all)?;
+                Some(("", all, result))
+            }
+        }
     }
 
-    /// A use of an operator that is written once for a shape, on a value
-    /// of the program that does not fit the shape: `E0255`, saying what
-    /// the value lacks (SPEC.md §7.24.4). `None` for any other use.
+    /// A use of an operator that is written once for a shape, on operands for
+    /// which its body has no meaning: `E0255`, saying what that needs (SPEC.md
+    /// §7.24.4). `None` for any other use.
     pub(super) fn shape_miss(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -868,88 +1056,58 @@ impl<'a> Checker<'a> {
         span: Span,
         operands: &[&ValueExpr],
     ) -> Option<Typed> {
-        if self.standard {
-            return None;
-        }
-        let of_program = |ty: &Ty| matches!(ty, Ty::ValueRef(_) | Ty::Choice(_));
-        let Some(first) = &self.one_operand_type(cx, scope, operands) else {
-            // Two types that are not one: no operator for one shape is for both.
-            let types: Vec<Ty> = (operands.iter())
-                .map(|o| Some(self.peek(cx, scope, o)?.erased()))
-                .collect::<Option<_>>()?;
-            if !types.iter().all(of_program) {
-                return None;
-            }
-            self.library.of_shape(symbol, operands.len()).next()?;
-            for operand in operands {
-                self.infer(cx, scope, operand, false);
-            }
-            let texts: Vec<String> = types.iter().map(|t| format!("`{}`", ty_text(t))).collect();
-            let text = operator_text(symbol, &texts);
-            self.report(
-                Diagnostic::new(
-                    Code::OperatorNotDeclared,
-                    scope.path,
-                    span,
-                    format!("the program has no operator {text}, which are not one type"),
-                )
-                .with_expected("two operands of one type, or an operator of the program for these")
-                .with_found(text),
-            );
-            return Some(Typed::failed());
+        let template = self.written_once(symbol, operands.len())?;
+        let (uses, order) = used_in(template)?;
+        let turned: Vec<&ValueExpr> = order.iter().map(|k| operands[*k]).collect();
+        let meant = self.operator_for(cx, scope, uses, &turned, None);
+        let of_program = |o: &&ValueExpr| {
+            (self.peek(cx, scope, o))
+                .is_some_and(|ty| matches!(ty, Ty::ValueRef(_) | Ty::Choice(_)))
         };
-        if !of_program(first) {
-            return None;
-        }
-        // The operator of its side without fields (SPEC.md §7.31.5).
-        if let Some(side) = self.plain_side(first)
-            && self
-                .library
-                .operator(symbol, &vec![side.erased(); operands.len()])
-                .is_some()
+        // Of built-in types only, where the program has no such `<` either, the
+        // operand is what is wrong (SPEC.md §7.20.4).
+        if self.is_of_library(cx, scope, symbol, operands)
+            || matches!(meant, OperatorUse::Standard) && !operands.iter().any(of_program)
         {
-            return None;
-        }
-        let (shape, problems) =
-            self.library
-                .of_shape(symbol, operands.len())
-                .find_map(|(shape, ..)| {
-                    let decl = self.shape_decl(shape)?;
-                    Some((shape.to_string(), self.misfit(cx, first, decl, 0)))
-                })?;
-        if problems.is_empty() {
             return None;
         }
         let before = self.out.len();
         for operand in operands {
-            self.infer(cx, scope, operand, false);
+            self.infer(cx, scope, operand, flexible(operand));
         }
-        if self.out.len() == before {
-            let texts: Vec<String> = (operands.iter())
-                .map(|o| match self.peek(cx, scope, o) {
-                    Some(ty) => format!("`{}`", ty_text(&ty.erased())),
-                    None => super::describe(o).to_string(),
-                })
-                .collect();
-            let text = operator_text(symbol, &texts);
-            self.report(
-                Diagnostic::new(
-                    Code::OperatorNotDeclared,
-                    scope.path,
-                    span,
-                    format!(
-                        "the program has no operator {text}, and `{}` does not fit the shape \
-                         `{shape}`, which would give it one: {}",
-                        ty_text(first),
-                        problems.join(", ")
-                    ),
-                )
-                .with_expected(format!(
-                    "an operator of the program, or a type that fits `{shape}`"
-                ))
-                .with_found(text),
-            );
+        if self.out.len() > before {
+            return Some(Typed::failed());
         }
+        let texts: Vec<String> = (operands.iter())
+            .map(|o| match self.peek(cx, scope, o) {
+                Some(ty) => format!("`{}`", ty_text(&ty)),
+                None => super::describe(o).to_string(),
+            })
+            .collect();
+        let used: Vec<String> = order.iter().map(|k| texts[*k].clone()).collect();
+        let why = match self.means(cx, scope, uses, &turned) {
+            Some((_, _, result)) => format!("which gives `{}`, not `Bool`", ty_text(&result)),
+            None => match meant {
+                OperatorUse::Missing(several) if !several.is_empty() => {
+                    format!("and more than one fits: {}", several.join(", "))
+                }
+                _ => "which the program does not have".to_string(),
+            },
+        };
+        let text = operator_text(symbol, &texts);
+        let needs = operator_text(uses, &used);
+        self.report(
+            Diagnostic::new(
+                Code::OperatorNotDeclared,
+                scope.path,
+                span,
+                format!("the program has no operator {text}, and would get it from {needs}, {why}"),
+            )
+            .with_expected(format!(
+                "an operator of the program for these, or {needs} that gives a `Bool`"
+            ))
+            .with_found(text),
+        );
         Some(Typed::failed())
     }
 
@@ -1022,6 +1180,12 @@ impl<'a> Checker<'a> {
             );
             return Some(Typed::failed());
         };
+        // What it is derived from is the limit's too.
+        if let Some((_, uses, turned)) = self.turned(symbol, &params)
+            && let Some((_, order)) = self.written_once(symbol, operands.len()).and_then(used_in)
+        {
+            self.asks_of_limit(scope, uses, operands[order[0]], turned);
+        }
         self.asks_of_limit(scope, symbol, operands[0], params);
         Some(Typed {
             ty: result,
@@ -1245,52 +1409,39 @@ impl<'a> Checker<'a> {
             return;
         }
         for (path, function) in declared {
-            self.agreement_of(cx, path, function, &function.name.text, None);
+            let parameters = self.parameters_of(function, Vec::new());
+            self.agreement_of(cx, path, function, &function.name.text, parameters);
         }
     }
 
-    /// The same of one operator, or of its use `name` where its type
-    /// parameters stand for `types`.
+    /// The same of one operator, or of its use `name`, with these parameters.
     pub(super) fn agreement_of(
         &mut self,
         cx: &Cx<'_, 'a>,
         path: &str,
         function: &Function,
         name: &str,
-        types: Option<&[Ty]>,
+        parameters: Parameters<'_>,
     ) {
         let Some(operator) = &function.operator else {
             return;
         };
-        if function.has_broken_members {
+        if function.has_broken_members || parameters.params.iter().any(|(_, ty)| ty.is_none()) {
             return;
         }
-        let Some(signature) = cx.signatures.get(function.name.text.as_str()) else {
-            return;
-        };
-        let bound: HashMap<String, Ty> = (signature.type_parameters.iter())
-            .map(|(name, _)| name.clone())
-            .zip(types.into_iter().flatten().cloned())
-            .collect();
-        let params = (signature.params.iter())
-            .map(|p| p.as_ref().map(|p| self.stands_for(p, &bound)))
-            .collect::<Option<Vec<Ty>>>();
-        let Some(params) = params else {
-            return;
-        };
         let names: Vec<&str> = (function.params.iter())
             .map(|p| p.name.text.as_str())
             .collect();
         let requires: Vec<&ValueExpr> = function.requires.iter().map(|(_, e)| e).collect();
         let used = (operator.text.as_str(), operator.span);
-        self.agreement(cx, path, name, used, &names, params, &requires);
+        self.agreement(cx, path, name, used, &names, parameters, &requires);
     }
 
-    /// The rule that the operator `name`, `symbol` on parameters of the
-    /// types `params`, gives what the standard library writes once for a
-    /// shape those types fit: for all values of its parameters for which
-    /// its `requires` hold, as `(a > b) = (b < a)`. Nothing when no such
-    /// operator is written.
+    /// The rule that the operator `name`, `symbol` on `names`, which are among its
+    /// `parameters`, gives what the one that the standard library writes once
+    /// for a shape does: for all values of its parameters for which its
+    /// `requires` hold, as `(a > b) = (b < a)`. Nothing when no such operator is
+    /// written, or its body has no meaning for these types.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn agreement(
         &mut self,
@@ -1299,29 +1450,23 @@ impl<'a> Checker<'a> {
         name: &str,
         (symbol, span): (&str, Span),
         names: &[&str],
-        params: Vec<Ty>,
+        parameters: Parameters<'_>,
         requires: &[&ValueExpr],
     ) {
-        let Some(first) = params.first().cloned() else {
+        let Some((shape, _, template)) = self.library.of_shape(symbol, names.len()).next() else {
             return;
         };
-        if params.iter().any(|p| *p != first) {
-            return;
-        }
-        let template = self
-            .library
-            .of_shape(symbol, params.len())
-            .find(|(shape, ..)| {
-                self.shape_decl(shape)
-                    .is_some_and(|decl| self.misfit(cx, &first, decl, 0).is_empty())
-            })
-            .map(|(shape, _, template)| (shape.to_string(), template));
-        let Some((shape, template)) = template else {
-            return;
+        let shape = shape.to_string();
+        let scope = Scope {
+            functions: parameters.functions,
+            ..parameters_scope(path, parameters.params)
         };
         let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, span)).collect();
         let own = operator_expr(symbol, operands.clone(), span);
         let refs: Vec<&ValueExpr> = operands.iter().collect();
+        if self.body_uses(cx, &scope, template, &refs).is_none() {
+            return;
+        }
         let written = template.apply(&refs, span, span);
         let group = |e: ValueExpr| ValueExpr {
             kind: ValueExprKind::Group(Box::new(e)),
@@ -1335,22 +1480,6 @@ impl<'a> Checker<'a> {
         if let Some(requires) = requires {
             rule = operator_expr("implies", vec![requires, group(rule)], span);
         }
-        let scope = Scope {
-            path,
-            names: "a parameter of the operator",
-            params: names
-                .iter()
-                .zip(&params)
-                .map(|(n, t)| (*n, Some(t.clone())))
-                .collect(),
-            lets: Vec::new(),
-            vars: Default::default(),
-            known: Default::default(),
-            tried: Default::default(),
-            fields: None,
-            acting: None,
-            functions: Vec::new(),
-        };
         self.sites.clear();
         self.refine_sites.clear();
         let before = self.out.len();
@@ -1361,11 +1490,12 @@ impl<'a> Checker<'a> {
                 path: path.to_string(),
                 name: name.to_string(),
                 shape,
-                names: names.iter().map(|n| n.to_string()).collect(),
-                params,
+                names: parameters.names,
+                params: scope.params.into_iter().filter_map(|(_, ty)| ty).collect(),
                 expr,
                 site: self.sites.len() - 1,
                 sites: std::mem::take(&mut self.sites),
+                refine_sites: std::mem::take(&mut self.refine_sites),
             });
         }
         self.sites.clear();
@@ -1421,23 +1551,24 @@ impl Checker<'_> {
             broken: &broken,
         };
         let library = self.library;
-        let first = entia_diagnostics::Position { line: 1, column: 1 };
-        let start = Span {
-            start: first,
-            end: first,
-        };
         for declaration in &library.declarations {
             let crate::standard::Kind::Operator { symbol, params, .. } = &declaration.kind else {
                 continue;
             };
             let names: Vec<&str> = ["a", "b"].into_iter().take(params.len()).collect();
+            let types = params.iter().cloned().map(Some);
+            let parameters = Parameters {
+                params: names.iter().copied().zip(types).collect(),
+                names: names.iter().map(|n| n.to_string()).collect(),
+                functions: Vec::new(),
+            };
             self.agreement(
                 &cx,
                 declaration.path,
                 &declaration.name,
-                (symbol, start),
+                (symbol, nowhere()),
                 &names,
-                params.clone(),
+                parameters,
                 &[],
             );
         }

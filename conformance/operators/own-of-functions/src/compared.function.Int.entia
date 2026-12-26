@@ -1,0 +1,11 @@
+function compared(more: Int): List<Bool> {
+    let w := Weight {
+        grams := 3
+    }
+    let up := (lambda n: Int => n + more) > (lambda n: Int => n)
+    return [
+        up,
+        (lambda n: Int => n) >= (lambda n: Int => n + more),
+        w > (lambda n: Int => n - more)
+    ]
+}
