@@ -1,0 +1,26 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.22.4",
+    "7.63.3"
+  ],
+  "description": "A type parameter stands for a type that every argument suits, functions too, in whatever order they stand.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "function": "a",
+        "result": "ok",
+        "value": [
+          20,
+          7,
+          47,
+          47
+        ]
+      }
+    }
+  ]
+}

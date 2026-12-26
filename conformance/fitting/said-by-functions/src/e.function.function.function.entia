@@ -1,0 +1,4 @@
+function e(c: function(Card): Int, b: function(Payment): Int): function(Card): Int {
+    let z := app(c, b)
+    return z
+}

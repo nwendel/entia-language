@@ -1,0 +1,3 @@
+function l(x: Option<List<Card>>, y: List<Payment>): List<Payment> {
+    return x else y
+}

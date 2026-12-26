@@ -5,7 +5,7 @@
 //! option, a value made from one with type parameters, and a function, whose
 //! parameters go the other way.
 
-use super::{Instance, Take, take_sides, widens};
+use super::{Given, Instance, Take, take_sides, widens};
 use crate::Checker;
 use crate::core::{Field, Ty};
 use crate::run::{Expr, FnStmt, Function as RunFunction, Refined, Role};
@@ -566,6 +566,62 @@ impl<'a> Checker<'a> {
                 });
                 function
             }
+        }
+    }
+
+    /// The function `given`, of the type `own`, as one that is called with what
+    /// `asked` says, and then with what `given` reads of where it was written.
+    pub(super) fn called_as(
+        &mut self,
+        path: &str,
+        span: Span,
+        given: Given,
+        own: &Ty,
+        asked: &Ty,
+    ) -> Given {
+        let Some(Parts::Function { params, result }) = self.parts(own, asked) else {
+            unreachable!("function types that fit");
+        };
+        let same = |way: &Way| matches!(way, Way::Same);
+        if params.iter().all(same) && same(&result) {
+            return given;
+        }
+        let Ty::Function {
+            params: takes,
+            result: gives,
+        } = asked
+        else {
+            unreachable!("a function type");
+        };
+        let name = format!("{} called as {}", given.name, asked.text());
+        let known = self.instances.iter().position(|i| i.name == name);
+        let function = match known {
+            Some(known) => self.instance_base + known,
+            None => {
+                let called: Vec<(String, Ty)> = (takes.iter().enumerate())
+                    .map(|(k, ty)| (format!("argument{}", k + 1), ty.clone()))
+                    .chain(given.captures.iter().cloned())
+                    .collect();
+                let function = self.make(name.clone(), &called, gives);
+                self.body_of_made(path, function, |c| {
+                    let args = (params.iter().enumerate())
+                        .map(|(k, way)| c.follow(path, span, way, Expr::Param(k)))
+                        .chain((params.len()..called.len()).map(Expr::Param))
+                        .collect();
+                    let call = Expr::Call {
+                        function: given.function,
+                        args,
+                    };
+                    let call = c.at(span, call);
+                    c.follow(path, span, &result, call)
+                });
+                function
+            }
+        };
+        Given {
+            function,
+            name,
+            captures: given.captures,
         }
     }
 

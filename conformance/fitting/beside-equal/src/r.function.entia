@@ -1,0 +1,13 @@
+function r(): List<Bool> {
+    let c := Card {
+        number := 1
+    }
+    return [
+        a([c], c),
+        b([c], c),
+        d(Box {
+            of := c
+            label := ""
+        }, c)
+    ]
+}

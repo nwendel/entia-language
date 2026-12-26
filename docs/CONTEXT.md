@@ -5666,6 +5666,9 @@ inside a `List` or an `Option`; the same for functions. SPEC §7.63.
   list, and nothing where the values are the same when the program runs (`List<Positive>` as `List<Int>`).
 - **A function stays the same function** when it is read as another type, over one type or several (SPEC §7.50.8), so `=` does not depend on which
   `let`s it passed through.
+- **The order of what is written does not decide** (found by the review): both sides of `else`, a list written beside a name in `=`,
+  and a type parameter that functions say, are read as the type that all of them can be read as. A lambda that writes a wider type for
+  its name has that type in its body.
 - **Two cases of one choice** may not be a list of a type and one of its base, as the two are the same values. A
   generic value or a function of other types is made again and so another value: `Box<Positive> or Box<Int>` is allowed.
 - **Lean**: the list is a new form of the run form (`listMap`), with its type and that it always evaluates; the rest is made of functions,

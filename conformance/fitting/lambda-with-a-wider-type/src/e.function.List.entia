@@ -1,0 +1,3 @@
+function e(cs: List<Card>): Int {
+    return count(cs |> countBy(lambda x: Payment => x))
+}

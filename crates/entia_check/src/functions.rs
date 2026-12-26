@@ -1194,6 +1194,11 @@ impl<'a> Checker<'a> {
         match (&e.kind, ty) {
             (ValueExprKind::Group(inner), _) => return self.takes(cx, scope, inner, ty),
             (ValueExprKind::None, Ty::Option(_)) => return true,
+            (ValueExprKind::Else { of, otherwise }, _)
+                if self.else_as(cx, scope, of, otherwise, ty) =>
+            {
+                return true;
+            }
             _ if self.function_for(cx, scope, e, ty) => {
                 return self.function_fits(cx, scope, e, ty.plain(), &|_| false, true);
             }
@@ -1214,12 +1219,22 @@ impl<'a> Checker<'a> {
             }
             (
                 ValueExprKind::Record {
-                    name, args: None, ..
+                    name,
+                    args: None,
+                    fields,
+                    ..
                 },
                 Ty::ValueRef(value),
             ) if self.generic_value(&name.text).is_some() => {
                 let declared = self.declared.get(value.as_str());
-                return declared.is_some_and(|d| d.decl.instance_of.as_ref() == Some(&name.text));
+                return declared.is_some_and(|d| {
+                    d.decl.instance_of.as_ref() == Some(&name.text)
+                        && fields.iter().all(|(field, value)| {
+                            let of = d.decl.fields.iter().find(|f| f.name.text == field.text);
+                            of.and_then(|f| self.resolve(&f.ty))
+                                .is_none_or(|ty| self.takes(cx, scope, value, &ty))
+                        })
+                });
             }
             (ValueExprKind::String(text), _) => match ty.plain() {
                 Ty::Date => return is_date(text),
@@ -2432,10 +2447,17 @@ impl<'a> Checker<'a> {
         args: &[&ValueExpr],
     ) -> HashMap<String, Ty> {
         let mut bound = self.arguments_say(cx, scope, signature, args);
+        // What each says on its own: where the first that is said does not
+        // suit another, one that suits all is meant, in whatever order.
+        let mut said = self.each_alone_says(cx, scope, signature, args);
+        let mut read: Vec<(&ValueExpr, &Ty)> = (args.iter().copied())
+            .zip(signature.params.iter().flatten())
+            .filter(|(_, param)| !matches!(param, Ty::Function { .. }))
+            .collect();
         // Then the functions given, in order (SPEC.md §7.39.4): what a
         // lambda gives back says what the result of its parameter is.
         for (arg, param) in args.iter().zip(&signature.params) {
-            let Some(Ty::Function { params, result }) = param else {
+            let Some(pattern_of @ Ty::Function { params, result }) = param else {
                 continue;
             };
             let mut tried = bound.clone();
@@ -2504,10 +2526,30 @@ impl<'a> Checker<'a> {
                     (Ty::Function { params, result }, found.plain().clone())
                 }),
             };
-            if let Some((pattern, found)) = found
-                && self.bind_given(&pattern, &found, &signature.type_parameters, &mut tried)
-            {
+            read.push((arg, pattern_of));
+            let Some((pattern, found)) = found else {
+                continue;
+            };
+            let mut says = HashMap::new();
+            if self.bind_given(&pattern, &found, &signature.type_parameters, &mut says) {
+                said.push(says);
+            }
+            if self.bind_given(&pattern, &found, &signature.type_parameters, &mut tried) {
                 bound = tried;
+                continue;
+            }
+            let suits = |bound: &HashMap<String, Ty>| {
+                self.all_suit(cx, scope, &signature.type_parameters, &read, bound)
+            };
+            if !suits(&bound) {
+                let others = said.iter().rev().map(|says| {
+                    let mut all = bound.clone();
+                    all.extend(says.clone());
+                    all
+                });
+                if let Some(all) = others.into_iter().find(suits) {
+                    bound = all;
+                }
             }
         }
         bound
@@ -2729,11 +2771,13 @@ impl<'a> Checker<'a> {
         // One written for other types than those asked.
         if let Some(own) = self.own_type(scope, arg, params, result)
             && own != asked
-            && let Some(way) = self.way(&own, &asked)
+            && self.becomes(&own, &asked)
+            && let Ty::Function { params, result } = &own
         {
-            let held = self.kept_value(cx, scope, callee, arg, &own).expr;
-            let held = self.follow(scope.path, arg.span, &way, held.filter(|_| make)?);
-            return Some(self.kept_argument(&asked, held));
+            let (given, held) =
+                self.function_argument(cx, scope, callee, arg, params, result, make)?;
+            let given = self.called_as(scope.path, arg.span, given, &own, &asked);
+            return Some((given, held));
         }
         match &arg.ungrouped().kind {
             ValueExprKind::Lambda {
@@ -5963,6 +6007,27 @@ impl<'a> Checker<'a> {
                 let ty = Ty::List(Box::new(Ty::Aggregate(aggregate)));
                 self.coerce(scope, e, Typed::of(ty, Some(Expr::Let(slot))), expected)
             }
+            // Each side of an `else` is read as the place asks (SPEC.md
+            // §7.27.8).
+            (ValueExprKind::Else { of, otherwise }, _)
+                if self.else_as(cx, scope, of, otherwise, expected) =>
+            {
+                let keep = self.keeps_option(cx, scope, otherwise);
+                let whole = match keep {
+                    true => expected.clone(),
+                    false => Ty::Option(Box::new(expected.clone())),
+                };
+                let of = self.check(cx, scope, of, &whole);
+                let otherwise = self.check(cx, scope, otherwise, expected);
+                match (of.expr, otherwise.expr) {
+                    (Some(of), Some(otherwise)) => done(Expr::Else {
+                        of: Box::new(of),
+                        otherwise: Box::new(otherwise),
+                        keep,
+                    }),
+                    _ => Typed::of(expected.clone(), None),
+                }
+            }
             // What does not say of which case of a choice it is (SPEC.md
             // §7.29.4).
             _ if let Some((choice, cases)) = self.case_meant(cx, scope, e, expected) => {
@@ -6427,9 +6492,11 @@ impl<'a> Checker<'a> {
                 let Ty::Option(inner) = self.peek(cx, scope, of)? else {
                     return None;
                 };
-                Some(match self.keeps_option(cx, scope, otherwise) {
-                    true => Ty::Option(inner),
-                    false => *inner,
+                let keep = self.keeps_option(cx, scope, otherwise);
+                let ty = self.else_type(cx, scope, &inner, otherwise, keep);
+                Some(match keep {
+                    true => Ty::Option(Box::new(ty)),
+                    false => ty,
                 })
             }
             ValueExprKind::Binary {
@@ -6904,7 +6971,12 @@ impl<'a> Checker<'a> {
             read_as(left, self.alone(cx, scope, right))
                 && !read_as(right, self.alone(cx, scope, left))
         };
-        if open(self, left) && !open(self, right) || becomes_right {
+        let becomes_left = whole && {
+            let read_as = |e, ty: Option<Ty>| ty.is_some_and(|ty| self.takes(cx, scope, e, &ty));
+            read_as(right, self.alone(cx, scope, left))
+                && !read_as(left, self.alone(cx, scope, right))
+        };
+        if open(self, left) && !open(self, right) && !becomes_left || becomes_right {
             let mut right_typed = self.infer(cx, scope, right, quiet);
             if let Some(side) = right_typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
                 right_typed = self.as_side(scope.path, right.span, right_typed, &side);
@@ -7316,9 +7388,11 @@ impl<'a> Checker<'a> {
                         return Typed::failed();
                     }
                 };
-                let whole = Ty::Option(Box::new(inner.clone()));
                 // The fallback is an option too: the result stays one.
                 let keep = self.keeps_option(cx, scope, otherwise);
+                let inner = self.else_type(cx, scope, &inner, otherwise, keep);
+                let whole = Ty::Option(Box::new(inner.clone()));
+                let option = self.coerce(scope, of, option, &whole);
                 let (ty, fallback) = if keep {
                     (whole.clone(), self.check(cx, scope, otherwise, &whole))
                 } else {

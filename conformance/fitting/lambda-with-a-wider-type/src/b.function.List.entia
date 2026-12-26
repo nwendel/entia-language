@@ -1,0 +1,3 @@
+function b(cs: List<Card>): List<Payment> {
+    return cs |> select(lambda c: Payment => c)
+}

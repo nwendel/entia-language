@@ -1,0 +1,46 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.2",
+    "7.39.2"
+  ],
+  "description": "A lambda may write a wider type for what it is given: that is what its name is in its body, and what it gives says what a type parameter stands for.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "function": "a",
+        "result": "ok",
+        "value": 4
+      }
+    },
+    {
+      "command": "r",
+      "trace": false,
+      "output": {
+        "function": "r",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 1
+            }
+          },
+          {
+            "Cash": {
+              "amount": 2
+            }
+          },
+          {
+            "Card": {
+              "number": 1
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+function bx(x: Option<Box<Card>>, y: Box<Payment>): Box<Payment> {
+    let z := x else y
+    return z
+}

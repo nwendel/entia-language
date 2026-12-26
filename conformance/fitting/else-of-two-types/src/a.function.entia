@@ -1,0 +1,20 @@
+function a(): List<Payment> {
+    let c := Card {
+        number := 1
+    }
+    let d := Cash {
+        amount := 2
+    }
+    return [
+        e3(c, d),
+        e3(none, d),
+        l([c], [d]) |> at(0),
+        l(none, [d]) |> at(0),
+        th(none, d),
+        ch(none, c, d),
+        ch(none, none, d),
+        li(none, d) |> at(0),
+        op(none, d) else c,
+        op(c, d) else d
+    ]
+}

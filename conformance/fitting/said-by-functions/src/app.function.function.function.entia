@@ -1,0 +1,3 @@
+function app<A: Value>(x: function(A): Int, y: function(A): Int): function(A): Int {
+    return y
+}

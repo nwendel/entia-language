@@ -1,0 +1,3 @@
+function b(cards: List<Card>, p: Payment): Bool {
+    return [p] = cards
+}

@@ -1,0 +1,5 @@
+function h(c: Card): Payment {
+    let k: function(Payment): Payment := lambda p => p
+    let z := app(c, k)
+    return z
+}

@@ -435,6 +435,7 @@ fn called_in(body: &Expr) -> Option<usize> {
     match body {
         Expr::Call { function, .. } => Some(*function),
         Expr::At { of, .. }
+        | Expr::Field { of, .. }
         | Expr::Case { of, .. }
         | Expr::Some(of)
         | Expr::Once { of, .. }

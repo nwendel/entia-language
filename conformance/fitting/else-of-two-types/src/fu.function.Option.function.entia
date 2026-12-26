@@ -1,0 +1,4 @@
+function fu(x: Option<function(Payment): Int>, y: function(Card): Int): function(Card): Int {
+    let z := x else y
+    return z
+}

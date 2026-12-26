@@ -1,0 +1,3 @@
+function app<A: Type>(x: A, f: function(A): A): A {
+    return f(x)
+}

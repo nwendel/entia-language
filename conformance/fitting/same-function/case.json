@@ -34,6 +34,31 @@
           false
         ]
       }
+    },
+    {
+      "command": "sides",
+      "trace": false,
+      "output": {
+        "function": "sides",
+        "result": "ok",
+        "value": [
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "command": "generic",
+      "trace": false,
+      "output": {
+        "function": "generic",
+        "result": "ok",
+        "value": [
+          true,
+          false
+        ]
+      }
     }
   ]
 }

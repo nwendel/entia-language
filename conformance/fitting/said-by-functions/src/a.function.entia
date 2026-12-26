@@ -1,0 +1,8 @@
+function a(): List<Int> {
+    let c: function(Card): Int := lambda q => q.number
+    let b: function(Payment): Int := lambda q => 20
+    let k := Card {
+        number := 7
+    }
+    return [e(c, b)(k), e2(c, b)(k), three(b, c, b, k), three(b, b, c, k)]
+}

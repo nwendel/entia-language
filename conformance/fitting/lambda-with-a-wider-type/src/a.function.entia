@@ -1,0 +1,6 @@
+function a(): Int {
+    let c := Card {
+        number := 1
+    }
+    return count(b([c])) + count(c([c])) + count(d([c])) + e([c])
+}

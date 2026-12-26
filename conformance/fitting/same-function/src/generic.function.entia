@@ -1,0 +1,6 @@
+function generic(): List<Bool> {
+    let pays: function(List<Payment>): Int := count
+    let cards: function(List<Card>): Int := count
+    let read: function(List<Card>): Int := pays
+    return [pays = read, cards = read]
+}

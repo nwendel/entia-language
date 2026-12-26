@@ -1,0 +1,12 @@
+function r(): List<Payment> {
+    let c := Card {
+        number := 1
+    }
+    return [
+        f(c),
+        g(c, Cash {
+            amount := 2
+        }),
+        h(c)
+    ]
+}

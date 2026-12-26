@@ -738,8 +738,7 @@ impl<'a> Checker<'a> {
             (parameters.iter()).all(|(name, _)| bound.contains_key(name))
                 && self.becomes(&self.stands_for(result, &bound), ty)
                 && (given.iter()).all(|(arg, param)| {
-                    matches!(param, Ty::Function { .. })
-                        || self.takes(cx, scope, arg, &self.stands_for(param, &bound))
+                    self.reads_as(cx, scope, arg, &self.stands_for(param, &bound))
                 }),
         )
     }

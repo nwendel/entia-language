@@ -2694,7 +2694,8 @@ say so the widest, so a `PositiveInt` and an `Int` make a `List<Int>`; of its fi
 is not of it is `E0226`), and `none` and the empty list `[]` are `E0249
 type-not-known`, at the literal. For a comparison, the side that is not a
 literal, `none`, `[ ]` list, or arithmetic on only such, says the type for
-the other; with two such sides the one that the other can be read as does
+the other, unless only that one can be read as what the literal is (`cards = [payment]` compares two
+`List<Payment>`); with two such sides the one that the other can be read as does
 (§7.29.4: `[Cash] = [payment]`), and otherwise the left one. An Integer above
 9223372036854775807 is `E0245` wherever it is read as an `Int`, also after
 `-`.
@@ -3362,7 +3363,10 @@ those, `3` being proved to be one. Where the arguments leave a type parameter
 open, do not agree, or the call would then not give what its place asks for, the
 type of the place says it, when every argument can be read so: `let pays: List<Payment>
 := [] |> append(Cash)`, `let price: Positive := pick(true, amount, 1)`. A place that
-asks for an `Option<Payment>` says `Payment` too. An argument that is such a
+asks for an `Option<Payment>` says `Payment` too. An argument that is a function says it as well,
+by what it takes and what it gives (§7.39.4): where what is said first does not suit every argument,
+the type that does is meant, in whatever order they stand. So with `function app<Item: Type>(x: Item, f:
+function(Item): Item): Item`, `app(card, f)` is for a `Payment` when `f` is a `function(Payment): Payment`. An argument that is such a
 call itself is read by the same rule, at any depth: one whose own arguments do
 not agree says nothing to the call around it, and can be read as a type when it
 gives that type in a place that asks for it. So `let one: Payment :=
@@ -4432,9 +4436,11 @@ name is what the option holds (`isNone_some`, `isNone_none`).
 
 7.27.8 **`else` (decided 2026-12-12, A2, Niklas).** `a else b`, where
 `a` is an `Option<T>`, is what `a` holds when it holds something and `b`
-otherwise. `b` is a `T` or an `Option<T>` (or `none`); the result has
-`b`'s type, so `Option<T> else T` is a `T` and `Option<T> else Option<T>`
-is an `Option<T>`. `else` binds tighter than a comparison and looser than
+otherwise. `b` is a `T` or an `Option<T>` (or `none`), so `Option<T> else T` is a
+`T` and `Option<T> else Option<T>` is an `Option<T>`. Where what `a` holds and `b`
+are of two types, the result is of what its place asks for, when both can be read
+as that, and otherwise of the one of the two that both can be read as, as for the items of a list
+(§7.17.5): `card else payment` is a `Payment`, whichever side has it. `else` binds tighter than a comparison and looser than
 `+` and `-` (`a else b >= c` is `(a else b) >= c`, `a else b + 1` is `a
 else (b + 1)`), and chains to the right: `a else b else c` is `a else (b
 else c)`, the first that holds something. `b` is worked out only when `a`
@@ -9619,7 +9625,8 @@ becomes `Box<List<Payment>>`. The ways are also taken one after another: a
   `function(Payment): Int` can be called with every `Card`, so it is a
   `function(Card): Int`; the function that knows only a `Card` is no
   `function(Payment): Int`, as it may be given a `Cash`. And
-  so for a function that takes functions, at any depth.
+  so for a function that takes functions, at any depth. A lambda may write the wider type itself: `cards |>
+  select(lambda payment: Payment => payment)` gives a `List<Payment>`.
 
 **Nothing inside is proved.** A `List<Int>` is no `List<Positive>`, an
 `Option<Int>` no `Option<Positive>` and a `function(Positive): Int` no
@@ -9653,7 +9660,8 @@ Of **functions that share a name** (§7.24.5) the closest is meant, as before: f
 with as many items in the same order, which takes time that grows with the list.
 Where nothing is to be done (a `List<Positive>` as a `List<Int>`) nothing is copied.
 A value with type parameters is made again by a function of the run form with the
-one as its parameter, named by both (`Box<Card> as Box<Payment>`). **[Lean: `listMap` gives a list of the type
+one as its parameter, named by both (`Box<Card> as Box<Payment>`). One that holds itself is made again by calls inside
+calls, which count for the limit of §12.8: a `Tree<Card>` about a thousand deep ends with `TooDeep`. **[Lean: `listMap` gives a list of the type
 that is stated, and evaluates wherever its item does, `Safe.mapM`]**
 
 7.63.5 **Functions.** Function `f` as a value of another function type is `f`, called with its arguments
@@ -9663,6 +9671,9 @@ same written function** (§7.50.8): with `let narrow: function(Card): Int := amo
 := amountOf`, a side `wide` is read as the type of the other and `narrow = wide` is true.
 A `function(Option<Card>): Int` that is made a `function(Card): Int` over one or several
 types is one function, whatever the steps were.
+A function with type parameters is one function for each type they stand for, as a lambda written in it is (§7.50.8), since
+it may do another thing for each (another `<`): `count` given as a `function(List<Card>): Int` is the one for
+`Card`s, and not equal to the `count` for `Payment`s read as one of that type.
 
 A function can get to itself so as well: what a lambda in a field `go: function(List<Loop>): Int`
 calls may be that very lambda, through a list, an option or a wider type. This is found as before
@@ -9671,9 +9682,9 @@ calls may be that very lambda, through a list, an option or a wider type. This i
 7.63.6 **Proofs** read a value that became another one as made from the first, field by field and case by case. So
 of a list `all` made from `cards` they know that it has as many items, that each item
 is that of `cards` at its place, and that the same list made the same way twice is equal. A call of
-`f` made another type is a call of `f`: what `f` promises holds of it, and equal functions
-give equal results on equal arguments. A rule about `all` that takes more than
-this, such as that two lists made from different ones differ, is `E0311`.
+`f` made another type is a call of `f`: what `f` promises holds of it. A rule that takes more than
+this is `E0311`: that two lists made from different ones differ, or that two unknown functions of two types that
+are equal, one read as the other, give equal results.
 
 7.63.7 **Not yet.** A shape (§7.18.3) is fit by a value whose fields have the very types of the shape's
 fields, not by one whose fields become them. A `List<Int>` where a `List<Positive>` is

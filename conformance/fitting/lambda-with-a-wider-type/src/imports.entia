@@ -1,0 +1,14 @@
+import standard {
+    value Int
+    value String
+    shape Type
+    shape Value
+    operator "+"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+    function countBy(List, function)
+    function select(List, function)
+}
