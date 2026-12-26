@@ -378,7 +378,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     example.
   Left by G10 (rows of `if`s; limits there will always be, as no prover proves everything):
   - Where a rule stays broken over many `if`s, the ways through those count: a body that first appends each of its lines in
-    an `if` of its own, and then counts them in as many others with the same tests, is proved for about four lines (none before) and
+    an `if` of its own, and then counts them in as many others with the same tests, is proved for about four lines (three with `--certify`, none before) and
     `E0311` from there. A total that is changed right after its line, in the same `if` or in the next, has no such limit.
   - In a loop whose rounds change both a list and a total under an `if`, the loop's `invariants` say how they belong together, as for one
     `if` alone; then a row in the round has no limit either.

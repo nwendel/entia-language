@@ -1,4 +1,4 @@
-action Order.t(l0: Line, l1: Line, l2: Line, l3: Line) {
+action Order.t(l0: Line, l1: Line, l2: Line) {
     let t0 := self.lines |> all(lambda z => z.id /= l0.id)
     if t0 {
         self.lines.append(l0)
@@ -11,10 +11,6 @@ action Order.t(l0: Line, l1: Line, l2: Line, l3: Line) {
     if t2 {
         self.lines.append(l2)
     }
-    let t3 := self.lines |> all(lambda z => z.id /= l3.id)
-    if t3 {
-        self.lines.append(l3)
-    }
     if t0 {
         self.total := self.total + l0.qty
     }
@@ -23,8 +19,5 @@ action Order.t(l0: Line, l1: Line, l2: Line, l3: Line) {
     }
     if t2 {
         self.total := self.total + l2.qty
-    }
-    if t3 {
-        self.total := self.total + l3.qty
     }
 }

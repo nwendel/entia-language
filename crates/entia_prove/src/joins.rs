@@ -689,7 +689,11 @@ impl<'p> Unit<'p> {
     /// since.
     pub(super) fn settled_proof(&self, script: &str) -> Option<(u32, String)> {
         let lately = self.lately(script);
-        for script in lately.iter().map(String::as_str).chain([script]) {
+        let short = lately.as_deref().unwrap_or(script);
+        // The signs of the sums only when it is not proved without them.
+        let signs = self.sums.with_signs(short, false);
+        let whole = lately.as_ref().map(|_| script);
+        for script in ([short].into_iter()).chain(signs.as_deref()).chain(whole) {
             if let Answer::Proved(used, proved) = solve_lemma(script, &self.sums)
                 && !fragile(used)
             {

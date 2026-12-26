@@ -2774,7 +2774,14 @@ fn suggested(script: &str) -> Vec<&'static str> {
         .lines()
         .any(|l| l.starts_with("(declare-fun |") && l.contains("[]") && l.contains(" (Int Int"));
     if !inner {
-        return Vec::new();
+        // A sum of products after a change, and the tests of a round that have
+        // names (SPEC.md §7.19.8): each `if` in them is split.
+        let splits = script.contains("(declare-const |sum at ") && nonlinear(script)
+            || script.contains("|the test ");
+        return match splits {
+            true => vec![TRIES[5]],
+            false => Vec::new(),
+        };
     }
     // `grind` does not split a choice whose condition is a test over a list.
     if script.contains("(ite (ite (exists") || script.contains("(ite (exists") {
