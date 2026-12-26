@@ -172,6 +172,14 @@ impl<'a> Checker<'a> {
     /// (SPEC.md §7.17.5).
     fn no_value<'t>(&self, ty: &'t Ty) -> Option<NoValue<'t>> {
         match ty {
+            // One that the header puts in a value stands for values only. A
+            // shape does not say whether they are compared; `Type` says that
+            // they are not.
+            Ty::ValueRef(name)
+                if self.held_in_values.contains(name) && self.shape_limits.contains_key(name) =>
+            {
+                None
+            }
             Ty::ValueRef(name) => match self.kind_of_parameter(name) {
                 Some(kind) => (!implies(kind, "Value")).then_some(NoValue::Parameter(name)),
                 None => self.is_shape(name).then_some(NoValue::Shape),
@@ -280,31 +288,34 @@ impl<'a> Checker<'a> {
         ty: &Ty,
         depth: usize,
     ) -> Vec<String> {
+        // A `String` for every type (SPEC.md §7.22.6).
+        if self.for_every && *ty == Ty::String && matches!(limit, "Entity" | "Aggregate") {
+            return Vec::new();
+        }
         let mut why = self.limit_misses(cx, ty, limit, depth);
         if why.is_empty() && signature.held_in_values.contains(name) {
-            why.extend(self.not_held(ty, false));
+            why.extend(self.not_held(ty));
         }
         why
     }
 
     /// Why a value does not hold a `ty` (SPEC.md §7.49.3): it has something in
-    /// it that is no value. With `parameters`, of type parameters only.
-    pub(crate) fn not_held(&self, ty: &Ty, parameters: bool) -> Option<String> {
-        let why = match self.no_value(ty)? {
-            NoValue::Parameter(name) if self.held_in_values.contains(name) => return None,
-            NoValue::Parameter(name) => {
-                format!(
-                    "`{name}` is limited to `{}`; {}",
-                    self.limits[name],
-                    self.as_value(name)
-                )
-            }
-            _ if parameters => return None,
-            _ => self.kind_miss(ty, "Value")?,
-        };
+    /// it that is no value.
+    pub(crate) fn not_held(&self, ty: &Ty) -> Option<String> {
+        if let Some(NoValue::Parameter(name)) = self.no_value(ty)
+            && self.held_in_values.contains(name)
+        {
+            return None;
+        }
+        let why = self.kind_miss(ty, "Value")?;
         Some(format!(
             "it is held in a value, and a value holds only values: {why}"
         ))
+    }
+
+    /// Whether a type parameter of the signature is limited by a shape.
+    pub(super) fn limited_by_a_shape(&self, signature: &Signature) -> bool {
+        (signature.type_parameters.iter()).any(|(_, limit)| self.shape_decl(limit).is_some())
     }
 
     /// The type parameters of `function` that stand in a value with type
@@ -322,7 +333,8 @@ impl<'a> Checker<'a> {
         if held && of.iter().any(|p| p.name.text == *name) {
             out.insert(name.clone());
         }
-        let held = held && name != "Identity" || self.generic_value(name).is_some();
+        let held = held && !matches!(name.as_str(), "Identity" | "function")
+            || self.generic_value(name).is_some();
         for arg in ty.args.iter().flatten() {
             self.held_in(arg, held, of, out);
         }

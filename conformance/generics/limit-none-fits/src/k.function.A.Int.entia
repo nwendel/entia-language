@@ -1,0 +1,3 @@
+function k<A: Value>(a: A, n: Int): Int {
+    return 1
+}

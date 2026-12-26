@@ -1,0 +1,3 @@
+function two<Item: Has>(i: Item, items: List<Item>): Option<Item> {
+    return parts(i, items)
+}

@@ -1722,7 +1722,7 @@ Claude's picks:
 - A generic function limited by a shape is proved for each use, not for
   all types.
 - Not done: operators with type parameters in a program (`E0900`);
-  shapes with several type parameters; one inside `List<...>`; rules in
+  shapes with several type parameters; one inside `List<...>` (built 2026-12-26); rules in
   shapes.
 
 **No `Self` in shapes (decided 2026-12-10, Niklas).** A shape names the
@@ -5623,11 +5623,16 @@ this was the intention all the time with those constraints". SPEC §7.22.1, §7.
   the limit and why, and is never inside the function.
 - **The kinds**: everything is a `Type`; an aggregate or an entity is an `Entity`, an aggregate an `Aggregate`; the rest are values.
 - **`Entity` and `Aggregate` are limits** of functions, operators and shapes, with `Identity<Item>` and `Unidentified<Item>`. What
-  an `Identity<Item>` holds differs per entity, so a body cannot read it. Such a function is proved for each type it is used with, as one
-  limited to a shape is: no single type stands for every entity, as `String` does for every value.
+  an `Identity<Item>` holds differs per entity, so a body cannot read it. Such a function is proved for every type, used or not,
+  with a `String` in place of the entity and of its identity: the body knows no more of them than of any type.
+- **A call in a generic body means one function for every use** (found by the review). It was chosen again for each use, so
+  a use with an aggregate could take a `kind` for aggregates that gives another type, and the error came inside the function.
+- **A shape asks for functions with its type parameter inside other types**, as `Identity<Item>`: the first thing one wants of a shape for
+  entities. The rule against it was a shortcut of X13.
 - **A shape's own limit counts** (Claude's choice; asked of Niklas 2026-12-26, not answered yet): `Ordered<Item: Type>` lets an
   aggregate with its own `<` fit, so `=` is not allowed in a function limited to `Ordered`. Before, every shape allowed `=`, which was
   only right while every type was a value. The other way is that only values are `Ordered`.
+  A type parameter that the header puts in a value (`List<Counted<Key>>`) stands for values only and is compared.
 - **`standard` says what it means**: `Unidentified`, `Deleted` and `withIdentity` are for an `Aggregate`; they said `Entity` and the
   compiler had the rest as a rule of its own.
 - **A value holds only values, whatever the limit says**: `Box<Item: Type>` may be written with a wider type parameter in the header of a

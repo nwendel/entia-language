@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.1",
+    "7.24.3"
+  ],
+  "description": "A shape asks for functions with its type parameter inside other types: `Identity<Item>`, `List<Item>`, `Option<Item>`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "false\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":5,\"lines\":[]},{\"aggregate\":\"Order\",\"number\":2,\"total\":5,\"lines\":[]}]}\n"
+    }
+  ]
+}

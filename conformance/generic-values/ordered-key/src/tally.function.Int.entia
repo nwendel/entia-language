@@ -1,0 +1,6 @@
+function tally(key: Int): Tally<Int> {
+    return Tally {
+        key := key
+        count := 1
+    }
+}

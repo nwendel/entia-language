@@ -1,0 +1,4 @@
+value H {
+    f: Box<Order>
+    g: Box<function(Order): Int>
+}

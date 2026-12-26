@@ -1,0 +1,3 @@
+function u(o: Box<OrderLine>, p: Pair<Int, List<OrderLine>>, q: Box<Order>): Int {
+    return 1
+}

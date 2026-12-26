@@ -1,0 +1,3 @@
+function u(o: Order, m: Money): Int {
+    return div(o) + div(m) + plus(m)
+}

@@ -1,0 +1,3 @@
+function idOf(o: Order): Identity<Order> {
+    return o.number
+}

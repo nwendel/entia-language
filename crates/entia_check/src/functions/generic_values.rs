@@ -474,7 +474,7 @@ impl<'a> Checker<'a> {
         };
         for (ty, type_parameter) in types.iter().zip(&generic.type_parameters) {
             let limit = type_parameter.limit.text.as_str();
-            let why = (self.kind_miss(ty, limit)).or_else(|| self.not_held(ty, false));
+            let why = (self.kind_miss(ty, limit)).or_else(|| self.not_held(ty));
             if let Some(why) = why {
                 let limited = (type_parameter.name.text.as_str(), limit);
                 self.beyond_limit(scope.path, name.span, ty, limited, generic_name, &[why]);
@@ -524,8 +524,11 @@ impl<'a> Checker<'a> {
     /// A written type as a pattern: a name that is not a type is a type
     /// parameter, also where a function being checked has one of that name
     /// that stands for a type.
-    fn pattern_ty(&self, t: &TypeRef) -> Option<Ty> {
-        let known = |name: &str| self.declared.contains_key(name) || self.library.is_type(name);
+    pub(super) fn pattern_ty(&self, t: &TypeRef) -> Option<Ty> {
+        let known = |name: &str| {
+            self.declared.contains_key(name) && !self.limits.contains_key(name)
+                || self.library.is_type(name)
+        };
         match (t.name.text.as_str(), t.args.as_deref()) {
             (name, None) if !known(name) => Some(Ty::ValueRef(name.to_string())),
             ("Identity", Some([of])) if !known(&of.name.text) => {

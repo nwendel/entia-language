@@ -1,0 +1,3 @@
+entity Loop {
+    identity id: Identity<Loop>
+}

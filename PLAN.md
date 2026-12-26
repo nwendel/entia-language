@@ -337,16 +337,17 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - (Done 2026-12-26, G5: a limit is checked at the call.)
   Left by G5 (rule 9; not queued unless named):
   - A function limited to `Ordered` does not compare with `=`, as an aggregate with its own
-    `<` is `Ordered` too. There is no limit "`Ordered` and `Value`": one writes a shape
-    `<Item: Value>` that asks for `<`. Asked of Niklas 2026-12-26 (the other way: only
+    `<` is `Ordered` too, and so cannot call `contains` or `countBy` with such an `Item` (it could
+    before), unless its header has it in a value (`List<Counted<Key>>`). There is no limit
+    "`Ordered` and `Value`": one writes a shape `<Item: Value>` that asks for `<`. Asked of Niklas 2026-12-26 (the other way: only
     values are `Ordered`).
+  - A body that makes a value of its own type parameter (`Box { item := item }`) needs the limit
+    `Value`, or a `Box<Item>` in its header; `Type` was enough before.
   - What an `Identity<Item>` holds is not known in the body: `id.value`, a literal and
     `Identity<Item> { ... }` are `E0226`; it is given on and compared. The fields of an `Item:
     Entity` come through a function given to it, until "Let shapes fit entities and aggregates".
   - A type parameter of a value limited to a shape or an entity is `E0900` ("Allow type parameters
     on every value"), and so is a shape limited by a shape.
-  - A function over an aggregate or an entity is not kept in a generic value
-    (`Box<function(Order): Int>`), as in no value ("Left by 3c-2").
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
@@ -1713,7 +1714,7 @@ step since 2026-12-08; one milestone each:
       `examples/ordered`. Open: (a) an operator with `requires` does not
       fit a shape (shapes cannot state rules); (b) operators with type
       parameters in a program; (c) a generic function limited by a shape
-      is proved for each use only; (d) the type parameter inside another type,
+      is proved for each use only; (d) (done in G5) the type parameter inside another type,
       shapes with several type parameters; (e) file names move to
       `name.concept.types.entia` in a separate piece of work; (f)
       numbered X12 because X9 is parked and X10, X11 are taken.

@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.3",
+    "7.49.3"
+  ],
+  "description": "A type parameter limited to `Ordered` that the header puts in a value stands for values only, so it is given to a value for `Value` and compared with `=`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":5}\n"
+    }
+  ]
+}

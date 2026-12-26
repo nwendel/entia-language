@@ -1,0 +1,3 @@
+function loop<Item: Aggregate>(a: Unidentified<Item>): Int {
+    return loop(a)
+}

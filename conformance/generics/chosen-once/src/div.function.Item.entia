@@ -1,0 +1,3 @@
+function div<Item: Type>(a: Item): Int {
+    return low(a) + 1
+}

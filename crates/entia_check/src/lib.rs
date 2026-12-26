@@ -71,6 +71,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         names: std::cell::OnceCell::new(),
         other_identify: false,
         limit_uses: BTreeSet::new(),
+        decided: BTreeMap::new(),
+        for_every: false,
         declared: BTreeMap::new(),
         unknown_ok: HashSet::new(),
         siblings: HashMap::new(),
@@ -461,6 +463,13 @@ struct Checker<'a> {
     /// The uses of an operator or a function that a type parameter's limit
     /// asks for, each by its file and its first operand (SPEC.md §7.24.3).
     limit_uses: BTreeSet<(String, Span, String)>,
+    /// The function or operator that each call in the body of a generic
+    /// function means, decided once for every type and not again for each use
+    /// (SPEC.md §7.22.3); by the file, the first argument and the name.
+    decided: BTreeMap<(String, Span, String), &'a str>,
+    /// The use of a function limited to an entity that stands for every type
+    /// is being checked: a `String` in place of the entity (SPEC.md §7.22.6).
+    for_every: bool,
     declared: BTreeMap<&'a str, Declared<'a>>,
     /// Names whose declaration failed to parse or is of a reserved kind:
     /// uses of them are not reported as unknown (SPEC.md §3.4, §9).
@@ -1052,8 +1061,9 @@ impl<'a> Checker<'a> {
     /// here; `in_list`: a `List` of it may be. Its `Identity<Entity>` is a
     /// value, and may be named wherever one may (SPEC.md §7.14.9).
     pub(crate) fn line_type_use(&mut self, path: &str, ty: &TypeRef, direct: bool, in_list: bool) {
-        // What a function takes and gives is looked at with its type.
-        if ty.name.text == "function" {
+        // What a function takes and gives is looked at with its type, and what
+        // a value with type parameters is given with its limits.
+        if ty.name.text == "function" || self.generic_value(&ty.name.text).is_some() {
             return;
         }
         if !direct && ty.args.is_none() && self.line_decl(&ty.name.text).is_some() {
@@ -1087,8 +1097,8 @@ impl<'a> Checker<'a> {
     /// is `E0298`, with a fix to the reference `Identity<Order>`.
     pub(crate) fn aggregate_type_use(&mut self, path: &str, ty: &TypeRef, whole: bool) {
         let name = &ty.name.text;
-        // What a function takes and gives is looked at with its type.
-        if name == "function" {
+        // As for an entity.
+        if name == "function" || self.generic_value(name).is_some() {
             return;
         }
         if ty.args.is_none() && !whole && self.is_aggregate(name) {
@@ -1301,7 +1311,7 @@ impl<'a> Checker<'a> {
         self.decl_members(path, decl);
     }
 
-    fn decl_members(&mut self, path: &str, decl: &Decl) {
+    fn decl_members(&mut self, path: &'a str, decl: &'a Decl) {
         let aggregate = decl.kind == DeclKind::Aggregate;
         self.keys(path, decl);
         if decl.kind == DeclKind::Shape {
@@ -1321,7 +1331,9 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        let own_fields: &[Field] = match decl.expanded {
+        // The types of a value made from one with type parameters were checked
+        // where they are written.
+        let own_fields: &[Field] = match decl.expanded || !decl.instance_args.is_empty() {
             true => &[],
             false => &decl.fields,
         };
@@ -1776,7 +1788,7 @@ impl<'a> Checker<'a> {
                 return;
             };
             let limit = type_parameter.limit.text.as_str();
-            let why = (self.kind_miss(&found, limit)).or_else(|| self.not_held(&found, true));
+            let why = (self.kind_miss(&found, limit)).or_else(|| self.not_held(&found));
             if let Some(why) = why {
                 let limited = (type_parameter.name.text.as_str(), limit);
                 let of = generic.name.as_ref().map_or("", |n| n.text.as_str());

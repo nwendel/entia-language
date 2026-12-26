@@ -1,0 +1,11 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let money := Money {
+        amount := 1
+    }
+    Console.write("{u(Order.create(1, 2), money)}")
+    Console.write("{name(money)}, {kind(money)}")
+}

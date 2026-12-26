@@ -1,0 +1,40 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.49.3"
+  ],
+  "description": "A type that is no value is told where it is given to a value with type parameters: in a parameter, a field and the type of a `let`, and never in the declaration of that value. A function over an aggregate is a value.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "H.value.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "u.function.Box.Pair.Box.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "u.function.Box.Pair.Box.entia",
+      "line": 1,
+      "column": 44
+    },
+    {
+      "code": "E0226",
+      "file": "u.function.Box.Pair.Box.entia",
+      "line": 1,
+      "column": 69
+    },
+    {
+      "code": "E0226",
+      "file": "v.function.OrderLine.entia",
+      "line": 2,
+      "column": 16
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+function u(l: OrderLine, o: Order): Int {
+    return f(l) + f(o)
+}

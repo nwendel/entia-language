@@ -1,0 +1,4 @@
+shape Has<Item: Entity> {
+    function idOf(item: Item): Identity<Item>
+    function parts(item: Item, others: List<Item>): Option<Item>
+}

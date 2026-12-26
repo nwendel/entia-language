@@ -1,0 +1,3 @@
+function plus<Item: Type>(a: Item): Int {
+    return a + a
+}

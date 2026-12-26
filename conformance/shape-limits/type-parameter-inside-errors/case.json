@@ -1,0 +1,29 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.1",
+    "7.24.3"
+  ],
+  "description": "A function that gives the identity of another entity does not fit; `Identity<Item>` in a shape needs the limit `Entity` or `Aggregate`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "Loose.shape.entia",
+      "line": 2,
+      "column": 41
+    },
+    {
+      "code": "E0226",
+      "file": "u.function.OrderLine.Order.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "u.function.OrderLine.Order.entia",
+      "line": 2,
+      "column": 19
+    }
+  ]
+}

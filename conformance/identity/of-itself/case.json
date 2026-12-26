@@ -1,0 +1,29 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.14.1",
+    "7.14.9"
+  ],
+  "description": "An identity is not an identity: `E0233` for one that is its own, or two that are each other's.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0233",
+      "file": "A.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "B.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Loop.entity.entia",
+      "line": 2,
+      "column": 5
+    }
+  ]
+}

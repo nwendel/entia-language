@@ -1,0 +1,3 @@
+function u(os: List<Order>, o: Order): Bool {
+    return find(os, 3) is none and two(o, os) is none
+}

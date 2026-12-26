@@ -1,0 +1,3 @@
+function f(a: Identity<A>): Int {
+    return 1
+}

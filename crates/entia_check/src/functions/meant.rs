@@ -82,6 +82,15 @@ impl<'a> Checker<'a> {
         if keys.is_empty() {
             return Meant::None;
         }
+        // In a use of a generic function: what the call means for every type.
+        if self.witnessing.is_none()
+            && !self.type_parameters.is_empty()
+            && let Some(first) = args.first()
+            && let Some(key) =
+                (self.decided).get(&(scope.path.to_string(), first.span, name.to_string()))
+        {
+            return Meant::One(key);
+        }
         let provided = self.library.provided_stem(name).is_some();
         // What the file sees comes first (SPEC.md §1.5.3); what a shape asks
         // for is the same in every file, that of a library first (§7.24.3).
@@ -118,10 +127,15 @@ impl<'a> Checker<'a> {
             let candidates = self.candidates(cx, scope, keys, args, None);
             self.of_these(cx, scope, args, &candidates, &[Reading::Never])
         };
-        match (beside, nearly(&first)) {
+        let meant = match (beside, nearly(&first)) {
             (true, _) => Meant::None,
             (false, Meant::None) if !provided => nearly(&keys),
             (false, meant) => meant,
+        };
+        match meant {
+            // None of them fits, so not more than one does.
+            Meant::Several(_) => Meant::None,
+            meant => meant,
         }
     }
 

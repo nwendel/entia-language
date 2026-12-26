@@ -1,0 +1,7 @@
+function pos<Item: Entity>(n: Int, a: Item): Item {
+    requires {
+        p: n > 0
+    }
+
+    return a
+}

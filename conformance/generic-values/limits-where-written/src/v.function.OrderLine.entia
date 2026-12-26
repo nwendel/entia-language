@@ -1,0 +1,6 @@
+function v(o: OrderLine): Int {
+    let i: Box<OrderLine> := Box {
+        item := o
+    }
+    return 1
+}

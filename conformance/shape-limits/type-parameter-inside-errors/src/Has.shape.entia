@@ -1,0 +1,3 @@
+shape Has<Item: Entity> {
+    function idOf(item: Item): Identity<Item>
+}

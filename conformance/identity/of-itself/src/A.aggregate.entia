@@ -1,0 +1,3 @@
+aggregate A {
+    identity id: Identity<B>
+}

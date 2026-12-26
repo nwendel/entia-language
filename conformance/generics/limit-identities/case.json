@@ -1,0 +1,17 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.1",
+    "7.17.5",
+    "7.14.9"
+  ],
+  "description": "A list and an option of identities are values as the identities are: they are compared, also by `contains` and in a function that is generic itself.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "true true true true\n"
+    }
+  ]
+}

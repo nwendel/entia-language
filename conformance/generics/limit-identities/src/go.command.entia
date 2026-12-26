@@ -1,0 +1,14 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let ids1: List<Identity<Order>> := [1, 2]
+    let o: Option<Identity<OrderLine>> := 3
+    let t := same(
+        ids1,
+        ids1
+    ) and same(o, o) and same(ids1, [1, 2]) and not same(o, none) and ids(ids1, ids1)
+    let u := [ids1] |> contains(ids1)
+    Console.write("{t} {u} {ids1 = [1, 2]} {ids1 /= [1]}")
+}

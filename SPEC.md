@@ -3321,6 +3321,14 @@ One limited to `Aggregate` is given where an `Entity` is asked for, and any one
 where a `Type` is. What is checked this way holds for every
 use, so a use reports nothing about the body.
 
+What a call or an operator of the program in the body means is decided there too, once
+for every type (§7.24.5): with `kind<Item: Type>` and a `kind` for `Money`,
+`kind(a)` in a function limited to `Type` is the first, also in its use with
+a `Money`. (Before 2026-12-26 it was chosen again for each use, and could
+then be one that does not fit the body.) What the limit asks for is that of
+the type of each use (§7.24.3), and so is an operator that is written once for a
+shape (§7.24.4).
+
 With the limit `Entity` or `Aggregate`, `Identity<Item>` is a type too
 (§7.14.9), and with `Aggregate` `Unidentified<Item>` (§7.34.4): of a parameter,
 a result, a `let`, inside `List`, `Option` and a value with type parameters.
@@ -3398,14 +3406,14 @@ parameters. **[Lean: nothing new reaches the run form]**
 
 7.22.6 **Proofs.** What §7.19 proves is proved for each function of
 §7.22.5. To the proofs a `String` is as unknown as any type (they know
-only when two are equal), so every generic function is also
+only when two are equal), an entity and its identity included, of which the
+body knows no more, so every generic function is also
 there with `String` for each of them, used or not: its rules, the rules
 of what it calls, and that it ends (§7.19.6) are proved for every type. A
 diagnostic of a proof names the function as declared (`pick`, also in
 `rule.of`), and one that several uses share is reported once. A function
-with a type parameter limited to `Entity` or `Aggregate`, or by a shape, is
-proved for each list of types it is used with only (§7.24.3): a `String` is
-no entity.
+with a type parameter limited by a shape is proved for each list of
+types it is used with only (§7.24.3).
 
 7.23 **Refinements (decided 2026-12-09, X10).** A **refinement** is a
 value that *is* another value with rules added: every `PositiveInt` is an
@@ -3617,9 +3625,10 @@ decided 2026-12-10; there is no special word for it). Without one it is
   within it fits the shape (§7.24.3). A shape is `E0900`, construct `shape
   limited by a shape`; any other limit is `E0257`; each at the limit.
 - Its name follows §7.22.2 (`E0200`, at the name). It is known only in
-  the types of what the shape asks for, and only as a whole type
-  (`List<Item>` is `E0900`, construct `type parameter of a shape inside
-  another type`); in a field it is an unknown type.
+  the types of what the shape asks for, alone or inside another type, as a type
+  parameter is in a header: `function idOf(item: Item): Identity<Item>` with
+  the limit `Entity`; in a field it is an unknown type. (Inside another type it was
+  `E0900` before 2026-12-26.)
 - Each operator and function the shape asks for has at least one
   parameter of that type: otherwise `E0261`, at the quoted operator or the
   name.
@@ -3660,7 +3669,9 @@ limit of the shape's own type parameter allows: `=` and `/=` when that is `Value
 `Identity<Item>` when it is `Entity` or `Aggregate` (§7.22.3). `Ordered` and `Addable`
 (§7.42.5) are for any `Type`: an aggregate with a `<` of its own fits `Ordered`, so
 a function limited to `Ordered` does not compare with `=` (`E0226`; before
-2026-12-26 every shape allowed it). Any other operator on it is
+2026-12-26 every shape allowed it), unless its header puts the type parameter in a
+value (`counts: List<Counted<Key>>`): it then stands for values only (§7.22.4), and is a
+`Value` in the body. Any other operator on it is
 `E0255`, at the operator. In the run form the function exists once for
 each list of types it is used with (§7.22.5), where each operator and
 function is the one of that type. What §7.19 proves is proved for each
@@ -7963,8 +7974,8 @@ without types, or with another number of them, is `E0209`. A type given is
 within the limit, as in a call (§7.22.4): `E0226` otherwise, at the type. So
 a type parameter limited to `Type` of a generic function is `E0226` for one
 limited to `Value`. Whatever the limit, a value holds only values:
-`Box<Order>` is `E0298`, as `Order` in a field is (§7.58.1; `E0232` for an entity),
-and `Box { item := order }` is `E0226`, at `Box`. In the header of a
+`Box<Order>` is `E0226`, at `Order`, and so is `Box { item := order }`, at `Box`. A
+function over an aggregate, `Box<function(Order): Int>`, is a value. In the header of a
 generic function `Box<Item>` may be written with `Item: Type`; the type parameter
 then stands for values only (§7.22.4), and only there: a body that makes a
 `Box` of an `Item` that no `Box<Item>` in its header names needs the limit

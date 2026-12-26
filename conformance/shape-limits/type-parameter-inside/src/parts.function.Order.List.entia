@@ -1,0 +1,3 @@
+function parts(o: Order, os: List<Order>): Option<Order> {
+    return os |> firstOrNone(lambda x => x.total > 0)
+}

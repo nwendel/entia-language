@@ -1,0 +1,3 @@
+function ids<Item: Entity>(a: List<Identity<Item>>, b: List<Identity<Item>>): Bool {
+    return a = b and same(a, b)
+}

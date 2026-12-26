@@ -1,0 +1,4 @@
+entity OrderLine {
+    identity id: Int
+    quantity: Int
+}
