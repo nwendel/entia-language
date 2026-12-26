@@ -1,0 +1,10 @@
+import standard {
+    value Int
+    operator ">"(Int, Int)
+}
+
+value Positive refines Int {
+    invariants {
+        some: value > 0
+    }
+}

@@ -345,7 +345,7 @@ impl<'a> Checker<'a> {
             .map(|p| self.stands_for(p, &self.type_parameters))
             .collect();
         let key = self.key_for(cx, name, &types, 0)?;
-        (!self.is_for_others(cx, scope.path, name, key, &types)).then_some(key)
+        (!self.is_for_others(cx, name, key, &types)).then_some(key)
     }
 
     /// The functions `keys` that take as many arguments.

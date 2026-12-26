@@ -1,0 +1,3 @@
+operator ">"(a: Card, b: Card): Bool {
+    return true
+}

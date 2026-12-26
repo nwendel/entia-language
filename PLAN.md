@@ -348,6 +348,9 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - A type whose `<` has `requires` has all four, but does not fit `Ordered`, as a function for any
     `Ordered` type does not know what to prove (SPEC §7.24.3): no `max` or `orderBy` of such. A
     piece of its own, queued as "Sort types whose comparison has requirements".
+  - In a file that does not import the program's `<` for a refinement, `a < b` is the `<` it does see, that of
+    `Int`, while `orderBy` follows the program's. There will always be this: what a file does not see changes
+    nothing in it (SPEC §1.5.3.1), and a generic function gets one operator for a type, whoever calls it.
   - The body of a program's own `operator "<"(a: Int, b: Int)` has no library comparison of `Int`s to use: `a > b`
     there is that `<` again. It says it in another way (`a - b = 2`), or calls a function of another folder.
   Left by G7 (actions that call actions; not queued):

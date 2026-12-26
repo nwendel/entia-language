@@ -538,12 +538,16 @@ impl<'a> Checker<'a> {
                 Meant::Several(_) => return None,
                 Meant::None => {}
             }
-            return Some(Found {
-                result: Some(result),
-                requires: false,
-            });
-        }
-        if let Some(found) =
+            // It goes with the library's `<` (SPEC.md §7.24.4).
+            let less = (self.turned(symbol, types))
+                .map(|(_, uses, turned)| self.refined_for(cx, uses, &turned));
+            if matches!(less, None | Some(Meant::None)) {
+                return Some(Found {
+                    result: Some(result),
+                    requires: false,
+                });
+            }
+        } else if let Some(found) =
             self.declared_for(cx, symbol, types, depth, &|key| !self.of_library(key))
         {
             return Some(found);
@@ -616,7 +620,10 @@ impl<'a> Checker<'a> {
         let keys: Vec<&'a str> = (cx.overloads.get(symbol).into_iter().flatten().copied())
             .filter(|key| !self.of_library(key))
             .collect();
-        self.meant_refined(cx, &scope, &keys, &operands, None)
+        match self.meant_refined(cx, &scope, &keys, &operands, None) {
+            Meant::One(key) if self.is_for_others(cx, symbol, key, types) => Meant::None,
+            meant => meant,
+        }
     }
 
     /// Of the functions named `name`, or of the operators `name`, with a body and
@@ -849,17 +856,15 @@ impl<'a> Checker<'a> {
     ) -> bool {
         self.built_in_type(cx, scope, symbol, operands, true)
             .is_some()
-            && (self.of_a_limit(scope, symbol, operands)
-                || (self.written_once(symbol, operands.len()))
-                    .and_then(used_in)
-                    .is_none_or(|(uses, order)| {
-                        let operands: Vec<&ValueExpr> =
-                            order.iter().map(|k| operands[*k]).collect();
-                        matches!(
-                            self.operator_for(cx, scope, uses, &operands, None),
-                            OperatorUse::Standard
-                        )
-                    }))
+            && (self.written_once(symbol, operands.len()))
+                .and_then(used_in)
+                .is_none_or(|(uses, order)| {
+                    let operands: Vec<&ValueExpr> = order.iter().map(|k| operands[*k]).collect();
+                    matches!(
+                        self.operator_for(cx, scope, uses, &operands, None),
+                        OperatorUse::Standard
+                    )
+                })
     }
 
     /// The body that the standard library writes once for the operator `symbol`.
@@ -929,25 +934,56 @@ impl<'a> Checker<'a> {
         self.body_uses(cx, &own, template, &operands) != Some(uses)
     }
 
-    /// The same for operands of these types.
+    /// The same for operands of these types of which a limit asks for `symbol`: the
+    /// `<` for them is the one that a limit gets, in every file (SPEC.md §7.24.3).
     pub(super) fn is_for_others(
         &self,
         cx: &Cx<'_, 'a>,
-        path: &str,
         symbol: &str,
         key: &'a str,
         types: &[Ty],
     ) -> bool {
-        let names = stand_ins(types.len());
-        let scope = parameters_scope(path, named(&names, types));
+        let Some((template, uses, turned)) = self.turned(symbol, types) else {
+            return false;
+        };
+        let erased = |types: Vec<Ty>| -> Vec<Ty> { types.iter().map(Ty::erased).collect() };
+        let limit = match self.key_for(cx, uses, &turned, 0) {
+            Some(less) => (self.params_of(cx, less, &turned)).map(|p| (less, erased(p))),
+            None => {
+                let plain = erased(turned);
+                (self.library.operator(uses, &plain).is_some()).then_some(("", plain))
+            }
+        };
+        let (Some(limit), Some(params)) = (limit, self.params_of(cx, key, types)) else {
+            return false;
+        };
+        let names = stand_ins(params.len());
+        let path = self.names().path_of(key).unwrap_or_default();
+        let own = parameters_scope(path, named(&names, &params));
         let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
-        self.of_other_types(
-            cx,
-            &scope,
-            symbol,
-            key,
-            &operands.iter().collect::<Vec<_>>(),
-        )
+        let operands: Vec<&ValueExpr> = operands.iter().collect();
+        self.body_uses(cx, &own, template, &operands) != Some(limit)
+    }
+
+    /// The types that the operator `key` takes operands of these types as.
+    fn params_of(&self, cx: &Cx<'_, 'a>, key: &'a str, types: &[Ty]) -> Option<Vec<Ty>> {
+        let names = stand_ins(types.len());
+        let scope = parameters_scope("", named(&names, types));
+        let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
+        self.params_for(cx, &scope, key, &operands.iter().collect::<Vec<_>>())
+    }
+
+    /// What the library writes once for `symbol`, the operator that its body uses,
+    /// and the types of that one's operands where those of `symbol` are `types`.
+    fn turned(
+        &self,
+        symbol: &str,
+        types: &[Ty],
+    ) -> Option<(&'static Template, &'static str, Vec<Ty>)> {
+        let template = self.written_once(symbol, types.len())?;
+        let (uses, order) = used_in(template)?;
+        let turned = order.iter().map(|k| types[*k].clone()).collect();
+        Some((template, uses, turned))
     }
 
     /// The operator that the body `template` uses for these operands, and the
@@ -1144,6 +1180,12 @@ impl<'a> Checker<'a> {
             );
             return Some(Typed::failed());
         };
+        // What it is derived from is the limit's too.
+        if let Some((_, uses, turned)) = self.turned(symbol, &params)
+            && let Some((_, order)) = self.written_once(symbol, operands.len()).and_then(used_in)
+        {
+            self.asks_of_limit(scope, uses, operands[order[0]], turned);
+        }
         self.asks_of_limit(scope, symbol, operands[0], params);
         Some(Typed {
             ty: result,

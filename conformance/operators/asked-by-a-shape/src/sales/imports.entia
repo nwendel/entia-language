@@ -1,0 +1,8 @@
+import goods {
+    value Card
+    value Payment
+}
+
+import standard {
+    value Bool
+}

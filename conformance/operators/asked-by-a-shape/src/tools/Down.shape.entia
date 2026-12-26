@@ -1,0 +1,10 @@
+import standard {
+    value Bool
+    shape Type
+}
+
+shape Down<Item: Type> {
+    operator ">"(a: Item, b: Item): Bool
+    operator "<="(a: Item, b: Item): Bool
+    operator ">="(a: Item, b: Item): Bool
+}

@@ -1,0 +1,18 @@
+import standard {
+    value Bool
+}
+
+import standard.collections {
+    type List
+}
+
+import tools {
+    function down(Item, Item)
+    function up(Item, Item)
+}
+
+function numbers(): List<List<Bool>> {
+    let a: Positive := 1
+    let b: Positive := 2
+    return [up(a, b), down(a, b), up(1, 2), down(1, 2)]
+}

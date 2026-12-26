@@ -3719,8 +3719,11 @@ Ordered>`, where a shape with only fields may be written too.
 - for every function the shape asks for, likewise: a function of that
   name for those parameter types (§7.24.5). One for exactly those types comes before
   one for their bases (`Int` for a `PositiveInt`). An operator likewise: of the program's for refinements
-  the one that is meant for two values of the type (§7.20.3), whichever file declares it, so
-  `orderBy` puts `Positive`s in the order that `a < b` says of them; or else the base's.
+  the one that is meant for two values of the type (§7.20.3), whichever file declares it; or else
+  the base's. So `orderBy` puts `Positive`s in the order that `a < b` says of them in a file that
+  sees that `<`. In one that sees only the base's, `a < b` is the base's (§1.5.3.1), while a limit gets
+  the same operator in every file. A `>`, `<=` or `>=` that a shape asks for follows the `<` that a shape gets
+  for the same types (§7.24.4), and an operator of the program for it wins only where it goes with that one.
 
 A use of a generic function with a type that does not fit is `E0226`, at
 the name of the function, saying what the type lacks.

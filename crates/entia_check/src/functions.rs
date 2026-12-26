@@ -6707,9 +6707,10 @@ impl<'a> Checker<'a> {
     ) -> bool {
         let sees = |key: &str| self.sees(scope.path, key);
         let none = match meant {
-            Meant::One(key) if sees(key) => {
-                return self.of_other_types(cx, scope, symbol, key, operands);
+            Meant::One(key) if self.of_other_types(cx, scope, symbol, key, operands) => {
+                return true;
             }
+            Meant::One(key) if sees(key) => return false,
             Meant::Several(keys) if keys.iter().any(|key| sees(key)) => return false,
             meant => matches!(meant, Meant::None),
         };
