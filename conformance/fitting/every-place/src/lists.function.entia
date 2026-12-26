@@ -1,0 +1,22 @@
+function lists(): List<List<Payment>> {
+    let cards := Card.some
+    let pays: List<Payment> := [
+        Cash {
+            amount := 2
+        }
+    ]
+    let bill := Bill {
+        pays := cards
+    }
+    let other := bill with {
+        pays := cards
+    }
+    return [
+        cards,
+        bill.pays,
+        other.pays,
+        changed(cards),
+        pick(true, cards, pays),
+        pick(false, pays, cards)
+    ]
+}

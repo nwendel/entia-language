@@ -1,0 +1,7 @@
+import standard {
+    value Int
+    value String
+    shape Value
+    operator "="(Item, Item)
+    operator "not"(Bool)
+}

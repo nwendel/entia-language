@@ -1,0 +1,3 @@
+function kind(all: List<Payment>): Int {
+    return 1
+}

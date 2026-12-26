@@ -1,0 +1,3 @@
+function result(a: function(Int): Int): function(Int): Positive {
+    return a
+}

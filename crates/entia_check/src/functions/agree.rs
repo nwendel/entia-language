@@ -5,6 +5,7 @@
 //! they stand.
 
 use super::limits::Limited;
+use super::meant::Reading;
 use super::{Cx, Scope, Signature, siblings};
 use crate::Checker;
 use crate::core::Ty;
@@ -128,7 +129,18 @@ impl<'a> Checker<'a> {
             self.becomes(&self.stands_for(result, bound), asked)
                 && given.iter().all(|(value, pattern)| match pattern {
                     Ty::Function { .. } => true,
-                    _ => self.takes(cx, scope, value, &self.stands_for(pattern, bound)),
+                    _ => {
+                        let asked = self.stands_for(pattern, bound);
+                        self.takes(cx, scope, value, &asked)
+                            && self.lambda_gives(
+                                cx,
+                                scope,
+                                value,
+                                &asked,
+                                &|_| false,
+                                Reading::Becomes,
+                            )
+                    }
                 })
         };
         let known = (parameters.iter()).all(|(name, _)| bound.contains_key(name));

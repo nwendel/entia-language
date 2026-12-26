@@ -1,0 +1,6 @@
+constructor Bill.create(number: Identity<Bill>, pays: List<Payment>) {
+    return Bill {
+        number := number
+        pays := pays
+    }
+}

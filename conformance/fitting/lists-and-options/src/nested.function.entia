@@ -1,0 +1,8 @@
+function nested(): Option<List<Option<Payment>>> {
+    return deep([
+        Card {
+            number := 1
+        },
+        none
+    ])
+}

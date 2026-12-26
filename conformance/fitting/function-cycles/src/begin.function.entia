@@ -1,0 +1,8 @@
+function begin(): Int {
+    let f: function(List<Option<Loops>>): Int := lambda all => runAll(all)
+    return f([
+        Loops {
+            go := f
+        }
+    ])
+}

@@ -1,0 +1,39 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.5",
+    "7.50.8"
+  ],
+  "description": "A function read as another type is the same written function, over one type or several; two that read other values where they were written are not.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "named",
+      "trace": false,
+      "output": {
+        "function": "named",
+        "result": "ok",
+        "value": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      }
+    },
+    {
+      "command": "lambdas",
+      "trace": false,
+      "output": {
+        "function": "lambdas",
+        "result": "ok",
+        "value": [
+          true,
+          false
+        ]
+      }
+    }
+  ]
+}

@@ -748,7 +748,7 @@ impl Gen<'_> {
 
     fn choice_index(&self, name: &str) -> usize {
         let found = self.program.choices.iter().position(|c| c.name == name);
-        found.expect("a declared choice")
+        found.unwrap_or_else(|| panic!("a declared choice {name}"))
     }
 
     /// Makes the choice `choice` holding the value on the stack as its
@@ -780,7 +780,7 @@ impl Gen<'_> {
 
     fn value_index(&self, name: &str) -> usize {
         let found = self.program.values.iter().position(|v| v.name == name);
-        found.expect("a declared value")
+        found.unwrap_or_else(|| panic!("a declared value {name}"))
     }
 
     fn entity_index(&self, name: &str) -> usize {
@@ -1910,7 +1910,8 @@ impl Gen<'_> {
             } => self.shape_of(entity).dims[*dim].states[*state].fields[*index]
                 .ty
                 .clone(),
-            Expr::ListMap { .. } | Expr::ListAll { .. } => {
+            Expr::ListMap { to, .. } => Ty::List(Box::new(to.clone())),
+            Expr::ListAll { .. } => {
                 unreachable!("only proof steps have {e:?}")
             }
             Expr::Param(p) => match p.checked_sub(self.items.len()) {
@@ -2140,6 +2141,37 @@ impl Gen<'_> {
                 self.expr(f, function, lets, otherwise);
                 f.op(I::End);
             }
+            // Each item made into one of the wider type (SPEC.md §7.63.4).
+            Expr::ListMap { from, to, of, item } => {
+                let rep = self.rep(from);
+                let array = self.array_of(rep);
+                let list = f.local(rf(array));
+                self.expr(f, function, lets, of);
+                f.set(list);
+                let to = self.rep(to);
+                let made_array = self.array_of(to);
+                let made = f.local(rf(made_array));
+                let (i, n) = (f.local(ValType::I32), f.local(ValType::I32));
+                let old = f.local(rep);
+                f.ops([
+                    I::LocalGet(list),
+                    I::ArrayLen,
+                    I::LocalTee(n),
+                    I::ArrayNewDefault(made_array),
+                    I::LocalSet(made),
+                ]);
+                count_loop(f, i, n, |f| {
+                    f.ops([I::LocalGet(list), I::LocalGet(i)]);
+                    self.element(f, from);
+                    f.set(old);
+                    self.items.push((old, from.clone()));
+                    f.ops([I::LocalGet(made), I::LocalGet(i)]);
+                    self.expr(f, function, lets, item);
+                    f.op(I::ArraySet(made_array));
+                    self.items.pop();
+                });
+                f.get(made);
+            }
             // The position of the entity with the identity, -1 without
             // one: a deletion's rules on data read the entity a drop names
             // (SPEC.md §7.25.2).
@@ -2177,7 +2209,7 @@ impl Gen<'_> {
             | Expr::StateField { .. }
             | Expr::Entity { .. }
             | Expr::ListRemoveAt { .. } => self.change_expr(f, function, lets, e),
-            Expr::ListMap { .. } | Expr::ListAll { .. } | Expr::Distinct { .. } => {
+            Expr::ListAll { .. } | Expr::Distinct { .. } => {
                 unreachable!("only proof steps have {e:?}")
             }
             Expr::Param(p) => match p.checked_sub(self.items.len()) {

@@ -1,0 +1,3 @@
+function describe(payment: Option<Payment>): Int {
+    return 1
+}

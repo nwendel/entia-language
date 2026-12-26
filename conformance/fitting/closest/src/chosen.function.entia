@@ -1,0 +1,9 @@
+function chosen(): List<Int> {
+    let cards := [
+        Card {
+            number := 1
+        }
+    ]
+    let pays: List<Payment> := cards
+    return [kind(cards), kind(pays), other(cards), other(pays)]
+}

@@ -1,0 +1,3 @@
+function option(a: Option<Int>): Option<Positive> {
+    return a
+}

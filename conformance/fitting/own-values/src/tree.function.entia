@@ -1,0 +1,15 @@
+function tree(): Tree<Payment> {
+    return wider(Tree {
+        item := Card {
+            number := 1
+        }
+        below := [
+            Tree {
+                item := Card {
+                    number := 2
+                }
+                below := []
+            }
+        ]
+    })
+}

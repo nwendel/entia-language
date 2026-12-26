@@ -1,0 +1,13 @@
+function twice(cards: List<Card>, more: List<Card>): Bool {
+    requires {
+        same: cards = more
+    }
+
+    ensures {
+        yes: result
+    }
+
+    let a: List<Payment> := cards
+    let b: List<Payment> := more
+    return a = b
+}

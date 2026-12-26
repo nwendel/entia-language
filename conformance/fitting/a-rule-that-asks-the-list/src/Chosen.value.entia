@@ -1,0 +1,8 @@
+value Chosen<Item: Value> {
+    all: List<Item>
+    one: Item
+
+    invariants {
+        has: all |> contains(one)
+    }
+}

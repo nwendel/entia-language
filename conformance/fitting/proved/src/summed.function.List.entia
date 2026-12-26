@@ -1,0 +1,8 @@
+function summed(cards: List<Card>): Int {
+    ensures {
+        same: result = cards |> sum(lambda card => card.number)
+    }
+
+    let all: List<Payment> := cards
+    return all |> sum(amountOf)
+}

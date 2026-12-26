@@ -1,0 +1,8 @@
+function named(): List<Bool> {
+    let f: function(Option<Payment>): Int := describe
+    let g: function(Payment): Int := f
+    let h: function(Card): Int := g
+    let i: function(Card): Int := f
+    let j: function(Card): Int := describe
+    return [h = i, i = j, h = j, f = h, g = describe]
+}

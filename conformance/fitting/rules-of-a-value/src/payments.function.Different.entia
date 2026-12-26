@@ -1,0 +1,3 @@
+function payments(two: Different<Card>): Different<Payment> {
+    return two
+}

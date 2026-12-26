@@ -25,11 +25,14 @@ mod bodies;
 mod constants;
 mod failures;
 mod few;
+mod fitting;
 mod generic_values;
 mod kept;
 mod known;
 mod limits;
 mod meant;
+pub(crate) use fitting::Fitted;
+use fitting::Way;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 pub(crate) use written::NamedFunction;
 mod seen;
@@ -166,6 +169,44 @@ impl<'a> Checker<'a> {
                 self.bind(result, found_result, type_parameters, bound)
             }
             _ => Ok(()),
+        }
+    }
+
+    /// As `bind` for what is given: where a type parameter stands for another
+    /// type already, a function is given that can be read as what is then asked
+    /// (SPEC.md §7.63.5).
+    fn bind_given(
+        &self,
+        pattern: &Ty,
+        found: &Ty,
+        parameters: &[Limited],
+        bound: &mut HashMap<String, Ty>,
+    ) -> bool {
+        let mut each = |pattern: &Ty, found: &Ty, gives: bool| {
+            let mut with = bound.clone();
+            if self.bind(pattern, found, parameters, &mut with).is_ok() {
+                *bound = with;
+                return true;
+            }
+            let asked = self.stands_for(pattern, bound);
+            self.all_bound(pattern, parameters, bound)
+                && match gives {
+                    true => self.fits_as_held(found, &asked),
+                    false => self.fits_as_held(&asked, found),
+                }
+        };
+        match (pattern, found) {
+            (
+                Ty::Function { params, result },
+                Ty::Function {
+                    params: own,
+                    result: given,
+                },
+            ) => {
+                (params.iter().zip(own)).all(|(pattern, own)| each(pattern, own, false))
+                    && each(result, given, true)
+            }
+            _ => each(pattern, found, true),
         }
     }
 
@@ -836,6 +877,7 @@ struct Saved {
     kept_types: usize,
     kept_cases: usize,
     named_functions: usize,
+    fitted: usize,
     agreements: usize,
     invariants: usize,
     unusable: HashSet<String>,
@@ -1192,18 +1234,6 @@ impl<'a> Checker<'a> {
         }) || self.given_as(cx, scope, e, ty) == Some(true)
     }
 
-    /// Whether a value of type `found` may be given where `target` is
-    /// expected, if need be with rules to prove (SPEC.md §7.23.3).
-    fn becomes(&self, found: &Ty, target: &Ty) -> bool {
-        self.narrowing(found, target).is_some()
-            || self.through_sides(found, target).is_some()
-            || match target {
-                Ty::Option(inner) => self.becomes(found, inner),
-                Ty::Choice(choice) => self.case_for(found, choice).is_some(),
-                _ => false,
-            }
-    }
-
     /// That several cases of the choice `target` take a value of type `found`.
     fn cases_note(&self, found: &Ty, target: &Ty) -> Option<String> {
         let Ty::Choice(choice) = target else {
@@ -1214,30 +1244,11 @@ impl<'a> Checker<'a> {
         (takes.len() > 1).then(|| several_cases(&takes))
     }
 
-    /// The case of `choice` that a value of type `found` becomes (SPEC.md
-    /// §7.29.4): the one it is of, or the only one that takes it.
-    fn case_for(&self, found: &Ty, choice: &str) -> Option<usize> {
-        self.case_of(found, choice).or_else(|| {
-            let cases = self.choice_cases(choice);
-            let mut takes = (cases.iter().enumerate())
-                .filter(|(_, case)| case.as_ref().is_some_and(|c| self.becomes(found, c)));
-            let (one, _) = takes.next()?;
-            takes.next().is_none().then_some(one)
-        })
-    }
-
     /// Whether the choice `name` is a `state`, whose cases are its states.
     fn is_state(&self, name: &str) -> bool {
         self.declared
             .get(name)
             .is_some_and(|d| d.kind == DeclKind::State)
-    }
-
-    /// Whether every value of type `small` is one of `large` too, or is read
-    /// as one wherever one is expected (SPEC.md §7.29.2).
-    pub(crate) fn is_one_of(&self, small: &Ty, large: &Ty) -> bool {
-        widens(small, large)
-            || (self.through_sides(small, large)).is_some_and(|(_, steps)| steps.is_empty())
     }
 
     /// The names of the states of the declared `state` `name`, in order.
@@ -1408,12 +1419,13 @@ impl<'a> Checker<'a> {
             .then_some((decl.name.as_ref()?.text.as_str(), decl))
     }
 
-    /// How a combination of type `found` fits where `target` is expected
-    /// (SPEC.md §7.31.4): the sides to take, outermost first, and the
-    /// refinements the last of them must then be proved to meet; `None`
-    /// when no side fits.
-    fn through_sides(&self, found: &Ty, target: &Ty) -> Option<(Vec<Take>, Vec<usize>)> {
-        let (name, decl) = self.combination(found)?;
+    /// The sides of a combination (SPEC.md §7.31.4), each with how it is
+    /// taken; none of any other type.
+    fn sides_of(&self, found: &Ty) -> Vec<(Take, Ty)> {
+        let mut sides = Vec::new();
+        let Some((name, decl)) = self.combination(found) else {
+            return sides;
+        };
         for side in &decl.sides {
             let Some(side_ty) = self.resolve(side) else {
                 continue;
@@ -1450,16 +1462,9 @@ impl<'a> Checker<'a> {
                     }
                 }
             };
-            if let Some(steps) = self.narrowing(&side_ty, target) {
-                return Some((vec![take], steps));
-            }
-            if let Some((rest, steps)) = self.through_sides(&side_ty, target) {
-                let mut takes = vec![take];
-                takes.extend(rest);
-                return Some((takes, steps));
-            }
+            sides.push((take, side_ty));
         }
-        None
+        sides
     }
 
     /// The type of the side without fields of a combination, at any
@@ -1475,18 +1480,14 @@ impl<'a> Checker<'a> {
 
     /// `typed`, a combination, as the side `target` (SPEC.md §7.31.4);
     /// as it is when no side fits.
-    fn as_side(&mut self, span: Span, typed: Typed, target: &Ty) -> Typed {
+    fn as_side(&mut self, path: &str, span: Span, typed: Typed, target: &Ty) -> Typed {
         let Some(found) = &typed.ty else {
             return typed;
         };
-        let Some((takes, steps)) = self.through_sides(found, target) else {
+        let Some(way) = self.as_side_way(found, target) else {
             return typed;
         };
-        let expr = typed.expr.map(|of| {
-            let of = take_sides(of, takes);
-            self.refine(span, of, steps)
-        });
-        Typed::of(target.clone(), expr)
+        self.taken(path, span, typed.expr, &way, target)
     }
 
     /// `StructuredString`, when the program has it (SPEC.md §7.31.7): the
@@ -1797,6 +1798,7 @@ impl<'a> Checker<'a> {
         self.kept_types.clear();
         self.kept_cases.clear();
         self.named_functions.clear();
+        self.fitted.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
         for (index, (path, function)) in declared.iter().enumerate() {
@@ -2063,9 +2065,19 @@ impl<'a> Checker<'a> {
                 // (SPEC.md §7.49.2).
                 if !decl.type_parameters.is_empty() {
                     if self.value_type_parameters(file.path, decl, false) {
+                        let saved = self.save();
                         self.enter_value_type_parameters(file.path, decl);
                         self.value_invariants(file.path, decl, &cx);
                         self.leave_value_type_parameters(decl);
+                        // What is reported stays; the functions they use for
+                        // a type that is not known yet are not in the program.
+                        let reported = self.save();
+                        self.restore(Saved {
+                            out: reported.out,
+                            unusable: reported.unusable,
+                            choices: reported.choices,
+                            ..saved
+                        });
                     }
                     continue;
                 }
@@ -2493,9 +2505,7 @@ impl<'a> Checker<'a> {
                 }),
             };
             if let Some((pattern, found)) = found
-                && self
-                    .bind(&pattern, &found, &signature.type_parameters, &mut tried)
-                    .is_ok()
+                && self.bind_given(&pattern, &found, &signature.type_parameters, &mut tried)
             {
                 bound = tried;
             }
@@ -2716,6 +2726,15 @@ impl<'a> Checker<'a> {
             result: Box::new(result.clone()),
         };
         let expected = format!("`{}`", ty_text(&asked));
+        // One written for other types than those asked.
+        if let Some(own) = self.own_type(scope, arg, params, result)
+            && own != asked
+            && let Some(way) = self.way(&own, &asked)
+        {
+            let held = self.kept_value(cx, scope, callee, arg, &own).expr;
+            let held = self.follow(scope.path, arg.span, &way, held.filter(|_| make)?);
+            return Some(self.kept_argument(&asked, held));
+        }
         match &arg.ungrouped().kind {
             ValueExprKind::Lambda {
                 params: names,
@@ -3089,15 +3108,36 @@ impl<'a> Checker<'a> {
         make: bool,
     ) -> Option<(Given, Vec<Expr>)> {
         let typed = self.infer_for(cx, scope, arg, asked);
-        if typed.ty.as_ref().map(Ty::plain) == Some(asked) {
-            let held = typed.expr?;
-            return make.then(|| self.kept_argument(asked, held));
-        }
-        if let Some(found) = &typed.ty {
+        let found = typed.ty.as_ref()?;
+        let Some(way) = self.way(found, asked) else {
             let expected = format!("a function (`{}`)", ty_text(asked));
             self.type_mismatch(scope, arg, &expected, &format!("`{}`", ty_text(found)));
+            return None;
+        };
+        let held = typed.expr.filter(|_| make)?;
+        let held = self.follow(scope.path, arg.span, &way, held);
+        Some(self.kept_argument(asked, held))
+    }
+
+    /// The type of a lambda whose names have types written, where it is asked
+    /// for with these; `None` for any other expression.
+    fn lambda_type(&self, e: &ValueExpr, params: &[Ty], result: &Ty) -> Option<Ty> {
+        let ValueExprKind::Lambda { params: names, .. } = &e.ungrouped().kind else {
+            return None;
+        };
+        if names.len() != params.len() {
+            return None;
         }
-        None
+        let params = (names.iter().zip(params))
+            .map(|((_, written), asked)| match written {
+                Some(written) => self.resolve(written),
+                None => Some(asked.clone()),
+            })
+            .collect::<Option<Vec<Ty>>>()?;
+        Some(Ty::Function {
+            params,
+            result: Box::new(result.clone()),
+        })
     }
 
     /// What §7.24.5 asks of functions that share a name.
@@ -3251,8 +3291,11 @@ impl<'a> Checker<'a> {
             if kept.is_none_or(|kept| self.takes_itself(&kept.ty)) {
                 typed_block_calls(&function.body, &mut targets);
             }
-            // What is made into a value here may be called here.
-            self.made_functions(&function.body, &mut targets);
+            // What is made into a value here may be called here; what is read
+            // as another type was made before.
+            if !matches!(function.role, Role::Reads { .. }) {
+                self.made_functions(&function.body, &mut targets);
+            }
             // A function or an operator may use itself in its body
             // (SPEC.md §7.19.6), not in its `requires`; a constant never
             // uses itself, also not through `constantsOf()` (§7.42.9).
@@ -3757,6 +3800,7 @@ impl<'a> Checker<'a> {
             kept_types: self.kept_types.len(),
             kept_cases: self.kept_cases.len(),
             named_functions: self.named_functions.len(),
+            fitted: self.fitted.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
             unusable: self.unusable.clone(),
@@ -3771,6 +3815,7 @@ impl<'a> Checker<'a> {
         self.kept_types.truncate(saved.kept_types);
         self.kept_cases.truncate(saved.kept_cases);
         self.named_functions.truncate(saved.named_functions);
+        self.fitted.truncate(saved.fitted);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);
         self.unusable = saved.unusable;
@@ -5739,58 +5784,18 @@ impl<'a> Checker<'a> {
         );
     }
 
-    /// Makes an expression of type `found` fit `expected`: as it is, or as
-    /// the option that holds it (SPEC.md §7.17.5).
+    /// Makes an expression of type `found` fit `expected`, where it can be read
+    /// as that (SPEC.md §7.63.1).
     fn coerce(&mut self, scope: &Scope<'_>, e: &ValueExpr, typed: Typed, expected: &Ty) -> Typed {
         let Some(found) = &typed.ty else {
             return Typed::failed();
         };
-        let mut layers = 0;
+        if let Some(way) = self.way(found, expected) {
+            return self.taken(scope.path, e.span, typed.expr, &way, expected);
+        }
         let mut target = expected;
-        loop {
-            if let Some(steps) = self.narrowing(found, target) {
-                let mut expr = typed.expr.map(|of| self.refine(e.span, of, steps));
-                for _ in 0..layers {
-                    expr = expr.map(|e| Expr::Some(Box::new(e)));
-                }
-                return Typed::of(expected.clone(), expr);
-            }
-            // A combination where one of its sides is expected (SPEC.md
-            // §7.31.4).
-            if let Some((takes, steps)) = self.through_sides(found, target) {
-                let mut expr = typed.expr.map(|of| {
-                    let of = take_sides(of, takes);
-                    self.refine(e.span, of, steps)
-                });
-                for _ in 0..layers {
-                    expr = expr.map(|e| Expr::Some(Box::new(e)));
-                }
-                return Typed::of(expected.clone(), expr);
-            }
-            // A case where its choice is expected (SPEC.md §7.29.4).
-            if let Ty::Choice(choice) = target
-                && let Some(case) = self.case_for(found, choice)
-                && let Some(of) = self.choice_cases(choice).swap_remove(case)
-            {
-                let held = self.coerce(scope, e, typed, &of);
-                let choice = self.choice_index(choice);
-                let mut expr = held.expr.map(|of| Expr::Case {
-                    choice,
-                    case,
-                    of: Box::new(of),
-                });
-                for _ in 0..layers {
-                    expr = expr.map(|e| Expr::Some(Box::new(e)));
-                }
-                return Typed::of(expected.clone(), expr);
-            }
-            match target {
-                Ty::Option(inner) => {
-                    layers += 1;
-                    target = inner;
-                }
-                _ => break,
-            }
+        while let Ty::Option(inner) = target {
+            target = inner;
         }
         let note = siblings(found, expected)
             .map(|s| sibling_note(&s))
@@ -5800,6 +5805,15 @@ impl<'a> Checker<'a> {
         let found = format!("`{}`{}", ty_text(found), note.unwrap_or_default());
         self.type_mismatch(scope, e, &expected, &found);
         Typed::failed()
+    }
+
+    /// `of` as a `target`, made as `way` says; without its run form where the
+    /// body is only read for every type.
+    fn taken(&mut self, path: &str, span: Span, of: Option<Expr>, way: &Way, target: &Ty) -> Typed {
+        let expr = of
+            .filter(|_| self.witnessing.is_none() || !way.remakes())
+            .map(|of| self.follow(path, span, way, of));
+        Typed::of(target.clone(), expr)
     }
 
     /// `=`, `/=` or a comparison of two different refinements of one base
@@ -6893,7 +6907,7 @@ impl<'a> Checker<'a> {
         if open(self, left) && !open(self, right) || becomes_right {
             let mut right_typed = self.infer(cx, scope, right, quiet);
             if let Some(side) = right_typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
-                right_typed = self.as_side(right.span, right_typed, &side);
+                right_typed = self.as_side(scope.path, right.span, right_typed, &side);
             }
             let right = right_typed;
             let base = right.ty.as_ref().map(read_as);
@@ -6909,7 +6923,7 @@ impl<'a> Checker<'a> {
                     false => self.peek(cx, scope, right).filter(|other| *other != ty),
                 };
                 if let Some(other) = other {
-                    left_typed = self.as_side(left.span, left_typed, &other);
+                    left_typed = self.as_side(scope.path, left.span, left_typed, &other);
                 }
             }
             let left = left_typed;
@@ -6919,8 +6933,8 @@ impl<'a> Checker<'a> {
             // the side without fields; `=` compares them whole.
             if !whole && let Some(side) = left.ty.as_ref().and_then(|t| self.plain_side(t)) {
                 return (
-                    self.as_side(left_expr.span, left, &side),
-                    self.as_side(right.span, right_typed, &side),
+                    self.as_side(scope.path, left_expr.span, left, &side),
+                    self.as_side(scope.path, right.span, right_typed, &side),
                 );
             }
             (left, right_typed)
@@ -7187,7 +7201,7 @@ impl<'a> Checker<'a> {
                     let mut typed = self.infer(cx, scope, value, quiet);
                     // A combination is its side without fields (§7.31.4).
                     if let Some(side) = typed.ty.as_ref().and_then(|t| self.plain_side(t)) {
-                        typed = self.as_side(value.span, typed, &side);
+                        typed = self.as_side(scope.path, value.span, typed, &side);
                     }
                     if let (Some(ty), Some(expr)) = (&typed.ty, &typed.expr) {
                         contents.push((ty.clone(), expr.clone()));
@@ -8588,7 +8602,8 @@ const PLACEHOLDER: &str = "StructuredStringPlaceholder";
 const TEXT_VALUE: &str = "Primitive";
 
 /// One step from a combination to one of its sides (SPEC.md §7.31.4).
-enum Take {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Take {
     /// A side with fields: those fields of the combination, as that value.
     Shape { shape: usize, fields: Vec<usize> },
     /// The side without fields: the combination's field `value`.

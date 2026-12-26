@@ -1,0 +1,10 @@
+function amountOf(payment: Payment): Int {
+    when payment {
+        is Card {
+            return payment.number
+        }
+        is Cash {
+            return payment.amount
+        }
+    }
+}

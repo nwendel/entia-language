@@ -1,0 +1,9 @@
+import standard {
+    type Option
+    value Int
+    shape Type
+}
+
+import standard.collections {
+    type List
+}

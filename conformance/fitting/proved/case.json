@@ -1,0 +1,9 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.6"
+  ],
+  "description": "The proofs read a value that became another as made from the first: as many items, each the same, the same list made twice, and what a function promises.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

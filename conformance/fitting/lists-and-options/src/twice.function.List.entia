@@ -1,0 +1,3 @@
+function twice(all: List<Card>): List<Thing> {
+    return all
+}

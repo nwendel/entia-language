@@ -1,0 +1,3 @@
+function people(two: Different<Employee>): Different<Person> {
+    return two
+}

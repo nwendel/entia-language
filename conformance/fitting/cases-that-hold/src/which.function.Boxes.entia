@@ -1,0 +1,10 @@
+function which(one: Boxes): Int {
+    when one {
+        is Box<Positive> {
+            return 1
+        }
+        is Box<Int> {
+            return 2
+        }
+    }
+}

@@ -1,0 +1,12 @@
+function picked(): List<Int> {
+    let cards := [
+        Card {
+            number := 1
+        },
+        Card {
+            number := 2
+        }
+    ]
+    let wide: function(Payment): Int := above(5)
+    return cards |> select(wide) |> append(count(cards |> select(amountOf)))
+}

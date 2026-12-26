@@ -1,0 +1,5 @@
+value OtherId refines Int {
+    invariants {
+        b: value > 0
+    }
+}

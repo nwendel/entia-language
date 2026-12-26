@@ -1,0 +1,65 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.2",
+    "7.63.3"
+  ],
+  "description": "A type that holds a wider one is none that holds a narrower one, a function goes the other way for what it takes, and siblings, identities, entities and other choices stay apart inside as outside.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "aggregates.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "box.function.Box.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "check.function.Check.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "choices.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "gives.function.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "identities.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "narrower.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "siblings.function.List.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "takes.function.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

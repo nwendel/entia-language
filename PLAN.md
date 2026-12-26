@@ -71,32 +71,31 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Enforce type parameter limits
-  at calls" (Niklas 2026-12-25; G5, "Left by G5" below, SPEC §7.22.4).
+- Nothing: the first of the list below is next. Last done: "Let lists of cases fit wider
+  lists" (Niklas 2026-12-25; G6, "Left by G6" below, SPEC §7.63).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Let lists of cases fit wider lists": a `List<Card>` for a `List<Payment>`.
-2. "Make all comparisons work with your own operator": `card > Cash` with only `<`
+1. "Make all comparisons work with your own operator": `card > Cash` with only `<`
    for `Payment`; `=` and `/=`.
-3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+3. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-5. "Change states with an assignment": `order.status := before`.
-6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+4. "Change states with an assignment": `order.status := before`.
+5. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-7. "Let commands take any argument type". A value with several fields cannot be typed after
+6. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-8. "Let actions call any action" (decided 2026-12-22, was missing here; see
+7. "Let actions call any action" (decided 2026-12-22, was missing here; see
     5b below).
-9. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-10. "Allow dates and decimals in texts".
-11. "Allow identities with their own rules"; generated ones stay plain `Int`.
-12. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+9. "Allow dates and decimals in texts".
+10. "Allow identities with their own rules"; generated ones stay plain `Int`.
+11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-13. "Allow type parameters on every value".
-14. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+12. "Allow type parameters on every value".
+13. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
@@ -297,10 +296,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   Left by 3c-2 (rule 9; not queued):
   - What is stored keeps no function: a field of an aggregate or an entity, or of
     a state one is in, is `E0900`; nor does a failure of a command.
-  - A value of one function type is not one of a wider type: where a
-    `function(Positive): Int` is expected, a `let` of the type `function(Int): Int`
-    is `E0226`, and `lambda n => f(n)` is not. A function by its name is read as
-    what is asked.
+  - (Done 2026-12-26, G6: a function of one type is one of every type it can be called as.)
   - An operator, a constructor and an operation are not given by a name: a
     lambda calls an operator or a constructor. An operation is called by a command
     only, not in a lambda (`E0277`).
@@ -317,8 +313,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - `=` and `/=` are not declared by a program (`E0253`): equality of every value
     is what the proofs rest on.
   - The symbols are those of the grammar; a program adds no new ones.
-  - A list of cards is no list of payments: `List<Card>` where a `List<Payment>`
-    is expected is `E0226`, also as an argument; `select` makes one of it.
+  - (Done 2026-12-26, G6: a `List<Card>` is given where a `List<Payment>` is expected.)
   - A literal among values is read as they are: `[0, positive]` is a list of
     `Positive` and `0` is refused; `let all: List<Int> := [0, positive]` says
     otherwise.
@@ -335,6 +330,15 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     where `card < Cash` is not: `>=` is one operator for every type that has `<`,
     and neither operand says `Payment`. A `let` with the type written says it.
   - (Done 2026-12-26, G5: a limit is checked at the call.)
+  Left by G6 (rule 9; not queued):
+  - What a list, an option, a value or a function holds has to fit without a proof: a `List<Int>` is
+    no `List<Positive>`, though every item may be shown to be one. It takes a proof for each item of a
+    list, and for a function of each result.
+  - A shape asks for the very types of its fields: `HasPays { pays: List<Payment> }` does not take a
+    value with `pays: List<Card>`, as it takes none with a `Card` for a `Payment`.
+  - A choice is no wider choice (`Card or Cash` where `Card or Cash or Voucher` is expected), alone or in a
+    list; `when` makes one of the other.
+  - A list that becomes one of a wider type is copied when the program runs.
   Left by G5 (rule 9; not queued unless named):
   - A function limited to `Ordered` does not compare with `=`, as an aggregate with its own
     `<` is `Ordered` too, and so cannot call `contains` or `countBy` with such an `Item` (it could
@@ -1091,10 +1095,11 @@ named here):
   combination; `var next := pay` where `pay is Card`; the order of texts by
   character number.
 - Operators and what a call means ("Left by 3c-1"): `=`, `/=` and new symbols; two
-  that fit equally well; `card > Cash` with only `<` for `Payment`; a `List<Card>` for
-  a `List<Payment>`; `[0, positive]`.
+  that fit equally well; `card > Cash` with only `<` for `Payment`; `[0, positive]`.
+- What a type holds ("Left by G6"): a `List<Int>` as a `List<Positive>` where each item is proved; a shape
+  field of a wider type; a choice as a wider choice.
 - Functions as values ("Left by 3c-2"): a function in an aggregate, an entity or a
-  failure; one of a wider type without a lambda; an operator, a constructor or an
+  failure; an operator, a constructor or an
   operation by its name; an operation called in a lambda; a lambda of several
   statements; `3 |> adder(4)()`; type parameters of a refinement of a function type;
   a function called again through one it gives back.

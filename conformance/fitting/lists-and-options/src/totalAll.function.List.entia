@@ -1,0 +1,3 @@
+function totalAll(all: List<Payment>): Int {
+    return all |> sum(amountOf)
+}

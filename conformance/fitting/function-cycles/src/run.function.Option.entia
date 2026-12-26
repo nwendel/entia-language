@@ -1,0 +1,6 @@
+function run(one: Option<Loop>): Int {
+    if one is none {
+        return 1
+    }
+    return one.go(one)
+}

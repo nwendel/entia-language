@@ -1,0 +1,3 @@
+function check(a: Check<Card>): Check<Payment> {
+    return a
+}

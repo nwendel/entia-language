@@ -1,0 +1,26 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.3",
+    "7.24.5"
+  ],
+  "description": "Of functions that share a name the one for the very type comes before one that a list, an option or a function has to become another value for.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "chosen",
+      "trace": false,
+      "output": {
+        "function": "chosen",
+        "result": "ok",
+        "value": [
+          1,
+          2,
+          1,
+          1
+        ]
+      }
+    }
+  ]
+}

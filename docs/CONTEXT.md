@@ -5647,3 +5647,28 @@ this was the intention all the time with those constraints". SPEC §7.22.1, §7.
 - **Nothing in Lean**: a limit is settled when a program is checked, and no type parameter reaches the run form (SPEC §7.22.5).
 - **Found on the way, fixed**: `Identity<Money>` was a fault of the compiler (`E0901`, in a field of a value a crash), and a function kept
   in a generic value by a generic function was `E0201`.
+
+## What a type holds may be wider (queued 2026-12-25, built 2026-12-26)
+
+Queue item "Let lists of cases fit wider lists". Niklas 2026-12-25 said yes to one rule: if a value fits somewhere, it also fits
+inside a `List` or an `Option`; the same for functions. SPEC §7.63.
+
+- **One question, asked in one place** (`functions/fitting.rs`): whether a type becomes another, and how. A list, an option, a value
+  with type parameters and a function become another when what they hold does; a function the other way for what it is given.
+  A name of a function, a lambda, a `let` with a function and a field all go through it; the separate rule for functions given by
+  their names is gone.
+- **A generic value is judged by its fields**, not by a mark on its type parameter: nothing for the author to write, and
+  a value that holds a function taking `Item` goes the other way by itself. Its rules are proved again, since equality and the
+  like can say another thing of the wider type.
+- **Nothing inside is proved**: it would be one proof per item, written nowhere the reader sees. Outside data and `where` give
+  such lists in other ways.
+- **Copying**: a value is made again as a case is, so nothing at run time knows of two shapes of a list. It costs time in the length of the
+  list, and nothing where the values are the same when the program runs (`List<Positive>` as `List<Int>`).
+- **A function stays the same function** when it is read as another type, over one type or several (SPEC §7.50.8), so `=` does not depend on which
+  `let`s it passed through.
+- **Two cases of one choice** may not be a list of a type and one of its base, as the two are the same values. A
+  generic value or a function of other types is made again and so another value: `Box<Positive> or Box<Int>` is allowed.
+- **Lean**: the list is a new form of the run form (`listMap`), with its type and that it always evaluates; the rest is made of functions,
+  choices and records that were there.
+- **Found on the way, fixed**: a choice with a function type over a refinement as a case crashed the build, and so did a rule of a value with type
+  parameters that calls `contains`.

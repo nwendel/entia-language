@@ -1,0 +1,13 @@
+function go(): List<Int> {
+    let small: Box<Positive> := Box<Positive> {
+        of := 3
+        label := ""
+    }
+    let any := Box {
+        of := 3
+        label := ""
+    }
+    let first: function(Positive): Int := lambda n => n + 1
+    let second: function(Int): Int := lambda n => n + 10
+    return [which(small), which(any), run(first), run(second), run(5)]
+}

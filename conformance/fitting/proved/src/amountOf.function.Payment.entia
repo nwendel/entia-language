@@ -1,0 +1,6 @@
+function amountOf(payment: Payment): Int {
+    if payment is Card {
+        return payment.number
+    }
+    return 0
+}

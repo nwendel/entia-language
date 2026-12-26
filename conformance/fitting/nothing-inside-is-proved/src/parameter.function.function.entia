@@ -1,0 +1,3 @@
+function parameter(a: function(Positive): Int): function(Int): Int {
+    return a
+}

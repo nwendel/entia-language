@@ -77,6 +77,12 @@ def typeIn (T : Option Known) (e : Expr) : Option Ty := T.bind fun k => infer k.
 def under (T : Option Known) (s : Ty) (e : Expr) : Option Known := T.bind fun k =>
   if infer k.env k.d k.Γ e (some s) = some s then some { k with Γ := { k.Γ with params := s :: k.Γ.params } } else none
 
+/-- What is known in the item of a `listMap` over `e`, a list of `s`. -/
+def underItem (T : Option Known) (s : Ty) (e : Expr) : Option Known := T.bind fun k =>
+  if infer k.env k.d k.Γ e (some (.list s)) = some (.list s) then
+    some { k with Γ := { k.Γ with params := s :: k.Γ.params } }
+  else none
+
 mutual
 /-- Whether an expression makes its value outside every aggregate: of nothing but
 values made there (the parameters `okP` and the slots `okL`), and no entity
@@ -103,8 +109,8 @@ def outside (M : Making) (T : Option Known) (okP okL : Nat → Bool) : Expr → 
   | .withFields e fs => outside M T okP okL e && outsideFields M T okP okL fs
   | .entityWith .. | .entityMove .. | .listUpdate .. => false
   | .append a b | .orElse _ a b | .choose _ a b => outside M T okP okL a && outside M T okP okL b
-  | .listMap a item =>
-    outside M none (fun p => if p = 0 then outside M T okP okL a else okP (p - 1)) okL item
+  | .listMap s _ a item =>
+    outside M (underItem T s a) (fun p => if p = 0 then outside M T okP okL a else okP (p - 1)) okL item
   | .once s a item =>
     outside M (under T s a) (fun p => if p = 0 then outside M T okP okL a else okP (p - 1)) okL item
 def outsideAll (M : Making) (T : Option Known) (okP okL : Nat → Bool) : List Expr → Bool
@@ -359,6 +365,27 @@ theorem Typed.under {T : Option Known} {params lets : List Value} (hT : Typed en
       have := eval_sound hc hp hl (infer_sound e _ s hs)
       rw [he] at this
       exact ⟨rfl, hc, .cons this hp, hl⟩
+    · cases h
+
+/-- The item of a `listMap` is typed with the item it reads. -/
+theorem Typed.underItem {T : Option Known} {params lets : List Value} (hT : Typed env call T params lets)
+    {s : Ty} {e : Expr} {v u : Value} (he : eval call params lets e = .ok v) (hu : u ∈ v.items) :
+    Typed env call (underItem T s e) (u :: params) lets := by
+  cases T with
+  | none => exact fun _ h => by simp [Made.underItem] at h
+  | some k =>
+    intro k' h
+    obtain ⟨rfl, hc, hp, hl⟩ := hT k rfl
+    simp only [Made.underItem, Option.bind_some] at h
+    split at h
+    · rename_i hs
+      cases h
+      have hv := eval_sound hc hp hl (infer_sound e _ _ hs)
+      rw [he] at hv
+      cases hv with
+      | list hvs =>
+        obtain ⟨i, hi⟩ := List.getElem?_of_mem hu
+        exact ⟨rfl, hc, .cons (hvs.get hi) hp, hl⟩
     · cases h
 
 theorem Typed.data (hd : M.dataOk env = true) {T : Option Known} {params lets : List Value}
@@ -688,7 +715,7 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     split at h <;> cases h
     exact .list fun w hw =>
       (outside_eval hd hcall a hP hL hT ho hx).items w (List.mem_of_mem_eraseIdx hw)
-  | .listMap a item, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
+  | .listMap s t a item, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
     simp only [eval] at h; simp only [outside] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
     obtain ⟨vs, hvs, h⟩ := bind_ok h
@@ -696,7 +723,7 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     refine .list fun w hw => ?_
     obtain ⟨u, hu, hw⟩ := (mapM_ok hvs).2 w hw
     exact outside_eval hd hcall item (Given.cons
-      (fun ha => (outside_eval hd hcall a hP hL hT ha hx).items u hu) hP) hL Typed.none ho hw
+      (fun ha => (outside_eval hd hcall a hP hL hT ha hx).items u hu) hP) hL (hT.underItem hx hu) ho hw
   | .once t a item, okP, okL, T, params, lets, v, hP, hL, hT, ho, h => by
     simp only [eval] at h; simp only [outside] at ho
     obtain ⟨x, hx, h⟩ := bind_ok h
@@ -1077,7 +1104,7 @@ def literals (n : Name) : Expr → List Expr
   | .entityWith .. | .entityMove .. | .listUpdate .. => []
   | .arith _ _ a b | .order _ _ a b | .textBefore _ a b | .equal a b | .itemAt a b | .append a b | .and a b | .or a b
   | .implies a b | .remainder a b | .orElse _ a b | .listFind a _ b | .listRemoveAt a b
-  | .listMap a b | .listAll a b | .once _ a b => literals n a ++ literals n b
+  | .listMap _ _ a b | .listAll a b | .once _ a b => literals n a ++ literals n b
   | .choose a b c => literals n a ++ literals n b ++ literals n c
 def literalsAll (n : Name) : List Expr → List Expr
   | [] => []

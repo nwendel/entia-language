@@ -364,6 +364,11 @@ struct Unit<'p> {
     lists_compared: bool,
     /// The tags of the functions kept in fields that are not known.
     kept_tag_terms: HashSet<String>,
+    /// Of the functions that are not known and were read as another type, by
+    /// their tag: the function that calls one, and what it was.
+    read_functions: HashMap<String, (usize, Sym)>,
+    /// The functions that call one read as another type.
+    calls_read: HashSet<usize>,
     /// What a function read where it was written is being named (`any`).
     inside_function: bool,
     /// How many calls around this one are read apart (`APART`).
@@ -371,6 +376,8 @@ struct Unit<'p> {
     /// What stands for a list given to an unknown kept function, by its
     /// number among `lists`: the same list, the same term.
     kept_lists: Vec<(usize, String)>,
+    /// What the items of lists were made into, for `list_term`.
+    items_made: Vec<Expr>,
     /// The calls of functions read through so far, outside any reading
     /// "for every position", with their arguments and results: the same
     /// function on the same arguments gives the same result (SPEC.md
@@ -967,13 +974,12 @@ enum ListDef {
         position: String,
         count: String,
     },
-    /// Every item of `of` made into `item`, read with the item as
-    /// parameter 0 before `params`, and `lets`.
+    /// Every item of `of`, each an `element`, made into `item`, which reads
+    /// the item as parameter 0 and nothing else.
     Map {
         of: usize,
+        element: Ty,
         item: Box<Expr>,
-        params: Vec<Sym>,
-        lets: Vec<Option<Sym>>,
     },
     /// Every item what a round of a loop over them made of it (SPEC.md
     /// §7.46.10): the one at a position is `item` with `round` that
@@ -1234,9 +1240,17 @@ impl<'p> Unit<'p> {
             kept_called: false,
             lists_compared: false,
             kept_tag_terms: HashSet::new(),
+            read_functions: HashMap::new(),
+            calls_read: (program.functions.iter())
+                .filter_map(|f| match f.role {
+                    Role::Reads { call } => Some(call),
+                    _ => None,
+                })
+                .collect(),
             inside_function: false,
             apart: 0,
             kept_lists: Vec::new(),
+            items_made: Vec::new(),
             calls: Vec::new(),
             bound_lists: Vec::new(),
             position: Vec::new(),
@@ -1524,17 +1538,11 @@ impl<'p> Unit<'p> {
                 )
             }
             ListDef::Walked { round, item, since } => self.renamed(item, &round, position, since),
-            ListDef::Map {
-                of,
-                item,
-                mut params,
-                lets,
-            } => {
-                let old = self.item_at(of, element, position);
-                params.insert(0, old);
+            ListDef::Map { of, element, item } => {
+                let old = self.item_at(of, &element, position);
                 let env = Env {
-                    params,
-                    lets,
+                    params: vec![old],
+                    lets: Vec::new(),
                     function: None,
                     runs: false,
                 };
@@ -2516,7 +2524,7 @@ impl<'p> Unit<'p> {
                 };
                 self.eval(&inner, item, path)
             }
-            Expr::ListMap { of, item } => {
+            Expr::ListMap { from, of, item, .. } => {
                 let list = self.eval(env, of, path);
                 match list {
                     Sym::List(items) => Sym::List(Rc::new(
@@ -2524,11 +2532,9 @@ impl<'p> Unit<'p> {
                             .iter()
                             .cloned()
                             .map(|old| {
-                                let mut params = vec![old];
-                                params.extend(env.params.iter().cloned());
                                 let inner = Env {
-                                    params,
-                                    lets: env.lets.clone(),
+                                    params: vec![old],
+                                    lets: Vec::new(),
                                     function: env.function,
                                     runs: false,
                                 };
@@ -2536,15 +2542,26 @@ impl<'p> Unit<'p> {
                             })
                             .collect(),
                     )),
-                    Sym::Items(count, Some(of)) => self.derived(
-                        count,
-                        ListDef::Map {
-                            of,
-                            item: item.clone(),
-                            params: env.params.clone(),
-                            lets: env.lets.clone(),
-                        },
-                    ),
+                    // The same of the same list is one list.
+                    Sym::Items(count, Some(of)) => {
+                        let known = self.lists.iter().position(|l| match l {
+                            ListDef::Map { of: o, item: i, .. } => {
+                                *o == of && Self::same_item(i, item)
+                            }
+                            _ => false,
+                        });
+                        match known {
+                            Some(list) => Sym::Items(count, Some(list)),
+                            None => self.derived(
+                                count,
+                                ListDef::Map {
+                                    of,
+                                    element: from.clone(),
+                                    item: item.clone(),
+                                },
+                            ),
+                        }
+                    }
                     Sym::Items(count, None) => Sym::Items(count, None),
                     other => unreachable!("map over {other:?}"),
                 }
@@ -3435,13 +3452,16 @@ impl<'p> Unit<'p> {
     fn known_valid(&mut self, ty: &Ty, value: &Sym) {
         let mut facts = Vec::new();
         self.valid(ty, value, &mut facts);
+        facts.into_iter().for_each(|fact| self.known(fact));
+    }
+
+    /// States `fact` where the place being read is reached.
+    fn known(&mut self, fact: String) {
         let reached = match self.guards.len() {
             0 => "true".to_string(),
             _ => format!("(and true {})", self.guards.join(" ")),
         };
-        for fact in facts {
-            self.learn(format!("(=> {reached} {fact})"));
-        }
+        self.learn(format!("(=> {reached} {fact})"));
     }
 
     /// The result of the call of a kept function that is not known: each
@@ -3476,15 +3496,29 @@ impl<'p> Unit<'p> {
         if self.bound == 0 {
             let mut facts = Vec::new();
             self.valid(&result, &value, &mut facts);
-            let reached = match self.guards.len() {
-                0 => "true".to_string(),
-                _ => format!("(and true {})", self.guards.join(" ")),
-            };
-            for fact in facts {
-                self.learn(format!("(=> {reached} {fact})"));
-            }
+            facts.into_iter().for_each(|fact| self.known(fact));
         }
         value
+    }
+
+    /// A function that is not known, read as another type by `callee`: one term,
+    /// the same for the same function, whose calls are those of `call`.
+    fn read_function(&mut self, callee: &'p Function, call: usize, was: &Sym) -> Sym {
+        let mut parts = Vec::new();
+        let term = match self.flatten(was, &mut parts) {
+            true => self.applied(&Ty::Int, &format!("the function {}", callee.name), &parts),
+            false => None,
+        };
+        let tag = match term {
+            Some(Sym::Int(term)) => term,
+            _ => self.unknown("Int"),
+        };
+        self.kept_tag_terms.insert(tag.clone());
+        (self.read_functions).insert(tag.clone(), (call, was.clone()));
+        Sym::Choice {
+            tag,
+            cases: Vec::new(),
+        }
     }
 
     /// The parts of a value given to an unknown kept function, as terms
@@ -3549,14 +3583,7 @@ impl<'p> Unit<'p> {
                     out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
                     return true;
                 }
-                let term = match self.kept_lists.iter().find(|(l, _)| l == list) {
-                    Some((_, term)) => term.clone(),
-                    None => {
-                        let term = quoted(&format!("kept list {list}"));
-                        self.kept_lists.push((*list, term.clone()));
-                        term
-                    }
-                };
+                let term = self.list_term(*list);
                 // Lists of no items are one list: one term.
                 out.push(("Int", count.clone()));
                 out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
@@ -3564,6 +3591,38 @@ impl<'p> Unit<'p> {
             Sym::Items(_, None) | Sym::Entity { .. } => return false,
         }
         true
+    }
+
+    /// What stands for a list whose items are not all known: one term for it,
+    /// and for a list made of another's items a function of what stands for
+    /// that one, so that equal lists make equal ones.
+    fn list_term(&mut self, list: usize) -> String {
+        if let Some((_, term)) = self.kept_lists.iter().find(|(l, _)| *l == list) {
+            return term.clone();
+        }
+        if let ListDef::Map { of, item, .. } = &self.lists[list] {
+            let (of, item) = (*of, item.without_places());
+            let made = self.items_made.iter().position(|i| *i == item);
+            let made = made.unwrap_or_else(|| {
+                self.items_made.push(item);
+                self.items_made.len() - 1
+            });
+            let inner = self.list_term(of);
+            let function = quoted(&format!("every item made {made}"));
+            if !self.kept_funs.iter().any(|(f, _, _)| *f == function) {
+                (self.kept_funs).push((function.clone(), vec!["Int"], "Int"));
+            }
+            return format!("({function} {inner})");
+        }
+        let term = quoted(&format!("kept list {list}"));
+        self.kept_lists.push((list, term.clone()));
+        term
+    }
+
+    /// Whether two items of [`Expr::ListMap`] are the same, wherever they are
+    /// written.
+    fn same_item(a: &Expr, b: &Expr) -> bool {
+        a == b || a.without_places() == b.without_places()
     }
 
     /// `value` with every function in it as one term, of which nothing is known
@@ -3678,9 +3737,31 @@ impl<'p> Unit<'p> {
         // (SPEC.md §7.50.6): the same function on the same arguments gives
         // the same result, and nothing else is known of it.
         let mut again = 1;
-        if callee.name.starts_with("function(")
+        let reads = match callee.role {
+            Role::Reads { call } => Some(call),
+            _ => None,
+        };
+        // A function type and what reads one as another have it last.
+        if (reads.is_some() || callee.name.starts_with("function("))
             && let Some(Sym::Choice { tag, cases }) = args.last()
         {
+            // One read as this type is called as what it was (SPEC.md §7.63.6).
+            if let Some((call, was)) = self.read_functions.get(tag).cloned()
+                && reads.is_none()
+            {
+                let kept = self.kept_call(callee, &args);
+                let mut args = args;
+                *args.last_mut().expect("the function") = was;
+                let result = self.call(call, args);
+                // The same function gives the same, as any other that is not
+                // known does.
+                let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
+                if self.bound == 0 {
+                    let fact = self.same(&ty.clone(), &kept, &result);
+                    self.known(fact);
+                }
+                return result;
+            }
             // One of several that are known, by what was tested: each is
             // called where it is the one.
             if let Some((cond, then, otherwise)) = one_of_known(tag)
@@ -3704,12 +3785,15 @@ impl<'p> Unit<'p> {
                 return self.choose_on(&cond, then, otherwise);
             }
             if tag.parse::<usize>().is_err() || cases.is_empty() {
-                return self.kept_call(callee, &args);
+                return match reads {
+                    Some(call) => self.read_function(callee, call, &args[0]),
+                    None => self.kept_call(callee, &args),
+                };
             }
             again = CALLS_THROUGH_FUNCTIONS;
         }
         // A lambda is called again by a function made of functions.
-        if callee.name.contains(".lambda") {
+        if callee.name.contains(".lambda") || self.calls_read.contains(&function) {
             again = CALLS_THROUGH_FUNCTIONS;
         }
         if self.stack.iter().filter(|f| **f == function).count() >= again
@@ -4132,20 +4216,12 @@ impl<'p> Unit<'p> {
             },
             ListDef::Map {
                 of: o,
+                element,
                 item,
-                params,
-                lets,
             } => ListDef::Map {
                 of: of(self, o),
+                element,
                 item,
-                params: params
-                    .into_iter()
-                    .map(|p| self.renamed(p, from, to, since))
-                    .collect(),
-                lets: lets
-                    .into_iter()
-                    .map(|l| l.map(|l| self.renamed(l, from, to, since)))
-                    .collect(),
             },
             // Made in a round of another loop: its rounds, the round it is
             // made in named now.
@@ -4737,16 +4813,7 @@ impl<'p> Unit<'p> {
                 position,
                 count,
             } => go(*of) || position.contains(name) || count.contains(name),
-            ListDef::Map {
-                of, params, lets, ..
-            } => {
-                go(*of)
-                    || params.iter().any(|p| self.reads_marker(p, name, marker))
-                    || lets
-                        .iter()
-                        .flatten()
-                        .any(|l| self.reads_marker(l, name, marker))
-            }
+            ListDef::Map { of, .. } => go(*of),
             ListDef::Choose {
                 cond,
                 then,

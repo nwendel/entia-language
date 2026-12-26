@@ -1,0 +1,12 @@
+function held(): List<Int> {
+    let box := Box {
+        of := above(1)
+        label := "one"
+    }
+    let other: Box<function(Card): Option<Int>> := box
+    let all: List<function(Card): Option<Int>> := [other.of, above(2), amountOf]
+    let one: Option<function(Card): Int> := above(3)
+    return all |> select(lambda f => f(Card {
+        number := 1
+    }) else 0)
+}

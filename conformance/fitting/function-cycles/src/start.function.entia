@@ -1,0 +1,6 @@
+function start(): Int {
+    let f: function(Option<Loop>): Int := lambda one => run(one)
+    return f(Loop {
+        go := f
+    })
+}

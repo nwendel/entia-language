@@ -1,0 +1,8 @@
+value Different<Item: Value> {
+    a: Item
+    b: Item
+
+    invariants {
+        differ: not (a = b)
+    }
+}

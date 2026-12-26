@@ -1,0 +1,9 @@
+import standard {
+    value Int
+    shape Value
+}
+
+import standard.collections {
+    type List
+    function contains(List, Item)
+}

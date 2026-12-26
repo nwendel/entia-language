@@ -1,0 +1,3 @@
+function pay(all: Option<List<Card>>, one: Payment): Int {
+    return 2
+}

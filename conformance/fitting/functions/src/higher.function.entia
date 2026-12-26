@@ -1,0 +1,7 @@
+function higher(): List<Int> {
+    let f: function(function(Card): Int): Int := lambda g => g(Card {
+        number := 6
+    })
+    let h: function(function(Payment): Int): Option<Int> := f
+    return [h(amountOf) else 0, h(above(100)) else 0]
+}

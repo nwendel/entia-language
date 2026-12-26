@@ -1,0 +1,13 @@
+function run(step: Steps): Int {
+    when step {
+        is function(Positive): Int {
+            return step(3)
+        }
+        is function(Int): Int {
+            return step(0)
+        }
+        is Int {
+            return step
+        }
+    }
+}

@@ -1,0 +1,3 @@
+function kind(all: Listed): Int {
+    return 2
+}

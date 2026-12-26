@@ -1,0 +1,3 @@
+function identities(a: List<Identity<Order>>): List<Identity<Person>> {
+    return a
+}

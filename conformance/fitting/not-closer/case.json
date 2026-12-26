@@ -1,0 +1,23 @@
+{
+  "milestone": "G6",
+  "spec": [
+    "7.63.3",
+    "7.24.5"
+  ],
+  "description": "Two functions that a list has to become another value for, or that are each closer for one argument, are not told apart.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0247",
+      "file": "go.function.List.Card.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0247",
+      "file": "go.function.List.Card.entia",
+      "line": 2,
+      "column": 26
+    }
+  ]
+}

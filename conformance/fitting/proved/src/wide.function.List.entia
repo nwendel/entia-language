@@ -1,0 +1,13 @@
+function wide(cards: List<Card>): List<Payment> {
+    requires {
+        some: count(cards) > 0
+    }
+
+    ensures {
+        many: count(result) = count(cards)
+        first: (result |> at(0)) = (cards |> at(0))
+        each: result |> all(lambda payment => payment is Card)
+    }
+
+    return cards
+}

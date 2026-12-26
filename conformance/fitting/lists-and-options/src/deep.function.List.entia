@@ -1,0 +1,3 @@
+function deep(all: List<Option<Card>>): Option<List<Option<Payment>>> {
+    return all
+}

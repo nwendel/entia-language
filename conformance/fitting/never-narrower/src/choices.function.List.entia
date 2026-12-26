@@ -1,0 +1,3 @@
+function choices(a: List<Payment>): List<More> {
+    return a
+}

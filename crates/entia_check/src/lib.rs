@@ -102,6 +102,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         kept_types: Vec::new(),
         kept_cases: Vec::new(),
         named_functions: Vec::new(),
+        fitted: Vec::new(),
         hidden: Vec::new(),
         standard: false,
         choices: Choices::new(),
@@ -158,7 +159,10 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         })
         .collect();
     let choice_cases = (checker.choice_order.iter())
-        .map(|name| checker.choice_cases(name).into_iter().flatten().collect())
+        .map(|name| {
+            let cases = checker.choice_cases(name).into_iter().flatten();
+            cases.map(|ty| ty.kept()).collect()
+        })
         .collect();
     let value_fields = checker
         .value_order
@@ -581,6 +585,9 @@ struct Checker<'a> {
     kept_cases: Vec<functions::KeptCase>,
     /// The functions given by a name that stands for a call of them.
     named_functions: Vec<functions::NamedFunction>,
+    /// The types that are read as others by a function of the run form (SPEC.md
+    /// §7.63.4, §7.63.5).
+    fitted: Vec<functions::Fitted>,
     /// The types of the program that the type parameters of a function
     /// of the standard library hide while it is checked.
     hidden: Vec<(&'a str, Declared<'a>)>,

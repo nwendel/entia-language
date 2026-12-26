@@ -1,0 +1,3 @@
+command paysOf(n: Int): List<Payment> {
+    return cardsOf(n)
+}

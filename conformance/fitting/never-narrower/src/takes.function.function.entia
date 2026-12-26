@@ -1,0 +1,3 @@
+function takes(a: function(Card): Int): function(Payment): Int {
+    return a
+}

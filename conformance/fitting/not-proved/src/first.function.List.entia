@@ -1,0 +1,14 @@
+function first(cards: List<Card>): Payment {
+    requires {
+        some: count(cards) > 0
+    }
+
+    ensures {
+        one: result = Card {
+            number := 1
+        }
+    }
+
+    let all: List<Payment> := cards
+    return all |> at(0)
+}
