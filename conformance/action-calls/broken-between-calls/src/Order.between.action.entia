@@ -1,0 +1,6 @@
+action Order.between(a: Identity<Line>, b: Identity<Line>, c: Identity<Line>) {
+    self.remove(a)
+    self.total := self.total + 1
+    self.remove(b)
+    self.remove(c)
+}

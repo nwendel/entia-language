@@ -112,6 +112,10 @@ enum Goal {
     /// What a constructor, action or deletion needs where it is called
     /// (SPEC.md §7.15.1).
     Needs(Needs),
+    /// The invariants hold where this call begins: then all that is proved of
+    /// the action on its own is so there (SPEC.md §7.13.5). Not proving it is
+    /// no error.
+    Begins(usize),
     /// Something ends well: one of `Failing::doubts` (SPEC.md §7.62).
     Ends(usize),
 }
@@ -131,6 +135,8 @@ struct Needs {
     /// Where it is written: the file and the place in it, and what a report
     /// says of that.
     written: (String, Span, &'static str),
+    /// The call it is to hold after, of an invariant (`Needed::Kept`).
+    after: Option<usize>,
 }
 
 /// What a report says of an action where another one calls it.
@@ -141,7 +147,24 @@ const THERE: &str = "it is here";
 
 /// The needs that follow from the body they are in, for every run of it
 /// that is given what its `requires` say: no caller proves them.
-type Settled = std::sync::Mutex<HashSet<usize>>;
+type Settled = std::sync::Mutex<Follows>;
+
+#[derive(Default)]
+struct Follows {
+    /// Each by its `need_id`.
+    needs: HashSet<usize>,
+    /// For what an action needs, by its file and the place in the program it is
+    /// needed at ([`place_of`]):
+    /// whether all that is needed there follows.
+    places: HashMap<(String, String), bool>,
+}
+
+/// `need`, one of those of the action `function`, as one that calls the action
+/// has it too.
+fn place_of(function: &Function, need: &Need) -> String {
+    let (file, at) = (function.file(need.site), function.sites[need.site]);
+    format!("{file} {at:?} {:?} {:?}", need.what, need.of)
+}
 
 /// The needs of `body`, in the order they are written.
 fn checks_in<'b>(body: &'b [FnStmt], out: &mut Vec<&'b Need>) {
@@ -316,6 +339,12 @@ struct Unit<'p> {
     /// Whether what the invariants say after the actions a body calls is not
     /// read: an example is found more easily without it.
     unkept: bool,
+    /// The aggregates of which every invariant holds in the runs that come to
+    /// the place being read: what the action is given, and what an action
+    /// called before left (SPEC.md §7.13.5).
+    known: Vec<Sym>,
+    /// Those the block read last added, where every run comes to its end.
+    left: Vec<Sym>,
     settled: Option<&'p Settled>,
     /// Per function that asks what a constructor needs, what it does.
     asked: HashMap<usize, Rc<Vec<FnStmt>>>,
@@ -1239,6 +1268,8 @@ impl<'p> Unit<'p> {
             tries: false,
             keeping: None,
             unkept: false,
+            known: Vec::new(),
+            left: Vec::new(),
             settled: None,
             asked: HashMap::new(),
             guards: Vec::new(),
@@ -3101,7 +3132,7 @@ impl<'p> Unit<'p> {
         let settled = |which: usize| {
             (self.settled).is_some_and(|settled| {
                 let settled = settled.lock().expect("no proof panicked");
-                self.follows(&settled, of, which)
+                self.follows(&settled.needs, of, which)
             })
         };
         let body = entia_check::needs::whether(self.function(function), &settled);
@@ -3117,7 +3148,7 @@ impl<'p> Unit<'p> {
             return false;
         };
         let settled = settled.lock().expect("no proof panicked");
-        self.follows(&settled, function, which)
+        self.follows(&settled.needs, function, which)
     }
 
     /// Whether `need` was proved in the body it is written in, or, where it
@@ -3126,7 +3157,7 @@ impl<'p> Unit<'p> {
         let Some(settled) = self.settled else {
             return false;
         };
-        self.is_in(&settled.lock().expect("no proof panicked"), need)
+        self.is_in(&settled.lock().expect("no proof panicked").needs, need)
     }
 
     fn is_in(&self, settled: &HashSet<usize>, need: &Need) -> bool {
@@ -3183,9 +3214,13 @@ impl<'p> Unit<'p> {
         let mut tried = self.calling.is_none().then_some(id);
         let place = function.sites[need.site];
         let mut written = (function.file(need.site).to_string(), place, "needed here");
+        let mut after_call = None;
         let (what, holds, fails, kind, name) = match &need.what {
+            Needed::Begins { .. } => return,
             // No call of this body can make it true: it is an error here.
             Needed::Kept {
+                call,
+                whole: _,
                 rule,
                 of: owner,
                 after,
@@ -3194,6 +3229,7 @@ impl<'p> Unit<'p> {
                 of = owner.clone();
                 tried = None;
                 written = (path.clone(), *at, CALLED);
+                after_call = Some(*call);
                 (
                     format!("after `{after}`, the invariant `{rule}` of `{owner}`"),
                     "holds",
@@ -3258,9 +3294,46 @@ impl<'p> Unit<'p> {
                 },
                 tried,
                 written,
+                after: after_call,
             }),
             path,
             term: held.to_string(),
+            approximate: self.unsure(),
+        });
+    }
+
+    /// A call of an action begins, of what `of` is: whether the invariants
+    /// hold there is an obligation of its own.
+    fn begins(
+        &mut self,
+        env: &Env<'p>,
+        (of, call): (&Expr, usize),
+        site: usize,
+        facts: Option<&[String]>,
+    ) {
+        let asked = self.bound == 0 && self.tries && self.calling.is_none();
+        let (Some(facts), true, None) = (facts, asked, &self.failing) else {
+            return;
+        };
+        let whole = self.eval(env, of, None);
+        let term = match self.known.contains(&whole) {
+            true => "true".to_string(),
+            false => {
+                let Sym::Entity { entity, .. } = &whole else {
+                    unreachable!("an aggregate, not {whole:?}")
+                };
+                let kept = steps::kept_by(self.program, *entity);
+                let each: Vec<String> = (kept.iter())
+                    .map(|kept| self.kept_holds(kept, &whole))
+                    .collect();
+                format!("(and true {})", each.join(" "))
+            }
+        };
+        self.obligations.push(Obligation {
+            site,
+            goal: Goal::Begins(call),
+            path: facts.to_vec(),
+            term,
             approximate: self.unsure(),
         });
     }
@@ -5816,6 +5889,18 @@ impl<'p> Unit<'p> {
         block: &[FnStmt],
         path: Option<&[String]>,
     ) -> Option<Ret> {
+        let known = self.known.len();
+        let returned = self.statements(env, block, path);
+        self.left = self.known.split_off(known);
+        returned
+    }
+
+    fn statements(
+        &mut self,
+        env: &mut Env<'p>,
+        block: &[FnStmt],
+        path: Option<&[String]>,
+    ) -> Option<Ret> {
         let mut facts: Option<Vec<String>> = path.map(<[String]>::to_vec);
         let with = |facts: &Option<Vec<String>>, new: &[&str]| {
             facts.as_ref().map(|facts| {
@@ -5825,11 +5910,24 @@ impl<'p> Unit<'p> {
             })
         };
         let guards = self.guards.len();
+        let known = self.known.len();
         // The statements passed that return on some paths.
         let mut earlier: Vec<Ret> = Vec::new();
         let mut last = None;
         for statement in block {
             let partial = match statement {
+                FnStmt::Check {
+                    need:
+                        Need {
+                            what: Needed::Begins { of, call },
+                            site,
+                            ..
+                        },
+                    ..
+                } => {
+                    self.begins(env, (of, *call), *site, facts.as_deref());
+                    None
+                }
                 // What a body needs is proved, and holds from there on
                 // (SPEC.md §7.15.1).
                 // Where a body is read for what it gives only, that was
@@ -5870,6 +5968,12 @@ impl<'p> Unit<'p> {
                         _ => format!("(=> (and true {}) {term})", self.guards.join(" ")),
                     });
                     facts = with(&facts, &[&term]);
+                    if let Needed::Kept { whole, .. } = &need.what {
+                        let whole = self.eval(env, whole, None);
+                        if !self.known.contains(&whole) {
+                            self.known.push(whole);
+                        }
+                    }
                     None
                 }
                 FnStmt::Let { slot, value } => {
@@ -6167,6 +6271,9 @@ impl<'p> Unit<'p> {
             }
         }
         self.guards.truncate(guards);
+        if !earlier.is_empty() {
+            self.known.truncate(known);
+        }
         let cond = match (&last, earlier.len()) {
             (Some(_), _) => "true".to_string(),
             (None, 0) => return None,
@@ -6215,11 +6322,15 @@ impl<'p> Unit<'p> {
         self.guards.push(cond.clone());
         let a = self.branch(env, then, with(&facts, &[&cond]).as_deref());
         self.guards.pop();
+        let left = std::mem::take(&mut self.left);
         let after_then = std::mem::replace(&mut env.lets, before);
         let called = std::mem::replace(&mut self.called_command, called);
         self.guards.push(not.clone());
         let b = self.branch(env, otherwise, with(&facts, &[&not]).as_deref());
         self.guards.pop();
+        let knows = |unit: &Self, left: &[Sym], whole: &Sym| {
+            left.contains(whole) || unit.known.contains(whole)
+        };
         // What follows is reached from the branches that do not return.
         let goes_on = |ret: &Option<Ret>| ret.as_ref().is_none_or(|r| r.cond != "true");
         self.called_command = goes_on(&a) && called || goes_on(&b) && self.called_command;
@@ -6231,8 +6342,15 @@ impl<'p> Unit<'p> {
             .map(|slots| match slots {
                 (Some(a), Some(b)) if a == b => Some(a),
                 (Some(a), Some(b)) => {
+                    let known = matches!(a, Sym::Entity { .. })
+                        && knows(self, &left, &a)
+                        && knows(self, &self.left, &b);
                     let joined = self.choose(&cond, a, b);
-                    Some(self.joined(joined))
+                    let joined = self.joined(joined);
+                    if known {
+                        self.known.push(joined.clone());
+                    }
+                    Some(joined)
                 }
                 (a, b) => a.or(b),
             })
@@ -8243,6 +8361,9 @@ fn prove_subject(
             }
         }
         Body::Action(function) => {
+            if unit.changes_owner {
+                unit.known.push(env.params[0].clone());
+            }
             unit.block(&mut env, &function.body, Some(&[]));
         }
     }
@@ -8254,12 +8375,50 @@ fn prove_subject(
     }
     // What the body needs, and whether it follows there.
     let mut wanted: BTreeMap<usize, bool> = BTreeMap::new();
+    // The calls that keep the invariants.
+    let mut keep: HashSet<usize> = HashSet::new();
     for (index, obligation) in unit.obligations.iter().enumerate() {
+        if let Body::Action(function) = subject.body
+            && follows_from_call(&unit, function, obligation, &keep)
+        {
+            if let Goal::Needs(Needs {
+                tried: Some(need), ..
+            }) = &obligation.goal
+            {
+                wanted.entry(*need).or_insert(true);
+            }
+            continue;
+        }
         let assumed = match index < in_requires {
             true => &assumed[..about_parameters],
             false => &assumed[..],
         };
-        let script = unit.script(index, assumed, obligation);
+        let script = match (&obligation.goal, &obligation.term[..]) {
+            (Goal::Begins(_), "true") => String::new(),
+            _ => unit.script(index, assumed, obligation),
+        };
+        if let Goal::Begins(call) = &obligation.goal {
+            let proof = match (script.is_empty(), solve_lemma(&script, &unit.sums)) {
+                (true, _) => Some((0, None)),
+                (_, Answer::Proved(used, proved)) => Some((used, Some(proved.unwrap_or(script)))),
+                (_, Answer::Broken(_)) => None,
+                (_, Answer::Unknown) => (unit.prove_focused(&script)).map(|(n, s)| (n, Some(s))),
+            };
+            if let Some((used, script)) = proof
+                && !fragile(used)
+            {
+                if let Some(script) = script {
+                    let (file, at) = (
+                        subject.file(obligation.site),
+                        subject.sites[obligation.site],
+                    );
+                    let what = "the invariants where the call begins";
+                    certify::record(file, at, what, None, &script);
+                }
+                keep.insert(*call);
+            }
+            continue;
+        }
         let what = match &obligation.goal {
             Goal::Invariant { value, name } => {
                 format!("the invariant `{name}` of `{value}`")
@@ -8291,7 +8450,7 @@ fn prove_subject(
                 function_text(function)
             ),
             Goal::Needs(need) => need.what.clone(),
-            Goal::Ends(_) => unreachable!("what always fails is found apart"),
+            Goal::Begins(_) | Goal::Ends(_) => unreachable!("read apart"),
         };
         let rule = match &obligation.goal {
             Goal::Invariant { value, name } => Rule {
@@ -8320,7 +8479,7 @@ fn prove_subject(
                 of: declared_name(function).to_string(),
             },
             Goal::Needs(need) => need.rule.clone(),
-            Goal::Ends(_) => unreachable!("what always fails is found apart"),
+            Goal::Begins(_) | Goal::Ends(_) => unreachable!("read apart"),
         };
         let (holds, fails, tried, written) = match &obligation.goal {
             Goal::Needs(need) => (need.holds, need.fails, need.tried, Some(&need.written)),
@@ -8523,12 +8682,54 @@ fn prove_subject(
             }
         }
     }
-    (settled.lock().expect("no proof panicked")).extend(
-        wanted
-            .into_iter()
-            .filter(|(_, proved)| *proved)
-            .map(|(id, _)| id),
-    );
+    let mut settled = settled.lock().expect("no proof panicked");
+    let proved = wanted.into_iter().filter(|(_, proved)| *proved);
+    settled.needs.extend(proved.map(|(id, _)| id));
+    if let Body::Action(function) = subject.body {
+        let mut needs = Vec::new();
+        checks_in(&function.body, &mut needs);
+        for need in needs {
+            let follows = unit.is_in(&settled.needs, need);
+            let place = (function.path.clone(), place_of(function, need));
+            *settled.places.entry(place).or_insert(true) &= follows;
+        }
+    }
+}
+
+/// Whether `obligation`, of the action `function`, is part of a call where the
+/// invariants hold as it begins (`keep`): then it is what is proved of the
+/// called action on its own (SPEC.md §7.13.5). What that one needs of its
+/// callers is not.
+fn follows_from_call(
+    unit: &Unit<'_>,
+    function: &Function,
+    obligation: &Obligation,
+    keep: &HashSet<usize>,
+) -> bool {
+    let kept = |call: Option<usize>| call.is_some_and(|call| keep.contains(&call));
+    if let Goal::Needs(Needs { after, .. }) = &obligation.goal
+        && kept(*after)
+    {
+        return true;
+    }
+    let mut around =
+        (function.pasted.iter()).filter(|p| p.sites.contains(&obligation.site) && kept(p.call));
+    let Goal::Needs(Needs {
+        tried: Some(id), ..
+    }) = &obligation.goal
+    else {
+        return around.next().is_some();
+    };
+    let (Some(settled), mut needs) = (unit.settled, Vec::new()) else {
+        return false;
+    };
+    checks_in(&function.body, &mut needs);
+    let Some(need) = needs.into_iter().find(|need| need_id(need) == *id) else {
+        return false;
+    };
+    let place = place_of(function, need);
+    let settled = settled.lock().expect("no proof panicked");
+    around.any(|p| settled.places.get(&(p.path.clone(), place.clone())) == Some(&true))
 }
 
 /// Proves every obligation of an accepted program, as [`prove`], and gives
@@ -8706,8 +8907,14 @@ fn body_jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> 
         .into_iter()
         .map(|group| group.into_iter().map(|k| &program.functions[k]).collect())
         .collect();
-    let changed = (program.bodies.iter()).flat_map(|b| b.actions.iter().chain(&b.deletions));
-    bodies.push(changed.collect());
+    // An action after those it calls, as what follows there is not asked again
+    // where it is called (`follows_from_call`).
+    let mut changed: BTreeMap<usize, Vec<&Function>> = BTreeMap::new();
+    for f in (program.bodies.iter()).flat_map(|b| b.actions.iter().chain(&b.deletions)) {
+        let height = f.pasted.iter().map(|p| p.via.len()).max().unwrap_or(0);
+        changed.entry(height).or_default().push(f);
+    }
+    bodies.extend(changed.into_values());
     let prove = |function: &'p Function| -> Job<'p> {
         Box::new(move |out| prove_subject(program, &action_subject(function), settled, out))
     };

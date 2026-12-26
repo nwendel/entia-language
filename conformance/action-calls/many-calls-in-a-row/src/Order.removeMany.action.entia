@@ -1,0 +1,14 @@
+action Order.removeMany(
+    a: Identity<Line>,
+    b: Identity<Line>,
+    c: Identity<Line>,
+    d: Identity<Line>,
+    e: Identity<Line>
+) {
+    self.remove(a)
+    self.remove(b)
+    self.removeTwo(c, d)
+    self.remove(e)
+    self.removeTwo(a, e)
+    self.remove(d)
+}

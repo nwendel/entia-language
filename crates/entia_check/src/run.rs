@@ -1435,9 +1435,16 @@ pub enum Needed {
     Different,
     /// All that this constructor, called there, needs.
     Call(String),
+    /// Nothing: the call `call` of an action begins here, of what `of` is
+    /// then (SPEC.md §7.13.5).
+    Begins { of: Expr, call: usize },
     /// The invariant `rule` of `of` holds after the action `after`, which
     /// another one calls and which is `declared` there (SPEC.md §7.13.5).
     Kept {
+        /// What the call changed, as it is after it.
+        whole: Expr,
+        /// Which call it is (`Pasted::call`).
+        call: usize,
         rule: String,
         of: String,
         after: String,
@@ -1627,6 +1634,9 @@ pub struct Pasted {
     pub called: (String, Span),
     /// What was called on the way to it, and itself.
     pub via: Vec<String>,
+    /// Which call it is, of an action (`Needed::Begins`): its place among
+    /// the `sites`.
+    pub call: Option<usize>,
 }
 
 impl Function {

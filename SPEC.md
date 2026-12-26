@@ -1663,6 +1663,13 @@ action Order.addLine(line: OrderLine) {
   and not from the invariants: what it needs of them (the `requires` of a
   function it calls, a rule of a value it makes, an invariant after an action
   it calls itself) must follow from what the caller did.
+- *Where they hold before the call*, as at the start of an action and right after another
+  call, what is proved of the callee on its own is so there too: it keeps the
+  invariants, and has what it needs, but for what it leaves to its callers (its `requires`,
+  §7.15.1), which the caller still proves. None of it is proved again, so a row of calls is as
+  easy to prove as each of them. Whether the invariants hold there is tried first; when that is not
+  proved, the callee's body is proved at the call as above. **[Lean]**
+  (`Entia.Run.calls_keep`; `action-calls/many-calls-in-a-row`)
 - One that can be false is `E0310`, one that is neither proved nor shown false `E0311`,
   at the call, with the callee as a related place. It is the error of the
   action that makes the call, not of what calls that one. They are not

@@ -345,10 +345,12 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     "a closed order's `total` is above 0"). It is `E0311`; a call in each round, or a `requires`, helps.
     (Done with this: a sum after several appends in a row, in an `if` or through many calls; three were
     refused before. The same for items removed, in any order with appends and changes; two were refused.)
-  - A row of about six removals that each stand under an `if` of their own can take more steps than a proof
-    may: `E0311`, after up to a minute. Each `if` doubles the cases. With the tests in `requires`, or in a
-    loop, longer rows are proved. With `--certify` the limit is lower: Lean does not find the proof of about
-    three such removals with appends and changes between them (`E0314`).
+  - A row of changes written out in one body, each under an `if` of its own, can take more steps than a proof
+    may: `E0311`, after up to a minute, as each `if` doubles the cases. About six are proved where the total
+    is a sum of one field worked out again after each; where the sum has a product (`qty * price`) or the
+    total is kept by hand, three can be too many. With `--certify` the limit is lower too (`E0314`). Each
+    change as an action of its own, called in a row, has no such limit (SPEC §7.13.5): what is proved of
+    the action is not proved again (nine calls take 15 seconds, twelve 40).
   - An invariant that is broken at a call inside a loop is `E0311` (not proved) and not `E0310` with an
     example.
   Left by G6 (rule 9; queued as "Accept more types that fit"):
@@ -589,7 +591,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      (the aggregate's, a `let`'s, an outer loop entity's) is the same for
      every item, so the list test is read on both ways of it (correct code
      was refused, on main too). Cases `rules/entity-deletion-data`,
-     `rules/entity-deletion-data-private`, `rules/states-kept-in-let`,
+     `rules/entity-deletion-data-called`, `rules/states-kept-in-let`,
      `rules/states-kept-in-let-broken`, `rules/states-in-lambda-broken`.
      Left out then (told to Niklas), done since: an action that others
      call and that drops an entity whose deletion reads data (G7). A drop

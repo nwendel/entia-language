@@ -1,0 +1,35 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5"
+  ],
+  "description": "Actions called many times in a row, also in an if, in a loop and through other actions: where the invariants hold before a call, what is proved of the called action on its own is so there, however many calls there are.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "output": {
+        "command": "demo",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "key": "A",
+            "total": 48,
+            "lines": [
+              {
+                "id": 5,
+                "qty": 16
+              },
+              {
+                "id": 6,
+                "qty": 32
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+command asks() {
+    let order := Order.create("A")
+    order.add(Line.create(1, 1))
+    order.needs(1)
+}

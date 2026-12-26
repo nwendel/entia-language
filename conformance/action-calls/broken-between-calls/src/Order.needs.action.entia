@@ -1,0 +1,8 @@
+action Order.needs(a: Identity<Line>) {
+    requires {
+        there: self.lines |> any(lambda l => l.id = a)
+    }
+
+    self.remove(a)
+    self.take(a)
+}

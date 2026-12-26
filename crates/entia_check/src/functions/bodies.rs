@@ -1888,7 +1888,7 @@ impl<'a> Checker<'a> {
         own.ends = true;
         // Its body reads the entity, and nothing around it.
         let acting = scope.acting.replace(own);
-        let body = self.pasted(cx, scope, let_types, deletion, &slots, name.span);
+        let body = self.pasted(cx, scope, let_types, deletion, &slots, (name.span, None));
         scope.acting = acting;
         out.extend(body?);
         let remove = self.without(&item.owner, item.field, item.position);
@@ -2523,8 +2523,30 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<Stmt>> {
         let mut out = Vec::new();
         let slots = self.arguments(cx, scope, let_types, callee, args, &mut out)?;
-        out.extend(self.pasted(cx, scope, let_types, (path, callee), &slots, at)?);
+        let begins = self.site(at);
+        let body = self.pasted(
+            cx,
+            scope,
+            let_types,
+            (path, callee),
+            &slots,
+            (at, Some(begins)),
+        )?;
         let acting = scope.acting.as_ref()?;
+        let rules = self.rules_kept(&acting.owner);
+        if !rules.is_empty() {
+            out.push(Stmt::Check {
+                cond: Expr::Bool(true),
+                need: self.need(
+                    Needed::Begins {
+                        of: acting.own.clone(),
+                        call: begins,
+                    },
+                    begins,
+                ),
+            });
+        }
+        out.extend(body);
         for round in &acting.loops {
             out.push(Stmt::Let {
                 slot: round.slot,
@@ -2533,9 +2555,11 @@ impl<'a> Checker<'a> {
         }
         // The invariants hold after every action (SPEC.md §7.13.5).
         let (own, owner) = (acting.own.clone(), acting.owner.clone());
-        for (rule, of, cond) in self.rules_kept(&owner) {
+        for (rule, of, cond) in rules {
             let site = self.site(at);
             let what = Needed::Kept {
+                whole: own.clone(),
+                call: begins,
                 rule,
                 of,
                 after: callee.dotted_name(),
@@ -2622,7 +2646,7 @@ impl<'a> Checker<'a> {
         let_types: &mut LetTypes,
         (path, callee): (&'a str, &'a Action),
         slots: &[usize],
-        at: Span,
+        (at, call): (Span, Option<usize>),
     ) -> Option<Vec<Stmt>> {
         // Its names are its own.
         let params: Vec<&'a str> = scope.params.iter().map(|(n, _)| *n).collect();
@@ -2648,6 +2672,7 @@ impl<'a> Checker<'a> {
             path: path.to_string(),
             called: (around.to_string(), at),
             via: self.within.clone(),
+            call,
         });
         self.within.pop();
         for stopped in std::mem::replace(&mut self.stopped, around_stops) {

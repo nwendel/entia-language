@@ -65,7 +65,7 @@ pub(super) struct Kept<'p> {
 }
 
 /// The invariants that hold of `owner` and all it owns.
-fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
+pub(super) fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
     fn walk<'p>(program: &'p Program, at: usize, path: &[usize], out: &mut Vec<Kept<'p>>) {
         let owner = Owner::of(program, at);
         out.extend(owner.rules().iter().map(|rule| Kept {
@@ -104,6 +104,9 @@ struct Around {
 pub(super) struct Read {
     pub(super) params: Vec<Sym>,
     pub(super) after: Sym,
+    /// An action it calls, or a call before that, left it so: the
+    /// invariants hold after it (SPEC.md §7.13.5).
+    pub(super) kept: bool,
 }
 
 impl Step<'_> {
@@ -174,11 +177,18 @@ impl<'p> Unit<'p> {
             runs: false,
         };
         let outer = std::mem::take(&mut self.passed);
+        let known = std::mem::take(&mut self.known);
+        if !step.create {
+            self.known.push(env.params[0].clone());
+        }
         let returned = self.alone(|unit| unit.block(&mut env, &step.function.body, None));
         assumed.append(&mut self.passed);
         self.passed = outer;
+        self.known = known;
+        let returned = returned.expect("a body gives the aggregate");
         Read {
-            after: returned.expect("a body gives the aggregate").value,
+            kept: self.left.contains(&returned.value),
+            after: returned.value,
             params: env.params,
         }
     }
@@ -476,6 +486,9 @@ fn prove_step_as<'p>(
         other => unreachable!("an aggregate, not {other:?}"),
     };
     let goals = kept_by(program, step.owner).into_iter().filter(|kept| {
+        if read.kept {
+            return false;
+        }
         // The entities of a list the step leaves or takes as it is keep
         // theirs.
         let Some(&list) = kept.path.first() else {

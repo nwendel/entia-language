@@ -777,9 +777,13 @@ aggregate invariant hold after every action?". SPEC §7.13.
 - The word `private` is out of the language: also for constructors (his "yes",
   2026-12-26). `E0229`, `E0242` and `W0303` are retired.
 - The invariants of the aggregate, and of the entities in it, hold after every
-  action, also a called one. Before the call they may be broken, so what the
+  action, also a called one. Before the call they may be broken; then what the
   called action needs is proved there from what the caller knows, not from the
-  invariants. A helper that breaks an invariant by itself is refused.
+  invariants. Where they hold before it (after another call, at the start), what is
+  proved of the called action on its own is so there too, and is not proved
+  again: a row of calls costs little however long it is (`follows_from_call` in
+  the prover; Lean `calls_keep`). A helper that breaks an invariant by itself
+  is refused.
 - Which invariants the rounds of a loop with a call keep is found by the proofs
   (Claude's choice, under "a smarter prover before more to write"): all of
   them are tried, those not kept are left out until the rest are proved

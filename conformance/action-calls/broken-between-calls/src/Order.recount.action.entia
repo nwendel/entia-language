@@ -1,0 +1,3 @@
+action Order.recount() {
+    self.total := self.lines |> sum(lambda l => l.qty)
+}

@@ -1,0 +1,7 @@
+action Order.inOneBranch(a: Identity<Line>, b: Identity<Line>) {
+    self.total := self.total + 1
+    if self.lines |> any(lambda l => l.id = a) {
+        self.recount()
+    }
+    self.remove(b)
+}

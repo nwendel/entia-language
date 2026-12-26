@@ -793,6 +793,10 @@ fn arg(i: usize) -> String {
     format!("|sum arg {i}|")
 }
 
+/// What is left of a sum with an item removed: `f`, the end of its range and
+/// what goes ([`without_one`]).
+type Removed = (S, String, String);
+
 /// A term that is `f(round)` before a place `k` and `f(round + 1)` from it
 /// on, as an item removed from a list leaves its terms: the sum of it up to
 /// `hi` is the sum of `f` over one round more, less `f(k)`
@@ -800,7 +804,7 @@ fn arg(i: usize) -> String {
 /// range has one round more only then, and nothing goes otherwise. So each
 /// removal takes one term away, however many there are. Gives `f`, the end of
 /// its range and what goes; `None` where the last change is no removal.
-fn without_one(s: &S, lo: &str, hi: &str, round: &str, sort: Sort) -> Option<(S, String, String)> {
+fn without_one(s: &S, lo: &str, hi: &str, round: &str, sort: Sort) -> Option<Removed> {
     let mut tests = Vec::new();
     splits(s, round, &mut tests);
     let (test, k) = tests
@@ -828,14 +832,13 @@ fn without_one(s: &S, lo: &str, hi: &str, round: &str, sort: Sort) -> Option<(S,
     };
     // `depth` conditions at most are around a removal: whether there is such
     // an item, and those of an `if` with it in it.
-    type Left = (S, String, String);
     fn under(
         s: &S,
         hi: &S,
         (lo, round, test, zero): (&str, &str, &S, &str),
         depth: usize,
-        removed: &dyn Fn(&S, &S) -> Option<Left>,
-    ) -> Option<Left> {
+        removed: &dyn Fn(&S, &S) -> Option<Removed>,
+    ) -> Option<Removed> {
         if !print(s).contains(&print(test)) {
             return Some((s.clone(), moved(hi, 0), zero.to_string()));
         }

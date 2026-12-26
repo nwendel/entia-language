@@ -210,6 +210,45 @@ theorem rounds_keep {ι : Type} (round : List Value → Int → Except Failure F
       | returned v => simp [pure, Except.pure] at h
       | next mid => exact ih (i + 1) mid after (keeps lets i mid before hr) h
 
+/-- Bodies run one after another, as the actions called in a row. -/
+def inTurn : List (List Value → Except Failure Flow) → List Value → Except Failure Flow
+  | [], lets => .ok (.next lets)
+  | body :: more, lets => do
+    match ← body lets with
+    | .returned v => return .returned v
+    | .next lets => inTurn more lets
+
+/-- **A called action keeps what it keeps on its own (SPEC §7.13.5).** `inv k`
+are the invariants of the aggregate, and each of `bodies` is a called action:
+proved on its own, it leaves all of them holding whenever all of them hold as it
+begins. Then they hold after any number of calls in a row, when they hold
+before the first one, and nothing about the bodies is proved again. That all of
+them hold at the start is asked (`all k`): a call made with one of them broken
+says nothing, and is proved from its body. -/
+theorem calls_keep {ι : Type} (inv : ι → List Value → Prop) :
+    ∀ (bodies : List (List Value → Except Failure Flow)) (lets after : List Value),
+      (∀ body ∈ bodies, ∀ lets after, (∀ k, inv k lets) →
+        body lets = .ok (.next after) → ∀ k, inv k after) →
+      (∀ k, inv k lets) → inTurn bodies lets = .ok (.next after) → ∀ k, inv k after := by
+  intro bodies
+  induction bodies with
+  | nil =>
+    intro lets after _ before h
+    simp only [inTurn] at h
+    cases h
+    exact before
+  | cons body more ih =>
+    intro lets after own before h
+    simp only [inTurn, bind, Except.bind] at h
+    split at h
+    · cases h
+    · rename_i flow hr
+      cases flow with
+      | returned v => simp [pure, Except.pure] at h
+      | next mid =>
+        exact ih mid after (fun b hb => own b (List.mem_cons_of_mem _ hb))
+          (own body List.mem_cons_self lets mid before hr) h
+
 /-- A let is read back from its slot. -/
 theorem slot_read (lets : List Value) (k : Nat) (v : Value) : (setSlot lets k v)[k]? = some v := by
   unfold setSlot

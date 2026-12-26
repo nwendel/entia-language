@@ -1,0 +1,8 @@
+action Order.take(k: Identity<Line>) {
+    requires {
+        there: self.lines |> any(lambda l => l.id = k)
+    }
+
+    self.total := self.total - self.lines[k].qty
+    self.lines[k].drop()
+}
