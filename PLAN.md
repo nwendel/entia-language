@@ -74,7 +74,8 @@ Running:
 - Nothing: the first of the list below is next. Last done: "Make all comparisons work where `<`
   does" (Niklas 2026-12-25; G8, "Left by G8" below, SPEC §7.24.4): `a > b`, `a <= b` and `a >= b`
   mean what `<` says, for whatever operands it is for: two cases of a choice, lists, two types, and
-  a `<` with `requires`. Before it "Let actions call actions, drop `private`" (Niklas 2026-12-26,
+  a `<` with `requires`. An operator for a refinement of `Int` no longer takes over for plain `Int`s
+  (SPEC §7.20.3). Before it "Let actions call actions, drop `private`" (Niklas 2026-12-26,
   moved up; G7, "Left by G7" below, SPEC §7.13).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
@@ -100,6 +101,10 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
 12. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
+13. "Sort types whose comparison has requirements" (Niklas 2026-12-26; the last language build, before the
+    talk about failures, the AUDIT console rework and the web demo): any operator or function that a shape asks
+    for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
+    `Money` whose `<` requires one currency, where all are proved to have it.
 
 To review with Niklas (nothing queued):
 
@@ -335,16 +340,14 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     an item and one for two lists, needs a name for the `[]`.
   - (Done 2026-12-26, G8: `card >= Cash` with only a `<` for two `Payment`s.)
   - (Done 2026-12-26, G5: a limit is checked at the call.)
-  Left by G8 (`>`, `<=` and `>=` from `<`; not queued):
+  Left by G8 (`>`, `<=` and `>=` from `<`; the third is queued, the others follow from what is meant):
   - `=` and `/=` stay as they are: a program declares none (`E0253`), and `card = Cash` of a `Card` and a
     `Cash` is `E0226`, as it is never true. (What `=` means of entities and aggregates is on hold.)
   - With only `operator "<"(a: Weight, b: Int)`, `weight >= 3` and `3 > weight` work and `weight > 3` does
     not (`E0255`): it is `3 < weight`, which nothing says. It takes an `operator "<"(a: Int, b: Weight)` too.
   - A type whose `<` has `requires` has all four, but does not fit `Ordered`, as a function for any
-    `Ordered` type does not know what to prove (SPEC §7.24.3): no `max` or `orderBy` of such.
-  - A folder with its own `operator "<"` for a refinement of `Int` or `Decimal` compares all such numbers by that one, so
-    `value > 0` of a plain `Int` there asks for a proof that both are of the refinement. The rules of
-    such a type go into another folder.
+    `Ordered` type does not know what to prove (SPEC §7.24.3): no `max` or `orderBy` of such. A
+    piece of its own, queued as "Sort types whose comparison has requirements".
   - The body of a program's own `operator "<"(a: Int, b: Int)` has no library comparison of `Int`s to use: `a > b`
     there is that `<` again. It says it in another way (`a - b = 2`), or calls a function of another folder.
   Left by G7 (actions that call actions; not queued):

@@ -182,7 +182,7 @@ impl<'a> Checker<'a> {
 
     /// The one of `keys` that these arguments mean; with `exact` only one that
     /// is for exactly their types.
-    fn meant_of(
+    pub(super) fn meant_of(
         &self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,

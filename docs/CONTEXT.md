@@ -1816,11 +1816,12 @@ Claude's picks (mechanics, each cheap to change):
 - Inside a `List` or an `Option` a refinement widens freely
   (`List<PositiveInt>` fits `List<Int>`); narrowing there works only for
   literals (`[1, 2]` as `List<PositiveInt>`).
-- An operator for a refinement of what the standard library has it for is `E0200`
-  where a file sees both:
-  operators come from the base, and `plus.operator.PositiveInt.PositiveInt` would
-  change what `+` on two `Int`s means. (Until 2026-12-25 no operator took a
-  refinement, `E0254`.)
+- An operator for a refinement of what the standard library has it for is meant for
+  operands that are of the refinement already, and a file may see both (2026-12-26, G8).
+  So `plus.operator.PositiveInt.PositiveInt` changes nothing of `+` on two `Int`s.
+  (Until 2026-12-25 no operator took a refinement, `E0254`; then a file that saw both
+  was `E0200`, and one that saw only the program's used it for every `Int`, with a proof
+  that it is one: a rule `value > 0` could not be written there.)
 - New code `E0260 invalid-refinement` (fields, or a base that is not a
   value); refinements in a cycle are `E0208`; a command literal for a
   refinement is `E0900` (`refinement in a command`), as for values with

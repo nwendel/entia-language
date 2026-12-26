@@ -6731,9 +6731,10 @@ impl<'a> Checker<'a> {
         )
     }
 
-    /// What `symbol` means for operands of a built-in type that has it: that,
-    /// but for an operator of the program for that very type where the file sees
-    /// only that one (SPEC.md §1.5.3).
+    /// What `symbol` means for operands of a built-in type that has it, of the
+    /// operators that the file sees: the closest of the program for the
+    /// refinements that they are of, or else the one for that type itself, the
+    /// standard library's or one of the program (SPEC.md §7.20.3).
     fn instead_of_built_in(
         &self,
         cx: &Cx<'_, 'a>,
@@ -6743,10 +6744,23 @@ impl<'a> Checker<'a> {
         asked: Option<&Ty>,
     ) -> OperatorUse<'a> {
         let sees = |key: &str| self.sees(scope.path, key);
-        if self.of_a_limit(scope, symbol, operands)
-            || !(cx.overloads[symbol].iter()).any(|key| !self.of_library(key) && sees(key))
-        {
+        let own: Vec<&'a str> = (cx.overloads[symbol].iter().copied())
+            .filter(|key| !self.of_library(key) && sees(key))
+            .collect();
+        if own.is_empty() || self.of_a_limit(scope, symbol, operands) {
             return OperatorUse::Standard;
+        }
+        let (refined, plain): (Vec<&'a str>, Vec<&'a str>) =
+            (own.into_iter()).partition(|key| self.is_for_refinements(cx, key));
+        let of_these: Vec<&'a str> = (refined.into_iter())
+            .filter(|key| self.are_already(cx, scope, key, operands))
+            .collect();
+        match self.meant_of(cx, scope, operands, &of_these, asked, false) {
+            Meant::One(key) if !self.of_other_types(cx, scope, symbol, key, operands) => {
+                return OperatorUse::Own(key);
+            }
+            Meant::Several(keys) => return OperatorUse::Missing(keys),
+            _ => {}
         }
         let built_in = (operands.iter())
             .filter_map(|o| Some(self.peek(cx, scope, o).or_else(|| natural(o))?.erased()))
@@ -6759,16 +6773,43 @@ impl<'a> Checker<'a> {
         if built_in {
             return OperatorUse::Standard;
         }
-        match self.meant(cx, scope, symbol, operands, asked) {
+        match self.meant_of(cx, scope, operands, &plain, asked, false) {
             Meant::One(key)
-                if sees(key)
-                    && self.instead_of_library(cx, scope, symbol, key, operands)
+                if self.instead_of_library(cx, scope, symbol, key, operands)
                     && !self.of_other_types(cx, scope, symbol, key, operands) =>
             {
                 OperatorUse::Own(key)
             }
             _ => OperatorUse::Standard,
         }
+    }
+
+    /// Whether a parameter of the operator `key` is written as a refinement or an
+    /// identity.
+    fn is_for_refinements(&self, cx: &Cx<'_, 'a>, key: &str) -> bool {
+        (cx.signatures[key].params.iter().flatten()).any(|p| *p != p.erased())
+    }
+
+    /// Whether these operands, of a built-in type, are of the types of the
+    /// parameters of `key` with nothing to prove, but for literals, which are read
+    /// as the others ask (SPEC.md §7.20.4).
+    fn are_already(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        key: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        let params = &cx.signatures[key].params;
+        let is = |o: &&ValueExpr, p: &Option<Ty>| match (self.peek(cx, scope, o), p) {
+            (Some(found), Some(p)) => widens(&found, p),
+            _ => false,
+        };
+        let literal = |o: &&ValueExpr| flexible(o);
+        params.len() == operands.len()
+            && (operands.iter().zip(params)).all(|(o, p)| literal(o) || is(o, p))
+            && (operands.iter().zip(params))
+                .any(|(o, p)| !literal(o) && p.as_ref().is_some_and(|p| *p != p.erased()))
     }
 
     /// Whether the operator `key` of the program is for built-in types for which

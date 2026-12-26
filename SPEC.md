@@ -228,7 +228,7 @@ command find(order: Int) {
   these arguments. What it does see goes first: with `standard`'s `>` imported,
   `"b" > "a"` is that one, whatever `operator ">"` another folder declares. An operator
   of the program is meant for operands of a built-in type that has that operator only
-  where it is for that type itself, or for a refinement of it: where the file sees an
+  where it is for that type itself, or for a refinement that they are of (§7.20.3): where the file sees an
   `operator "<"` for two options, `"a" < "b"` still is the standard library's, and its import asked for.
 - A message that names both writes the program's as `` `NotFound` of the program ``.
 - What a declaration must be to mean something is not about its name: a program
@@ -246,8 +246,8 @@ command find(order: Int) {
   - they are constants of one name, of one type;
   - they are functions of one name whose parameters have the same types, as
     §1.3.1 writes them, or one of which has none (§7.24.5);
-  - they are operators of one symbol whose parameters have the same types,
-    refinements read as their bases (§7.20.3);
+  - they are operators of one symbol whose parameters have the same types; one for a
+    refinement is not one for its base (§7.20.3);
   - one is a command of the folder and the other a function of its name.
 - A use of a declaration of another folder or of a library that its file
   does not import is `E0262 not-imported`, at the name (at the operator
@@ -3091,9 +3091,20 @@ Their types and the result type are those a function can have (§7.17.1):
 values, built-in or not, a `List` or an `Option`, a type parameter, a shape,
 an aggregate or an entity, a function type. The result need not be `Bool`
 for a comparison. An operator of the program for types that the standard library
-has it for, refinements read as their bases, is the meaning of the symbol in the
-files that do not import the library's; a file that sees both is `E0200`
-(§1.5.4), so `+` between two `Int`s means one thing in a file.
+has it for is the meaning of the symbol in the files that do not import the library's; a
+file that sees both is `E0200` (§1.5.4), so `+` between two `Int`s means one thing in a file.
+
+An operator for a refinement of such a type changes nothing for its base (2026-12-26). It is
+meant where the operands are of the refinement already, a literal read as the other operand
+asks, and every other use is that of the base:
+
+| with `operator "+"(a: Positive, b: Positive)` | is |
+|---|---|
+| `positive + positive`, `positive + 5`, `5 + positive` | the program's; the 5 is proved to be a `Positive` |
+| `positive + int`, `int + positive`, `int + int`, `2 + 5` | the one for two `Int`s |
+
+A file may see both. The operator's own body reaches the one for `Int` through a `let` with that type
+(`let x: Int := a`), as may any other place. Of several for refinements the closest is meant (§7.24.5).
 
 7.20.4 **Use.** An expression `a op b` or `op a`, where `op` is one of
 §7.20.1, means
@@ -3569,9 +3580,9 @@ comparison, the other side is read as the base, but two siblings
 `ExternalId` is `E0226`, at the right side, as is `/=`, `<`, `<=`, `>`
 or `>=` of two siblings. Arithmetic of siblings is not limited: `net +
 tax` of two refinements of `Decimal` is a `Decimal`. An operator of the
-program may have a refinement as a parameter's type, where the file does not see
-the standard library's operator for the bases (`E0200`, §7.20.3): an operand of the
-base is then proved to be one, as for a function (§7.24.5).
+program may have a refinement as a parameter's type. Where the standard library has the
+operator for the base, an operand of the base is not one for it (§7.20.3); elsewhere, as in
+`rich + money`, it is proved to be one, as for a function (§7.24.5).
 
 7.23.5 **What is known.** In the proofs of §7.19.3 a parameter, a field
 or anything else of a refinement type is valid (§7.23.2): its rules are
@@ -3796,8 +3807,9 @@ never by an order that `card < other` does not follow.
 
 The same holds of the standard library's own `>`, `<=` and `>=` on `Int` and `Decimal`, which go
 with its `<` on them. Where a file sees an `operator "<"(a: Int, b: Int)` of the program in place of
-the library's (§1.5.3.1, §7.20.3), or one for a refinement of `Int`, `2 > 1` is `1 < 2` by that one,
-and needs the import of `operator ">"(Item, Item)`.
+the library's (§1.5.3.1, §7.20.3), `2 > 1` is `1 < 2` by that one, and needs the import of
+`operator ">"(Item, Item)`. With one for a refinement `Positive` of `Int` the same holds of what that
+one is for: `positive > 1`, and not `value > 0` of an `Int`.
 
 An operator of the program with type parameters wins too, for each list of
 types it is used with, and is proved to agree for each of them. So does one that takes a

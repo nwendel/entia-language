@@ -1,0 +1,20 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.20.3",
+    "7.24.4"
+  ],
+  "description": "A `<` and a `+` for a refinement of `Int` beside those of the standard library: meant where the operands are of the refinement, a literal read as one, and the library's for a plain `Int` on either side, in the refinement's own rule and in the operator's body through a `let`. `>`, `<=` and `>=` follow the same `<`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "compared",
+      "stdout": "{\"function\":\"compared\",\"result\":\"ok\",\"value\":[[false,true,false,true],[false,false,true],[true,true,false,true,false]]}\n"
+    },
+    {
+      "command": "added",
+      "stdout": "{\"function\":\"added\",\"result\":\"ok\",\"value\":[6,10,10,4,4,4,5]}\n"
+    }
+  ]
+}

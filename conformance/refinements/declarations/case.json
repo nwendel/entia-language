@@ -7,7 +7,7 @@
     "7.23.4",
     "7.23.7"
   ],
-  "description": "A refinement has no fields and refines a value (not a list, an option or a shape); refinements cannot be each other's base; `value` is a name only in a refinement's rules; `PositiveInt { }` is not a way to make one; `+` for two `PositiveInt`s is that of `Int`, which is imported, and so is `length`.",
+  "description": "A refinement has no fields and refines a value (not a list, an option or a shape); refinements cannot be each other's base; `value` is a name only in a refinement's rules; `PositiveInt { }` is not a way to make one; `length` is imported and cannot be declared too, but `+` for two `PositiveInt`s can beside that of `Int`.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -45,12 +45,6 @@
       "file": "built.function.entia",
       "line": 2,
       "column": 12
-    },
-    {
-      "code": "E0200",
-      "file": "imports.entia",
-      "line": 2,
-      "column": 5
     },
     {
       "code": "E0200",

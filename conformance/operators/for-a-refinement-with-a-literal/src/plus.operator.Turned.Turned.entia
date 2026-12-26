@@ -1,0 +1,3 @@
+operator "+"(a: Turned, b: Turned): Int {
+    return a * b
+}

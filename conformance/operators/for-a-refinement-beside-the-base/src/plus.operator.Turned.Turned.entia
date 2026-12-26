@@ -1,0 +1,4 @@
+operator "+"(a: Turned, b: Turned): Int {
+    let x: Int := a
+    return x * b
+}

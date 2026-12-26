@@ -1,0 +1,4 @@
+function added(a: Turned): List<Int> {
+    let n: Int := 0
+    return [a + n, a + 0]
+}
