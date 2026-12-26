@@ -13,8 +13,40 @@ use std::collections::HashSet;
 
 use super::*;
 
+/// Whether nothing in `s` hangs on what is outside the program, and no
+/// command is called.
+fn is_straight(s: &FnStmt) -> bool {
+    match s {
+        FnStmt::Let { .. }
+        | FnStmt::Return(_)
+        | FnStmt::Check { .. }
+        | FnStmt::Write(_)
+        | FnStmt::Defer(_)
+        | FnStmt::Make { .. }
+        | FnStmt::Act { .. } => true,
+        FnStmt::If { .. } | FnStmt::Match { .. } | FnStmt::For { .. } => {
+            (s.blocks().into_iter().flatten()).all(is_straight)
+        }
+        _ => false,
+    }
+}
+
+/// Whether there is a value of type `ty` whatever the program says: one with
+/// rules may have none.
+fn always_one(ty: &Ty) -> bool {
+    match ty {
+        Ty::Bool | Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => true,
+        Ty::List(_) | Ty::Option(_) => true,
+        _ => false,
+    }
+}
+
 /// What a proof made this way is about, for a report.
 pub(super) const EACH: &str = "what holds after each `if`";
+
+/// What is looked for where an `if` ends: what it is about (`goal_key`), the
+/// number of the obligation it is, or that comes after it, and what it says.
+type Wanted = (String, usize, String);
 
 /// What a reading that settles each `if` knows (`Unit::joins`).
 #[derive(Default, Clone)]
@@ -24,12 +56,15 @@ pub(super) struct Joins<'p> {
     body: Option<&'p Function>,
     /// What holds of what the body is given.
     assumed: Vec<String>,
-    /// What is needed inside the statements that follow an `if` and is to be
-    /// looked for where the `if` ends too, by `goal_key`.
-    sought: HashSet<String>,
+    /// Whether what is needed inside the `if`s and loops that follow an `if`
+    /// is looked for where it ends too.
+    inside: bool,
     /// What is known to hold where an `if` ended, with the conditions it was
     /// reached under.
     holds: HashSet<(Vec<String>, String)>,
+    /// The types of what the lines of the body itself made so far, which every
+    /// run that comes further has done.
+    made: Vec<Ty>,
     /// What was proved where `if`s end.
     pub(super) proved: Vec<String>,
     /// The names of what an `if` changed since, or that say how it did: no
@@ -40,11 +75,11 @@ pub(super) struct Joins<'p> {
 }
 
 impl<'p> Joins<'p> {
-    pub(super) fn new(body: &'p Function, assumed: Vec<String>, sought: HashSet<String>) -> Self {
+    pub(super) fn new(body: &'p Function, assumed: Vec<String>, inside: bool) -> Self {
         Joins {
             body: Some(body),
             assumed,
-            sought,
+            inside,
             ..Default::default()
         }
     }
@@ -95,14 +130,13 @@ pub(super) fn proved_in_rows<'p>(
     if !has_rows(&function.body) {
         return InRows::default();
     }
-    let mut sought = HashSet::new();
-    loop {
+    for inside in [false, true] {
         let (mut unit, mut env, mut assumed) = begun(program, subject, settled);
         for requires in subject.requires {
             let term = unit.boolean(&env, &requires.expr, None);
             assumed.push(term);
         }
-        unit.joins = Some(Joins::new(function, assumed.clone(), sought.clone()));
+        unit.joins = Some(Joins::new(function, assumed.clone(), inside));
         unit.body(&mut env, subject);
         // Each only where it is proved wherever it is asked.
         let mut open = HashSet::new();
@@ -141,11 +175,11 @@ pub(super) fn proved_in_rows<'p>(
             proved.extend(scripts.into_iter().map(|(key, ..)| key));
         }
         // Once more, with what is asked further on looked for on the way.
-        if open.is_empty() || !sought.is_empty() {
+        if open.is_empty() {
             return InRows { proved, all };
         }
-        sought = open;
     }
+    InRows { proved, all: None }
 }
 
 /// What follows a statement up to the end of the body, or of the round of the
@@ -314,7 +348,8 @@ impl<'p> Unit<'p> {
         let wanted = here.wanted(env, &changed, at);
         let mut open = usize::MAX;
         let mut holds = Vec::new();
-        for (index, term) in wanted {
+        let keys: Vec<String> = wanted.iter().map(|(key, ..)| key.clone()).collect();
+        for (_, index, term) in wanted {
             let proved = here.holds_here(index.min(open), term);
             if !proved && index < here.obligations.len() {
                 open = open.min(index);
@@ -353,7 +388,12 @@ impl<'p> Unit<'p> {
             self.extra.append(facts);
         }
         self.obligations.truncate(first);
-        for ((_, known), proved) in known.into_iter().zip(holds) {
+        // What is known of the one is asked of the other only where both ask
+        // for the same.
+        if !known.iter().map(|(key, ..)| key).eq(&keys) {
+            holds.clear();
+        }
+        for ((_, _, known), proved) in known.into_iter().zip(holds) {
             if proved {
                 let joins = self.joins.as_mut().expect("a reading that settles");
                 if (joins.holds).insert((self.guards.clone(), known.clone())) {
@@ -367,9 +407,8 @@ impl<'p> Unit<'p> {
     }
 
     /// What is looked for where the `if` `at` ends, of what is in `env` there:
-    /// as many, in the same order, whatever is in the slots. Each with the
-    /// number of the obligation it is, or that comes after it.
-    fn wanted(&mut self, env: &Env<'p>, changed: &[usize], at: &FnStmt) -> Vec<(usize, String)> {
+    /// in the same order whatever is in the slots.
+    fn wanted(&mut self, env: &Env<'p>, changed: &[usize], at: &FnStmt) -> Vec<Wanted> {
         let joins = self.joins.take().expect("a reading that settles");
         let mut out = Vec::new();
         let first = self.obligations.len();
@@ -379,13 +418,17 @@ impl<'p> Unit<'p> {
             let whole = env.lets[s].clone().expect("a value");
             if let Sym::Entity { entity, .. } = whole {
                 for kept in steps::kept_by(self.program, entity) {
-                    out.push((first, self.kept_holds(&kept, &whole)));
+                    out.push((String::new(), first, self.kept_holds(&kept, &whole)));
                 }
             }
         }
         let function = env.function.expect("a body");
         if let Some(rest) = Rest::after(&function.body, at) {
+            let changes = std::mem::replace(&mut self.changes_owner, function.makes().is_none());
+            self.foresees = true;
             self.alone(|unit| unit.ahead(env.copy(), &rest, &joins));
+            self.foresees = false;
+            self.changes_owner = changes;
         }
         self.passed.truncate(passed);
         self.known.truncate(known);
@@ -394,6 +437,7 @@ impl<'p> Unit<'p> {
         self.self_calls.truncate(called.1);
         for (index, obligation) in self.obligations.iter().enumerate().skip(first) {
             out.push((
+                goal_key(obligation),
                 index,
                 match obligation.path.is_empty() {
                     true => obligation.term.clone(),
@@ -410,46 +454,35 @@ impl<'p> Unit<'p> {
 
     /// Reads what follows an `if` as if every `if` and loop on the way left
     /// everything as it is: what it needs, and what the body promises at its
-    /// end, are obligations then. What they need themselves only where it is
-    /// sought.
+    /// end, are obligations then. What they need themselves only with
+    /// `Joins::inside`.
+    ///
+    /// No run need do what is read here. So it is read only as far as there
+    /// is such a value for each that it speaks of: what is said of one that
+    /// there is not would prove anything. A function gives one for all it is
+    /// allowed to be given, which is an obligation before anything is said
+    /// of what it gives.
     fn ahead(&mut self, mut env: Env<'p>, rest: &Rest<'p>, joins: &Joins<'p>) {
         let function = env.function.expect("a body");
+        let made = [&function.refined.params[..], &joins.made].concat();
+        let passed = self.passed.len();
         for block in &rest.blocks {
-            let mut left = *block;
-            while let Some((next, after)) = left.split_first() {
-                let straight = |s: &FnStmt| {
-                    matches!(
-                        s,
-                        FnStmt::Let { .. }
-                            | FnStmt::Return(_)
-                            | FnStmt::Check { .. }
-                            | FnStmt::Write(_)
-                            | FnStmt::Defer(_)
-                            | FnStmt::Make { .. }
-                            | FnStmt::Act { .. }
-                    )
-                };
+            for next in *block {
+                let path = self.passed[passed..].to_vec();
                 match next {
-                    s if straight(s) => {
-                        let many = left.iter().take_while(|s| straight(s)).count();
-                        let (now, after) = left.split_at(many);
-                        if let Some(returned) = self.block(&mut env, now, Some(&[])) {
-                            self.promises(&env, returned, true);
-                            return;
-                        }
-                        left = after;
-                        continue;
-                    }
                     FnStmt::Fail { .. } | FnStmt::Stop | FnStmt::Repeat { .. } => return,
                     FnStmt::If { .. } | FnStmt::Match { .. } | FnStmt::For { .. } => {
-                        if !joins.sought.is_empty() {
-                            let from = self.obligations.len();
+                        if joins.inside && is_straight(next) {
                             let one = std::slice::from_ref(next);
-                            self.block(&mut env.copy(), one, Some(&[]));
-                            let sought = self.obligations.split_off(from);
-                            let sought = (sought.into_iter())
-                                .filter(|o| joins.sought.contains(&goal_key(o)));
-                            self.obligations.extend(sought);
+                            self.block(&mut env.copy(), one, Some(&path));
+                            self.passed.truncate(passed + path.len());
+                        }
+                    }
+                    next if is_straight(next) => {
+                        let one = std::slice::from_ref(next);
+                        if let Some(returned) = self.block(&mut env, one, Some(&path)) {
+                            self.promises(&env, returned, &path, true);
+                            return;
                         }
                     }
                     // What it gives is some value.
@@ -457,36 +490,41 @@ impl<'p> Unit<'p> {
                         let mut slots = Vec::new();
                         assigned(std::slice::from_ref(other), &mut slots);
                         for s in slots {
-                            env.lets[s] = Some(self.opaque(&function.refined.lets[s], "later"));
+                            let ty = &function.refined.lets[s];
+                            if !made.contains(ty) && !always_one(ty) {
+                                return;
+                            }
+                            env.lets[s] = Some(self.opaque(ty, "later"));
                         }
                     }
                 }
-                left = after;
             }
         }
         // The end of a round.
         if let Some(FnStmt::For { invariants, .. }) = rest.of {
             for invariant in invariants {
                 let term = self.boolean(&env, &invariant.expr, None);
-                self.obligations.push(Obligation {
-                    site: invariant.site,
-                    goal: Goal::Loop {
-                        function: function.name.clone(),
-                        name: invariant.name.clone(),
-                        first: false,
-                    },
-                    path: Vec::new(),
-                    term,
-                    approximate: true,
-                });
+                self.asks(invariant.site, &term, Some(&self.passed[passed..].to_vec()));
             }
         }
+    }
+
+    /// `term` is needed at `site`, where `path` holds.
+    pub(super) fn asks(&mut self, site: usize, term: &str, path: Option<&[String]>) {
+        self.obligations.push(Obligation {
+            site,
+            goal: Goal::Begins(site),
+            path: path.unwrap_or(&self.guards).to_vec(),
+            term: term.to_string(),
+            approximate: true,
+        });
     }
 
     /// What the body promises of what it gives: the `ensures` of a function
     /// (SPEC.md §7.43.3) and of a command that gives a value (§7.52.2), and
     /// with `made`, the invariants of what a constructor makes.
-    pub(super) fn promises(&mut self, env: &Env<'p>, returned: Ret, made: bool) {
+    /// `path` holds there.
+    pub(super) fn promises(&mut self, env: &Env<'p>, returned: Ret, path: &[String], made: bool) {
         let function = env.function.expect("a body");
         if let (Some(_), true, Sym::Entity { entity, .. }) =
             (function.makes(), made, &returned.value)
@@ -499,7 +537,7 @@ impl<'p> Unit<'p> {
                         value: self.owner(kept.owner).name.to_string(),
                         name: kept.rule.name.clone(),
                     },
-                    path: Vec::new(),
+                    path: path.to_vec(),
                     term,
                     approximate: self.approximate,
                 });
@@ -526,10 +564,10 @@ impl<'p> Unit<'p> {
         };
         // A `return` inside a `repeat` is reached where its round's condition
         // held (SPEC.md §7.51.3).
-        let mut path = match returned.cond.as_str() {
-            "true" => Vec::new(),
-            cond => vec![cond.to_string()],
-        };
+        let mut path = path.to_vec();
+        if returned.cond != "true" {
+            path.push(returned.cond);
+        }
         path.extend(ended);
         for rule in &function.refined.ensures {
             let term = self.boolean(&inner, &rule.expr, Some(&[]));
@@ -647,6 +685,30 @@ impl<'p> Unit<'p> {
         let joins = self.joins.as_mut().expect("a reading that settles");
         joins.gone = names;
         joins.gone.retain(|name| !joins.given.contains(name));
+    }
+
+    /// The line `s` of `block` was read.
+    pub(super) fn made(&mut self, env: &Env<'p>, block: &[FnStmt], s: &FnStmt) {
+        let (Some(joins), Some(function)) = (&mut self.joins, env.function) else {
+            return;
+        };
+        let own = joins.body.is_some_and(|b| std::ptr::eq(b, function));
+        let branches = matches!(
+            s,
+            FnStmt::If { .. }
+                | FnStmt::Match { .. }
+                | FnStmt::For { .. }
+                | FnStmt::Repeat { .. }
+                | FnStmt::Try { .. }
+        );
+        if own && !branches && std::ptr::eq(block, &function.body[..]) && self.stack.len() <= 1 {
+            let mut slots = Vec::new();
+            assigned(std::slice::from_ref(s), &mut slots);
+            let made = slots.into_iter().filter(|s| env.lets[*s].is_some());
+            joins
+                .made
+                .extend(made.map(|s| function.refined.lets[s].clone()));
+        }
     }
 
     /// The body gave `value` on some of its runs.

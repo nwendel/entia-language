@@ -768,18 +768,17 @@ impl<'p> Unit<'p> {
         self.reads_marker(sym, MARK.trim_start_matches('|'), usize::MAX)
     }
 
-    /// Whether the list `list` differs from what it was before the round at
-    /// `round` only. Each list is looked at once, however many ways of the
+    /// Whether the list `list` differs from `before`, what it was before the
+    /// round, at `round` only. Each list is looked at once, however many ways of the
     /// round's `if`s lead to it.
-    fn only_at(&self, list: usize, round: &str) -> bool {
+    fn only_at(&self, list: usize, before: usize, round: &str) -> bool {
         let mut seen = std::collections::HashSet::new();
         let mut next = vec![list];
         while let Some(list) = next.pop() {
-            if !seen.insert(list) {
+            if list == before || !seen.insert(list) {
                 continue;
             }
             match &self.lists[list] {
-                ListDef::Walked { round, .. } if round.starts_with(MARK) => {}
                 ListDef::Set { of, position, .. } if position == round => next.push(*of),
                 ListDef::Choose {
                     then, otherwise, ..
@@ -791,7 +790,7 @@ impl<'p> Unit<'p> {
     }
 
     /// Reads one round of a loop for every round at once: `read` is given
-    /// the slots after it, and what a loop that returns gives comes with
+    /// the slots before and after it, and what a loop that returns gives comes with
     /// it. `None` where that needs a value about which nothing is known.
     fn round<T>(
         &mut self,
@@ -799,7 +798,7 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         (from, to): (&str, &str),
         changes: &Changes<'_>,
-        read: &mut dyn FnMut(&mut Self, &Env<'p>, &str) -> Option<T>,
+        read: &mut dyn FnMut(&mut Self, [&Env<'p>; 2], &str) -> Option<T>,
     ) -> Option<(T, Option<Ending>)> {
         let round = self.each_name();
         let mut inside = env.copy();
@@ -816,9 +815,10 @@ impl<'p> Unit<'p> {
         let reached = self.round_ran(parts.body, &[]);
         inside.lets[parts.slot] = Some(Sym::Int(round.clone()));
         self.round_begins(&mut inside, changes, &round, &[]);
+        let before = inside.copy();
         let returned = self.block(&mut inside, parts.body, None);
         self.shared.ends.pop();
-        let out = read(self, &inside, &round);
+        let out = read(self, [&before, &inside], &round);
         self.guards.truncate(guards);
         let known = !strict || self.approximate == mark.approximate;
         let kept = self.round_kept(&mark);
@@ -993,16 +993,23 @@ impl<'p> Unit<'p> {
         let since = self.lists.len();
         let old = self.get(env, cell);
         let element = self.element_of(env, cell);
-        let ((round, item), _) =
-            self.round(env, parts, range, changes, &mut |unit, after, round| {
+        let ((round, item), _) = self.round(
+            env,
+            parts,
+            range,
+            changes,
+            &mut |unit, [before, after], round| {
                 let new = unit.get(after, cell);
                 let list = unit.by_position(&new)?;
-                if !unit.only_at(list, round) {
+                let before = unit.get(before, cell);
+                let before = unit.by_position(&before)?;
+                if !unit.only_at(list, before, round) {
                     return None;
                 }
                 let item = unit.item_at(list, &element, round);
                 (!unit.reads_before(&item)).then(|| (round.to_string(), item))
-            })?;
+            },
+        )?;
         Some(self.derived(Self::count(&old), ListDef::Walked { round, item, since }))
     }
 
@@ -1022,17 +1029,26 @@ impl<'p> Unit<'p> {
         let mut leaves = Vec::new();
         terms(&old, &mut leaves)?;
         let count = leaves.len();
-        let ((round, put), _) =
-            self.round(env, parts, range, changes, &mut |unit, after, round| {
+        let ((round, put), _) = self.round(
+            env,
+            parts,
+            range,
+            changes,
+            &mut |unit, [before, after], round| {
                 let mut new = Vec::new();
                 terms(&unit.get(after, cell), &mut new)?;
-                if new.len() != count {
+                let mut held = Vec::new();
+                terms(&unit.get(before, cell), &mut held)?;
+                if new.len() != count || held.len() != count {
                     return None;
                 }
-                let put: Option<Vec<_>> = new.iter().map(|term| puts(term)).collect();
+                let put: Option<Vec<_>> = (new.iter().zip(&held))
+                    .map(|(term, held)| puts(term, held))
+                    .collect();
                 let put = put?;
                 (put.iter().all(|(cond, _)| !cond.contains(MARK))).then(|| (round.to_string(), put))
-            })?;
+            },
+        )?;
         let (from, to) = range;
         let mut lasts: Vec<(String, String)> = Vec::new();
         let mut found = Vec::new();
@@ -1550,12 +1566,12 @@ fn with_terms(sym: &Sym, next: &mut dyn FnMut() -> String) -> Sym {
 
 /// When a round puts a value in a place, and which: `term` is what the
 /// place holds after it. `None` when that hangs on what it held.
-fn puts(term: &str) -> Option<(String, Option<String>)> {
-    if term.starts_with(MARK) {
+fn puts(term: &str, held: &str) -> Option<(String, Option<String>)> {
+    if term == held {
         return Some(("false".to_string(), None));
     }
     if let Some(["ite", cond, a, b]) = parts(term).as_deref() {
-        let ((when, x), (or, y)) = (puts(a)?, puts(b)?);
+        let ((when, x), (or, y)) = (puts(a, held)?, puts(b, held)?);
         let value = match (x, y) {
             (Some(x), Some(y)) if x != y => Some(format!("(ite {cond} {x} {y})")),
             (x, y) => x.or(y),

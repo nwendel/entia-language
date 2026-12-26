@@ -3060,6 +3060,11 @@ What is looked for where an `if` ends:
 - where it is in a round of a loop, the loop's `invariants` at the end of that round;
 - what is needed inside a later `if` or loop, where that was not proved without it.
 
+The lines after an `if` are looked at only as far as the body surely gets. What a call made
+says something of the `if`s before it only when there is such a value: a command that always
+fails may promise a value of a type whose rules contradict each other, and from a value that
+cannot exist anything would follow.
+
 It works the same in every body and at every depth: an `if` in an `if`, an
 `else if`, a `when` on a choice or a state, and an `if` one side of which
 returns. A body that has one `if` only is read whole.
@@ -7660,7 +7665,9 @@ the loop:
   before left*, such as `found := true`, `self.status: Open to Closed` or
   `last := line.price`: it holds what the last round that did so gave it,
   and what it held before when none did. **[Lean:
-  `Rounds.written`]**
+  `Rounds.written`]** What another place held before the round is such a
+  thing the rounds before left: after `last := next`, where the rounds also
+  change `next`, `last` is some value of its type (2026-12-26).
 - *What the loop did not fail on.* When the loop has ended, every round
   passed its checks, so what the checks say holds for each.
 - *A value the proofs know nothing of*, such as a text with names in it

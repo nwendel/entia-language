@@ -1,0 +1,7 @@
+value Never {
+    x: Int
+
+    invariants {
+        a: x > 0 and x < 0
+    }
+}

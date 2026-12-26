@@ -511,6 +511,9 @@ struct Unit<'p> {
     rule_sites: Option<(&'p str, &'p [Span])>,
     /// The tests of the `if`s read in the rounds of loops, each with the round.
     tests: Vec<(String, String)>,
+    /// Whether what follows an `if` is read to see what it needs, and not as
+    /// a part of the run: then nothing that comes later is known to hold.
+    foresees: bool,
     /// What is known where `if`s end, when each is settled before the next
     /// (SPEC.md §7.19.8).
     joins: Option<joins::Joins<'p>>,
@@ -1365,6 +1368,7 @@ impl<'p> Unit<'p> {
             failing: None,
             rule_sites: None,
             tests: Vec::new(),
+            foresees: false,
             joins: None,
             reading: Reading::default(),
         }
@@ -6174,6 +6178,15 @@ impl<'p> Unit<'p> {
                 && matches!(statement, FnStmt::If { .. } | FnStmt::Match { .. }))
             .then(|| env.lets.clone());
             let partial = match statement {
+                // That the invariants hold is asked of what an `if` changed.
+                FnStmt::Check {
+                    need:
+                        Need {
+                            what: Needed::Kept { .. } | Needed::Begins { .. },
+                            ..
+                        },
+                    ..
+                } if self.foresees => None,
                 FnStmt::Check {
                     need:
                         Need {
@@ -6220,7 +6233,10 @@ impl<'p> Unit<'p> {
                     };
                     let term = self.boolean(env, cond, asks);
                     let function = env.function.expect("a check is in a body");
-                    self.needs(function, need, &term, facts.as_deref());
+                    match self.foresees && !(self.calling.is_some() && self.is_settled(need)) {
+                        true => self.asks(need.site, &term, facts.as_deref()),
+                        false => self.needs(function, need, &term, facts.as_deref()),
+                    }
                     self.passed.push(match self.guards.len() {
                         0 => term.clone(),
                         _ => format!("(=> (and true {}) {term})", self.guards.join(" ")),
@@ -6528,6 +6544,7 @@ impl<'p> Unit<'p> {
                 self.gives(&ret.value);
                 earlier.push(ret);
             }
+            self.made(env, block, statement);
             if let Some(before) = before {
                 match self.joins.is_some() {
                     true => self.settle_if(env, &before, statement),
@@ -8565,7 +8582,7 @@ impl<'p> Unit<'p> {
         }
         let returned = self.block(env, &function.body, Some(&[]));
         if let (Some(returned), Body::Function(_) | Body::Command(_)) = (returned, &subject.body) {
-            self.promises(env, returned, false);
+            self.promises(env, returned, &[], false);
         }
     }
 }

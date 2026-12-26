@@ -779,8 +779,7 @@ fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
     let mut unit = Unit::new(program, &[]);
     let mut assumed = Vec::new();
     let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
-    let sought = Default::default();
-    unit.joins = Some(joins::Joins::new(step.function, assumed.clone(), sought));
+    unit.joins = Some(joins::Joins::new(step.function, assumed.clone(), false));
     let read = unit.read_step(step, params, &mut assumed);
     let asked = asked(program, step, &read);
     let mut scripts = Vec::new();

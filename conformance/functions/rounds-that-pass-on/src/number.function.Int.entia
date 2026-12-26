@@ -1,0 +1,13 @@
+function number(b: Int): Int {
+    ensures {
+        e: result = 0
+    }
+
+    var x := 5
+    var y := 0
+    for each i in 1 to b {
+        y := x
+        x := 0
+    }
+    return y
+}

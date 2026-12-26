@@ -1302,12 +1302,13 @@ fn rows_of_ifs_stay_within_budget() {
                 .to_string(),
         );
     };
-    let kinds: [(&str, &dyn Fn(&std::path::Path, usize)); 2] =
-        [("fields", &own_fields), ("total", &one_total)];
-    for (kind, write) in kinds {
+    for kind in ["fields", "total"] {
         let took = |n: usize| {
             let dir = scratch(&format!("rows-of-ifs-{kind}-{n}"));
-            write(&dir, n);
+            match kind {
+                "fields" => own_fields(&dir, n),
+                _ => one_total(&dir, n),
+            }
             let started = std::time::Instant::now();
             let (code, out, _) = entia_in(&dir, &["check"]);
             assert_eq!(code, 0, "{out}");

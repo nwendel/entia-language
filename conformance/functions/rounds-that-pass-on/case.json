@@ -1,0 +1,40 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.46.10"
+  ],
+  "description": "A round puts in a `var` what another `var` held before it: that is a change, and what comes out hangs on the rounds before. Each promise here is false after one round or two.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "before.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "carried.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "number.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "swapped.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "textBefore.function.Int.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

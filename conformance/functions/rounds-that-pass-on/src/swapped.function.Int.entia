@@ -1,0 +1,11 @@
+function swapped(b: Int): Int {
+    ensures {
+        e: result = 1
+    }
+
+    var p := Pair { x := 1, y := 2 }
+    for each i in 1 to b {
+        p := Pair { x := p.y, y := p.x }
+    }
+    return p.x
+}
