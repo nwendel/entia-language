@@ -33,10 +33,16 @@ pub struct Data {
     given: Vec<(String, i64)>,
 }
 
-/// The order of two identities: numbers by size, texts by their bytes.
+/// The order of two identities: numbers by size, texts by their bytes. What a
+/// file has that no program wrote comes after the numbers, by its JSON.
 fn key_order(a: &Value, b: &Value) -> std::cmp::Ordering {
+    match (a.as_i64(), b.as_i64()) {
+        (Some(x), Some(y)) => return x.cmp(&y),
+        (Some(_), None) => return std::cmp::Ordering::Less,
+        (None, Some(_)) => return std::cmp::Ordering::Greater,
+        (None, None) => {}
+    }
     match (a, b) {
-        (Value::Number(x), Value::Number(y)) => x.as_i64().cmp(&y.as_i64()),
         (Value::String(x), Value::String(y)) => x.as_bytes().cmp(y.as_bytes()),
         // A value of several fields: by its fields, in the order declared
         // (SPEC.md §7.35.3).
@@ -280,6 +286,9 @@ pub struct Stores {
     file: Option<FileDb>,
     pub memory: Db,
     cursor: Vec<Frame>,
+    /// Whether the last name the module read is that of a case, and not of a
+    /// state.
+    of_case: bool,
     /// What the stores held at each `try` the run is in (SPEC.md §7.60.5):
     /// `FileDb` when it was open, `MemoryDb`, and how deep the cursor was.
     marks: Vec<(Option<Db>, Db, usize)>,
@@ -298,6 +307,7 @@ impl Stores {
             file: None,
             memory: Db::default(),
             cursor: Vec::new(),
+            of_case: false,
             marks: Vec::new(),
             broken: None,
         }
@@ -572,6 +582,7 @@ impl Stores {
     }
 
     pub fn text(&mut self) -> Result<String, Trap> {
+        self.of_case = false;
         match self.here().value.as_str() {
             Some(text) => Ok(text.to_string()),
             None => Err(self.not("a text")),
@@ -610,6 +621,7 @@ impl Stores {
 
     /// The name of the one member of what the cursor is on.
     pub fn case(&mut self) -> Result<String, Trap> {
+        self.of_case = true;
         let members = self.here().value.as_object();
         match members.map(|m| m.keys().collect::<Vec<_>>()).as_deref() {
             Some([name]) => Ok(name.to_string()),
@@ -620,10 +632,7 @@ impl Stores {
     /// The state or the case the cursor is on is none of those declared.
     pub fn undeclared(&mut self) -> Trap {
         let frame = self.here();
-        let what = match &frame.value {
-            Value::Object(members) if !members.contains_key("state") => "case",
-            _ => "state",
-        };
+        let what = if self.of_case { "case" } else { "state" };
         let reason = format!("{} is a {what} that is not declared", frame.path);
         self.broken(reason)
     }
@@ -653,6 +662,15 @@ mod tests {
         assert_eq!(
             data.to_json(),
             json!({"Item": [{"id": -1}, {"id": 9}, {"id": 10}]})
+        );
+        // What is no number of the program's comes after them.
+        let mut data =
+            Data::from_json(&json!({"Item": [{"id": 9223372036854775808u64}, {}, {"id": 3}]}))
+                .unwrap();
+        data.put_listed("Item", "id", json!({"id": 5})).unwrap();
+        assert_eq!(
+            data.to_json(),
+            json!({"Item": [{"id": 3}, {"id": 5}, {"id": 9223372036854775808u64}, {}]})
         );
         assert_eq!(data.next_identity("Item", "id"), Ok(11));
         assert_eq!(data.next_identity("Line", "id"), Ok(1));

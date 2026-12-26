@@ -1,0 +1,33 @@
+command handOver(number: Identity<Order>, limit: Int) {
+    uses {
+        FileDb
+        MemoryDb
+        Console
+    }
+
+    let shown := Order.create(number, 2)
+    let left := try refuse(number, store(number, 10), limit)
+    when left {
+        is Refused {
+            Console.write("refused with {left.left}")
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("not found")
+        }
+        is AlreadyStored<Identity<Order>> {
+            Console.write("already stored")
+        }
+        is BrokenInvariant {
+            Console.write("broken")
+        }
+        is Int {
+            Console.write("total {left}")
+        }
+    }
+    Console.write("in the file: {FileDb.exists(number)}, in memory: {MemoryDb.exists(number)}")
+    if limit = 3 {
+        fail Refused {
+            left := limit
+        }
+    }
+}

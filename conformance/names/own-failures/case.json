@@ -35,7 +35,6 @@
     {
       "command": "stored",
       "stdout": "5 4\n",
-      "external": false,
       "db": {
         "Entity": [
           {

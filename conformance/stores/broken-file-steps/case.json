@@ -1,0 +1,38 @@
+{
+  "milestone": "R1",
+  "spec": [
+    "7.28.6",
+    "12.4"
+  ],
+  "description": "The steps of a run that ends because `db.json` is not a store's are shown up to the call that opened the store; the file stays as it is.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "handOver",
+      "arguments": [
+        "1",
+        "3"
+      ],
+      "trace": true,
+      "stdout": "{\"command\":\"handOver\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"db.json: `Order` is not a list of aggregates\"}},\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":1,\"total\":2}},{\"step\":2,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":1,\"total\":1}}],\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": 3
+      }
+    },
+    {
+      "command": "store",
+      "arguments": [
+        "1",
+        "3"
+      ],
+      "trace": true,
+      "stdout": "{\"command\":\"store\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"db.json: `Order` is not a list of aggregates\"}},\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":1,\"total\":1}}],\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": 3
+      }
+    }
+  ]
+}

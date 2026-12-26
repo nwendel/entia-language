@@ -1,0 +1,12 @@
+command store(number: Identity<Order>, total: Int): Int {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(number, 1)
+    FileDb.insert(order)
+    if total > 0 {
+        order.add(total)
+    }
+    return order.total
+}

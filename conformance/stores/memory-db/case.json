@@ -12,13 +12,11 @@
     {
       "command": "openTwo",
       "stdout": "M-1\nM-2\n",
-      "db": null,
-      "external": false
+      "db": null
     },
     {
       "command": "countOrders",
-      "stdout": "counted\n",
-      "external": false
+      "stdout": "counted\n"
     }
   ]
 }

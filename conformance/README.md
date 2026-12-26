@@ -75,8 +75,8 @@ exact standard output, compared as text instead of `output`), with
 `"db"` is what `db.json` in the program's folder holds after the run,
 compared as JSON, `null` for no file (SPEC.md §7.28.6); the runs of a case
 share one copy of the program, so a store carries over from run to run.
-`"external": false` marks a run that the run form does not carry yet
-(a store, `withIdentity` or an `Unidentified<...>`, SPEC.md §7.28.8): when
+`"external": false` marks a run that the reference does not say the end of
+(a rule whose numbers grow past the largest `Int`, SPEC.md §7.26.8): when
 the implementation's command line has `--executor`, the runner only checks
 that the run is refused with exit code 2.
 

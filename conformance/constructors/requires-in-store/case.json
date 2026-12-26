@@ -22,8 +22,7 @@
             "name": "Bo"
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "addCustomer",
@@ -39,8 +38,7 @@
             "name": "Bo"
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

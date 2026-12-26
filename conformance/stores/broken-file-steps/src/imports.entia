@@ -1,0 +1,26 @@
+import standard {
+    value Int
+    operator ">="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "+"(Int, Int)
+}
+import standard.collections {
+}
+import standard.entities {
+    type Identity
+}
+import standard.text {
+}
+import standard.failures {
+    value AlreadyStored
+    value BrokenInvariant
+    value NotFound
+}
+import standard.storage {
+    effect FileDb
+    effect MemoryDb
+}
+import standard.console {
+    effect Console
+}

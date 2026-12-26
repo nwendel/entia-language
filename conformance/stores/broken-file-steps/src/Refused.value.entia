@@ -1,0 +1,3 @@
+value Refused {
+    left: Int
+}

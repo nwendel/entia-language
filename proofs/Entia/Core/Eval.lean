@@ -156,9 +156,11 @@ inductive Expr where
   | choose (c thn els : Expr)
   deriving Repr, Inhabited
 
-/-- A statement of a command about aggregates and entities (SPEC §7.28.2,
-§7.54, §7.16): run by `Entia.Effects.cmdBlock` through the executor's
-`AggRun`; a function never has one (SPEC §7.17). -/
+/-- A statement of a command about aggregates and entities (SPEC §7.28,
+§7.54, §7.16), the operations of the stores among them: run by
+`Entia.Effects.cmdBlock` through `Entia.Effects.aggRun`; a function never has
+one (SPEC §7.17). `owner` is the place of the aggregate in the program, and a
+store is named by its effect: every store is run by the same rules. -/
 inductive AggStmt where
   /-- `let x := e` in a command, where `e` gives a new aggregate: the let
   slot `k` holds it. A step of its own in the trace (SPEC §12.4). -/
@@ -166,7 +168,29 @@ inductive AggStmt where
   /-- `x.action(args)` on the aggregate in let slot `k`: the result replaces
   it; a deletion leaves `none` (the aggregate is gone, SPEC §12.2). -/
   | act (k owner action : Nat) (args : List Expr)
+  /-- `withIdentity(unidentified, e)` (SPEC §7.34.7): let slot `k` holds the
+  `Unidentified<...>` of let slot `source` with the identity `e`. -/
+  | identify (k source owner : Nat) (e : Expr)
+  /-- `Store.insert(x)` of the aggregate in let slot `k` (SPEC §7.28.3). -/
+  | insert (store : Name) (k owner : Nat)
+  /-- `Store.insert(unidentified)` of the one in let slot `source` (SPEC
+  §7.34.3): let slot `k` holds the aggregate with the number the store gives. -/
+  | assign (store : Name) (k source owner : Nat)
+  /-- `Store.get(e)`: let slot `k` holds the aggregate with that identity. -/
+  | get (store : Name) (k owner : Nat) (e : Expr)
+  /-- `Store.exists(e)`: let slot `k` says whether the store has one. -/
+  | exist (store : Name) (k owner : Nat) (e : Expr)
+  /-- `Store.all()`: let slot `k` holds every aggregate of one type. -/
+  | all (store : Name) (k owner : Nat)
+  /-- `Store.delete(gone)` of what a deletion gave, in let slot `k`. -/
+  | delete (store : Name) (k owner : Nat)
   deriving Repr, Inhabited
+
+/-- The effects whose operations a statement calls: the store it names. -/
+def AggStmt.effects : AggStmt → List Name
+  | .insert store .. | .assign store .. | .get store .. | .exist store .. | .all store ..
+  | .delete store .. => [store]
+  | .make .. | .act .. | .identify .. => []
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
 `letS k e rest` puts the value of `e` in let slot `k` (a `let`, a `var` or
@@ -212,7 +236,7 @@ inductive Block where
   with a value of the `n`th type of `failures`, which is then in that one's
   slot. Any other failure goes on. -/
   | tryS (body : Block) (k : Nat) (failures : List (Name × Nat)) (rest : Block)
-  /-- A statement about aggregates or entities in a command (SPEC §7.28.2,
+  /-- A statement about aggregates or entities in a command (SPEC §7.28,
   §7.54). -/
   | agg (s : AggStmt) (rest : Block)
   deriving Repr, Inhabited
@@ -415,11 +439,11 @@ abbrev Held := Array (Option Value)
 /-- Evaluation that keeps what it makes. -/
 abbrev Keeping := StateT Held (Except Failure)
 
-/-- An aggregate without a number gets the next one and is kept; one that
+/-- An aggregate that nobody holds gets the next number and is kept; one that
 another constructor made has its number. -/
 def Keeping.made : Value → Keeping Value
-  | .entity name fields dims 0 => fun held =>
-    let v := Value.entity name fields dims (held.size + 1)
+  | .entity name fields dims .nobody => fun held =>
+    let v := Value.entity name fields dims (.run (held.size + 1))
     .ok (v, held.push (some v))
   | v => fun held => .ok (v, held)
 

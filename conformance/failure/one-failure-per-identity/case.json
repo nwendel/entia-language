@@ -31,8 +31,7 @@
             "weight": 1
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "pack",
@@ -47,8 +46,7 @@
             "weight": 1
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "packKept",
@@ -67,8 +65,7 @@
             "weight": 1
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "packKept",
@@ -87,8 +84,7 @@
             "weight": 1
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "openOrder",
@@ -118,8 +114,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryWeigh",
@@ -149,8 +144,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryWeigh",
@@ -180,8 +174,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryWeigh",
@@ -211,8 +204,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "weigh",
@@ -243,8 +235,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

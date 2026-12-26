@@ -12,8 +12,7 @@
   "run": [
     {
       "command": "go",
-      "stdout": "1: 11\n2: 22\n0 left\n",
-      "external": false
+      "stdout": "1: 11\n2: 22\n0 left\n"
     },
     {
       "command": "new",
@@ -24,8 +23,7 @@
       "arguments": [
         "a"
       ],
-      "stdout": "1 a\n",
-      "external": false
+      "stdout": "1 a\n"
     },
     {
       "command": "box",

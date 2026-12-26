@@ -45,6 +45,8 @@ partial def ty (j : Json) : Except String Core.Ty :=
     -- An aggregate is an entity that nothing owns.
     (do return .entityRef (← str (← field j "aggregate"))) <|>
     (do return .entityRef (draftName (← str (← field j "unidentified")))) <|>
+    -- What a deletion gives is the aggregate as it was, for a store to find.
+    (do return .entityRef (← str (← field j "deleted"))) <|>
     (do return .choice (← str (← field j "choice"))) <|>
     throw s!"not a Core type: {j.compress}"
 
@@ -355,6 +357,28 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       return .agg (.act (← nat (← field c "slot")) o k
           (← (← arr (← field c "args")).mapM (exprIn names hook)))
         (← blockIn names hook rest)) <|>
+    (do
+      let c ← field j "identify"
+      let (o, _) ← owner names (← str (← field c "aggregate"))
+      return .agg (.identify (← nat (← field c "slot")) (← nat (← field c "source")) o
+          (← exprIn names hook (← field c "identity"))) (← blockIn names hook rest)) <|>
+    (do
+      let c ← field j "store"
+      let store ← str (← field c "store")
+      let k ← nat (← field c "slot")
+      let (o, _) ← owner names (← str (← field c "aggregate"))
+      let id := do exprIn names hook (← field c "id")
+      let s ← match ← str (← field c "op") with
+        | "insert" => pure (AggStmt.insert store k o)
+        | "assign" => match ← id with
+          | .letVal source => pure (.assign store k source o)
+          | _ => throw "`assign` takes a `let`"
+        | "get" => pure (.get store k o (← id))
+        | "exists" => pure (.exist store k o (← id))
+        | "all" => pure (.all store k o)
+        | "delete" => pure (.delete store k o)
+        | other => throw s!"not an operation of a store: {other}"
+      return .agg s (← blockIn names hook rest)) <|>
     (do
       let f ← field j "for"
       return .loop (← nat (← field f "slot")) (← exprIn names hook (← field f "from"))

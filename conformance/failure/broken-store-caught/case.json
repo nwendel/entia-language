@@ -173,8 +173,7 @@
             ]
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryShow",
@@ -295,8 +294,7 @@
             ]
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryShow",
@@ -417,8 +415,7 @@
             ]
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "tryList",
@@ -536,8 +533,7 @@
             ]
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "showOrder",
@@ -659,8 +655,7 @@
             ]
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

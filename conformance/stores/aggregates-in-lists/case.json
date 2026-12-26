@@ -19,36 +19,30 @@
     },
     {
       "command": "insertEach",
-      "stdout": "1: 15\n2: 25\n",
-      "external": false
+      "stdout": "1: 15\n2: 25\n"
     },
     {
       "command": "made",
       "arguments": [
         "3"
       ],
-      "stdout": "1: 2\n2: 104\n3: 106\n",
-      "external": false
+      "stdout": "1: 2\n2: 104\n3: 106\n"
     },
     {
       "command": "addToAll",
-      "stdout": "1: 12\n2: 22\n",
-      "external": false
+      "stdout": "1: 12\n2: 22\n"
     },
     {
       "command": "deleteLarge",
-      "stdout": "deleting\ndeleting\n1: 11\n",
-      "external": false
+      "stdout": "deleting\ndeleting\n1: 11\n"
     },
     {
       "command": "taken",
-      "stdout": "1: 11\n{\"command\":\"taken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":20}]}\n",
-      "external": false
+      "stdout": "1: 11\n{\"command\":\"taken\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":2,\"total\":20}]}\n"
     },
     {
       "command": "numbered",
-      "stdout": "1 a\n2 b\n",
-      "external": false
+      "stdout": "1 a\n2 b\n"
     }
   ]
 }

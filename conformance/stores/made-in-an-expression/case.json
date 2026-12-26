@@ -11,18 +11,15 @@
   "run": [
     {
       "command": "appended",
-      "stdout": "1: 11\n2: 11\n3: 11\n",
-      "external": false
+      "stdout": "1: 11\n2: 11\n3: 11\n"
     },
     {
       "command": "selected",
-      "stdout": "1: 11\n2: 11\n",
-      "external": false
+      "stdout": "1: 11\n2: 11\n"
     },
     {
       "command": "memos",
-      "stdout": "1 memo 1\n2 memo 2\n",
-      "external": false
+      "stdout": "1 memo 1\n2 memo 2\n"
     }
   ]
 }

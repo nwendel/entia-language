@@ -65,9 +65,9 @@ inductive HasTy (env : Env) : Value → Ty → Prop
   | list {vs : List Value} {t : Ty} : HasTyAll env vs t → HasTy env (.list vs) (.list t)
   | record {n : Name} {vs : List Value} {ts : List Ty} :
       env.fields n = some ts → HasTys env vs ts → HasTy env (.record n vs) (.valueRef n)
-  | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} {made : Nat} :
+  | entity {n : Name} {vs : List Value} {ds : List DimVal} {ts : List Ty} {holder : Holder} :
       env.entities n = some ts → HasTys env vs ts → DimsTy env ds (env.states n) →
-      HasTy env (.entity n vs ds made) (.entityRef n)
+      HasTy env (.entity n vs ds holder) (.entityRef n)
   /-- A choice holding one of its cases, a value of that case's type. -/
   | case {c n : Name} {i : Nat} {v : Value} {cts : List Ty} {t : Ty} :
       env.cases c = some cts → cts[i]? = some t → HasTy env v t →

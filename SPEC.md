@@ -4216,8 +4216,7 @@ Commands are in the run form as `commands` (§11.3),
 with what reading their arguments needs (each parameter's base, its
 type's name and the rules of its refinements, base-most first), their
 `uses` block and their body; `remainder` is the expression `Remainder`.
-What a command does
-with aggregates and entities is in the run form too (§7.28.8). Their meaning is `proofs/Entia/Core/Effects.lean`
+Every command is there, with all it does (aggregates and stores: §7.28.8). Their meaning is `proofs/Entia/Core/Effects.lean`
 (`Entia.Effects.runCommand`, written once for any host of the operations)
 and `remainder` in `proofs/Entia/Core/Expr.lean`. Proved there, without
 `sorry`: **effect soundness** (`run_effects`: when every operation a
@@ -4229,7 +4228,11 @@ adds no event (`run_pure`), and that `remainder(a, b)` is the only `r` with
 `0 <= r < b` and `b` dividing `a - r` (`remainder_bounds`, `remainder_dvd`,
 `remainder_unique`), which never overflows (`remainder_inRange`).
 Functions have no effects by construction: their evaluation is given no
-host. `entia --executor ...` runs a command as §12.7 says.
+host. `entia --executor ...` runs a command as §12.7 says. One kind of run the
+reference does not say the end of: it works out the rules a program is
+proved to keep, and a rule whose numbers grow past the largest `Int` on the
+way (`n + 1 > n`) ends no run of the compiled module (§12.3); the reference
+stops there with exit code 2.
 
 7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
@@ -4671,21 +4674,49 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `entia.case` | `() -> i32` | the name of the case the object the cursor is on holds (§7.29.6), copied into memory; its length. The cursor goes to the value of the case |
 
 A cursor on something of another form than the module asks stops the run
-with `BrokenDatabase`.
+with `BrokenDatabase`. The run then ends inside the module, so the host writes the
+result (§12.4); for `--trace` it asks the module for the steps so far, with
+the function `$trace` of type `() -> i32` that a module with a store exports:
+it leaves them in memory from address 0 and gives their length.
 
 7.28.8 **Proofs, the run form and Lean.** The arguments of constructors
 and actions carry the obligations of §7.23.3; nothing is known about an
 aggregate a store gives, beyond its type. What a constructor makes is
 known from its arguments, and what a call needs is proved (§7.16.4); what an action gives back is known from its body, as what
 a function gives back is.
-Since 2026-12-23 the run form carries a command's constructors, actions
-and deletions of aggregates and entities (§11.3, `Make`, `Act`), and the Lean reference runs them (`Entia.Run.aggStep` in
-`proofs/Entia/Core/Commands.lean`, inside `Entia.Effects.runCommand`). A
-command that uses a store (an operation of `FileDb` or `MemoryDb`,
-`withIdentity`) or makes an `Unidentified<...>` is not carried yet: the
-run form's `commands` leave it out, an external executor (§12.7) is not
-asked to run it (`entia --executor ... run` refuses with exit code 2), and
-its Lean semantics are tracked as open.
+The run form carries every command, with its constructors, actions
+and deletions, the operations of its stores and `withIdentity` (§11.3,
+`Make`, `Act`, `Store`, `Identify`; since 2026-12-26 for stores), and the Lean
+reference runs them all (`Entia.Run.aggRun` in
+`proofs/Entia/Core/Commands.lean`, inside `Entia.Effects.runCommand`).
+
+**[Lean:** `proofs/Entia/Core/Stores.lean` is a model of a store, as
+`World` (§7.26.8) is of the terminal, and one for every store: what it holds is the
+aggregates of each type as the JSON of §7.28.6, and the run has one of its
+own per store, which its operations change. Whose an aggregate is (nobody's,
+the run's or a store's, `Holder`) is part of it, as the number of §12.4.1 is; no
+program reads it. The reference executor runs this same model, and only
+fills it from `db.json` at the first operation on `FileDb` and writes the
+file when the run ended well. Proved, without `sorry`:
+
+- a store has what it was given (`has_put`), and not what a deletion took out
+  (`has_take`);
+- the number of a new aggregate is one the store does not have (`next_new`) and
+  no deletion took out (`next_take`, §7.34.5);
+- an aggregate that is written and read back is the same
+  (`read_write`, `proofs/Entia/Core/Data.lean`), where JSON tells its values apart
+  (`Told`; not in an `Option<Option<T>>`, §12.4);
+- **all or nothing** (`run_failed` in `proofs/Entia/Core/Effects.lean`,
+  `run_failed_commands`): a run that failed leaves every store as it was
+  before it; one that ended well keeps what it did (`commits_stores`), after
+  the body and before the deferred calls; and a call after `try` that failed
+  leaves the stores of the run as they were before the call (`cmdAt_undone`);
+- a command touches no store its `uses` block does not name
+  (`run_effects_commands`).
+
+Not proved: that the text of `db.json` is read as the JSON it is
+(`proofs/Entia/Json.lean`) and that the file is replaced as a whole; that the
+compiled module does the same is tested (§12.7).**]**
 
 7.28.9 **Not yet.** Queries; another place for the file;
 optimistic concurrency; what to do where the same aggregate is fetched twice
@@ -5182,8 +5213,8 @@ module calls the `commit` imports and then the operations, and only then
 returns 0 (§7.26.6). The run form has `Defer` and the command's `commits`
 (§11.3). The Lean executor runs deferred writes as `Entia.Effects` says
 (`proofs/Entia/Core/Effects.lean`: the `deferWrite` statement, `later` and
-`finish` of the host); the run form's commands have no store
-(§7.28.8), so it has no `commit` to run. Proved there, without `sorry`:
+`finish` of the host), and keeps what the run did to its stores before them
+(`commits`, §7.28.8). Proved there, without `sorry`:
 `later_keeps` (a deferred write writes nothing yet and keeps its text),
 `finish_writes`, `run_deferred` (a run whose body ended well writes the
 kept texts after everything the body wrote, in order; a run whose body
@@ -5605,12 +5636,11 @@ check (decided by Niklas 2026-12-25: "invariants gets checked at borders so
 it shouldn't load"). A state that the program can no longer get to but that
 no invariant rules out does load: an order saved before an action was
 removed is still an order.
-`proofs/Entia/Core/Results.lean` states the check on a model of a type
-(its parts and its rules) and proves that the list has every broken
-invariant at every place of the value and nothing else (`mem_broken`), so
-it is empty exactly when everything holds (`broken_nil`). Commands with
-stores are not in the run form yet (§7.28.8), so the external executor
-does not run this check.
+`proofs/Entia/Core/Results.lean` is the check in Lean, on the types and rules of the run
+form (`members`, `refinements` and `invariants`, §11.3). It proves that the list has every broken
+invariant at every place of the value and nothing else (`mem_check`), so
+it is empty exactly when everything holds (`check_nil`), in the order of the places
+(`spots_order`). The reference executor runs this check on what a store gives.
 
 7.37.4 **Not yet.** Two aggregates of one type with the same identity in
 the file (§7.33.5); a value given by an operation of an effect written in Entia.
@@ -9224,10 +9254,9 @@ Any other failure goes on. The `when` is a test of the tag.
 Proved there, without `sorry`: how a run goes on (`try_ended`,
 `try_caught`, `try_passes`), that after a caught failure the deferred
 texts kept are exactly those from before the call (`try_undone`), and
-effect soundness with both (`run_effects`). Not modelled: stores, which
-are not in the run form (§7.28.8), so that a caught call's changes of a
-store are undone is tested (`conformance/failure/caught-undone`) and not
-proved.
+effect soundness with both (`run_effects`). After a caught failure the
+stores and the aggregates of the run are those from before the call too
+(`cmdAt_undone`, §7.28.8).
 
 7.60.9 **Not yet.** Handling one failure and passing on the others
 without naming them; a `when` over what `try` gives with a block for "any
@@ -10005,8 +10034,8 @@ value made outside an aggregate has only entities in states they may start in.]
 11.3 **What the run form is made of.** `entia core <dir>` prints the run form of an
 accepted program as JSON (exit 0), or the diagnostics as text (exit 1):
 an object with `values`, `choices`, `entities`, `aggregates`, `functions`,
-`commands`, `invariants` and `bodies`, where `choices`, `commands`,
-`invariants` and `bodies` are there only when there are any. The
+`commands`, `invariants`, `refinements`, `members` and `bodies`, where `choices`, `commands`,
+`invariants`, `refinements`, `members` and `bodies` are there only when there are any. The
 declarations of each are in path order; the shapes (§7.18) follow the
 values, so that a ValueIndex can name one. Indices are from 0. It is
 defined in `crates/entia_check/src/run.rs` (Rust, which writes it) and in
@@ -10025,6 +10054,10 @@ Dimension ::= (name, states : [State])                  -- its first state is th
 EntityDecl::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], starts : [[StateIndex]])
 Aggregate ::= (name, fields : [Field], key : FieldIndex, dims : [Dimension], lists : [FieldIndex])
 Invariant ::= (value : ValueIndex, name, expr : Expr)   -- of a value, §7.19.1; Param k is its field k
+            | (value : RefinementIndex, refinement : true, name, expr : Expr)   -- of a refinement, §7.23; Param 0 is the value
+Refinement::= (name, base : Type)
+Members   ::= (name, fields : [Type], states? : [[[Type]]])     -- §7.37.1: the types inside a value, a choice (its cases), an
+                                                        -- entity or an aggregate, with their refinements; per dimension and state
 Bodies    ::= (owner : Name, lists : [FieldIndex],      -- of an aggregate or an entity; its owned lists
                creates, drafts : [FunctionIndex],      -- drafts: those that leave the identity out
                actions, deletions : [Function],
@@ -10034,7 +10067,8 @@ Function  ::= (name, params : [Field], result : Type, requires : [(name, expr : 
                standard? : Path,                        -- the file, for a function of the standard library
                letTypes : [Type], body : [FnStmt], commits : [Name])   -- commits: §7.32.2, only for a command
 Command   ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Type], body : [FnStmt])   -- §7.26
-BoundaryParam ::= (name, typeName, type : Type, base? : int | string | bool, rules : [(name, expr : Expr)])
+BoundaryParam ::= (name, typeName, type : Type, base? : int | string | bool, unreadable? : Name, rules : [(name, expr : Expr)])
+                                                        -- unreadable: what an argument that is no text of the base breaks
                                                         -- §7.26.6; no base: only another command can give it (§7.52.1)
 
 FnStmt    ::= Let (slot : LetIndex, value : Expr)       -- a `let`, a `var`, an assignment, a change
@@ -10049,7 +10083,7 @@ FnStmt    ::= Let (slot : LetIndex, value : Expr)       -- a `let`, a `var`, an 
             | Make (slot, value : Expr)                 -- a `let` that holds a new aggregate, §7.16.2
             | Act (slot, aggregate, action : Name, args : [Expr])       -- an action or a deletion, on the aggregate in slot
             | Identify (slot, source, aggregate, identity : Expr)       -- withIdentity, §7.34.7
-            | Store (store, op, slot, aggregate, id? : Expr)            -- §7.28.3
+            | Store (store, op : insert | assign | get | exists | all | delete, slot, aggregate, id? : Expr)    -- §7.28.3
 
 Expr      ::= Bool b | Int n | Text s | Dec s           -- Text: a String, Date or Instant; Dec: its digits as written
             | None (of : Type) | Some Expr | List (element : Type, items : [Expr])
@@ -10086,8 +10120,9 @@ An entity and an aggregate are read and changed by the same expressions.
 is a `Let` of the slot of its `var`. In JSON an expression or a statement
 is an object with one member, its name in camel case, and the members
 above; `Bool`, `Int`, `Param` and `Let` hold the number itself. What a run
-is proved to do and what only the prover reads (the refinements, the places
-of the source) is not printed.
+is proved to do and what only the prover reads (the places
+of the source) is not printed. The types are without their refinements but in
+`refinements` and `members`, where a type that is a refinement is `{ "refined": name }`.
 
 An **action** in the run form, `quantity := quantity` on a line it names:
 
@@ -10395,7 +10430,7 @@ reference to an aggregate that a later step deletes stays as it is
 <command> [--trace] [--compact] [<argument>...]` checks the program as
 §12.1 says and then runs the command with an external executor instead
 of the compiled module: `<command> run <name> [--trace] [--compact]
-[--arguments <argument>...]` gets, as the first line of its stdin, the
+--folder <dir> [--arguments <argument>...]` gets, as the first line of its stdin, the
 run form (§11.3) as compact JSON, and the rest of its stdin is what the
 command reads; it writes to stdout as the console host does (§7.26.6),
 the result included, and exits with 0 when the command ended and 1 when
@@ -10404,11 +10439,10 @@ and takes over its exit code. `proofs/Main.lean` (`entia-ref run`) is the
 reference executor: it runs `Entia.Effects.runResult` (the command's
 run, `runCommand`, and which aggregates its result names, §12.4.1) with the
 operations on its own terminal and the statements about aggregates and
-entities of `Entia.Run.aggStep` (`proofs/Entia/Core/Commands.lean`, on
-top of `runAction` and `evalBlock`, §12.3). Reading JSON and printing (the
-trace,
-and the aggregates as JSON) are not part of the verified definitions. A command the run form does not carry
-(§7.28.8) is not given to an external executor. A function without
+entities, and the operations of stores, of `Entia.Run.aggRun` (`proofs/Entia/Core/Commands.lean`, on
+top of `runAction` and `evalBlock`, §12.3); `FileDb` keeps its file in the
+folder given (§7.28.6). Reading the text of JSON and printing (the
+trace) are not part of the verified definitions. Every command runs so. A function without
 parameters runs as `<command> run <name>` (§12.8).
 
 With `entia --audit --executor ...` the executor is started with `--audit`
@@ -10422,7 +10456,8 @@ what it found on stderr and exits with 3.
 
 The conformance suite runs every run case on both executors, with the
 audit; `crates/entia_cli/tests/run_differential.rs` does the same for
-random programs and commands, and `state_differential.rs` runs every run that an error of a
+random programs and commands, `store_differential.rs` for the cases with a
+store on a `db.json` changed at random, and `state_differential.rs` runs every run that an error of a
 random program shows.
 
 12.8 **Running a function (X1).** `entia run [<dir>] <name>` also takes

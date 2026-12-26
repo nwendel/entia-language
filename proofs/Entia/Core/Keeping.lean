@@ -17,7 +17,7 @@ namespace Entia.Run
 open Entia.Core
 
 mutual
-/-- The value without the numbers of the aggregates in it. -/
+/-- The value without who holds the aggregates in it. -/
 def Value.plain : Value → Value
   | .some v => .some v.plain
   | .list vs => .list (Value.plainAll vs)
@@ -58,7 +58,7 @@ theorem plainDims_map : ∀ ds : List DimVal, Value.plainDims ds = ds.map plainD
   simp [Value.plain, plainAll_map]
 @[simp] theorem plain_case (n : Name) (i : Nat) (v : Value) :
     (Value.case n i v).plain = .case n i v.plain := rfl
-@[simp] theorem plain_entity (n : Name) (fs : List Value) (ds : List DimVal) (k : Nat) :
+@[simp] theorem plain_entity (n : Name) (fs : List Value) (ds : List DimVal) (k : Holder) :
     (Value.entity n fs ds k).plain = .entity n (fs.map Value.plain) (ds.map plainDim) := by
   simp [Value.plain, plainAll_map, plainDims_map]
 @[simp] theorem plain_bool (b : Bool) : (Value.bool b).plain = .bool b := rfl
@@ -686,7 +686,7 @@ theorem callFn_keeping (fns : List RFunction) : ∀ (depth i : Nat) (args : List
 under the number it has from then on. -/
 theorem made_new (n : Name) (fs : List Value) (ds : List DimVal) (held : Held) :
     ∃ v, Keeping.made (.entity n fs ds) held = .ok (v, held.push (some v)) ∧
-      v.toEnt.made = held.size + 1 ∧ (held.push (some v))[v.toEnt.made - 1]? = some (some v) :=
-  ⟨.entity n fs ds (held.size + 1), rfl, rfl, by simp [Value.toEnt]⟩
+      v.toEnt.holder = .run (held.size + 1) ∧ (held.push (some v))[held.size]? = some (some v) :=
+  ⟨.entity n fs ds (.run (held.size + 1)), rfl, rfl, by simp⟩
 
 end Entia.Run

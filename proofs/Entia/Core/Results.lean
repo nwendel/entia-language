@@ -1,227 +1,385 @@
-import Entia.Core.Value
+import Entia.Core.Data
 
 /-!
 # What an operation gives is checked at the boundary (SPEC.md §7.37, R1)
 
 A value an operation of an effect gives back to a command (`FileDb.get`
-reading `db.json`, `FileDb.all`, `Console.ask`, ...) comes from outside the
-program: nothing proved it. Before the command sees it, it is checked
-against every invariant of its type, at every place inside it: the rules of
-a refinement, the invariants of a value, of an entity and of an aggregate,
-and that no two entities of one type in an aggregate share an identity. When one
-or more do not hold, the command fails with `BrokenInvariant`, listing
-every broken one with the place it was found (SPEC §7.37.2).
+reading `db.json`, `FileDb.all`, ...) comes from outside the program: nothing
+proved it. Before the command sees it, it is checked against every invariant
+of its type, at every place inside it: the rules of a refinement, the
+invariants of a value, of an entity and of an aggregate, and that no two
+entities of one type in an aggregate share an identity. When one or more do
+not hold, the command fails with `BrokenInvariant`, listing every broken one
+with the place it was found (SPEC §7.37.2).
 
 The rule is one for every operation and every type: what is checked follows
-from the type the operation declares, never from the effect or the
-operation's name. This file states it on a model of a type that keeps only
-what the check reads:
-
-* a type (`CTy`) has a name, its own rules (each a name and whether a
-  value keeps it) and its **parts**: for a value of the type, the values
-  inside it, each with a label (a field's name, `[2]` for an element,
-  `[L1]` for an entity by its identity) and the type of that part;
-* a value's **places** (`Place`) are the value itself and, inside each
-  part, the places of that part, with the labels on the way as their path.
+from the type the operation gives, never from the effect or the operation's
+name. A type as the check reads it (`CTy`) keeps its refinements, which the
+run form's types do not have; what each declared type has inside and which
+rules it has is a table of the program (`Guards`). The reference executor runs
+this check.
 
 What is proved:
 
-- `mem_broken`: an entry is in the list exactly when it names a place of
-  the value and one of that place's rules that does not hold there: the
-  list has every broken invariant and nothing else;
-- `broken_nil`: the list is empty, and the command goes on, exactly when
-  every rule holds at every place;
-- `broken_order`: the parts of a value are listed before its own rules, in
-  the order the type gives them (base-most refinement first is the order of
-  `rules`).
+- `mem_spots`: what is checked is every rule of the type at every place of the
+  value, and nothing else;
+- `mem_check`: an entry is in the list exactly when it names a place of the
+  value and one of that place's rules that is false there;
+- `check_nil`: the list is empty, and the command goes on, exactly when every
+  rule holds at every place;
+- `spots_order`: what is inside a value is listed before its own rules, in the
+  order the type gives them (a refinement's base before its own rules).
 
-TRUSTED DEFINITIONS: `Rule`, `CTy`, `Entry`, `broken` (with `brokenParts`,
-`brokenEach`), `Place`. They are §7.37.2; review them like spec text. That
-`crates/entia_codegen` builds, for each type, a check with these parts and
-rules is tested by the conformance cases of `conformance/results`.
+TRUSTED DEFINITIONS: `Rule`, `CTy`, `Guard`, `Guards`, `Where`, `Step`,
+`parts`, `enter`, `own`, `ownedIn`, `repeats`, `spots`, `Entry`, `Spot.holds`,
+`broken`, `check`, `Place`. They are §7.37.1 and §7.37.2; review them like
+spec text. That `crates/entia_codegen` builds the same check is tested by the
+conformance cases, which run on both.
 -/
 
 namespace Entia.Results
-open Entia.Run
+open Entia.Core Entia.Run
 
-/-- A rule of a type: its name and whether a value keeps it. -/
+/-- A rule of a type: its name, and what must be true of the value: of its
+fields (`Param k` is field `k`) for a value, of itself (`Param 0`) for any
+other. -/
 structure Rule where
   name : String
-  holds : Value → Bool
+  expr : Expr
+  deriving Repr, Inhabited
 
-/-- What the check knows of a type: its name, the values inside a value of
-it (each labelled, with its own type), and its own rules, in order. -/
+/-- A type with the refinements in it. -/
 inductive CTy where
-  | mk (typeName : String) (parts : List ((Value → List (String × Value)) × CTy))
-      (rules : List Rule)
+  /-- A built-in type: nothing to check. -/
+  | leaf
+  | refined (name : Name) (base : CTy)
+  | option (of : CTy)
+  | list (of : CTy)
+  /-- A value, a choice, an entity or an aggregate, by its name. -/
+  | named (name : Name)
+  deriving Repr, Inhabited
 
-/-- One broken invariant: where it was found, the type whose rule it is,
-and the rule's name. -/
+/-- What the check reads of a declared type. -/
+structure Guard where
+  name : Name := ""
+  /-- The types of its fields; of a choice, of its cases. -/
+  fields : List CTy := []
+  /-- The types of the fields of each state, per dimension. -/
+  states : List (List (List CTy)) := []
+  rules : List Rule := []
+  deriving Repr, Inhabited
+
+/-- Every declared type of a program, refinements among them. -/
+abbrev Guards := List Guard
+
+def Guards.get (G : Guards) (n : Name) : Guard := (G.find? (·.name == n)).getD {}
+
+/-- Where the check is: in the aggregate with this identity, if in any, at this
+place inside it. -/
+structure Where where
+  identity : Option String := none
+  path : String := ""
+  deriving DecidableEq, Repr, Inhabited
+
+/-- One step further inside: `lines`, `status.reason`, `[2]`, `[L1]`. -/
+inductive Step where
+  | same
+  | field (name : String)
+  | element (label : String)
+
+def Step.on : Step → Where → Where
+  | .same, w => w
+  | .field name, w => { w with path := if w.path == "" then name else w.path ++ "." ++ name }
+  | .element label, w => { w with path := w.path ++ "[" ++ label ++ "]" }
+
+/-- An identity as a report names it: a text as it is, any other as JSON. -/
+def identityText (K : Kinds) (v : Value) : String :=
+  match write K v with
+  | .text s => s
+  | d => d.compact
+
+/-- The identity of an entity or an aggregate. -/
+def identityOf (K : Kinds) (v : Value) : Value :=
+  v.toEnt.fields.getD (K.shape v.toEnt.name).key .none
+
+/-- The step to an element of a list: an entity is named by its identity, any
+other by its position; an aggregate is a place of its own (`enter`). -/
+def elementStep (K : Kinds) (i : Nat) : Value → Step
+  | v@(.entity n ..) =>
+    if (K.shape n).aggregate then .same else .element (identityText K (identityOf K v))
+  | _ => .element (toString i)
+
+/-- What is directly inside a value of a type, in order: the step to it, its
+type and the value. -/
+def parts (G : Guards) (K : Kinds) : CTy → Value → List (Step × CTy × Value)
+  | .refined _ base, v => [(.same, base, v)]
+  | .option t, .some v => [(.same, t, v)]
+  | .list t, .list vs => vs.zipIdx.map fun (v, i) => (elementStep K i v, t, v)
+  | .named n, .record _ vs =>
+    (((K.value n).fields.zip (G.get n).fields).zip vs).map fun ((f, t), v) => (.field f.name, t, v)
+  | .named n, .case _ i v => ((G.get n).fields[i]?).toList.map fun t => (.same, t, v)
+  | .named n, .entity _ vs ds _ =>
+    (((K.shape n).fields.zip (G.get n).fields).zip vs).map
+        (fun ((f, t), v) => (.field f.name, t, v)) ++
+      (((K.shape n).dims.zip (G.get n).states).zip ds).flatMap fun ((d, types), (s, vs)) =>
+        (((d.states.getD s { name := "" }).fields.zip (types.getD s [])).zip vs).map
+          fun ((f, t), v) => (.field (d.name ++ "." ++ f.name), t, v)
+  | _, _ => []
+
+/-- Into a value of a type: an aggregate is where the places inside it are
+named from. -/
+def enter (K : Kinds) : CTy → Value → Where → Where
+  | .named n, v, w =>
+    if (K.shape n).aggregate then { w with identity := some (identityText K (identityOf K v)) } else w
+  | _, _, w => w
+
+/-- A rule at a place: where, the type whose rule it is, its name, and what
+must be true of what. -/
+structure Spot where
+  «at» : Where
+  type : Name
+  invariant : String
+  args : List Value
+  expr : Expr
+
+theorem size_items {v : Value} {t : Value} (h : t ∈ v.items) : sizeOf t < sizeOf v := by
+  cases v <;> simp only [Value.items, List.not_mem_nil] at h
+  have := List.sizeOf_lt_of_mem h
+  simp; omega
+
+theorem size_field {v : Value} {i : Nat} : sizeOf (v.toEnt.fields.getD i .none) < sizeOf v ∨
+    v.toEnt.fields.getD i .none = .none := by
+  rw [List.getD_eq_getElem?_getD]
+  cases h : v.toEnt.fields[i]? with
+  | none => exact .inr rfl
+  | some w =>
+    left
+    cases v <;> simp only [Value.toEnt, List.getElem?_nil, reduceCtorEq] at h
+    have := List.sizeOf_lt_of_mem (List.mem_of_getElem? h)
+    simp; omega
+
+/-- Every entity that is owned in an entity or an aggregate, at any depth, each
+before those it owns: its type, its identity and where it is. -/
+def ownedIn (K : Kinds) (v : Value) (w : Where) : List (Name × Value × Where) :=
+  (K.shape v.toEnt.name).fields.zipIdx.flatMap fun (f, i) =>
+    match f.ty with
+    | .list (.entityRef n) =>
+      (v.toEnt.fields.getD i .none).items.attach.flatMap fun ⟨e, _⟩ =>
+        let w := (Step.element (identityText K (identityOf K e))).on ((Step.field f.name).on w)
+        (n, identityOf K e, w) :: ownedIn K e w
+    | _ => []
+termination_by sizeOf v
+decreasing_by
+  rename_i he
+  have h1 := size_items he
+  rcases @size_field v i with h | h
+  · omega
+  · rw [h] at he; simp [Value.items] at he
+
+/-- The entities whose identity one of their type before them has (SPEC
+§7.14.1). -/
+def repeats : List (Name × Value) → List (Name × Value × Where) → List (Name × Where)
+  | _, [] => []
+  | seen, (n, key, w) :: rest =>
+    (if seen.any fun (m, k) => m == n && k.eq key then [(n, w)] else []) ++
+      repeats ((n, key) :: seen) rest
+
+/-- The rules a value of a type has itself, in order. A repeated identity
+breaks `uniqueIdentity`, whatever else is true. -/
+def own (G : Guards) (K : Kinds) : CTy → Value → Where → List Spot
+  | .refined n _, v, w => (G.get n).rules.map fun r => ⟨w, n, r.name, [v], r.expr⟩
+  | .named n, .record _ vs, w => (G.get n).rules.map fun r => ⟨w, n, r.name, vs, r.expr⟩
+  | .named n, v@(.entity ..), w =>
+    (if (K.shape n).aggregate then
+        (repeats [] (ownedIn K v w)).map fun (m, w) => ⟨w, m, "uniqueIdentity", [], .bool false⟩
+      else []) ++
+      (G.get n).rules.map fun r => ⟨w, n, r.name, [v], r.expr⟩
+  | _, _, _ => []
+
+theorem zip_right {α β : Type} {as : List α} {bs : List β} {a : α} {b : β}
+    (h : (a, b) ∈ as.zip bs) : b ∈ bs := (List.of_mem_zip h).2
+
+/-- What is inside a value is smaller, or the same value at a smaller type. -/
+theorem parts_size {G : Guards} {K : Kinds} {t t' : CTy} {v v' : Value} {s : Step}
+    (h : (s, t', v') ∈ parts G K t v) :
+    sizeOf v' < sizeOf v ∨ (sizeOf v' = sizeOf v ∧ sizeOf t' < sizeOf t) := by
+  unfold parts at h
+  split at h
+  · simp only [List.mem_singleton, Prod.mk.injEq] at h
+    obtain ⟨_, rfl, rfl⟩ := h
+    right; simp; omega
+  · simp only [List.mem_singleton, Prod.mk.injEq] at h
+    obtain ⟨_, _, rfl⟩ := h
+    left; simp
+  · simp only [List.mem_map, Prod.mk.injEq, Prod.exists] at h
+    obtain ⟨w, i, hm, _, _, rfl⟩ := h
+    have := List.sizeOf_lt_of_mem (List.fst_mem_of_mem_zipIdx hm)
+    simp only at this
+    left; simp; omega
+  · simp only [List.mem_map, Prod.mk.injEq, Prod.exists] at h
+    obtain ⟨_, _, w, hm, _, _, rfl⟩ := h
+    have := List.sizeOf_lt_of_mem (zip_right hm)
+    left; simp; omega
+  · simp only [List.mem_map, Prod.mk.injEq] at h
+    obtain ⟨_, _, _, _, rfl⟩ := h
+    left; simp; omega
+  · simp only [List.mem_append, List.mem_map, List.mem_flatMap, Prod.mk.injEq, Prod.exists] at h
+    rcases h with ⟨_, _, w, hm, _, _, rfl⟩ | ⟨_, _, s, vs, hd, _, _, w, hm, _, _, rfl⟩
+    · have := List.sizeOf_lt_of_mem (zip_right hm)
+      left; simp; omega
+    · have h1 := List.sizeOf_lt_of_mem (zip_right hm)
+      have h2 := List.sizeOf_lt_of_mem (zip_right hd)
+      simp at h2
+      left; simp; omega
+  · simp at h
+
+/-- Every rule at every place of a value of a type: what is inside comes
+first, then its own rules (SPEC §7.37.1). -/
+def spots (G : Guards) (K : Kinds) (t : CTy) (v : Value) (w : Where) : List Spot :=
+  ((parts G K t v).attach.flatMap fun ⟨(s, t', v'), _⟩ => spots G K t' v' (s.on (enter K t v w))) ++
+    own G K t v (enter K t v w)
+termination_by (sizeOf v, sizeOf t)
+decreasing_by
+  rename_i h
+  rcases parts_size h with h | ⟨h1, h2⟩
+  · exact Prod.Lex.left _ _ h
+  · rw [h1]; exact Prod.Lex.right _ h2
+
+/-- One broken invariant: where it was found, the type whose rule it is, and
+the rule's name (SPEC §7.37.2). -/
 structure Entry where
-  path : List String
-  typeName : String
+  «at» : Where
+  type : Name
   invariant : String
   deriving DecidableEq, Repr
 
-/-- The entries of the rules of `rules` a value breaks at `path`. -/
-def own (path : List String) (typeName : String) (rules : List Rule) (v : Value) :
-    List Entry :=
-  (rules.filter (fun r => !r.holds v)).map (fun r => ⟨path, typeName, r.name⟩)
+def Spot.entry (s : Spot) : Entry := ⟨s.at, s.type, s.invariant⟩
 
-mutual
-/-- Every invariant the value `v` of type `t`, found at `path`, breaks:
-first those inside its parts, in order, then its own. -/
-def broken : CTy → List String → Value → List Entry
-  | .mk name parts rules, path, v => brokenParts parts path v ++ own path name rules v
-termination_by t => (sizeOf t, 0)
+/-- Whether the rule holds there. One that cannot be worked out (`Overflow`,
+`TooDeep`) fails the command as it is. -/
+def Spot.holds (call : Nat → List Value → Except Failure Value) (s : Spot) :
+    Except Failure Bool := do
+  match ← eval call s.args [] s.expr with
+  | .bool b => return b
+  | _ => throw stuck
 
-def brokenParts : List ((Value → List (String × Value)) × CTy) → List String → Value →
-    List Entry
-  | [], _, _ => []
-  | (pick, t) :: rest, path, v => brokenEach t path (pick v) ++ brokenParts rest path v
-termination_by ps => (sizeOf ps, 0)
+/-- The broken ones, in order. -/
+def broken (call : Nat → List Value → Except Failure Value) :
+    List Spot → Except Failure (List Entry)
+  | [] => .ok []
+  | s :: rest => do
+    let holds ← s.holds call
+    let later ← broken call rest
+    return if holds then later else s.entry :: later
 
-def brokenEach : CTy → List String → List (String × Value) → List Entry
-  | _, _, [] => []
-  | t, path, (label, w) :: ws => broken t (path ++ [label]) w ++ brokenEach t path ws
-termination_by t _ ws => (sizeOf t, ws.length + 1)
-end
+/-- What a value of a type breaks: nothing, and the command goes on, or every
+broken invariant (SPEC §7.37.2). -/
+def check (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value) (t : CTy)
+    (v : Value) : Except Failure (List Entry) :=
+  broken call (spots G K t v {})
 
-/-- `Place t v p u w`: inside the value `v` of type `t`, at the path `p`,
-there is the value `w` of type `u`. -/
-inductive Place : CTy → Value → List String → CTy → Value → Prop where
-  | here (t : CTy) (v : Value) : Place t v [] t v
-  | inside {name : String} {parts : List ((Value → List (String × Value)) × CTy)}
-      {rules : List Rule} {v : Value} {pick : Value → List (String × Value)} {u : CTy}
-      {label : String} {w : Value} {p : List String} {t' : CTy} {x : Value} :
-      (pick, u) ∈ parts → (label, w) ∈ pick v → Place u w p t' x →
-      Place (.mk name parts rules) v (label :: p) t' x
+/-! ## What is proved -/
 
-/-- A rule of the type at a place does not hold there. -/
-def Breaks (t : CTy) (v : Value) (e : Entry) : Prop :=
-  ∃ p name parts rules x r, Place t v p (.mk name parts rules) x ∧ r ∈ rules ∧
-    r.holds x = false ∧ e = ⟨p, name, r.name⟩
+/-- `Place t v w u x y`: inside the value `v` of type `t`, at `w`, there is the
+value `x` of type `u`, at `y`. -/
+inductive Place (G : Guards) (K : Kinds) : CTy → Value → Where → CTy → Value → Where → Prop where
+  | here (t : CTy) (v : Value) (w : Where) : Place G K t v w t v (enter K t v w)
+  | inside {t t' u : CTy} {v v' x : Value} {w y : Where} {s : Step} :
+      (s, t', v') ∈ parts G K t v → Place G K t' v' (s.on (enter K t v w)) u x y →
+      Place G K t v w u x y
 
-theorem mem_own {path : List String} {name : String} {rules : List Rule} {v : Value}
-    {e : Entry} :
-    e ∈ own path name rules v ↔ ∃ r ∈ rules, r.holds v = false ∧ e = ⟨path, name, r.name⟩ := by
-  unfold own
-  simp only [List.mem_map, List.mem_filter, Bool.not_eq_true']
-  constructor
-  · rintro ⟨r, ⟨hr, hf⟩, rfl⟩; exact ⟨r, hr, hf, rfl⟩
-  · rintro ⟨r, hr, hf, rfl⟩; exact ⟨r, ⟨hr, hf⟩, rfl⟩
+/-- **Order** (SPEC §7.37.1): what is inside a value, in order, and then the
+value's own rules. -/
+theorem spots_order (G : Guards) (K : Kinds) (t : CTy) (v : Value) (w : Where) :
+    spots G K t v w = (parts G K t v).flatMap (fun p => spots G K p.2.1 p.2.2 (p.1.on (enter K t v w))) ++
+      own G K t v (enter K t v w) := by
+  rw [spots]
+  congr 1
+  conv => rhs; rw [← List.attach_map_subtype_val (parts G K t v), List.flatMap_map]
 
-/-- An entry found inside a value is about a place of it. -/
-theorem mem_broken_sound : ∀ (t : CTy) (path : List String) (v : Value) (e : Entry),
-    e ∈ broken t path v → ∃ p name parts rules x r, Place t v p (.mk name parts rules) x ∧
-      r ∈ rules ∧ r.holds x = false ∧ e = ⟨path ++ p, name, r.name⟩
-  | .mk name parts rules, path, v, e, h => by
-    rw [broken, List.mem_append] at h
-    rcases h with h | h
-    · obtain ⟨pick, u, hpu, label, w, hw, p, n, ps, rs, x, r, hp, hr, hf, rfl⟩ :=
-        parts_sound parts path v e h
-      exact ⟨label :: p, n, ps, rs, x, r, .inside hpu hw hp, hr, hf, by simp⟩
-    · obtain ⟨r, hr, hf, rfl⟩ := mem_own.1 h
-      exact ⟨[], name, parts, rules, v, r, .here _ _, hr, hf, by simp⟩
-termination_by t => (sizeOf t, 0)
-where
-  parts_sound : ∀ (ps : List ((Value → List (String × Value)) × CTy)) (path : List String)
-      (v : Value) (e : Entry), e ∈ brokenParts ps path v →
-      ∃ pick u, (pick, u) ∈ ps ∧ ∃ label w, (label, w) ∈ pick v ∧
-        ∃ p name parts rules x r, Place u w p (.mk name parts rules) x ∧ r ∈ rules ∧
-          r.holds x = false ∧ e = ⟨path ++ label :: p, name, r.name⟩
-    | [], _, _, _, h => by simp [brokenParts] at h
-    | (pick, u) :: rest, path, v, e, h => by
-      rw [brokenParts, List.mem_append] at h
-      rcases h with h | h
-      · obtain ⟨label, w, hw, rest'⟩ := each_sound u path (pick v) e h
-        exact ⟨pick, u, List.mem_cons_self, label, w, hw, rest'⟩
-      · obtain ⟨pk, u', hm, rest'⟩ := parts_sound rest path v e h
-        exact ⟨pk, u', List.mem_cons_of_mem _ hm, rest'⟩
-  termination_by ps => (sizeOf ps, 0)
-  each_sound : ∀ (u : CTy) (path : List String) (ws : List (String × Value)) (e : Entry),
-      e ∈ brokenEach u path ws → ∃ label w, (label, w) ∈ ws ∧
-        ∃ p name parts rules x r, Place u w p (.mk name parts rules) x ∧ r ∈ rules ∧
-          r.holds x = false ∧ e = ⟨path ++ label :: p, name, r.name⟩
-    | _, _, [], _, h => by simp [brokenEach] at h
-    | u, path, (label, w) :: ws, e, h => by
-      rw [brokenEach, List.mem_append] at h
-      rcases h with h | h
-      · obtain ⟨p, n, ps, rs, x, r, hp, hr, hf, rfl⟩ := mem_broken_sound u (path ++ [label]) w e h
-        exact ⟨label, w, List.mem_cons_self, p, n, ps, rs, x, r, hp, hr, hf, by simp⟩
-      · obtain ⟨l, w', hm, rest'⟩ := each_sound u path ws e h
-        exact ⟨l, w', List.mem_cons_of_mem _ hm, rest'⟩
-  termination_by u _ ws => (sizeOf u, ws.length + 1)
-
-/-- Every broken rule at a place of the value is listed. -/
-theorem mem_broken_complete {t : CTy} {v : Value} {p : List String} {u : CTy} {x : Value}
-    (hp : Place t v p u x) : ∀ (path : List String) {name parts rules r},
-    u = .mk name parts rules → r ∈ rules → r.holds x = false →
-    (⟨path ++ p, name, r.name⟩ : Entry) ∈ broken t path v := by
-  induction hp with
-  | here t v =>
-    intro path name parts rules r hu hr hf
-    subst hu
-    rw [broken, List.mem_append]
-    exact .inr (mem_own.2 ⟨r, hr, hf, by simp⟩)
-  | @inside n ps rs v pick u label w p t' x hpu hw _ ih =>
-    intro path name parts rules r hu hr hf
-    rw [broken, List.mem_append]
-    refine .inl (parts_mem ps path v hpu ?_)
-    exact each_mem (pick v) hw (by simpa using ih (path ++ [label]) hu hr hf)
-where
-  each_mem : ∀ (ws : List (String × Value)) {u : CTy} {path : List String} {label : String}
-      {w : Value} {e : Entry}, (label, w) ∈ ws → e ∈ broken u (path ++ [label]) w →
-      e ∈ brokenEach u path ws
-    | [], _, _, _, _, _, h, _ => by simp at h
-    | (l, w') :: ws, u, path, label, w, e, h, he => by
-      rw [brokenEach, List.mem_append]
-      rcases List.mem_cons.1 h with h | h
-      · cases h; exact .inl he
-      · exact .inr (each_mem ws h he)
-  parts_mem : ∀ (ps : List ((Value → List (String × Value)) × CTy)) (path : List String)
-      (v : Value) {pick u e}, (pick, u) ∈ ps → e ∈ brokenEach u path (pick v) →
-      e ∈ brokenParts ps path v
-    | [], _, _, _, _, _, h, _ => by simp at h
-    | (pk, u') :: rest, path, v, pick, u, e, h, he => by
-      rw [brokenParts, List.mem_append]
-      rcases List.mem_cons.1 h with h | h
-      · cases h; exact .inl he
-      · exact .inr (parts_mem rest path v h he)
-
-/-- **The list has every broken invariant and nothing else**: an entry is
-in it exactly when a rule of the type at some place of the value does not
-hold there (SPEC §7.37.2). -/
-theorem mem_broken (t : CTy) (v : Value) (e : Entry) : e ∈ broken t [] v ↔ Breaks t v e := by
+/-- **Every rule at every place is checked, and nothing else.** -/
+theorem mem_spots (G : Guards) (K : Kinds) (t : CTy) (v : Value) (w : Where) (sp : Spot) :
+    sp ∈ spots G K t v w ↔ ∃ u x y, Place G K t v w u x y ∧ sp ∈ own G K u x y := by
   constructor
   · intro h
-    obtain ⟨p, n, ps, rs, x, r, hp, hr, hf, rfl⟩ := mem_broken_sound t [] v e h
-    exact ⟨p, n, ps, rs, x, r, hp, hr, hf, by simp⟩
-  · rintro ⟨p, n, ps, rs, x, r, hp, hr, hf, rfl⟩
-    simpa using mem_broken_complete hp [] rfl hr hf
+    rw [spots_order, List.mem_append, List.mem_flatMap] at h
+    rcases h with ⟨⟨s, t', v'⟩, hp, h⟩ | h
+    · obtain ⟨u, x, y, hpl, ho⟩ := (mem_spots G K t' v' _ sp).1 h
+      exact ⟨u, x, y, .inside hp hpl, ho⟩
+    · exact ⟨t, v, _, .here t v w, h⟩
+  · rintro ⟨u, x, y, hp, ho⟩
+    induction hp with
+    | here t v w => rw [spots_order, List.mem_append]; exact .inr ho
+    | inside hp _ ih =>
+      rw [spots_order, List.mem_append, List.mem_flatMap]
+      exact .inl ⟨_, hp, ih ho⟩
+termination_by (sizeOf v, sizeOf t)
+decreasing_by
+  rcases parts_size hp with h | ⟨h1, h2⟩
+  · exact Prod.Lex.left _ _ h
+  · rw [h1]; exact Prod.Lex.right _ h2
 
-/-- **The command goes on exactly when everything holds**: nothing is
-listed exactly when every rule holds at every place of the value. -/
-theorem broken_nil (t : CTy) (v : Value) :
-    broken t [] v = [] ↔ ∀ p name parts rules x, Place t v p (.mk name parts rules) x →
-      ∀ r ∈ rules, r.holds x = true := by
+theorem mem_broken {call : Nat → List Value → Except Failure Value} :
+    ∀ {ss : List Spot} {es : List Entry}, broken call ss = .ok es →
+      (∀ e, e ∈ es ↔ ∃ s ∈ ss, s.holds call = .ok false ∧ e = s.entry) ∧
+      ∀ s ∈ ss, ∃ b, s.holds call = .ok b
+  | [], es, h => by cases h; simp
+  | s :: ss, es, h => by
+    simp only [broken, bind, Except.bind, pure, Except.pure] at h
+    cases hs : s.holds call with
+    | error => simp [hs] at h
+    | ok b =>
+      cases hr : broken call ss with
+      | error => simp [hs, hr] at h
+      | ok later =>
+        simp only [hs, hr, Except.ok.injEq] at h
+        obtain ⟨ih, all⟩ := mem_broken hr
+        refine ⟨fun e => ?_, ?_⟩
+        · subst h
+          cases b <;> simp [ih, hs]
+        · intro s' hm
+          rcases List.mem_cons.1 hm with rfl | hm
+          · exact ⟨b, hs⟩
+          · exact all s' hm
+
+/-- **The list has every broken invariant and nothing else** (SPEC §7.37.2):
+an entry is in it exactly when a rule of the type at some place of the value is
+false there. -/
+theorem mem_check {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
+    {t : CTy} {v : Value} {es : List Entry} (h : check G K call t v = .ok es) (e : Entry) :
+    e ∈ es ↔ ∃ u x y s, Place G K t v {} u x y ∧ s ∈ own G K u x y ∧
+      s.holds call = .ok false ∧ e = s.entry := by
+  rw [(mem_broken h).1 e]
   constructor
-  · intro h p n ps rs x hp r hr
-    cases hf : r.holds x
-    · have := (mem_broken t v ⟨p, n, r.name⟩).2 ⟨p, n, ps, rs, x, r, hp, hr, hf, rfl⟩
-      simp [h] at this
-    · rfl
-  · intro h
-    apply List.eq_nil_iff_forall_not_mem.2
-    intro e he
-    obtain ⟨p, n, ps, rs, x, r, hp, hr, hf, _⟩ := (mem_broken t v e).1 he
-    simp [h p n ps rs x hp r hr] at hf
+  · rintro ⟨s, hs, hf, rfl⟩
+    obtain ⟨u, x, y, hp, ho⟩ := (mem_spots G K t v {} s).1 hs
+    exact ⟨u, x, y, s, hp, ho, hf, rfl⟩
+  · rintro ⟨u, x, y, s, hp, ho, hf, rfl⟩
+    exact ⟨s, (mem_spots G K t v {} s).2 ⟨u, x, y, hp, ho⟩, hf, rfl⟩
 
-/-- **Order**: what is inside a value is listed before the value's own
-rules, which keep the order the type gives them. -/
-theorem broken_order (name : String) (parts : List ((Value → List (String × Value)) × CTy))
-    (rules : List Rule) (path : List String) (v : Value) :
-    broken (.mk name parts rules) path v = brokenParts parts path v ++ own path name rules v := by
-  rw [broken]
+/-- **The command goes on exactly when everything holds**: nothing is listed
+exactly when every rule holds at every place of the value. -/
+theorem check_nil {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
+    {t : CTy} {v : Value} : check G K call t v = .ok [] ↔
+      ∀ u x y, Place G K t v {} u x y → ∀ s ∈ own G K u x y, s.holds call = .ok true := by
+  constructor
+  · intro h u x y hp s hs
+    obtain ⟨b, hb⟩ := (mem_broken h).2 s ((mem_spots G K t v {} s).2 ⟨u, x, y, hp, hs⟩)
+    cases b with
+    | true => exact hb
+    | false =>
+      have := (mem_check h s.entry).2 ⟨u, x, y, s, hp, hs, hb, rfl⟩
+      simp at this
+  · intro h
+    have all : ∀ s ∈ spots G K t v {}, s.holds call = .ok true := fun s hs => by
+      obtain ⟨u, x, y, hp, ho⟩ := (mem_spots G K t v {} s).1 hs
+      exact h u x y hp s ho
+    unfold check
+    generalize spots G K t v {} = ss at all
+    induction ss with
+    | nil => rfl
+    | cons s ss ih =>
+      simp only [broken, all s List.mem_cons_self, ih fun s hs => all s (List.mem_cons_of_mem _ hs),
+        bind, Except.bind, pure, Except.pure, ↓reduceIte]
 
 end Entia.Results

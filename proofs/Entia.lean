@@ -19,6 +19,10 @@ import Entia.Core.Enumeration
 import Entia.Core.Identity
 import Entia.Core.Commands
 import Entia.Core.Results
+import Entia.Text.Dates
+import Entia.Core.Data
+import Entia.Core.Stores
+import Entia.Json
 import Entia.Core.Sums
 import Entia.Core.Unroll
 import Entia.Core.Rounds

@@ -25,8 +25,7 @@
             "name": "Bo"
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "addCustomer",
@@ -46,8 +45,7 @@
             "name": "Bo"
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "addCustomer",
@@ -68,8 +66,7 @@
             "name": "Bo"
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -98,8 +95,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -135,8 +131,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -179,8 +174,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -224,8 +218,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -269,8 +262,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -314,8 +306,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "confirmOrder",
@@ -357,8 +348,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "confirmOrder",
@@ -401,8 +391,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "hasOrder",
@@ -444,8 +433,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "hasOrder",
@@ -487,8 +475,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "insertTwice",
@@ -531,8 +518,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "listOrders",
@@ -571,8 +557,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

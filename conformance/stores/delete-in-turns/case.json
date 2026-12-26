@@ -42,29 +42,25 @@
   "run": [
     {
       "command": "turns",
-      "stdout": "1\n",
-      "external": false
+      "stdout": "1\n"
     },
     {
       "command": "nested",
-      "stdout": "1\n",
-      "external": false
+      "stdout": "1\n"
     },
     {
       "command": "sides",
       "arguments": [
         "true"
       ],
-      "stdout": "2\n",
-      "external": false
+      "stdout": "2\n"
     },
     {
       "command": "sides",
       "arguments": [
         "false"
       ],
-      "stdout": "3\n",
-      "external": false
+      "stdout": "3\n"
     }
   ]
 }

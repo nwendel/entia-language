@@ -21,11 +21,11 @@ namespace Entia.Run
 open Entia.Core
 
 /-- The aggregate as a value of type `name`. -/
-def AggVal.toValue (name : Name) (a : AggVal) : Value := .entity name a.fields a.dims a.made
+def AggVal.toValue (name : Name) (a : AggVal) : Value := .entity name a.fields a.dims a.holder
 
 /-- The aggregate a value is, if it is one. -/
 def Value.toAgg : Value → Option AggVal
-  | .entity _ fields dims made => Option.some { fields, dims, made }
+  | .entity _ fields dims holder => Option.some { fields, dims, holder }
   | _ => Option.none
 
 theorem toAgg_toValue (n : Name) (a : AggVal) : (a.toValue n).toAgg = some a := rfl

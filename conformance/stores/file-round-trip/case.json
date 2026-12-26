@@ -14,8 +14,7 @@
     {
       "command": "listOrders",
       "stdout": "done\n",
-      "db": null,
-      "external": false
+      "db": null
     },
     {
       "command": "openOrder",
@@ -35,8 +34,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "openOrder",
@@ -44,8 +42,7 @@
         "A-2",
         "5"
       ],
-      "stdout": "",
-      "external": false
+      "stdout": ""
     },
     {
       "command": "confirmOrder",
@@ -74,29 +71,25 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "listOrders",
-      "stdout": "A-1\nA-2\ndone\n",
-      "external": false
+      "stdout": "A-1\nA-2\ndone\n"
     },
     {
       "command": "hasOrder",
       "arguments": [
         "2"
       ],
-      "stdout": "yes\n",
-      "external": false
+      "stdout": "yes\n"
     },
     {
       "command": "hasOrder",
       "arguments": [
         "3"
       ],
-      "stdout": "no\n",
-      "external": false
+      "stdout": "no\n"
     },
     {
       "command": "confirmOrder",
@@ -105,8 +98,7 @@
         "Ada"
       ],
       "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":0}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "confirmOrder",
@@ -115,8 +107,7 @@
         "Ada"
       ],
       "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"id\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
-      "exit": 1,
-      "external": false
+      "exit": 1
     },
     {
       "command": "confirmOrder",
@@ -125,7 +116,6 @@
         "Ada"
       ],
       "stdout": "{\"command\":\"confirmOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"id\",\"type\":\"Identity<Order>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
-      "external": false,
       "exit": 1
     },
     {
@@ -133,8 +123,7 @@
       "arguments": [
         "2"
       ],
-      "stdout": "yes\n",
-      "external": false
+      "stdout": "yes\n"
     }
   ]
 }

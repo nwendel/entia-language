@@ -221,8 +221,7 @@
         "result": "ok",
         "trace": [],
         "aggregates": []
-      },
-      "external": false
+      }
     }
   ]
 }

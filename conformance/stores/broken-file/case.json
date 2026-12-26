@@ -19,16 +19,14 @@
         "Order": [
           1
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "openInMemory",
       "arguments": [
         "C-1"
       ],
-      "stdout": "",
-      "external": false
+      "stdout": ""
     }
   ]
 }

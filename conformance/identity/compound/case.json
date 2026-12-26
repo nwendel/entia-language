@@ -57,8 +57,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -116,8 +115,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -183,8 +181,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -251,8 +248,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "listOrders",
@@ -313,8 +309,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "pickLine",
@@ -381,8 +376,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "pickLine",
@@ -449,8 +443,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "pickLine",
@@ -518,8 +511,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "showOrder",
@@ -585,8 +577,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "showOrder",
@@ -652,8 +643,7 @@
             "lines": []
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

@@ -194,8 +194,8 @@ inductive Outside (M : Making) : Value → Prop
   | list {vs : List Value} : (∀ w ∈ vs, Outside M w) → Outside M (.list vs)
   | record (n : Name) {vs : List Value} : (∀ w ∈ vs, Outside M w) → Outside M (.record n vs)
   | case (n : Name) (i : Nat) {v : Value} : Outside M v → Outside M (.case n i v)
-  | entity {n : Name} {fs : List Value} {ds : List DimVal} {made : Nat} : M.Fresh n fs ds →
-      (∀ w ∈ fs, Outside M w) → (∀ d ∈ ds, ∀ w ∈ d.2, Outside M w) → Outside M (.entity n fs ds made)
+  | entity {n : Name} {fs : List Value} {ds : List DimVal} {holder : Holder} : M.Fresh n fs ds →
+      (∀ w ∈ fs, Outside M w) → (∀ d ∈ ds, ∀ w ∈ d.2, Outside M w) → Outside M (.entity n fs ds holder)
 
 theorem Outside.items {M : Making} {v : Value} (h : Outside M v) :
     ∀ w ∈ v.items, Outside M w := by
@@ -1124,11 +1124,16 @@ def making (P : Program) : Making :=
 end Program
 
 /-- The slots a command keeps something in that may not be made outside,
-when those of `held` may not: an aggregate, which its actions change, and
-what is read out of one, as the parameters of a command are. -/
+when those of `held` may not: an aggregate, which its actions change, one a
+store gives, and what is read out of one, as the parameters of a command
+are. -/
 def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Block → List Nat
   | .letS k e rest => (if new e then [] else [k]) ++ P.keeps M Γ held rest
   | .agg (.act k ..) rest => k :: P.keeps M Γ held rest
+  -- What a store gives was made by another run.
+  | .agg (.identify k ..) rest | .agg (.insert _ k _) rest | .agg (.assign _ k ..) rest
+  | .agg (.get _ k ..) rest | .agg (.exist _ k ..) rest | .agg (.all _ k _) rest
+  | .agg (.delete _ k _) rest => slot k ++ P.keeps M Γ held rest
   | .command (some k) _ _ rest => slot k ++ P.keeps M Γ held rest
   | .command none _ _ rest | .check _ rest | .write _ rest | .ask _ _ rest | .deferWrite _ rest
   | .agg (.make ..) rest => P.keeps M Γ held rest

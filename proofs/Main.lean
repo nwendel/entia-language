@@ -30,23 +30,12 @@ def dimensions (j : Json) : Except String (List Dimension) := do
 namespace Run
 open Entia.Run
 
-/-- A declaration with fields and dimensions, as the printer needs it. -/
-structure Shape where
-  name : Core.Name := ""
-  fields : List Core.Field := []
-  dims : List Dimension := []
-  key : Nat := 0
-  deriving Inhabited
-
 /-- Everything of the run form. -/
 structure Input where
-  values : List Shape
-  /-- The aggregates and entities, in the order of `program.decls`. -/
-  shapes : List Shape
-  /-- Per choice: its name and the types of its cases (SPEC.md §7.29.6). -/
-  choices : List (Core.Name × List Ty)
   names : Names
   program : Entia.Made.Program
+  /-- What the statements about aggregates, entities and stores read. -/
+  aggregates : AggProgram
 
 def shape (j : Json) : Except String Shape := do
   let opt := fun (k : String) => (field j k).toOption
@@ -56,6 +45,42 @@ def shape (j : Json) : Except String Shape := do
 
 def paramTypes (j : Json) : Except String (List Ty) := do
   return (← fields (← field j "params")).map (·.ty)
+
+/-- A type with its refinements (SPEC.md §7.37.1). -/
+partial def guarded (j : Json) : Except String Results.CTy :=
+  (do let r ← field j "refined"; return .refined (← str (← field r "name")) (← guarded (← field r "base"))) <|>
+  (do guarded (← field (← field j "identity") "base")) <|>
+  (do return .list (← guarded (← field j "list"))) <|>
+  (do return .option (← guarded (← field j "option"))) <|>
+  match ty j with
+  | .ok (.valueRef n) | .ok (.choice n) | .ok (.entityRef n) => return .named n
+  | .ok _ => return .leaf
+  | .error e => throw e
+
+/-- What a value from outside is checked against, per declared type (SPEC.md
+§7.37). -/
+def guards (names : Names) (j : Json) : Except String Results.Guards := do
+  let rule := fun (i : Json) => do
+    return ({ name := ← str (← field i "name"), expr := ← exprIn names noHook (← field i "expr") } :
+      Results.Rule)
+  -- The invariants of the values and the refinements, by their place there.
+  let own ← (← optArr j "invariants").mapM fun i => do
+    return ((field i "refinement").toOption.isSome, ← nat (← field i "value"), ← rule i)
+  let rulesOf := fun (refinement : Bool) (k : Nat) =>
+    own.filterMap fun (r, v, rule) => if r == refinement && v == k then some rule else none
+  let bodies ← (← optArr j "bodies").mapM fun b => do
+    return (← str (← field b "owner"), ← (← arr (← field b "invariants")).mapM rule)
+  let members ← (← optArr j "members").mapM fun m => do
+    let name ← str (← field m "name")
+    let types := fun (j : Json) => do (← arr j).mapM guarded
+    let states ← (← optArr m "states").mapM fun d => do (← arr d).mapM types
+    let rules := match names.values.idxOf? name with
+      | some k => rulesOf false k
+      | none => (bodies.lookup name).getD []
+    return ({ name, fields := ← types (← field m "fields"), states, rules } : Results.Guard)
+  let refinements ← (← optArr j "refinements").zipIdx.mapM fun (r, k) => do
+    return ({ name := ← str (← field r "name"), rules := rulesOf true k } : Results.Guard)
+  return members ++ refinements
 
 /-- The entities of a body that are made without an identity, given their
 own type. `key` is the field an entity's identity is in. -/
@@ -87,7 +112,8 @@ def letTypes (f : Json) : Except String (List Ty) := do
 
 def input (j : Json) : Except String Input := do
   let values ← (← arr (← field j "values")).mapM shape
-  let aggregates ← (← arr (← field j "aggregates")).mapM shape
+  let aggregates ← (← arr (← field j "aggregates")).mapM fun a => do
+    return { ← shape a with aggregate := true }
   let all := (← (← arr (← field j "entities")).mapM shape) ++ aggregates
   let choices ← (← optArr j "choices").mapM fun c => do
     return (← str (← field c "name"), ← (← arr (← field c "cases")).mapM ty)
@@ -113,6 +139,7 @@ def input (j : Json) : Except String Input := do
   -- One without an identity (`draftName`), for each aggregate.
   let drafts := aggregates.map fun a => { a with
     name := draftName a.name
+    draftOf := some a.name
     fields := a.fields.zipIdx.map fun (f, k) => if k == a.key then { f with ty := .option f.ty } else f }
   let all := all ++ drafts
   let env : Entia.Types.Env :=
@@ -138,9 +165,11 @@ def input (j : Json) : Except String Input := do
   let fns := fns.zipIdx.map fun (f, k) => { f with makes := constructors.contains k }
   let dataNames := closedNames ((values.map fun v => (v.name, v.fields.map (·.ty))) ++ choices)
   let decls := decls ++ (decls.filter (·.aggregate)).map fun d =>
-    { name := d.draft, key := d.key, lists := d.lists, creates := d.creates }
-  return { values, choices, names, program := { env, fns, lets, dataNames, decls }
-           shapes := decls.map fun d => (all.find? (·.name == d.name)).getD {} }
+    { name := d.draft, key := d.key, lists := d.lists, creates := d.creates, rules := d.rules }
+  let choices := (choices.zip caseNames).map fun ((name, cases), names) => ({ name, cases, names } : Choice)
+  let kinds : Kinds := { values, choices, shapes := all }
+  return { names, program := { env, fns, lets, dataNames, decls }
+           aggregates := { owners := decls.map (·.toOwner), kinds, guards := ← guards names j } }
 
 /-! ### Commands (SPEC.md §7.16, §7.26) -/
 
@@ -159,7 +188,10 @@ def commandOf (inp : Input) (j : Json) : Except String (Effects.Command × List 
     return ({ name := ← str (← field p "name"), ty := ← ty (← field p "type"), typeName := ← str (← field p "typeName"),
               base := ← (match field p "base" with
                 | .ok b => some <$> base b
-                | .error _ => pure none), rules } : Effects.Param)
+                | .error _ => pure none)
+              unreadable := ← (match field p "unreadable" with
+                | .ok n => str n
+                | .error _ => pure ""), rules } : Effects.Param)
   return ({
     name := ← str (← field j "name")
     params
@@ -201,77 +233,23 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
 
 /-! ### The result as JSON, members in the order of SPEC.md §12.4 -/
 
-def object (members : List (String × String)) : String :=
-  "{" ++ ",".intercalate (members.map fun (k, v) => (Json.str k).compress ++ ":" ++ v) ++ "}"
-
-def array (items : List String) : String := "[" ++ ",".intercalate items ++ "]"
-
-def text (s : String) : String := (Json.str s).compress
-
-/-- A name as the source has it: one of the program that a library has too ends
-in a mark in the run form (SPEC.md §11.2.1). -/
-def written (s : String) : String := String.mk (s.toList.filter (· != '\uE000'))
-
 /-- A name, as text. -/
-def named (s : String) : String := text (written s)
+def named (s : String) : Data := .text (written s)
 
 /-- The name by which a function is run: `total` for the one of
 `total.function.entia` (SPEC.md §12.8). -/
 def runName (s : String) : String :=
   if s.front.isUpper then s else String.mk (s.toList.takeWhile (· != '.'))
 
-mutual
-partial def value (inp : Input) : Value → String
-  | .bool b => if b then "true" else "false"
-  | .int n => toString n
-  | .text s => text s
-  | .dec s => text s
-  | .none => "null"
-  | .some v => value inp v
-  | .list items => array (items.map (value inp))
-  | .record name fs => object (held inp name fs)
-  | .entity name fs ds _ =>
-    match inp.shapes.find? (·.name == name) with
-    | some e => object (members inp e fs ds)
-    | none => "null"
-  | .case name _ v =>
-    -- A state is written as an aggregate writes the one it is in (SPEC §7.1.3).
-    match name.splitOn ".", v with
-    | [owner, state], .record of fs =>
-      -- What is kept as a function has the name of one in front.
-      if owner.front.isUpper && state.front.isUpper then
-        object (("state", text state) :: held inp of fs)
-      else object [(written name, value inp v)]
-    | _, _ => object [(written name, value inp v)]
-
-/-- The fields of a value. -/
-partial def held (inp : Input) (name : Core.Name) (fs : List Value) : List (String × String) :=
-  match inp.values.find? (·.name == name) with
-  | some v => (v.fields.zip fs).map fun (f, x) => (f.name, value inp x)
-  | none => []
-
-partial def members (inp : Input) (sh : Shape) (fs : List Value) (ds : List DimVal) :
-    List (String × String) :=
-  (sh.fields.zip fs).map (fun (f, x) => (f.name, value inp x)) ++
-  (sh.dims.zip ds).map fun (d, (state, held)) =>
-    let st := d.states.getD state { name := "" }
-    (d.name, object (("state", text st.name) ::
-      (st.fields.zip held).map fun (f, x) => (f.name, value inp x)))
-end
-
-def aggregateJson (inp : Input) (a : Nat) (v : AggVal) : String :=
-  let sh := inp.shapes.getD a {}
-  object ([("aggregate", named sh.name)] ++ members inp sh v.fields v.dims)
-
 /-- The result of running a function (SPEC.md §12.8). -/
-def functionResult (inp : Input) (i : Nat) : String :=
+def functionResult (inp : Input) (i : Nat) : Data :=
   let fns := inp.program.fns
   let name := named (runName (fns.getD i default).name)
   match runFunction fns i with
-  | .ok v => object [("function", name), ("result", text "ok"), ("value", value inp v)]
+  | .ok v => .object [("function", name), ("result", .text "ok"), ("value", write inp.aggregates.kinds v)]
   | .error f =>
-    object [("function", name), ("result", text "failed"),
-      ("failure", object [("name", text f.name)])]
+    .object [("function", name), ("result", .text "failed"),
+      ("failure", .object [("name", .text f.name)])]
 
 /-! ### `--audit`: what the proofs say, checked again on this run (SPEC.md §12.7) -/
 
@@ -292,148 +270,112 @@ partial def problems (inp : Input) (owner : REntity) (v : Value) (number : Nat) 
 
 /-! ### Running a command (SPEC.md §12.1, §12.2, §12.4) -/
 
-/-- What a run of a command keeps beside the console: the number of the
+/-- What a run of a command keeps beside the host: the number of the
 last call of a constructor, an action or a deletion (a step), the trace
 entries, the step that failed, and the problems the audit found. -/
 structure Record where
   step : Nat := 0
-  trace : List String := []
+  trace : List Data := []
   failedAt : Option (Nat × String) := none
   problems : List String := []
   deriving Inhabited
 
-/-- The statements about aggregates and entities of a run, with the
-record kept (the trace, where a run failed and the audit's problems); the
-result's aggregates are what `console` holds (`Effects.runResult`). -/
-def aggIO (inp : Input) (console : Effects.Console IO) (rec : IO.Ref Record) (audit : Bool)
-    (s : AggStmt) (params lets : List Value) : ExceptT Failure IO (List Value) := do
+/-- `own`, a call of a constructor, an action or a deletion, with the record
+kept: the trace, where a run failed and the audit's problems. -/
+def recorded (inp : Input) (rec : IO.Ref Record) (audit : Bool) (s : AggStmt) (lets : List Value)
+    (own : ExceptT Failure IO (List Value)) : ExceptT Failure IO (List Value) := do
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
-  let program : AggProgram := inp.program.decls.map (·.toOwner)
-  let dotted := match s with
-    | .make _ (.call f _) => (inp.program.fns.getD f default).name
-    | .make .. => "let"
-    | .act _ o k _ =>
-      let d := program.getD o {}
-      s!"{d.name}.{(d.actions.getD k {}).name}"
-  let slot := match s with
-    | .make k _ => k
-    | .act k .. => k
-  match ← Effects.caught (Effects.lift console
-      (aggStep (callFn inp.program.fns (callDepth - 1)) program s params lets)) with
+  let kinds := inp.aggregates.kinds
+  let owners := inp.aggregates.owners
+  let (slot, dotted) := match s with
+    | .make k (.call f _) => (k, (inp.program.fns.getD f default).name)
+    | .act k o x _ =>
+      let d := owners.getD o {}
+      (k, s!"{d.name}.{(d.actions.getD x {}).name}")
+    | .make k _ => (k, "let")
+    | _ => (0, "")
+  match ← Effects.caught own with
   | .error f =>
     rec.modify fun r => { r with failedAt := some (n, dotted) }
     throwThe Failure f
   | .ok after =>
     let now := after.getD slot .none
     let entry := match now, s with
-      | .entity name .., _ => match program.findIdx? (·.name == name), now.toAgg with
-        | some o, some v => ("aggregate", aggregateJson inp o v)
-        | _, _ => ("aggregate", "null")
       -- The identity of the one that is gone (SPEC.md §12.4).
-      | _, .act _ o .. => ("deleted", value inp
-        ((lets.getD slot .none).toEnt.fields.getD (program.getD o {}).key .none))
-      | _, _ => ("aggregate", "null")
+      | .none, .act _ o .. => ("deleted", write kinds
+        ((lets.getD slot .none).toEnt.fields.getD (owners.getD o {}).key .none))
+      | _, _ => ("aggregate", writeAggregate kinds now)
     let found := match audit, now with
       | true, .entity name .. => problems inp (inp.program.decl name).toREntity now n
       | _, _ => []
     rec.modify fun r => { r with
-      trace := r.trace ++ [object [("step", toString n), ("action", named dotted), entry]],
+      trace := r.trace ++ [.object [("step", .int n), ("action", named dotted), entry]],
       problems := r.problems ++ found }
     return after
-
-/-- Indents compact JSON, keeping the order of its members, as `entia run`
-prints a result without `--compact`. -/
-def pretty (json : String) : String := Id.run do
-  let mut out := ""
-  let mut depth := 0
-  let mut inString := false
-  let mut escaped := false
-  let mut chars := json.toList
-  let newline (out : String) (depth : Nat) : String :=
-    out ++ "\n" ++ String.mk (List.replicate (2 * depth) ' ')
-  while true do
-    match chars with
-    | [] => break
-    | c :: rest =>
-      chars := rest
-      if inString then
-        out := out.push c
-        if escaped then escaped := false
-        else if c == '\\' then escaped := true
-        else if c == '"' then inString := false
-        continue
-      if c == '"' then
-        inString := true
-        out := out.push c
-      else if c == '{' || c == '[' then
-        out := out.push c
-        let close := if c == '{' then '}' else ']'
-        match chars with
-        | d :: more =>
-          if d == close then
-            out := out.push close
-            chars := more
-          else
-            depth := depth + 1
-            out := newline out depth
-        | [] =>
-          depth := depth + 1
-          out := newline out depth
-      else if c == '}' || c == ']' then
-        depth := depth - 1
-        out := (newline out depth).push c
-      else if c == ',' then out := newline (out.push c) depth
-      else if c == ':' then out := out ++ ": "
-      else out := out.push c
-  return out
 
 /-- The result of a run (SPEC.md §12.4), or none when there is nothing to
 print: it ended well, holds no aggregate and no trace was asked for. -/
 def commandResult (inp : Input) (c : Effects.Command) (trace : Bool) (rec : Record)
-    (made : List (Nat × AggVal)) : Effects.Outcome → Option String
-  | outcome =>
-    let failure : List (String × String) := match outcome with
-      | .ended => []
-      | .failed f =>
-        let place := match rec.failedAt with
-          | some (n, dotted) => [("step", toString n), ("action", named dotted)]
-          | none => []
-        -- The value of a declared type it failed with (SPEC.md §7.60.6); a
-        -- generic one is named without its types.
-        let fields : List (Core.Name × Value) := match f.value with
-          | some (.record name fs) => match inp.values.find? (·.name == name) with
-            | some v => (v.fields.map (·.name)).zip fs
-            | none => []
-          | _ => f.fields
-        [("failure", object (place ++
-          [("name", named (String.mk (f.name.toList.takeWhile (· != '<'))))] ++
-          (match f.value with
+    (made : List Value) (outcome : Effects.Outcome) : Option Data :=
+  let kinds := inp.aggregates.kinds
+  let failure : List (String × Data) := match outcome with
+    | .ended => []
+    | .failed f =>
+      let place := match rec.failedAt with
+        | some (n, dotted) => [("step", .int n), ("action", named dotted)]
+        | none => []
+      -- The value of a declared type it failed with (SPEC.md §7.60.6); a
+      -- generic one is named without its types.
+      let name := named (String.mk (f.name.toList.takeWhile (· != '<')))
+      let held := match f.value with
+        | some v => match v, write kinds v with
+          | .record _ [], _ => []
+          | .record .., fields => [("fields", fields)]
           -- What refines a built-in type has a value, and no fields.
-          | some (.record _ _) | none =>
-            if fields.isEmpty then []
-            else [("fields", object (fields.map fun (k, v) => (k, value inp v)))]
-          | some v => [("value", value inp v)])))]
-      | .broken list =>
-        [("failure", object [("name", text "BrokenInvariant"),
-          ("fields", object [("broken", array (list.map fun b =>
-            object [("parameter", text b.parameter), ("type", named b.typeName),
-              ("invariant", text b.invariant)]))])])]
-    let ok := match outcome with | .ended => true | _ => false
-    let aggregates := made.map fun (a, x) => aggregateJson inp a x
-    if ok && aggregates.isEmpty && !trace then none
-    else some (object ([("command", text c.name), ("result", text (if ok then "ok" else "failed"))] ++
-      failure ++ (if trace then [("trace", array rec.trace)] else []) ++
-      [("aggregates", array aggregates)]))
+          | _, d => [("value", d)]
+        | none =>
+          if f.fields.isEmpty then []
+          else [("fields", .object (f.fields.map fun (k, v) => (k, write kinds v)))]
+      [("failure", .object (place ++ [("name", name)] ++ held))]
+    | .broken list =>
+      [("failure", .object [("name", .text "BrokenInvariant"),
+        ("fields", .object [("broken", .list (list.map fun b =>
+          .object [("parameter", .text b.parameter), ("type", named b.typeName),
+            ("invariant", .text b.invariant)]))])])]
+  let ok := match outcome with | .ended => true | _ => false
+  if ok && made.isEmpty && !trace then none
+  else some (.object ([("command", .text c.name), ("result", .text (if ok then "ok" else "failed"))] ++
+    failure ++ (if trace then [("trace", .list rec.trace)] else []) ++
+    [("aggregates", .list (made.map (writeAggregate kinds)))]))
 
 end Run
 
 end Entia.Ref
 
-/-- The console host (SPEC.md §7.26.6) on this process's standard input
-and output: `lineStart` says whether the last text written ended a line. -/
-def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String))
-    (held : IO.Ref Entia.Run.Held) :
-    Entia.Effects.Console IO where
+/-- The store in `db.json` in `folder` (SPEC.md §7.28.5, §7.28.6): the lock is
+taken when it is first used, and held to the end of the run. -/
+def openFile (folder : System.FilePath) : IO (Except String Entia.Run.Store × Option IO.FS.Handle) := do
+  let lock ← try IO.FS.Handle.mk (folder / "db.json.lock") .append
+    catch e => return (.error s!"cannot open db.json.lock: {e}", none)
+  -- Waits until no other run holds it.
+  lock.lock
+  let path := folder / "db.json"
+  if !(← path.pathExists) then return (.ok {}, some lock)
+  let text ← try IO.FS.readFile path catch e => return (.error s!"cannot read db.json: {e}", some lock)
+  let store := match Entia.Json.parse text with
+    | .error e => .error s!"db.json is not JSON: {e}"
+    | .ok d => (Entia.Run.Store.ofData d).mapError (s!"db.json: {·}")
+  return (store, some lock)
+
+/-- What a run has outside: this process's standard input and output (SPEC.md
+§7.26.6) and the stores. `lineStart` says whether the last text written ended a
+line. `FileDb` is a file in `folder`, and `MemoryDb` starts empty in each run
+and is gone after it (SPEC.md §7.28.6). `caught` is told when a `try` caught a
+failure. -/
+def ioHost (folder : System.FilePath) (caught : IO Unit) (lineStart firstLine : IO.Ref Bool)
+    (kept : IO.Ref (List String)) (run : IO.Ref Entia.Effects.Run)
+    (file : IO.Ref (Option (Except String Entia.Run.Store × Option IO.FS.Handle))) :
+    Entia.Effects.Host IO where
   write s := do
     let out ← IO.getStdout
     out.putStr (s ++ "\n")
@@ -441,9 +383,24 @@ def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String))
     lineStart.set true
   later s := kept.modify (· ++ [s])
   kept := return (← kept.get).length
-  forget n := kept.modify (·.take n)
-  held := held.get
-  hold := held.set
+  forget n := do
+    kept.modify (·.take n)
+    caught
+  now := run.get
+  set := run.set
+  outside
+    | "FileDb" => do
+      if let some (store, _) := ← file.get then return store
+      let opened ← openFile folder
+      file.set (some opened)
+      return opened.1
+    | _ => return .ok {}
+  commit
+    | "FileDb", s => do
+      let next := folder / "db.json.next"
+      IO.FS.writeFile next (Entia.Json.pretty "" s.toData ++ "\n")
+      IO.FS.rename next (folder / "db.json")
+    | _, _ => return ()
   finish := do
     let out ← IO.getStdout
     for s in ← kept.get do
@@ -466,12 +423,12 @@ def ioConsole (lineStart firstLine : IO.Ref Bool) (kept : IO.Ref (List String))
     lineStart.set true
     return some line
 
-/-- Runs a command with the console host (SPEC.md §12.1): what it writes
+/-- Runs a command with `ioHost` (SPEC.md §12.1): what it writes
 and asks, then its result when there is one to print, indented unless
 `compact`. Exit code 0 when it ended, 1 when it failed, 3 when the audit
 found a problem. -/
 def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
-    (c : Entia.Effects.Command) (args : List String) (trace compact : Bool)
+    (c : Entia.Effects.Command) (folder : String) (args : List String) (trace compact : Bool)
     (audit : Bool) : IO UInt32 := do
   if let some p := c.params.find? (·.base.isNone) then
     IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which no argument from outside can give; it runs when another command calls it"
@@ -483,15 +440,15 @@ def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
   let firstLine ← IO.mkRef true
   let kept ← IO.mkRef ([] : List String)
   let record ← IO.mkRef ({} : Entia.Ref.Run.Record)
-  let console := ioConsole lineStart firstLine kept (← IO.mkRef #[])
-  let (outcome, made) ← Entia.Effects.runResult console
-    inp.program.fns (inp.program.decls.map (·.toOwner))
-    (Entia.Ref.Run.aggIO inp console record audit) cmds c args
+  let host := ioHost folder (record.modify ({ · with failedAt := none })) lineStart firstLine kept
+    (← IO.mkRef {}) (← IO.mkRef none)
+  let (outcome, made) ← Entia.Effects.runResult host inp.program.fns
+    (Entia.Effects.aggRun host inp.program.fns inp.aggregates
+      (Entia.Ref.Run.recorded inp record audit)) cmds c args
   let done ← record.get
   -- What no step left, such as one made in a list (SPEC.md §12.4.1).
-  let ends := if audit then made.flatMap fun (a, v) =>
-      let owner := inp.program.decls.getD a {}
-      Entia.Ref.Run.problems inp owner.toREntity (v.toValue owner.name) done.step
+  let ends := if audit then made.flatMap fun v =>
+      Entia.Ref.Run.problems inp (inp.program.decl v.toEnt.name).toREntity v done.step
     else []
   let problems := (done.problems ++ ends).eraseDups
   if !problems.isEmpty then
@@ -510,12 +467,12 @@ def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
   | some json =>
     let out ← IO.getStdout
     if !(← lineStart.get) then out.putStr "\n"
-    out.putStrLn (if compact then json else Entia.Ref.Run.pretty json)
+    out.putStrLn (if compact then json.compact else Entia.Json.pretty "" json)
     out.flush
     return if failed then 1 else 0
 
 def runMain (args : List String) (audit : Bool) : IO UInt32 := do
-  let usage := "usage: entia-ref [--audit] run <command> [--trace] [--compact] [--arguments <argument>...]   (the run form on stdin)"
+  let usage := "usage: entia-ref [--audit] run <command> [--trace] [--compact] [--folder <folder>] [--arguments <argument>...]   (the run form on stdin)"
   if args.isEmpty then
     IO.eprintln usage
     return (2 : UInt32)
@@ -529,7 +486,12 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
   let arguments := match flags.dropWhile (· != "--arguments") with
     | _ :: rest => some rest
     | [] => none
-  if before.any (fun f => f != "--trace" && f != "--compact") then
+  -- Where the program is: `FileDb` keeps its file there.
+  let folder := match before.dropWhile (· != "--folder") with
+    | _ :: folder :: _ => folder
+    | _ => "."
+  let given := before.takeWhile (· != "--folder") ++ (before.dropWhile (· != "--folder")).drop 2
+  if given.any (fun f => f != "--trace" && f != "--compact") then
     IO.eprintln usage
     return (2 : UInt32)
   let trace := before.contains "--trace"
@@ -555,13 +517,13 @@ def runMain (args : List String) (audit : Bool) : IO UInt32 := do
           IO.eprintln s!"entia-ref: audit: {problem}"
         return (3 : UInt32)
     if let some c := commands.find? (·.name == name) then
-      return ← runEffects inp commands c (arguments.getD []) trace compact audit
+      return ← runEffects inp commands c folder (arguments.getD []) trace compact audit
     if arguments.isSome then
       IO.eprintln s!"entia-ref: `{name}` is a function; it takes no arguments"
       return (2 : UInt32)
     match inp.program.fns.findIdx? (·.name == name) with
     | some i =>
-      IO.println (Entia.Ref.Run.functionResult inp i)
+      IO.println (Entia.Ref.Run.functionResult inp i).compact
       return (0 : UInt32)
     | none =>
       IO.eprintln s!"entia-ref: no command or function `{name}`"

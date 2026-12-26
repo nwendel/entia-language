@@ -26,8 +26,7 @@
   "run": [
     {
       "command": "go",
-      "stdout": "two\n0\n",
-      "external": false
+      "stdout": "two\n0\n"
     }
   ]
 }

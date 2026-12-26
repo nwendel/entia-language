@@ -28,8 +28,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "restoreOrder",
@@ -55,8 +54,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -88,8 +86,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "restoreOrder",
@@ -123,8 +120,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeNumbered",
@@ -133,7 +129,6 @@
         "given"
       ],
       "stdout": "placed 20\n",
-      "external": false,
       "db": {
         "Order": [
           {
@@ -174,7 +169,6 @@
         "taken"
       ],
       "stdout": "{\"command\":\"placeNumbered\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":20}},\"aggregates\":[]}\n",
-      "external": false,
       "db": {
         "Order": [
           {
@@ -246,8 +240,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeThree",
@@ -307,8 +300,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeInMemory",
@@ -368,8 +360,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "showOrder",
@@ -430,16 +421,14 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "draftOnly",
       "arguments": [
         "kept"
       ],
-      "stdout": "{\"command\":\"draftOnly\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"note\":\"kept\",\"status\":{\"state\":\"Draft\"}}]}\n",
-      "external": false
+      "stdout": "{\"command\":\"draftOnly\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"note\":\"kept\",\"status\":{\"state\":\"Draft\"}}]}\n"
     }
   ]
 }

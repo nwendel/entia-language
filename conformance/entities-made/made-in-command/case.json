@@ -64,8 +64,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     },
     {
       "command": "placeOrder",
@@ -109,8 +108,7 @@
             }
           }
         ]
-      },
-      "external": false
+      }
     }
   ]
 }

@@ -6,7 +6,7 @@
 use super::{BUF, BYTES, Fb, Gen, Helper, Shape, get, heap, nullable, rf};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
-use entia_check::run::{FnStmt, Function as RunFunction, OwnRule, Role};
+use entia_check::run::{FnStmt, Function as RunFunction, Members, OwnRule, Role};
 use entia_check::standard::{BROKEN_INVARIANT, BROKEN_RULE};
 use std::collections::HashMap;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
@@ -107,109 +107,30 @@ impl Gen<'_> {
             Ty::List(element) => self.needs_check(element),
             Ty::ValueRef(name) => {
                 let index = self.value_index(name);
-                !self.value_rules(index).is_empty()
-                    || self
-                        .value_field_types(index)
-                        .iter()
-                        .any(|t| self.needs_check(t))
+                !self.value_rules(index).is_empty() || self.members_need_check(name)
             }
-            Ty::Choice(name) => {
-                let choice = self.choice_index(name);
-                program.choices[choice]
-                    .typed
-                    .iter()
-                    .any(|c| self.needs_check(c))
-            }
+            Ty::Choice(name) => self.members_need_check(name),
             Ty::EntityRef(name) => {
-                let index = self.entity_index(name);
-                !self.rules_of(name).1.is_empty() || self.members_need_check(false, index)
+                !self.rules_of(name).1.is_empty() || self.members_need_check(name)
             }
             Ty::Aggregate(name) => {
                 let a = self.aggregate_index(name);
                 let aggregate = &self.program.aggregates[a];
                 !aggregate.lists.is_empty()
                     || !self.rules_of(name).1.is_empty()
-                    || self.members_need_check(true, a)
+                    || self.members_need_check(name)
             }
             _ => false,
         }
     }
 
-    fn members_need_check(&self, aggregate: bool, owner: usize) -> bool {
-        let (fields, states) = self.member_types(aggregate, owner);
-        fields.iter().any(|t| self.needs_check(t))
-            || states
-                .iter()
+    fn members_need_check(&self, name: &str) -> bool {
+        let members = self.program.members_of(name);
+        members.fields.iter().any(|t| self.needs_check(t))
+            || (members.states.iter())
                 .flatten()
                 .flatten()
                 .any(|t| self.needs_check(t))
-    }
-
-    /// The fields of an aggregate or an entity and of each of its states,
-    /// with their refinements where the checker gave them.
-    fn member_types(&self, aggregate: bool, owner: usize) -> (Vec<Ty>, Vec<Vec<Vec<Ty>>>) {
-        let program = self.program;
-        let (refined, fields, dims) = if aggregate {
-            let a = &program.aggregates[owner];
-            (program.aggregate_shapes.get(owner), &a.fields, &a.dims)
-        } else {
-            let e = &program.entities[owner];
-            (program.entity_shapes.get(owner), &e.fields, &e.dims)
-        };
-        let pick = |given: Option<&Option<Ty>>, erased: &Ty| match given {
-            Some(Some(ty)) if ty.erased() == *erased => ty.clone(),
-            _ => erased.clone(),
-        };
-        let fields = fields
-            .iter()
-            .enumerate()
-            .map(|(k, field)| pick(refined.and_then(|r| r.fields.get(k)), &field.ty))
-            .collect();
-        let states = dims
-            .iter()
-            .enumerate()
-            .map(|(d, dim)| {
-                dim.states
-                    .iter()
-                    .enumerate()
-                    .map(|(s, state)| {
-                        state
-                            .fields
-                            .iter()
-                            .enumerate()
-                            .map(|(k, field)| {
-                                let given = refined
-                                    .and_then(|r| r.states.get(d))
-                                    .and_then(|states| states.get(s))
-                                    .and_then(|fields| fields.get(k));
-                                pick(given, &field.ty)
-                            })
-                            .collect()
-                    })
-                    .collect()
-            })
-            .collect();
-        (fields, states)
-    }
-
-    /// The fields of a value with their refinements.
-    fn value_field_types(&self, index: usize) -> Vec<Ty> {
-        let program = self.program;
-        let fields = &program.values[index].fields;
-        fields
-            .iter()
-            .enumerate()
-            .map(|(k, field)| {
-                match program
-                    .value_fields
-                    .get(index)
-                    .and_then(|types| types.get(k))
-                {
-                    Some(ty) if ty.erased() == field.ty => ty.clone(),
-                    _ => field.ty.clone(),
-                }
-            })
-            .collect()
     }
 
     /// The invariants of a value, by their index among the invariants.
@@ -302,7 +223,7 @@ impl Gen<'_> {
             Ty::ValueRef(name) => {
                 let index = self.value_index(name);
                 let struct_ty = self.values[index];
-                let types = self.value_field_types(index);
+                let types = self.program.members_of(name).fields.clone();
                 let names: Vec<String> = self.program.values[index]
                     .fields
                     .iter()
@@ -330,7 +251,7 @@ impl Gen<'_> {
             }
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
-                let cases = self.program.choices[choice].typed.clone();
+                let cases = self.program.members_of(name).fields.clone();
                 for (k, case) in cases.iter().enumerate() {
                     if !self.needs_check(case) {
                         continue;
@@ -422,7 +343,12 @@ impl Gen<'_> {
         path: u32,
     ) {
         let shape = self.shape(aggregate, owner);
-        let (fields, states) = self.member_types(aggregate, owner);
+        let program = self.program;
+        let name = match aggregate {
+            true => &program.aggregates[owner].name,
+            false => &program.entities[owner].name,
+        };
+        let Members { fields, states, .. } = program.members_of(name);
         for (k, ty) in fields.iter().enumerate() {
             if !self.needs_check(ty) {
                 continue;

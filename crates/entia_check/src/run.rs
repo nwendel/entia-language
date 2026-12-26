@@ -21,6 +21,19 @@ pub struct Aggregate {
     pub lists: Vec<usize>,
 }
 
+/// The types inside a value, a choice, an entity or an aggregate, with their
+/// refinements: what a value from outside is checked against (SPEC.md
+/// §7.37.1).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+pub struct Members {
+    pub name: String,
+    /// Of its fields; of a choice, of its cases.
+    pub fields: Vec<Ty>,
+    /// Per dimension, per state, of its fields.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<Vec<Vec<Ty>>>,
+}
+
 /// The fields of an aggregate or an entity and of each state of each of
 /// its dimensions, with their refinements; `None` for a type the checker
 /// gives none (the run form's type is then used). Only checking a value an
@@ -870,6 +883,66 @@ impl Program {
         }
     }
 
+    /// What is inside the value, entity, aggregate or choice `name`.
+    pub fn members_of(&self, name: &str) -> &Members {
+        let found = self.members.iter().find(|m| m.name == name);
+        found.expect("a declared type")
+    }
+
+    /// [`Program::members`], from what the checker knows of each type.
+    fn members(&self) -> Vec<Members> {
+        fn pick(given: Option<&Ty>, erased: &Ty) -> Ty {
+            match given {
+                Some(ty) if ty.erased() == *erased => ty.kept(),
+                _ => erased.clone(),
+            }
+        }
+        let values = self.values.iter().enumerate().map(|(k, value)| {
+            let types = self.value_fields.get(k);
+            let fields = (value.fields.iter().enumerate())
+                .map(|(j, f)| pick(types.and_then(|t| t.get(j)), &f.ty));
+            Members {
+                name: value.name.clone(),
+                fields: fields.collect(),
+                states: Vec::new(),
+            }
+        });
+        let shape = |name: &str, fields: &[Field], dims: &[Dimension], refined: &RefinedShape| {
+            let types = |fields: &[Field], given: Option<&Vec<Option<Ty>>>| {
+                (fields.iter().enumerate())
+                    .map(|(k, f)| pick(given.and_then(|g| g.get(k)?.as_ref()), &f.ty))
+                    .collect::<Vec<_>>()
+            };
+            let states = dims.iter().enumerate().map(|(d, dim)| {
+                let given = |s: usize| refined.states.get(d)?.get(s);
+                (dim.states.iter().enumerate())
+                    .map(|(s, state)| types(&state.fields, given(s)))
+                    .collect()
+            });
+            Members {
+                name: name.to_string(),
+                fields: types(fields, Some(&refined.fields)),
+                states: states.collect(),
+            }
+        };
+        let entities = (self.entities.iter().zip(&self.entity_shapes))
+            .map(|(e, refined)| shape(&e.name, &e.fields, &e.dims, refined));
+        let aggregates = (self.aggregates.iter().zip(&self.aggregate_shapes))
+            .map(|(a, refined)| shape(&a.name, &a.fields, &a.dims, refined));
+        let choices = self.choices.iter().map(|choice| Members {
+            name: choice.name.clone(),
+            fields: (choice.cases.iter().zip(&choice.typed))
+                .map(|(erased, given)| pick(Some(given), erased))
+                .collect(),
+            states: Vec::new(),
+        });
+        values
+            .chain(entities)
+            .chain(aggregates)
+            .chain(choices)
+            .collect()
+    }
+
     /// The rules a value of type `ty` must keep, base-most refinement
     /// first, each in the order declared: name and index among the
     /// invariants (SPEC.md §7.26.6).
@@ -903,6 +976,15 @@ pub fn readable(ty: &Ty) -> bool {
     matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool) || matches!(ty, Ty::Identity { .. })
 }
 
+/// What an argument that is no text of this type breaks: the name of its base,
+/// and `Identity` when an identity is asked for (SPEC.md §7.26.6, §7.28.7).
+pub fn unreadable(ty: &Ty) -> String {
+    match ty {
+        Ty::Identity { .. } => "Identity".to_string(),
+        _ => readable_type_name(ty.plain()),
+    }
+}
+
 /// The name of a type a parameter of a command may have
 /// (SPEC.md §7.26.4).
 pub fn readable_type_name(ty: &Ty) -> String {
@@ -914,42 +996,6 @@ pub fn readable_type_name(ty: &Ty) -> String {
         Ty::Bool => "Bool".to_string(),
         other => unreachable!("a readable type, not {other:?}"),
     }
-}
-
-/// Whether the run form carries what a command does: not yet when it uses
-/// a store or makes an aggregate without its identity (SPEC.md §7.28.8,
-/// §7.34). Aggregates and entities are carried (§7.16).
-pub fn carried(command: &Function, program: &Program) -> bool {
-    // One without its identity.
-    fn draft(ty: &Ty) -> bool {
-        match ty {
-            Ty::Unidentified(_) => true,
-            Ty::List(inner) | Ty::Option(inner) => draft(inner),
-            _ => false,
-        }
-    }
-    fn whole(command: &Function, program: &Program, seen: &mut Vec<String>) -> bool {
-        !command.refined.lets.iter().any(draft) && plain(&command.body, program, seen)
-    }
-    fn plain(body: &[FnStmt], program: &Program, seen: &mut Vec<String>) -> bool {
-        body.iter().all(|statement| match statement {
-            FnStmt::Store { .. } | FnStmt::Identify { .. } => false,
-            // A called command is carried when its own body is (SPEC.md §7.52).
-            FnStmt::Command { command, .. } => {
-                if seen.contains(command) {
-                    return true;
-                }
-                seen.push(command.clone());
-                program
-                    .commands
-                    .iter()
-                    .find(|c| &c.name == command)
-                    .is_some_and(|c| whole(c, program, seen))
-            }
-            other => (other.blocks().iter()).all(|block| plain(block, program, seen)),
-        })
-    }
-    whole(command, program, &mut vec![command.name.clone()])
 }
 
 /// The base of a parameter of a command (SPEC.md §7.26.4).
@@ -982,6 +1028,10 @@ pub struct BoundaryParam {
     /// runs only when another command calls it (SPEC.md §7.52.1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<Base>,
+    /// With a base, what an argument that is no text of it breaks
+    /// ([`unreadable`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<String>,
     /// The rules of its type, base-most refinement first.
     pub rules: Vec<Rule>,
 }
@@ -1589,7 +1639,7 @@ pub struct Invariant {
     /// The value, or with `refinement` the refinement, whose invariant
     /// this is. In a refinement's invariant `Param 0` is the value itself.
     pub value: usize,
-    #[serde(skip)]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub refinement: bool,
     #[serde(skip)]
     pub refined: Refined,
@@ -1645,11 +1695,11 @@ pub struct Program {
     pub command_runs: Vec<CommandRun>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invariants: Vec<Invariant>,
-    /// The refinements, in path order (SPEC.md §7.23): only the proofs
-    /// read them.
     #[serde(skip)]
     pub agreements: Vec<Agreement>,
-    #[serde(skip)]
+    /// The refinements, in path order (SPEC.md §7.23): the proofs and the
+    /// check of what a store gives read them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refinements: Vec<core::Refinement>,
     /// The field types of the values and then the shapes, as in `values`
     /// but with their refinements: only the proofs read them.
@@ -1665,6 +1715,10 @@ pub struct Program {
     pub aggregate_shapes: Vec<RefinedShape>,
     #[serde(skip)]
     pub entity_shapes: Vec<RefinedShape>,
+    /// What is inside the values, the entities, the aggregates and the
+    /// choices, in this order ([`Members`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<Members>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<Bodies>,
     /// The runs the state checker found that break a rule: one to try for a
@@ -1841,6 +1895,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
         .map(|a| shape_of(&a.name))
         .collect();
     program.entity_shapes = program.entities.iter().map(|e| shape_of(&e.name)).collect();
+    program.members = program.members();
     crate::texts::once(&mut program);
     program.held = crate::held::settle(&mut program);
     program.command_runs = command_runs(files, &program);
@@ -1876,7 +1931,6 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
     program
         .commands
         .iter()
-        .filter(|command| carried(command, program))
         .map(|command| CommandRun {
             name: command.name.clone(),
             params: command
@@ -1896,6 +1950,7 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
                         Ty::Bool => Some(Base::Bool),
                         _ => None,
                     },
+                    unreadable: readable(ty).then(|| unreadable(ty)),
                     rules: program
                         .rule_chain(ty)
                         .into_iter()

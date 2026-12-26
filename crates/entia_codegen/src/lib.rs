@@ -11,3 +11,8 @@ pub use build::{Check, CheckedRule, compile, compile_checked};
 /// The name a module exports its memory by: one that no command can have
 /// (SPEC.md §12.5).
 pub const MEMORY: &str = "$memory";
+
+/// The function `() -> length` that leaves the steps of the trace so far in
+/// memory, which a module with a store has: when a store cannot be read the
+/// host ends the run, and writes its result (SPEC.md §7.28.7).
+pub const TRACE: &str = "$trace";

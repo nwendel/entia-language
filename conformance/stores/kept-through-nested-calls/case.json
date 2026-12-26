@@ -1,0 +1,95 @@
+{
+  "milestone": "R1",
+  "spec": [
+    "7.28.4",
+    "7.60.6",
+    "12.4"
+  ],
+  "description": "A `try` around a command undoes in every store what that command did and nothing before it: what the command called in one of its arguments stored stays, also when the caught command had changed the same aggregate and put another in `MemoryDb`. When the command itself fails afterwards, all of it is undone and `db.json` is as it was.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "handOver",
+      "arguments": [
+        "5",
+        "5"
+      ],
+      "trace": true,
+      "stdout": "refused with 16\nin the file: true, in memory: false\n{\"command\":\"handOver\",\"result\":\"ok\",\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":5,\"total\":2}},{\"step\":2,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":5,\"total\":1}},{\"step\":3,\"action\":\"Order.add\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":5,\"total\":11}},{\"step\":4,\"action\":\"Order.add\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":5,\"total\":16}},{\"step\":5,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":5,\"total\":7}}],\"aggregates\":[{\"aggregate\":\"Order\",\"number\":5,\"total\":2}]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": 5,
+            "total": 11
+          }
+        ]
+      }
+    },
+    {
+      "command": "handOver",
+      "arguments": [
+        "100",
+        "100"
+      ],
+      "trace": true,
+      "stdout": "total 16\nin the file: true, in memory: true\n{\"command\":\"handOver\",\"result\":\"ok\",\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":100,\"total\":2}},{\"step\":2,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":100,\"total\":1}},{\"step\":3,\"action\":\"Order.add\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":100,\"total\":11}},{\"step\":4,\"action\":\"Order.add\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":100,\"total\":16}},{\"step\":5,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":100,\"total\":7}}],\"aggregates\":[{\"aggregate\":\"Order\",\"number\":100,\"total\":2}]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": 5,
+            "total": 11
+          },
+          {
+            "number": 100,
+            "total": 16
+          }
+        ]
+      }
+    },
+    {
+      "command": "handOver",
+      "arguments": [
+        "3",
+        "3"
+      ],
+      "trace": true,
+      "stdout": "refused with 16\nin the file: true, in memory: false\n{\"command\":\"handOver\",\"result\":\"failed\",\"failure\":{\"name\":\"Refused\",\"fields\":{\"left\":3}},\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":3,\"total\":2}},{\"step\":2,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":3,\"total\":1}},{\"step\":3,\"action\":\"Order.add\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":3,\"total\":11}},{\"step\":4,\"action\":\"Order.add\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":3,\"total\":16}},{\"step\":5,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":3,\"total\":7}}],\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": 5,
+            "total": 11
+          },
+          {
+            "number": 100,
+            "total": 16
+          }
+        ]
+      }
+    },
+    {
+      "command": "handOver",
+      "arguments": [
+        "5",
+        "9"
+      ],
+      "trace": true,
+      "stdout": "{\"command\":\"handOver\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":5}},\"trace\":[{\"step\":1,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":5,\"total\":2}},{\"step\":2,\"action\":\"Order.create\",\"aggregate\":{\"aggregate\":\"Order\",\"number\":5,\"total\":1}}],\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": 5,
+            "total": 11
+          },
+          {
+            "number": 100,
+            "total": 16
+          }
+        ]
+      }
+    }
+  ]
+}

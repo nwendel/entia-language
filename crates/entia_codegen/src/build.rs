@@ -4,7 +4,7 @@ use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, Ty};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, export_name,
-    readable_type_name, state_of_case,
+    readable_type_name, state_of_case, unreadable,
 };
 use entia_diagnostics::unmarked;
 use std::collections::{HashMap, HashSet};
@@ -536,6 +536,22 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         if let Some(index) = g.effect_command(k) {
             exports.push((program.commands[k].name.clone(), index));
         }
+    }
+    let stores = |s: &FnStmt| matches!(s, FnStmt::Store { .. });
+    if (program.commands.iter()).any(|c| g.somewhere(&c.body, &stores)) {
+        let mut f = Fb::new(0);
+        f.ops([
+            I::GlobalGet(g.trace_global()),
+            I::RefAsNonNull,
+            I::Call(rt::OUT),
+        ]);
+        exports.push((crate::TRACE.to_string(), g.funcs.len() as u32));
+        g.funcs.push(Func {
+            name: "trace".to_string(),
+            params: Vec::new(),
+            results: vec![ValType::I32],
+            body: Some(f),
+        });
     }
     while let Some((helper, index)) = g.pending.pop() {
         let body = g.helper(&helper);
@@ -3291,13 +3307,7 @@ impl Gen<'_> {
             f.op(I::LocalSet(ok));
             f.set(values[p]);
             f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
-            // An identity that is not one breaks `Identity` (SPEC.md
-            // §7.28.7).
-            let invariant = match ty {
-                Ty::Identity { .. } => "Identity".to_string(),
-                _ => readable_type_name(ty.plain()),
-            };
-            entry(self, &mut f, &invariant);
+            entry(self, &mut f, &unreadable(ty));
             f.op(I::Else);
             self.check_rules(&mut f, values[p], ty, &mut |g, f, name| entry(g, f, name));
             f.op(I::End);
