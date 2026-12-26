@@ -1,0 +1,19 @@
+action Order.go(way: Way) {
+    self.note := self.top + 1
+    when way {
+        is ByCar {
+            self.touch()
+        }
+        is ByBoat {
+            self.touch()
+        }
+        is ByTrain {
+            self.touch()
+        }
+        is OnFoot {
+            self.touch()
+        }
+    }
+    self.same()
+    self.touch()
+}

@@ -1,0 +1,17 @@
+action Order.second(way: Way) {
+    if way is ByBoat {
+        self.note := self.top + 2
+    }
+    when way {
+        is ByCar {
+            self.touch()
+        }
+        is ByBoat {
+        }
+        is ByTrain or OnFoot {
+            self.same()
+        }
+    }
+    self.touch()
+    self.note := self.top
+}

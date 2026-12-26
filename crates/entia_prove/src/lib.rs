@@ -6445,7 +6445,10 @@ impl<'p> Unit<'p> {
             }
             Branch::Arms(Arms { tag, arms, from }) => {
                 let cond = format!("(= {tag} {from})");
-                self.fork(
+                // The arms after the first are together one side of a
+                // choice: like a block, they leave what they know.
+                let known = (from > 0).then_some(self.known.len());
+                let ret = self.fork(
                     env,
                     &cond,
                     Branch::Block(&arms[from]),
@@ -6455,7 +6458,11 @@ impl<'p> Unit<'p> {
                         from: from + 1,
                     }),
                     path,
-                )
+                );
+                if let Some(known) = known {
+                    self.left = self.known.split_off(known);
+                }
+                ret
             }
         }
     }

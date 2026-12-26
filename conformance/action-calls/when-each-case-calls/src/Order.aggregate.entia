@@ -1,0 +1,9 @@
+aggregate Order {
+    identity key: String
+    note: Int
+    top: Int
+
+    invariants {
+        cap: note <= top
+    }
+}
