@@ -1,7 +1,7 @@
 //! Differential test of stores (SPEC.md §7.28, §7.37): every accepted
 //! conformance case whose commands use a store is run with a `db.json` that
 //! was changed at random (values, members, types, order, repeated
-//! identities), on WebAssembly (`entia run`) and, when `ENTIA_REF` names the
+//! identities, and the text itself: digits, escapes, bytes, depth), on WebAssembly (`entia run`) and, when `ENTIA_REF` names the
 //! Lean reference program, by the Lean executor; what they print, the exit
 //! codes and the bytes of `db.json` afterwards must be identical. A run that
 //! failed leaves the file as it was.
@@ -13,8 +13,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-#[path = "common/parallel.rs"]
-mod parallel;
+mod common;
 
 /// xorshift64*: deterministic, dependency-free.
 struct Rng(u64);
@@ -137,6 +136,64 @@ fn change(rng: &mut Rng, file: &mut Value) {
     }
 }
 
+/// `value` as a text that no JSON writer gives: other digits, escapes, blanks
+/// and bytes, too deep, or no JSON at all.
+fn text(rng: &mut Rng, value: &Value) -> Vec<u8> {
+    let mut text = value.to_string().into_bytes();
+    let at = rng.below(text.len() + 1);
+    let digit = (0..text.len()).find(|&k| text[(at + k) % text.len()].is_ascii_digit());
+    let letter = (0..text.len()).find(|&k| text[(at + k) % text.len()].is_ascii_lowercase());
+    let numbers = [
+        "1.50",
+        "1E400",
+        "1e+3",
+        "-0",
+        "01",
+        "99999999999999999999999",
+        "-9223372036854775808",
+    ];
+    let escapes = [
+        "\\u0008",
+        "\\b",
+        "\\f",
+        "\\/",
+        "\\u00e9",
+        "\\uD83D\\uDE00",
+        "\\ud800",
+        "\\x",
+        "\u{7f}",
+    ];
+    let deep = |n: usize| "[".repeat(n) + &"]".repeat(n);
+    let junk = [
+        "{", "}", "[", "]", ",", ":", "\"", "\\", " ", "\n", "0", "-", "e", ".",
+    ];
+    let len = text.len();
+    match rng.below(12) {
+        0..5 => {
+            // Over a digit.
+            let new = match rng.below(8) {
+                0 => deep(120 + rng.below(12)),
+                _ => rng.pick(&numbers).to_string(),
+            };
+            if let Some(k) = digit {
+                let k = (at + k) % len;
+                text.splice(k..=k, new.into_bytes());
+            }
+        }
+        5..8 => {
+            if let Some(k) = letter {
+                let k = (at + k) % len;
+                text.splice(k..=k, rng.pick(&escapes).bytes());
+            }
+        }
+        8 => drop(text.splice(at..at, rng.pick(&junk).bytes())),
+        9 => text.truncate(at),
+        10 => drop(text.splice(at..at, [0xff])),
+        _ => drop(text.splice(0..0, "\u{feff}".bytes())),
+    }
+    text
+}
+
 /// What a run did: the output, the exit code, what it wrote to stderr when it
 /// did not run, and the file.
 type Outcome = (String, i32, String, Option<Vec<u8>>);
@@ -220,7 +277,7 @@ fn stores_agree_on_any_file() {
     assert!(found.len() > 20, "{} cases with a store", found.len());
     let found: Vec<_> = found.into_iter().enumerate().collect();
     let scratch = std::env::temp_dir().join(format!("entia-stores-{}", std::process::id()));
-    let broken = parallel::in_parallel(&found, |(k, (case, runs))| {
+    let broken = common::in_parallel(&found, |(k, (case, runs))| {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (*k as u64 + 1));
         let dir = scratch.join(k.to_string());
         copy(&case.join("src"), &dir);
@@ -240,18 +297,27 @@ fn stores_agree_on_any_file() {
             for _ in 0..1 + rng.below(3) {
                 change(&mut rng, &mut changed);
             }
-            let given = changed.to_string();
+            if rng.below(3) == 0 {
+                let other = r#"{"n": [1.50, 1E+30, -0, 9223372036854775808], "b": "\b"}"#;
+                let other: Value = serde_json::from_str(other).expect("JSON");
+                changed["Elsewhere"] = json!([other]);
+            }
+            let given = match rng.below(2) {
+                0 => changed.to_string().into_bytes(),
+                _ => text(&mut rng, &changed),
+            };
             let this = rng.pick(runs);
             let with = |before: &[&str]| {
                 std::fs::write(&file, &given).expect("writable");
                 run(before, &dir, this)
             };
             let compiled = with(&[]);
-            let what = format!("{}, {this}, on {given}", case.display());
+            let shown = String::from_utf8_lossy(&given);
+            let what = format!("{}, {this}, on {shown}", case.display());
             assert!(compiled.1 <= 1, "{what}: {compiled:?}");
             if compiled.1 == 1 {
                 let kept = compiled.3.as_deref();
-                assert_eq!(kept, Some(given.as_bytes()), "{what}: a failed run");
+                assert_eq!(kept, Some(&given[..]), "{what}: a failed run");
             }
             broken += usize::from(compiled.0.contains("\"Broken"));
             if let Some(reference) = &reference {
@@ -266,4 +332,192 @@ fn stores_agree_on_any_file() {
     // Neither only files that no store has, nor only those that one does.
     assert!(broken * 10 > found.len() * rounds, "{broken} broken files");
     assert!(broken < found.len() * rounds, "{broken} broken files");
+}
+
+/// A program in a folder of its own.
+fn program(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("entia-stores-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    for (file, text) in files {
+        std::fs::write(dir.join(file), text).expect("writable");
+    }
+    common::add_imports(&dir);
+    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .arg("check")
+        .arg(&dir)
+        .output()
+        .expect("runs");
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}");
+    dir
+}
+
+const MEMO: (&str, &str) = (
+    "Memo.aggregate.entia",
+    r#"aggregate Memo {
+    generated identity id: Int
+    text: String
+
+    invariants {
+        some: text /= ""
+    }
+}
+"#,
+);
+
+const WRITE: (&str, &str) = (
+    "Memo.write.constructor.entia",
+    r#"constructor Memo.write(id: Identity<Memo>, text: String) {
+    requires {
+        some: text /= ""
+    }
+
+    return Memo {
+        id := id
+        text := text
+    }
+}
+"#,
+);
+
+/// SPEC.md §7.28.6, §7.33.5: a type the command does not use stays as it is
+/// written, and what is new is written as §12.4 says.
+#[test]
+fn the_file_is_written_as_the_specification_says() {
+    let add = r#"command add(id: Identity<Memo>, text: String) {
+    uses {
+        FileDb
+    }
+
+    if text /= "" {
+        FileDb.insert(Memo.write(id, text))
+    }
+}
+"#;
+    let dir = program("written", &[MEMO, WRITE, ("add.command.entia", add)]);
+    let given = r#"{"Order": [{"n": 99999999999999999999999, "b": [1.50, 1E+3, -0]}]}"#;
+    let expected = r#"{
+  "Order": [
+    {
+      "n": 99999999999999999999999,
+      "b": [
+        1.50,
+        1E+3,
+        -0
+      ]
+    }
+  ],
+  "Memo": [
+    {
+      "id": 1,
+      "text": "\u0008\u000c\n\"é"
+    }
+  ]
+}
+"#;
+    let this = json!({"command": "add", "arguments": ["1", "\u{8}\u{c}\n\"é"]});
+    let reference = std::env::var("ENTIA_REF").ok();
+    let lean = reference.as_deref().map(|r| ["--audit", "--executor", r]);
+    let all = [Some(&[][..]), lean.as_ref().map(|l| &l[..])];
+    for before in all.into_iter().flatten() {
+        std::fs::write(dir.join("db.json"), given).expect("writable");
+        let (_, code, errors, file) = run(before, &dir, &this);
+        assert_eq!(code, 0, "{errors}");
+        let file = file.expect("a file");
+        assert_eq!(String::from_utf8_lossy(&file), expected, "{before:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// SPEC.md §12.7: the audit of the reference sees whatever a store is given
+/// and `withIdentity` gives, also of an aggregate that no step made. No
+/// accepted program breaks an invariant, so the run form here says one that
+/// is false.
+#[test]
+fn the_audit_sees_what_a_store_is_given() {
+    let Ok(reference) = std::env::var("ENTIA_REF") else {
+        return eprintln!("ENTIA_REF not set: skipping the audit of the reference");
+    };
+    let draft = r#"constructor Memo.draft(text: String) {
+    requires {
+        some: text /= ""
+    }
+
+    return Unidentified<Memo> {
+        text := text
+    }
+}
+"#;
+    let whole = "function memos(): List<Memo> {\n    return [Memo.write(1, \"a\")]\n}\n";
+    let drafts =
+        "function drafts(): List<Unidentified<Memo>> {\n    return [Memo.draft(\"a\")]\n}\n";
+    let command = |name: &str, list: &str, body: &str| {
+        format!(
+            "command {name}() {{\n    uses {{\n        FileDb\n    }}\n\n    for each memo in \
+             {list}() {{\n        {body}\n    }}\n}}\n"
+        )
+    };
+    let dir = program(
+        "audited",
+        &[
+            MEMO,
+            WRITE,
+            ("Memo.draft.constructor.entia", draft),
+            ("memos.function.entia", whole),
+            ("drafts.function.entia", drafts),
+            (
+                "whole.command.entia",
+                &command("whole", "memos", "FileDb.insert(memo)"),
+            ),
+            (
+                "numbered.command.entia",
+                &command("numbered", "drafts", "let kept := FileDb.insert(memo)"),
+            ),
+            (
+                "named.command.entia",
+                &command("named", "drafts", "FileDb.insert(withIdentity(memo, 1))"),
+            ),
+        ],
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_entia"))
+        .arg("core")
+        .arg(&dir)
+        .output()
+        .expect("runs");
+    let mut core: Value = serde_json::from_slice(&output.stdout).expect("the run form");
+    let audit = |core: &Value, name: &str| {
+        let _ = std::fs::remove_file(dir.join("db.json"));
+        let mut child = Command::new(&reference)
+            .args(["--audit", "run", name, "--folder"])
+            .arg(&dir)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("runs");
+        use std::io::Write;
+        let mut input = child.stdin.take().expect("piped");
+        writeln!(input, "{core}").expect("reads the run form");
+        drop(input);
+        let output = child.wait_with_output().expect("runs");
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), said)
+    };
+    let names = ["whole", "numbered", "named"];
+    for name in names {
+        assert_eq!(audit(&core, name), (Some(0), String::new()), "{name}");
+    }
+    core["bodies"][0]["invariants"][0]["expr"] = json!({"bool": false});
+    for name in names {
+        let (code, said) = audit(&core, name);
+        assert_eq!(code, Some(3), "{name}: {said}");
+        assert!(said.contains("invariant some of Memo is broken"), "{said}");
+    }
+    // A command that uses a store its `uses` block does not name.
+    core["bodies"][0]["invariants"][0]["expr"] = json!({"bool": true});
+    core["commands"][0]["uses"] = json!([]);
+    let (code, said) = audit(&core, "whole");
+    assert_eq!(code, Some(3), "{said}");
+    assert!(said.contains("`uses` block does not name"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

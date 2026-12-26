@@ -5,6 +5,7 @@ import Entia.Core.Data
 
 Unverified glue of `entia-ref`: `Lean.Json` keeps the members of an object in
 an order of its own, and a store keeps the ones of its file (SPEC.md §7.28.6).
+The compiled side has the same in `crates/entia_cli/src/json.rs`.
 -/
 
 namespace Entia.Json
@@ -82,25 +83,32 @@ def number : Parser Data := do
   if (← peek) == some '.' then
     next
     rest := "." ++ (← someDigits)
-  if (← peek).any fun c => c == 'e' || c == 'E' then
+  if let some e := (← peek).filter fun c => c == 'e' || c == 'E' then
     next
     let sign ← match ← peek with
       | some '-' => next; pure "-"
-      | some '+' => next; pure ""
+      | some '+' => next; pure "+"
       | _ => pure ""
-    rest := rest ++ "e" ++ sign ++ (← someDigits)
+    rest := rest.push e ++ sign ++ (← someDigits)
   let written := minus ++ whole ++ rest
   if rest.isEmpty && written != "-0" then
     if let some n := Entia.Text.readInt written.toList then return .int n
   return .number written
 
+/-- How deep the lists and objects of a file may nest (SPEC.md §7.28.6). -/
+def depth : Nat := 128
+
 mutual
-partial def value : Parser Data := do
+/-- A value, with the blanks around it; `inside` is in how many lists and
+objects it is. -/
+partial def value (inside : Nat := 0) : Parser Data := do
   blanks
   let some c := ← peek | wrong
+  if (c == '{' || c == '[') && inside ≥ depth then
+    throw s!"it nests deeper than {depth} levels at character {(← get).2 + 1}"
   let d ← match c with
-    | '{' => next; blanks; if (← peek) == some '}' then next; pure (.object []) else members []
-    | '[' => next; blanks; if (← peek) == some ']' then next; pure (.list []) else items []
+    | '{' => next; blanks; if (← peek) == some '}' then next; pure (.object []) else members (inside + 1) []
+    | '[' => next; blanks; if (← peek) == some ']' then next; pure (.list []) else items (inside + 1) []
     | '"' => next; .text <$> textRest ""
     | 't' => word "true"; pure (.bool true)
     | 'f' => word "false"; pure (.bool false)
@@ -109,20 +117,20 @@ partial def value : Parser Data := do
   blanks
   return d
 
-partial def items (read : List Data) : Parser Data := do
-  let read := (← value) :: read
-  if (← peek) == some ',' then next; items read
+partial def items (inside : Nat) (read : List Data) : Parser Data := do
+  let read := (← value inside) :: read
+  if (← peek) == some ',' then next; items inside read
   else expect ']'; return .list read.reverse
 
 /-- The members, a repeated one as it is last. -/
-partial def members (read : List (String × Data)) : Parser Data := do
+partial def members (inside : Nat) (read : List (String × Data)) : Parser Data := do
   blanks
   expect '"'
   let k ← textRest ""
   blanks
   expect ':'
-  let read := setNamed k (← value) read
-  if (← peek) == some ',' then next; members read
+  let read := setNamed k (← value inside) read
+  if (← peek) == some ',' then next; members inside read
   else expect '}'; return .object read
 end
 
@@ -146,7 +154,9 @@ where
 #guard (parse " {\"b\":[1, -2,1.50,1e+3,-0], \"a\":{\"x\\u0041\\n\":null},\"b\":[true ,\"\\ud83d\\ude00/\"]}").toOption.map
   (·.compact) == some "{\"b\":[true,\"😀/\"],\"a\":{\"xA\\n\":null}}"
 #guard (parse "[1,-2,1.50,1e+3,-0,9223372036854775808]").toOption.map (·.compact) ==
-  some "[1,-2,1.50,1e3,-0,9223372036854775808]"
+  some "[1,-2,1.50,1e+3,-0,9223372036854775808]"
+#guard [depth, depth + 1].map (fun n =>
+  (parse ("".pushn '[' n ++ "".pushn ']' n)).toOption.isSome) == [true, false]
 #guard ["", "{", "[1,]", "01", "1.", "\"\\ud800\"", "\"\n\"", "[1] 2", "nul", "{\"a\" 1}", "-"].all
   fun s => (parse s).toOption.isNone
 

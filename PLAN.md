@@ -85,7 +85,8 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
 5. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
 6. "Change states with an assignment": `order.status := before`.
-7. "Let values contain themselves": through an `Option`, a choice or a state.
+7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+   be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
 8. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
 9. "Let actions call any action" (decided 2026-12-22, was missing here; see
@@ -980,7 +981,9 @@ ten steps queued before were pieces of three general rules; rule 10):
      it was; a new number is new; what is kept reads back the same; no store is
      touched that `uses` does not name.
    - [x] `store_differential.rs`: every case with a store on a `db.json` changed at
-     random gives the same on both, the bytes of the file included.
+     random, its text too, gives the same on both, the bytes of the file included.
+   - [x] The audit checks what every statement leaves (also what a store is given), and
+     that commands name the stores they use, which "all or nothing" asks.
    - [x] `--trace` of a run that a broken `db.json` ended has its steps.
    - Open, trusted: reading the text of `db.json` as JSON and replacing the file
      (`proofs/Entia/Json.lean`, `proofs/Main.lean`); that the compiled module

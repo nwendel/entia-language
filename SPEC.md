@@ -4639,6 +4639,15 @@ reads it with `BrokenDatabase { reason }` and changes nothing; members it
 does not know are ignored, and left out when the aggregate is written back. An aggregate read from the file is checked
 against every invariant of its type (§7.37).
 
+What the program does not use stays as it is written: the digits of a
+number (`1.50`, `1E+3`, a number past the largest `Int`) and the order of the
+members; only blanks and the way characters are escaped become those of
+§12.4. Of a member that is there twice, the last value counts. A file that is not
+UTF-8, not JSON, or has lists and objects more than 128 levels deep, is
+refused with a `reason` that says at which character (`db.json is not JSON: it
+stops being JSON at character 12`). When the file cannot be opened or read at all, the
+`reason` ends with the words of the operating system.
+
 `MemoryDb` keeps the same in the memory of the host, which starts empty:
 for `entia run` that is each run, for a host that runs many commands (a
 web server, later) for as long as it runs.
@@ -4699,8 +4708,8 @@ program reads it. The reference executor runs this same model, and only
 fills it from `db.json` at the first operation on `FileDb` and writes the
 file when the run ended well. Proved, without `sorry`:
 
-- a store has what it was given (`has_put`), and not what a deletion took out
-  (`has_take`);
+- a store has what it was given (`has_put`; its identity is one that JSON
+  tells apart, `Told`, as below), and not what a deletion took out (`has_take`);
 - the number of a new aggregate is one the store does not have (`next_new`) and
   no deletion took out (`next_take`, §7.34.5);
 - an aggregate that is written and read back is the same
@@ -4714,9 +4723,12 @@ file when the run ended well. Proved, without `sorry`:
 - a command touches no store its `uses` block does not name
   (`run_effects_commands`).
 
-Not proved: that the text of `db.json` is read as the JSON it is
-(`proofs/Entia/Json.lean`) and that the file is replaced as a whole; that the
-compiled module does the same is tested (§12.7).**]**
+The last two ask that a command, and every command it calls, names the stores it
+uses (`WellUsed`), which the compiler checks (`E0276`) and the audit checks again
+(`wellUsed_sound`, §12.7). Not proved: that the text of `db.json` is read as the JSON it is
+(`proofs/Entia/Json.lean`) and that the file is replaced as a whole. That the
+compiled side does the same, down to the bytes of the file and the words of
+a `reason`, is tested (§12.7).**]**
 
 7.28.9 **Not yet.** Queries; another place for the file;
 optimistic concurrency; what to do where the same aggregate is fetched twice
@@ -10449,15 +10461,17 @@ With `entia --audit --executor ...` the executor is started with `--audit`
 before `run`, and also checks the program and the run. Before the run:
 every function, command, constructor, action and deletion is well-typed by
 the rules proved sound (§12.8), and what a command keeps in a new `let` is made outside an aggregate, as the
-theorem about it asks (`Program.made_outside`, §7.14.3). During it: every invariant of every
-aggregate that a `let` of a new one or an action leaves and of every one in the
+theorem about it asks (`Program.made_outside`, §7.14.3); and commands name the
+effects they use (`wellUsed`, §7.28.8). During it: every invariant of every
+aggregate that a statement about aggregates or a store leaves (a `let` of a new one, an
+action, `withIdentity`, `insert`, `get`) and of every one in the
 result, and of every entity in it at any depth, on states and on data, is true. A run that contradicts one of these prints
 what it found on stderr and exits with 3.
 
 The conformance suite runs every run case on both executors, with the
 audit; `crates/entia_cli/tests/run_differential.rs` does the same for
 random programs and commands, `store_differential.rs` for the cases with a
-store on a `db.json` changed at random, and `state_differential.rs` runs every run that an error of a
+store on a `db.json` changed at random, its text included, and `state_differential.rs` runs every run that an error of a
 random program shows.
 
 12.8 **Running a function (X1).** `entia run [<dir>] <name>` also takes

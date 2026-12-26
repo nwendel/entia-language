@@ -192,6 +192,11 @@ def AggStmt.effects : AggStmt → List Name
   | .delete store .. => [store]
   | .make .. | .act .. | .identify .. => []
 
+/-- The let slot a statement leaves its value in. -/
+def AggStmt.slot : AggStmt → Nat
+  | .make k .. | .act k .. | .identify k .. | .insert _ k .. | .assign _ k .. | .get _ k ..
+  | .exist _ k .. | .all _ k .. | .delete _ k .. => k
+
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
 `letS k e rest` puts the value of `e` in let slot `k` (a `let`, a `var` or
 an assignment); `ifS c thn els rest` runs `thn` when `c` is true and `els`

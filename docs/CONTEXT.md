@@ -5600,5 +5600,10 @@ Queue item "Run every command in Lean" (Niklas 2026-12-23, "queue those 3"). SPE
 - **Found on the way, fixed in the compiled side**: a run that ended because of a broken `db.json` lost its `--trace`; two
   identities in a hand-written file that are no numbers were ordered as they stood; a case in a list was called a "state" when its value had a
   member of that name. All three from comparing the two on random changes of `db.json`.
+- **One reading of `db.json`** (found by the review): the compiled side read it with a library that rounded numbers no command
+  uses, wrote `\b` where §12.4 says `\u0008`, and stopped at a depth nobody had said. Both sides now have the same small reader and writer,
+  so the bytes and the words of a refusal agree, and the limit of 128 levels is in the SPEC.
+- **The audit is of what a statement leaves**, not of steps: an aggregate a function made and a store was given is in no step
+  and no result, so it was checked nowhere.
 - **Left**: that the text of the file is read as the JSON it is, and the replacing of the file, are trusted. A rule whose
   numbers pass the largest `Int` on the way still ends the reference and not the program (SPEC §7.26.8), since rules are proved and not run.

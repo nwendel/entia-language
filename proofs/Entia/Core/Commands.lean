@@ -267,8 +267,8 @@ def keepChanged (host : Host m) (p : AggProgram) : AggStmt → List Value → Ex
   | _, _ => return ()
 
 /-- One statement about aggregates, entities or a store of a command: the let
-slots after it. `step` is how a call of a constructor, an action or a deletion
-is run: as it is, or with a record of it (the trace, §12.4). -/
+slots after it. `step` is how each is run: as it is, or with a record of it
+(the trace, §12.4, and the audit, §12.7). -/
 def aggRun (host : Host m) (fns : List RFunction) (p : AggProgram)
     (step : AggStmt → List Value → ExceptT Failure m (List Value) → ExceptT Failure m (List Value))
     (s : AggStmt) (params lets : List Value) : ExceptT Failure m (List Value) := do
@@ -278,8 +278,8 @@ def aggRun (host : Host m) (fns : List RFunction) (p : AggProgram)
     let lets ← step s lets own
     keepChanged host p s lets
     return lets
-  | .identify .. => own
-  | _ => storeStep host fns p s params lets
+  | .identify .. => step s lets own
+  | _ => step s lets (storeStep host fns p s params lets)
 
 end
 

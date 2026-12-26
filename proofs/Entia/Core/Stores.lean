@@ -11,7 +11,8 @@ one of the terminal, and the reference executor runs it.
 
 What is proved:
 
-- `has_put`, `has_take`: a store has an aggregate after it was given it, and
+- `has_put`, `has_take`: a store has an aggregate after it was given it (its
+  identity is one JSON tells apart, `Told`), and
   none with that identity after a deletion took it out;
 - `next_new`: the number a store gives (§7.34.5) is one no aggregate it holds
   has;
@@ -206,8 +207,11 @@ theorem listed_set (s : Store) (type : String) (items : List Data)
 
 /-- **A store has what it was given** (SPEC §7.28.3): after an aggregate was
 kept, one with its identity is there. -/
-theorem has_put {s s' : Store} {a : Asked} {item : Data} (h : s.put a item = .ok s')
-    (hk : (a.of item).same (a.of item) = true) : s'.has a (a.of item) = .ok true := by
+theorem has_put {s s' : Store} {a : Asked} {item : Data} {K : Kinds} {t : Ty} {identity : Value}
+    (h : s.put a item = .ok s') (hi : a.of item = write K identity) (ht : Told K t identity) :
+    s'.has a (write K identity) = .ok true := by
+  have hk := same_write K identity t ht
+  rw [← hi] at hk ⊢
   unfold put at h
   cases hl : s.listed a.type with
   | error => simp [hl, bind, Except.bind] at h

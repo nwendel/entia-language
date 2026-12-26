@@ -958,6 +958,19 @@ def WellUsed (cmds : List Command) : Prop :=
   ∀ c ∈ cmds, (∀ x ∈ c.body.effects, x ∈ c.uses) ∧
     ∀ i ∈ c.body.calls, ∀ c', cmds[i]? = some c' → ∀ x ∈ c'.uses, x ∈ c.uses
 
+/-- `WellUsed`, worked out: the audit asks it of every program it runs (SPEC
+§12.7). -/
+def wellUsed (cmds : List Command) : Bool :=
+  cmds.all fun c => c.body.effects.all c.uses.contains &&
+    c.body.calls.all fun i => (cmds[i]?.map (·.uses)).getD [] |>.all c.uses.contains
+
+theorem wellUsed_sound {cmds : List Command} (h : wellUsed cmds = true) : WellUsed cmds := by
+  intro c hc
+  have h := List.all_eq_true.1 h c hc
+  simp only [Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at h
+  refine ⟨h.1, fun i hi c' hc' x hx => h.2 i hi x ?_⟩
+  simpa [hc'] using hx
+
 /-- **Effect soundness** of a called command: it performs only events of
 effects that its `uses` block names, so only of effects in the caller's
 (SPEC §7.52.1). -/

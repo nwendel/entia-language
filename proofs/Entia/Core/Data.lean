@@ -14,7 +14,9 @@ What is proved:
 
 - `read_write`: **what is written is read back**: reading what was written of a
   value of a type gives that value, where JSON tells it apart from the others
-  (`Told`): in an `Option<Option<T>>` it does not (§12.4).
+  (`Told`): in an `Option<Option<T>>` it does not (§12.4);
+- `same_write`: what is written of such a value says the same as itself, so a
+  store finds an identity it has.
 
 TRUSTED DEFINITIONS: `Data`, `Data.same`, `Data.order`, `Data.compact`,
 `Shape`, `Choice`, `Kinds`, `written`, `stateOfCase`, `write`, `read` and what
@@ -657,6 +659,140 @@ theorem readDims_write (K : Kinds) : ∀ (vals : List (Nat × List Value)) (ds :
       simp only [Data.member, List.lookup_cons, beq_self_eq_true, bind, Except.bind, readText_some,
         hn, h1, h2]
       rfl
+end
+
+theorem sameMembers_append (cs : List (String × Data)) : ∀ as bs : List (String × Data),
+    Data.sameMembers (as ++ bs) cs = (Data.sameMembers as cs && Data.sameMembers bs cs)
+  | [], bs => by simp [Data.sameMembers]
+  | (k, a) :: as, bs => by
+    simp only [List.cons_append, Data.sameMembers, sameMembers_append cs as bs, Bool.and_assoc]
+
+theorem same_one {k : String} {d : Data} (h : d.same d = true) :
+    (Data.object [(k, d)]).same (.object [(k, d)]) = true := by
+  simp [Data.same, Data.sameMembers, h]
+
+mutual
+/-- What is written of a value says the same as itself. -/
+theorem same_write (K : Kinds) : ∀ (v : Value) (t : Ty), Told K t v →
+    (write K v).same (write K v) = true
+  | .bool b, t, h => by simp [write, Data.same]
+  | .int b, t, h => by simp [write, Data.same]
+  | .text s, t, h => by simp [write, Data.same]
+  | .dec s, t, h => by simp [write, Data.same]
+  | .none, t, h => by simp [write, Data.same]
+  | .some v, t, h => by
+    cases t <;> simp only [Told] at h
+    rw [write]
+    exact same_write K v _ h.1
+  | .list items, t, h => by
+    cases t <;> simp only [Told] at h
+    rw [write, Data.same]
+    exact same_writeAll K items _ h
+  | .record m fs, t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨rfl, ha, hf⟩ := h
+    simp only [write, Data.same, beq_self_eq_true, Bool.true_and]
+    exact same_writeFields K fs _ _ hf fun _ _ hm => lookup_apart ha hm
+  | .entity m fs ds holder, t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨rfl, rfl, hd, ha, hf, hs⟩ := h
+    simp only [write, ownMembers, hd, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Data.same,
+      beq_self_eq_true, Bool.true_and, sameMembers_append, Bool.and_eq_true]
+    exact ⟨same_writeFields K fs _ _ hf fun _ _ hm => lookup_apart ha (List.mem_append_left _ hm),
+      same_writeDims K ds _ _ hs fun _ _ hm => lookup_apart ha (List.mem_append_right _ hm)⟩
+  | .case name i (.record m fs), t, h => by
+    cases t <;> simp only [Told] at h
+    split at h
+    · rename_i state hst
+      obtain ⟨hs, hc, ha, hf⟩ := h
+      simp only [write, hst, Data.same, Data.sameMembers, List.lookup_cons, beq_self_eq_true,
+        Bool.true_and]
+      exact same_writeFields K fs _ _ hf fun _ _ hm => lookup_apart ha (List.mem_cons_of_mem _ hm)
+    · rename_i hst
+      obtain ⟨hs, hc, ha, hf⟩ := h
+      simp only [write, hst, Data.same, Data.sameMembers, List.lookup_cons, beq_self_eq_true,
+        Bool.true_and, Bool.and_true]
+      exact same_writeFields K fs _ _ hf fun _ _ hm => lookup_apart ha hm
+  | .case name i (.bool b), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.int b), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.text s), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.dec s), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.none), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.some v), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.list vs), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.entity m fs ds a), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+  | .case name i (.case m j v), t, h => by
+    cases t <;> simp only [Told] at h
+    obtain ⟨hs, t, hc, hv⟩ := h
+    rw [write_case fun _ _ e => by cases e]
+    exact same_one (same_write K _ t hv)
+
+theorem same_writeAll (K : Kinds) : ∀ (vs : List Value) (t : Ty), ToldAll K t vs →
+    Data.sameAll (writeAll K vs) (writeAll K vs) = true
+  | [], t, _ => by simp [writeAll, Data.sameAll]
+  | v :: vs, t, h => by
+    simp only [ToldAll] at h
+    simp only [writeAll, Data.sameAll, Bool.and_eq_true]
+    exact ⟨same_write K v t h.1, same_writeAll K vs t h.2⟩
+
+theorem same_writeFields (K : Kinds) : ∀ (vs : List Value) (fs : List Field)
+    (ms : List (String × Data)), ToldFields K fs vs →
+    (∀ name d, (name, d) ∈ writeFields K fs vs → ms.lookup name = some d) →
+    Data.sameMembers (writeFields K fs vs) ms = true
+  | [], fs, ms, h, _ => by cases fs <;> simp [writeFields, Data.sameMembers]
+  | v :: vs, fs, ms, h, hm => by
+    cases fs <;> simp only [ToldFields] at h
+    rename_i f fs
+    simp only [writeFields, List.mem_cons] at hm
+    simp only [writeFields, Data.sameMembers, hm f.name _ (.inl rfl), Bool.and_eq_true]
+    exact ⟨same_write K v _ h.1, same_writeFields K vs fs ms h.2 fun n d hd => hm n d (.inr hd)⟩
+
+theorem same_writeDims (K : Kinds) : ∀ (vals : List (Nat × List Value)) (ds : List Dimension)
+    (ms : List (String × Data)), ToldDims K ds vals →
+    (∀ name d, (name, d) ∈ writeDims K ds vals → ms.lookup name = some d) →
+    Data.sameMembers (writeDims K ds vals) ms = true
+  | [], ds, ms, h, _ => by cases ds <;> simp [writeDims, Data.sameMembers]
+  | (i, vs) :: vals, ds, ms, h, hm => by
+    cases ds <;> simp only [ToldDims] at h
+    rename_i d ds
+    obtain ⟨⟨state, hn, hg, ha, hf⟩, hr⟩ := h
+    simp only [writeDims, hg, List.mem_cons] at hm
+    simp only [writeDims, hg, Data.sameMembers, hm d.name _ (.inl rfl), Data.same,
+      List.lookup_cons, beq_self_eq_true, Bool.true_and, Bool.and_eq_true]
+    exact ⟨same_writeFields K vs _ _ hf fun _ _ hd => lookup_apart ha (List.mem_cons_of_mem _ hd),
+      same_writeDims K vals ds ms hr fun n d hd => hm n d (.inr hd)⟩
 end
 
 end Entia.Run

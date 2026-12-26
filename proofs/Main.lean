@@ -228,6 +228,9 @@ def typeProblems (inp : Input) (j : Json) : Except String (List String) := do
     let ctx : Entia.Types.Ctx := ⟨c.params.map (·.ty), fun k => lets[k]?⟩
     if !P.keepsNew M ctx (P.held M ctx c.body (lets.length + 1) []) c.body then
       bodies := s!"`{c.name}` keeps an aggregate that is not new in a `let`" :: bodies
+  -- What `run_effects_commands` and `run_failed_commands` ask.
+  if !Effects.wellUsed ((← commandsOf inp j).map (·.1)) then
+    bodies := "a command uses an effect that its `uses` block does not name (Entia.Effects)" :: bodies
   return wrong.map (fun ((f, _), _) => s!"the function `{f.name}` is not well-typed (Entia.Types)")
     ++ bodies.reverse
 
@@ -281,8 +284,8 @@ structure Record where
   deriving Inhabited
 
 /-- `own`, a call of a constructor, an action or a deletion, with the record
-kept: the trace, where a run failed and the audit's problems. -/
-def recorded (inp : Input) (rec : IO.Ref Record) (audit : Bool) (s : AggStmt) (lets : List Value)
+kept: the trace and where a run failed. -/
+def traced (inp : Input) (rec : IO.Ref Record) (s : AggStmt) (lets : List Value)
     (own : ExceptT Failure IO (List Value)) : ExceptT Failure IO (List Value) := do
   let n ← rec.modifyGet fun r => (r.step + 1, { r with step := r.step + 1 })
   let kinds := inp.aggregates.kinds
@@ -305,13 +308,23 @@ def recorded (inp : Input) (rec : IO.Ref Record) (audit : Bool) (s : AggStmt) (l
       | .none, .act _ o .. => ("deleted", write kinds
         ((lets.getD slot .none).toEnt.fields.getD (owners.getD o {}).key .none))
       | _, _ => ("aggregate", writeAggregate kinds now)
-    let found := match audit, now with
-      | true, .entity name .. => problems inp (inp.program.decl name).toREntity now n
-      | _, _ => []
     rec.modify fun r => { r with
-      trace := r.trace ++ [.object [("step", .int n), ("action", named dotted), entry]],
-      problems := r.problems ++ found }
+      trace := r.trace ++ [.object [("step", .int n), ("action", named dotted), entry]] }
     return after
+
+/-- `own`, a statement about aggregates or a store, with the record kept: a
+step with its trace entry, and whatever the statement, the audit of the
+aggregate it leaves: made, changed, given its identity or given to a store. -/
+def recorded (inp : Input) (rec : IO.Ref Record) (audit : Bool) (s : AggStmt) (lets : List Value)
+    (own : ExceptT Failure IO (List Value)) : ExceptT Failure IO (List Value) := do
+  let after ← match s with
+    | .make .. | .act .. => traced inp rec s lets own
+    | _ => own
+  if audit then
+    if let .entity name .. := after.getD s.slot .none then
+      let found := problems inp (inp.program.decl name).toREntity (after.getD s.slot .none) (← rec.get).step
+      rec.modify fun r => { r with problems := r.problems ++ found }
+  return after
 
 /-- The result of a run (SPEC.md §12.4), or none when there is nothing to
 print: it ended well, holds no aggregate and no trace was asked for. -/
@@ -361,8 +374,11 @@ def openFile (folder : System.FilePath) : IO (Except String Entia.Run.Store × O
   lock.lock
   let path := folder / "db.json"
   if !(← path.pathExists) then return (.ok {}, some lock)
-  let text ← try IO.FS.readFile path catch e => return (.error s!"cannot read db.json: {e}", some lock)
-  let store := match Entia.Json.parse text with
+  let bytes ← try IO.FS.readBinFile path catch e => return (.error s!"cannot read db.json: {e}", some lock)
+  let json := match String.fromUTF8? bytes with
+    | some text => Entia.Json.parse text
+    | none => .error "it is not UTF-8"
+  let store := match json with
     | .error e => .error s!"db.json is not JSON: {e}"
     | .ok d => (Entia.Run.Store.ofData d).mapError (s!"db.json: {·}")
   return (store, some lock)

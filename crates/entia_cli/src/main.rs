@@ -16,6 +16,7 @@
 
 mod constants;
 mod faith;
+mod json;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
@@ -621,8 +622,8 @@ fn console(
                 let failure = format!(
                     "{{\"command\":{},\"result\":\"failed\",\"failure\":{{\"name\":\
                      \"BrokenDatabase\",\"fields\":{{\"reason\":{}}}}},{steps}\"aggregates\":[]}}",
-                    serde_json::Value::from(command),
-                    serde_json::Value::from(reason),
+                    json::quoted(command),
+                    json::quoted(&reason),
                 );
                 let mut line = String::new();
                 if !store.data().at_line_start {
@@ -650,7 +651,7 @@ fn console(
         String::from_utf8_lossy(&memory.data(&store)[..usize::try_from(length)?]).into_owned();
     let failed = result.starts_with(&format!(
         "{{\"command\":{},\"result\":\"failed\"",
-        serde_json::Value::from(command)
+        json::quoted(command)
     ));
     let mut line = String::new();
     if !store.data().at_line_start {
