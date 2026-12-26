@@ -1,0 +1,3 @@
+function maybes(all: List<Int>): List<Option<Positive>> {
+    return all |> select(positive)
+}

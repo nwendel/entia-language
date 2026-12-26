@@ -1,0 +1,3 @@
+function inLambda(all: List<List<Int>>): List<List<Positive>> {
+    return all |> select(lambda i: List<Int> => up(i))
+}

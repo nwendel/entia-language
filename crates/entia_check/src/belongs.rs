@@ -112,7 +112,8 @@ impl<'p> Belongs<'p> {
             | Expr::Distinct { .. }
             | Expr::EntityState { .. }
             | Expr::ListFind { .. }
-            | Expr::ListAll { .. } => false,
+            | Expr::ListAll { .. }
+            | Expr::ForEvery { .. } => false,
             Expr::Param(p) => known.params.get(*p).copied().unwrap_or(false),
             Expr::Let(k) => known.slots.get(*k).copied().unwrap_or(false),
             Expr::At { of, .. }

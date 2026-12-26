@@ -1,0 +1,7 @@
+action Order.setOne(o: Option<Int>) {
+    requires {
+        ok: o is none or o > 0
+    }
+
+    self.one := o
+}

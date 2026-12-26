@@ -1,0 +1,5 @@
+function secondOne(): List<Payment> {
+    return based(Card {
+        number := 3
+    })
+}

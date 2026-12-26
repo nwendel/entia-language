@@ -1,0 +1,120 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.1",
+    "7.63.7"
+  ],
+  "description": "What a type holds may have to be proved: a `List<Int>` is a `List<Positive>` where every item is above 0, by a `where`, a `requires`, a loop invariant, what a value promises or what is written, and so for an option, a value with type parameters, one that holds itself, and a refinement of a refinement.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "lists",
+      "trace": false,
+      "output": {
+        "function": "lists",
+        "result": "ok",
+        "value": [
+          [
+            3,
+            2
+          ],
+          [
+            4,
+            5
+          ],
+          [
+            4
+          ],
+          [
+            3,
+            4
+          ],
+          [
+            1
+          ],
+          [
+            3
+          ]
+        ]
+      }
+    },
+    {
+      "command": "options",
+      "trace": false,
+      "output": {
+        "function": "options",
+        "result": "ok",
+        "value": [
+          5,
+          null
+        ]
+      }
+    },
+    {
+      "command": "values",
+      "trace": false,
+      "output": {
+        "function": "values",
+        "result": "ok",
+        "value": {
+          "items": [
+            5
+          ]
+        }
+      }
+    },
+    {
+      "command": "trees",
+      "trace": false,
+      "output": {
+        "function": "trees",
+        "result": "ok",
+        "value": {
+          "item": 3,
+          "children": [
+            {
+              "item": 2,
+              "children": [
+                {
+                  "item": 2,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "item": 5,
+              "children": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "command": "smalls",
+      "trace": false,
+      "output": {
+        "function": "smalls",
+        "result": "ok",
+        "value": [
+          5
+        ]
+      }
+    },
+    {
+      "command": "changes",
+      "trace": false,
+      "output": {
+        "function": "changes",
+        "result": "ok",
+        "value": [
+          {
+            "of": 3,
+            "label": "x"
+          }
+        ]
+      }
+    }
+  ],
+  "certify": true
+}

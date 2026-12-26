@@ -1,0 +1,5 @@
+function firstOne(): Int {
+    return total(Card {
+        number := 3
+    })
+}

@@ -1,0 +1,3 @@
+function numbers<Item: Paid>(all: List<Item>): List<Int> {
+    return all |> select(lambda i => numberOf(i.pay))
+}

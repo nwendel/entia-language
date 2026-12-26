@@ -1,0 +1,3 @@
+function trees(): Tree<Positive> {
+    return tree(3)
+}

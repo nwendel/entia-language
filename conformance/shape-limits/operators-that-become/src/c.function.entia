@@ -1,0 +1,7 @@
+function c(): Card {
+    return big(Card {
+        number := 3
+    }, Card {
+        number := 5
+    })
+}

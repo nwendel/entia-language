@@ -1,0 +1,7 @@
+function orElse(a: Option<List<Int>>, b: List<Positive>): List<Positive> {
+    requires {
+        ok: (a else []) |> all(lambda n => n > 0)
+    }
+
+    return a else b
+}

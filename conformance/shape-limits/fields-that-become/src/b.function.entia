@@ -1,0 +1,9 @@
+function b(): List<Payment> {
+    let o := Order {
+        n := 1
+        pay := Card {
+            number := 6
+        }
+    }
+    return firstPay(o, o)
+}

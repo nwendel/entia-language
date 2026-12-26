@@ -5692,8 +5692,7 @@ inside a `List` or an `Option`; the same for functions. SPEC §7.63.
 - **A generic value is judged by its fields**, not by a mark on its type parameter: nothing for the author to write, and
   a value that holds a function taking `Item` goes the other way by itself. Its rules are proved again, since equality and the
   like can say another thing of the wider type.
-- **Nothing inside is proved**: it would be one proof per item, written nowhere the reader sees. Outside data and `where` give
-  such lists in other ways.
+- **Nothing inside is proved** (changed the same day, see "What fits, fits everywhere").
 - **Copying**: a value is made again as a case is, so nothing at run time knows of two shapes of a list. It costs time in the length of the
   list, and nothing where the values are the same when the program runs (`List<Positive>` as `List<Int>`).
 - **A function stays the same function** when it is read as another type, over one type or several (SPEC §7.50.8), so `=` does not depend on which
@@ -5733,3 +5732,25 @@ their meaning from the same `<`. SPEC §7.24.4.
   it takes, is assumed. That a `>` says something where the `<` does not is allowed.
 - **`=` is not part of it** (coordinator 2026-12-26, from what Niklas decided 2026-12-09): it has one meaning for all values.
 - **Nothing in Lean**: which `<` is meant is settled when a program is checked, and the run form has the call of it.
+
+## What fits, fits everywhere (queued and built 2026-12-26)
+
+Queue item "Accept more types that fit": what the two builds before had left out. Niklas, 2026-12-26: "Queue all of them". One rule: a value
+that can be shown to fit a wider or a refined type fits it, wherever it stands. SPEC §7.63.7, §7.63.1, §7.18.3, §7.24.3, §7.46.7.
+
+- **One proof for every item** instead of "nothing inside is proved". The reason against it was that nobody sees the proof; it is the same as for one
+  `Int` given as a `Positive`, and the report says which rule. The function that makes the one of the other `requires` the
+  rule, so proofs, constants, `--audit` and reports read it as they read any `requires`: there is no second kind of obligation.
+- **No new syntax** to say "all of these are positive": `where`, `all` in a `requires` and loop invariants say it.
+- **A bigger choice** takes a smaller one case by case. It stays another type and is made again, as a case is.
+- **A shape's field takes what becomes it**, by the same question as every place asks; the separate comparison is gone. A
+  limit speaks of types and not of values, so nothing can be proved for it, and a field that needs a proof does not fit there.
+- **In a generic body a field, a call or an operator of the limit is of the type the limit says**, in every use. Otherwise `item.pay is
+  Card` would be an error for a type whose `pay` is a `Card`, inside a function its caller did not write.
+- **A limit gets the operator that `a < b` means**: the closest that takes both. So `cards |> max()` works with a `<` for payments.
+- **Which function is meant** where an argument becomes several: first those that need no proof, then the one that becomes the others.
+  This made a `List<Payment>` closer than a choice with that list as a case, which was `E0247` before.
+- **A proof reads a function inside itself while what it is given gets smaller** and is written out, up to 1,000 times. So a tree written in
+  a body is proved to the last leaf. A tree nobody knows is not: that needs a proof by induction, which nothing here writes.
+- **Found on the way, fixed**: a list made by a loop inside another loop left a name in the proof that nothing declared, so
+  every proof about it was `E0311`.

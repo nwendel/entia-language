@@ -1,0 +1,5 @@
+function j1(p: Refund): Payment {
+    return Card {
+        number := 5
+    }
+}

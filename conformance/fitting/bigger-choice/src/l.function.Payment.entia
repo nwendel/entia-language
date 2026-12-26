@@ -1,0 +1,7 @@
+function l(p: Payment): Bool {
+    ensures {
+        no: not result
+    }
+
+    return hasIt(p)
+}

@@ -1,0 +1,4 @@
+function made(): List<function(Int): Positive> {
+    let functions := [lambda n: Int => n * n + 1, lambda n: Int => 4]
+    return functions
+}

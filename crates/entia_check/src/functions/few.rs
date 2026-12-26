@@ -394,6 +394,14 @@ impl<'a> Checker<'a> {
             }
             _ => return None,
         };
+        let (ty, of) = match self.limit_type(scope, e, &ty) {
+            Some(asked) => {
+                let made = (self.given_as_limit.iter()).find(|(f, t, _)| *f == ty && *t == asked);
+                let (.., as_asked) = made?;
+                (asked, as_asked.substitute(&|_| of.clone(), &Expr::Let))
+            }
+            None => (ty, of),
+        };
         Some(self.known_as(scope, ty, of))
     }
 

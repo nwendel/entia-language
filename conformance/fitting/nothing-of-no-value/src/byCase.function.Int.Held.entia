@@ -1,0 +1,8 @@
+function byCase(n: Int, held: Held): Int {
+    ensures {
+        zero: result = 0
+    }
+
+    let wide: Wide := held
+    return n
+}

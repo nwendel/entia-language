@@ -1,0 +1,3 @@
+function payOf(paid: Paid): Payment {
+    return paid.pay
+}

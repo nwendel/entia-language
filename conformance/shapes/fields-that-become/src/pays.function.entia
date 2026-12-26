@@ -1,0 +1,10 @@
+function pays(): List<Payment> {
+    return [
+        payOf(Order {
+            pay := Card {
+                number := 8
+            }
+            n := 1
+        })
+    ]
+}

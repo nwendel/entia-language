@@ -1,3 +1,3 @@
-function choices(a: List<Payment>): List<More> {
+function choices(a: List<More>): List<Payment> {
     return a
 }

@@ -1,0 +1,12 @@
+function b(p: Payment, r: Refund): List<Int> {
+    return [
+        wide(Cash {
+            amount := 3
+        }),
+        wide(p),
+        wide(r),
+        wide(Paper {
+            x := 3
+        })
+    ]
+}

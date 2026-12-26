@@ -1,0 +1,3 @@
+function two(refund: Refund): Outer {
+    return refund
+}

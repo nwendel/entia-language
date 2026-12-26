@@ -1,0 +1,9 @@
+function byCalled(n: Int): Int {
+    ensures {
+        zero: result = 0
+    }
+
+    let k: function(function(Int): Never): Int := called
+    let m: function(function(Int): Never): Positive := k
+    return n
+}

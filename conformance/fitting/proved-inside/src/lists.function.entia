@@ -1,0 +1,12 @@
+function lists(): List<List<Positive>> {
+    return [
+        kept([3, -1, 2]),
+        given([4, 5]),
+        looped([4, -5]),
+        held(Holder {
+            items := [3, 4]
+        }),
+        orElse([1], [2]),
+        orElse(none, [3])
+    ]
+}

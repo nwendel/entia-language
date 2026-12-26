@@ -1,0 +1,17 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.18.3",
+    "7.23.3"
+  ],
+  "description": "A field that has to be proved to be what the shape asks for, and is not known to be.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "c.function.Order.entia",
+      "line": 2,
+      "column": 14
+    }
+  ]
+}

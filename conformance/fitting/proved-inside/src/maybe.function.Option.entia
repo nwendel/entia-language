@@ -1,0 +1,7 @@
+function maybe(n: Option<Int>): Option<Positive> {
+    requires {
+        big: n is none or n > 2
+    }
+
+    return n
+}

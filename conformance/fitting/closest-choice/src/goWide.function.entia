@@ -1,0 +1,7 @@
+function goWide(): List<Int> {
+    return b(Card {
+        number := 3
+    }, Cash {
+        amount := 1
+    })
+}

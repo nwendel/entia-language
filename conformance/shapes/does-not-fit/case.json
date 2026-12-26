@@ -3,7 +3,7 @@
   "spec": [
     "7.18.3"
   ],
-  "description": "An argument that lacks a field of the shape, has it with another type (an Option is another type), or is not a value, does not fit.",
+  "description": "An argument that lacks a field of the shape, has it with another type (an `Option` of it is another type), or is not a value, does not fit.",
   "verdict": "rejected",
   "diagnostics": [
     {

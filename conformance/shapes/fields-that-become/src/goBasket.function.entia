@@ -1,0 +1,6 @@
+function goBasket(): Int {
+    return basket(Basket {
+        pays := []
+        n := 6
+    })
+}

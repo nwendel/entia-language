@@ -1,0 +1,3 @@
+function inside(all: List<Refund>): List<Payment> {
+    return all
+}

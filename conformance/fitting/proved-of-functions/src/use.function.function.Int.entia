@@ -1,0 +1,3 @@
+function use(f: function(Int): Positive, n: Int): Positive {
+    return f(n)
+}

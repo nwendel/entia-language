@@ -1,0 +1,10 @@
+function large(n: Int): Int {
+    ensures {
+        large: result > 5
+    }
+
+    if n > 5 {
+        return n
+    }
+    return 6
+}

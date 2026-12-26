@@ -1,0 +1,11 @@
+function go(): List<List<Positive>> {
+    let some := [[4, -5], []]
+    return byLoop(inner(some) |> append([7]))
+        |> append((byPromise(some) |> at(0)))
+        |> append((deep([some]) |> at(0)) |> at(0))
+        |> append((bags([
+        Bag {
+            items := [8]
+        }
+    ]) |> at(0)).items) |> append((said(some) |> at(0)) |> where(lambda n => n > 0))
+}

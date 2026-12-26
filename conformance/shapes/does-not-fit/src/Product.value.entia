@@ -1,5 +1,5 @@
 value Product {
-    name: String
+    name: Option<String>
     amount: Decimal
     tags: List<String>
 }

@@ -1,0 +1,5 @@
+function go(): List<Positive> {
+    let own := lambda n: Int => named(n)
+    let first := made() |> at(0)
+    return [use(lambda x => named(x), -4), use(named, -4), use(named, 7), use(own, 0), first(3)]
+}

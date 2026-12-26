@@ -1,0 +1,3 @@
+function smalls(): List<Small> {
+    return both([1, 5, 9])
+}

@@ -1,0 +1,8 @@
+function byTorn(n: Int): Int {
+    ensures {
+        zero: result = 0
+    }
+
+    let m: function(Torn): Positive := torn
+    return n
+}

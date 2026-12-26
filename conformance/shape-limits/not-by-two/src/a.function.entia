@@ -1,0 +1,10 @@
+function a(): List<Card> {
+    return [
+        Card {
+            number := 3
+        },
+        Card {
+            number := 1
+        }
+    ] |> orderBy(lambda c => c)
+}

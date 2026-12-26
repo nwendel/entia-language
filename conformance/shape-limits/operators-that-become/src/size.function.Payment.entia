@@ -1,0 +1,6 @@
+function size(p: Payment): Int {
+    if p is Card {
+        return p.number
+    }
+    return 0
+}

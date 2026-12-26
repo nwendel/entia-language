@@ -1,0 +1,9 @@
+function a(p: Payment, r: Refund): List<Refund> {
+    return [
+        p,
+        r,
+        Card {
+            number := 3
+        }
+    ]
+}

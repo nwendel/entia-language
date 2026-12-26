@@ -1,0 +1,3 @@
+function options(all: List<Option<Payment>>): List<Option<Refund>> {
+    return all
+}

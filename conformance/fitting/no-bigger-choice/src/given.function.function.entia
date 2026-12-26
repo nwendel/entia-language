@@ -1,0 +1,3 @@
+function given(f: function(Payment): Int): function(Refund): Int {
+    return f
+}

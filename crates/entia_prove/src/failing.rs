@@ -886,7 +886,7 @@ fn find_through(program: &Program, subject: &Subject<'_>, found: &AllFound, thro
             unit.eval(&env, body, None);
         }
         Body::Function(k) => {
-            unit.stack.push(k);
+            unit.stack.push(super::Entered::whole(k));
             unit.enters(k);
             unit.block(&mut env, &program.functions[k].body, None);
         }

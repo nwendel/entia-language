@@ -1,0 +1,11 @@
+command go(n: Int) {
+    uses {
+        Console
+    }
+
+    let all := [n, 2]
+    if n > 0 {
+        let pos: List<Positive> := all
+        Console.write("{count(pos)}")
+    }
+}

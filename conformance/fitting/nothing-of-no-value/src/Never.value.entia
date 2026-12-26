@@ -1,0 +1,5 @@
+value Never refines Int {
+    invariants {
+        no: value > 0 and value < 0
+    }
+}

@@ -1,0 +1,74 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.7"
+  ],
+  "description": "A list that is read for a function that becomes another is known as well before and after it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "goafter",
+      "trace": false,
+      "output": {
+        "function": "goafter",
+        "result": "ok",
+        "value": [
+          3
+        ]
+      }
+    },
+    {
+      "command": "gocounted",
+      "trace": false,
+      "output": {
+        "function": "gocounted",
+        "result": "ok",
+        "value": 2
+      }
+    },
+    {
+      "command": "goaround",
+      "trace": false,
+      "output": {
+        "function": "goaround",
+        "result": "ok",
+        "value": [
+          3
+        ]
+      }
+    },
+    {
+      "command": "gocalled",
+      "trace": false,
+      "output": {
+        "function": "gocalled",
+        "result": "ok",
+        "value": [
+          9,
+          9,
+          4
+        ]
+      }
+    },
+    {
+      "command": "gotwice",
+      "trace": false,
+      "output": {
+        "function": "gotwice",
+        "result": "ok",
+        "value": [
+          [
+            3
+          ],
+          [
+            3
+          ],
+          [
+            3
+          ]
+        ]
+      }
+    }
+  ]
+}

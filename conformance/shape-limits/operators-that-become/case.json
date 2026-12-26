@@ -1,0 +1,83 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.24.3",
+    "7.63.1"
+  ],
+  "description": "An operator, a function and a constant that a shape asks for may be those for wider types, and give narrower ones: with a `<` for two `Payment`s, a list of `Card`s is put in order.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "function": "a",
+        "result": "ok",
+        "value": [
+          {
+            "number": 1
+          },
+          {
+            "number": 3
+          }
+        ]
+      }
+    },
+    {
+      "command": "b",
+      "trace": false,
+      "output": {
+        "function": "b",
+        "result": "ok",
+        "value": {
+          "number": 5
+        }
+      }
+    },
+    {
+      "command": "c",
+      "trace": false,
+      "output": {
+        "function": "c",
+        "result": "ok",
+        "value": {
+          "number": 5
+        }
+      }
+    },
+    {
+      "command": "d",
+      "trace": false,
+      "output": {
+        "function": "d",
+        "result": "ok",
+        "value": true
+      }
+    },
+    {
+      "command": "firstOne",
+      "trace": false,
+      "output": {
+        "function": "firstOne",
+        "result": "ok",
+        "value": 4
+      }
+    },
+    {
+      "command": "secondOne",
+      "trace": false,
+      "output": {
+        "function": "secondOne",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 9
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

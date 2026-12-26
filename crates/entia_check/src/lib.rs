@@ -71,6 +71,9 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         names: std::cell::OnceCell::new(),
         other_identify: false,
         limit_uses: BTreeMap::new(),
+        limit_gives: BTreeMap::new(),
+        given_as_limit: Vec::new(),
+        wider_depth: Default::default(),
         decided: BTreeMap::new(),
         for_every: false,
         declared: BTreeMap::new(),
@@ -104,6 +107,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         named_functions: Vec::new(),
         called_as: Vec::new(),
         fitted: Vec::new(),
+        holding: Vec::new(),
         hidden: Vec::new(),
         standard: false,
         choices: Choices::new(),
@@ -468,6 +472,17 @@ struct Checker<'a> {
     /// asks for, each by its file and its first operand, with the types that the
     /// limit states of its parameters (SPEC.md §7.24.3).
     limit_uses: BTreeMap<(String, Span, String), Vec<core::Ty>>,
+    /// What the limit of a type parameter says of an expression in the body of a
+    /// generic function that reads a field, or uses an operator, a function or a
+    /// constant, that the limit asks for: its type, by its place. In a use it is
+    /// of that type too, also where the type that it is used with has a narrower one.
+    limit_gives: BTreeMap<(String, Span), core::Ty>,
+    /// How a value of one type becomes one of another in the run form, reading it
+    /// as parameter 0: of those that `limit_gives` asked for.
+    given_as_limit: Vec<(core::Ty, core::Ty, run::Expr)>,
+    /// How many looks for an operator or a function that takes wider types are
+    /// inside each other now (SPEC.md §7.24.3).
+    wider_depth: std::cell::Cell<usize>,
     /// The function or operator that each call in the body of a generic
     /// function means, decided once for every type and not again for each use
     /// (SPEC.md §7.22.3); by the file, the first argument and the name.
@@ -590,6 +605,8 @@ struct Checker<'a> {
     /// The types that are read as others by a function of the run form (SPEC.md
     /// §7.63.4, §7.63.5).
     fitted: Vec<functions::Fitted>,
+    /// The functions that say whether a rule holds of what they are made of.
+    holding: Vec<functions::Holds>,
     /// The types of the program that the type parameters of a function
     /// of the standard library hide while it is checked.
     hidden: Vec<(&'a str, Declared<'a>)>,

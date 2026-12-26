@@ -4,7 +4,7 @@
     "7.23.3",
     "7.24.5"
   ],
-  "description": "A function whose parameter an argument can never be proved to be does not fit: another refinement of the same base, a list of a refinement for a list of the base, a type that is not within a limit.",
+  "description": "A function whose parameter an argument can never be proved to be does not fit: another refinement of the same base, a list of one refinement for a list of another, a type that is not within a limit.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

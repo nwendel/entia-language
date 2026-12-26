@@ -1,0 +1,9 @@
+function byNever(n: Int): Int {
+    ensures {
+        zero: result = 0
+    }
+
+    let k: function(Never): Int := odd
+    let m: function(Never): Positive := k
+    return n
+}

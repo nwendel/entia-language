@@ -1,0 +1,4 @@
+shape Priced<Item: Value> {
+    function priceOf(item: Item): Option<Int>
+    constant Item.base: Payment
+}

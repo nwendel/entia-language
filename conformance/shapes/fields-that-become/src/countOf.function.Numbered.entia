@@ -1,0 +1,3 @@
+function countOf(counted: Numbered): Int {
+    return (counted.pays else []) |> count() + counted.n
+}

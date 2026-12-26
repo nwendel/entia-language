@@ -1,3 +1,0 @@
-function list(a: List<Int>): List<Positive> {
-    return a
-}

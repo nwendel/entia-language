@@ -1,0 +1,3 @@
+function goMaybe(): List<Option<Positive>> {
+    return maybes([4, -2])
+}

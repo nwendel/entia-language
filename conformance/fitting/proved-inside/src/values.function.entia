@@ -1,0 +1,10 @@
+function values(): Bag<Positive> {
+    return bagged(Bag {
+        items := [
+            boxed(Box {
+                of := 5
+                label := "x"
+            }).of
+        ]
+    })
+}

@@ -27,12 +27,14 @@ mod failures;
 mod few;
 mod fitting;
 mod generic_values;
+mod holding;
 mod kept;
 mod known;
 mod limits;
 mod meant;
 use fitting::Way;
 pub(crate) use fitting::{CalledAs, Fitted};
+pub(crate) use holding::Holds;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 pub(crate) use written::NamedFunction;
 mod seen;
@@ -887,6 +889,7 @@ struct Saved {
     named_functions: usize,
     called_as: usize,
     fitted: usize,
+    holding: usize,
     agreements: usize,
     invariants: usize,
     unusable: HashSet<String>,
@@ -1649,36 +1652,9 @@ impl<'a> Checker<'a> {
         ) else {
             return Typed::failed();
         };
-        let mut fields = Vec::new();
-        let mut problems = Vec::new();
-        for field in &to.fields {
-            let own = from
-                .fields
-                .iter()
-                .position(|f| f.name.text == field.name.text);
-            match own {
-                None => problems.push(format!(
-                    "it has no field `{}: {}`",
-                    field.name.text,
-                    crate::generics::type_text(&field.ty)
-                )),
-                Some(index) => {
-                    let (have, want) = (
-                        self.resolve(&from.fields[index].ty),
-                        self.resolve(&field.ty),
-                    );
-                    match (have, want) {
-                        (Some(have), Some(want)) if have != want => problems.push(format!(
-                            "its field `{}` is `{}`, not `{}`",
-                            field.name.text,
-                            ty_text(&have),
-                            ty_text(&want)
-                        )),
-                        _ => fields.push(index),
-                    }
-                }
-            }
-        }
+        let problems = self.field_misses(&from.fields, &to.fields, |have, want| {
+            self.becomes(have, want)
+        });
         if !problems.is_empty() {
             if !(from.has_broken_members || to.has_broken_members) {
                 self.report(
@@ -1697,15 +1673,11 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         }
-        let index = self.value_index(shape);
-        Typed::of(
-            wanted,
-            typed.expr.map(|of| Expr::Shape {
-                of: Box::new(of),
-                shape: index,
-                fields,
-            }),
-        )
+        match self.becomes(found, &wanted) {
+            true => self.coerce(scope, arg, typed, &wanted),
+            // The type of a field has a report of its own.
+            false => Typed::failed(),
+        }
     }
 
     /// Checks every function of the program and returns the typed form of
@@ -1824,6 +1796,7 @@ impl<'a> Checker<'a> {
         self.named_functions.clear();
         self.called_as.clear();
         self.fitted.clear();
+        self.holding.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
         for (index, (path, function)) in declared.iter().enumerate() {
@@ -2172,7 +2145,8 @@ impl<'a> Checker<'a> {
         while let Some(instance) = self.instances.get(next).cloned() {
             next += 1;
             // A lambda was made where it is written (SPEC.md §7.39.5).
-            if let Some(made) = instance.made {
+            if let Some(mut made) = instance.made {
+                made.requires = self.requires_of_made(self.instance_base + next - 1);
                 out.push(*made);
                 continue;
             }
@@ -3169,7 +3143,12 @@ impl<'a> Checker<'a> {
             return None;
         };
         let held = typed.expr.filter(|_| make)?;
-        let held = self.follow(scope.path, arg.span, &way, held);
+        let place = fitting::Place {
+            path: scope.path,
+            span: arg.span,
+            proves: true,
+        };
+        let held = self.follow(place, &way, held);
         Some(self.kept_argument(asked, held))
     }
 
@@ -3842,7 +3821,13 @@ impl<'a> Checker<'a> {
             result: result?.erased(),
             requires: requires
                 .into_iter()
-                .map(|(name, expr)| Some(RunRequires { name, expr: expr? }))
+                .map(|(name, expr)| {
+                    Some(RunRequires {
+                        name,
+                        of: None,
+                        expr: expr?,
+                    })
+                })
                 .collect::<Option<Vec<_>>>()?,
             path: path.to_string(),
             sites: std::mem::take(&mut self.sites),
@@ -3869,6 +3854,7 @@ impl<'a> Checker<'a> {
             named_functions: self.named_functions.len(),
             called_as: self.called_as.len(),
             fitted: self.fitted.len(),
+            holding: self.holding.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
             unusable: self.unusable.clone(),
@@ -3885,6 +3871,7 @@ impl<'a> Checker<'a> {
         self.named_functions.truncate(saved.named_functions);
         self.called_as.truncate(saved.called_as);
         self.fitted.truncate(saved.fitted);
+        self.holding.truncate(saved.holding);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);
         self.unusable = saved.unusable;
@@ -5882,8 +5869,15 @@ impl<'a> Checker<'a> {
     /// body is only read for every type.
     fn taken(&mut self, path: &str, span: Span, of: Option<Expr>, way: &Way, target: &Ty) -> Typed {
         let expr = of
-            .filter(|_| self.witnessing.is_none() || !way.remakes())
-            .map(|of| self.follow(path, span, way, of));
+            .filter(|_| self.witnessing.is_none() || !self.remakes(way))
+            .map(|of| {
+                let place = fitting::Place {
+                    path,
+                    span,
+                    proves: true,
+                };
+                self.follow(place, way, of)
+            });
         Typed::of(target.clone(), expr)
     }
 
@@ -7304,6 +7298,7 @@ impl<'a> Checker<'a> {
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
         let typed = self.in_scope(scope, |c| c.inferred(cx, scope, e, quiet));
+        let typed = self.as_limit_gives(scope, e, typed);
         self.as_known(scope, typed)
     }
 
@@ -7328,6 +7323,7 @@ impl<'a> Checker<'a> {
                 return self.infer(cx, scope, &body, quiet);
             }
             if let Some(typed) = self.limit_operator(cx, scope, symbol, span, &operands, quiet) {
+                self.gives_of_limit(scope, e, &typed);
                 self.chose(scope.path, span, symbol, "");
                 return typed;
             }
@@ -7908,6 +7904,7 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Call { name, args, close } => {
                 if let Some(typed) = self.limit_call(cx, scope, name, args) {
+                    self.gives_of_limit(scope, e, &typed);
                     self.chose(scope.path, name.span, &name.text, "");
                     return typed;
                 }
@@ -8276,14 +8273,18 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 };
                 let value = self.value_index(&name);
-                Typed {
+                let read = Typed {
                     ty: self.resolve(&decl.fields[index].ty),
                     expr: typed.expr.map(|of| Expr::Field {
                         of: Box::new(of),
                         value,
                         field: index,
                     }),
+                };
+                if self.shape_limits.contains_key(&name) {
+                    self.gives_of_limit(scope, e, &read);
                 }
+                read
             }
             ValueExprKind::Unary {
                 op: UnaryOp::Not,

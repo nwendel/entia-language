@@ -1,0 +1,10 @@
+function b(): Option<Card> {
+    return [
+        Card {
+            number := 3
+        },
+        Card {
+            number := 5
+        }
+    ] |> max()
+}

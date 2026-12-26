@@ -1,0 +1,7 @@
+function contradicted(all: List<Card>): List<Card> {
+    ensures {
+        empty: count(result) = 0
+    }
+
+    return all |> where(lambda n => n.number > 3 and n.number < 2)
+}

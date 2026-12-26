@@ -2,8 +2,9 @@
 //! (SPEC.md §7.63): one rule says whether it fits, and what then becomes of
 //! the value, also of what it holds at any depth. A type that holds a narrower
 //! one fits where the same type holding a wider one is expected: a list, an
-//! option, a value made from one with type parameters, and a function, whose
-//! parameters go the other way.
+//! option, a value made from one with type parameters, a choice, and a function,
+//! whose parameters go the other way. What has to be proved of it, at any depth,
+//! is in [`super::holding`].
 
 use super::kept::Written;
 use super::{Given, Instance, Take, take_sides, widens};
@@ -11,6 +12,7 @@ use crate::Checker;
 use crate::core::{Field, Ty};
 use crate::run::{Expr, FnStmt, Function as RunFunction, Refined, Role};
 use entia_diagnostics::Span;
+use std::collections::HashMap;
 
 /// How a value of one type becomes one of another (SPEC.md §7.63.1).
 #[derive(Debug, Clone)]
@@ -33,16 +35,20 @@ pub(crate) enum Way {
     Option { from: Ty, to: Ty, held: Box<Way> },
     /// Of a list of `from`, every item, as a `to`.
     List { from: Ty, to: Ty, item: Box<Way> },
-    /// Made again by a function of its own: a value made for other types, or
-    /// a function of another type.
+    /// Made again by a function of its own: a value made for other types or as
+    /// a shape, a choice with other cases, or a function of another type.
     Remade { found: Ty, target: Ty },
 }
 
 /// What a value or a function that is remade is made of, each as what is
 /// expected.
-enum Parts {
+pub(super) enum Parts {
     /// The fields.
     Value(Vec<Way>),
+    /// The cases, each as the whole choice that is expected.
+    Choice(Vec<Way>),
+    /// The fields that a shape lists, each by its place in the value.
+    Shape(Vec<(usize, Way)>),
     /// What it is given and what it gives.
     Function { params: Vec<Way>, result: Box<Way> },
 }
@@ -59,7 +65,11 @@ pub(crate) enum Route {
     Option(Box<Route>),
     List(Box<Route>),
     Value(Vec<Route>),
+    /// These fields of a value, as a shape.
+    Shape(Vec<(usize, Route)>),
     Function(Vec<Route>, Box<Route>),
+    /// Of a choice, for each case.
+    Cases(Vec<Route>),
     /// Inside itself: from the one type to the other.
     Again(Ty, Ty),
     /// One and then another, where nothing simpler is known.
@@ -117,9 +127,24 @@ impl Route {
             (Route::Option(held), Route::Option(next)) => held.then(*next).inside(Route::Option),
             (Route::List(item), Route::List(next)) => item.then(*next).inside(Route::List),
             (Route::Value(a), Route::Value(b)) => Route::value(both(a, b)),
+            (Route::Value(a), Route::Shape(b)) => {
+                let each = b.into_iter().map(|(k, b)| (k, a[k].clone().then(b)));
+                Route::Shape(each.collect())
+            }
+            (Route::Shape(a), Route::Shape(b)) => {
+                let each = (b.into_iter()).map(|(k, b)| (a[k].0, a[k].1.clone().then(b)));
+                Route::Shape(each.collect())
+            }
             // What the second is given reaches the first last.
             (Route::Function(a, given), Route::Function(b, gives)) => {
                 Route::function(both(b, a), given.then(*gives))
+            }
+            (Route::Cases(cases), next) => {
+                let each = cases.into_iter().map(|case| case.then(next.clone()));
+                Route::Cases(each.collect())
+            }
+            (Route::Case(_, case, held), Route::Cases(mut cases)) => {
+                held.then(cases.swap_remove(case))
             }
             (Route::Again(from, _), Route::Again(_, to)) => Route::Again(from, to),
             (first, next) => Route::Then(Box::new(first), Box::new(next)),
@@ -127,8 +152,9 @@ impl Route {
     }
 }
 
-/// A function type that is read as another, or a value made for some types
-/// that is read as one made for others, somewhere in the program.
+/// A type that is read as another by a function of its own, somewhere in the
+/// program: a function type, a value made for some types, a choice, and a list or
+/// an option of which something is proved.
 #[derive(Debug, Clone)]
 pub(crate) struct Fitted {
     pub(crate) found: Ty,
@@ -155,30 +181,58 @@ pub(crate) struct CalledAs {
 
 /// The pairs of types that are known to fit, or are being looked at: what
 /// holds itself fits where everything else it holds does.
-type Looked = Vec<(Ty, Ty)>;
+pub(super) type Looked = Vec<(Ty, Ty)>;
+
+/// One question whether a type becomes another: the pairs it came by.
+#[derive(Default)]
+pub(super) struct Search {
+    /// The pairs that are being looked at, or were found to fit.
+    pairs: Looked,
+    /// The first of them that what is looked at now went back to: what it found holds
+    /// only if that pair fits.
+    back_to: Option<usize>,
+    /// What was found and hangs on no other pair, so that a type that is reached
+    /// along many ways is looked at once.
+    known: HashMap<(Ty, Ty), Option<Way>>,
+}
+
+impl Search {
+    /// Whether the pair is among those looked at; it is after this.
+    fn again(&mut self, pair: &(Ty, Ty)) -> bool {
+        match self.pairs.iter().position(|p| p == pair) {
+            Some(k) => {
+                self.back_to = Some(self.back_to.map_or(k, |b| b.min(k)));
+                true
+            }
+            None => {
+                self.pairs.push(pair.clone());
+                false
+            }
+        }
+    }
+}
+
+/// Where a value becomes another: the file and the place in it.
+#[derive(Clone, Copy)]
+pub(super) struct Place<'p> {
+    pub(super) path: &'p str,
+    pub(super) span: Span,
+    /// Whether what it takes is proved there. Inside a function that makes the
+    /// one of the other it was, where that is called.
+    pub(super) proves: bool,
+}
+
+impl Parts {
+    pub(super) fn ways(&self) -> Vec<&Way> {
+        match self {
+            Parts::Value(ways) | Parts::Choice(ways) => ways.iter().collect(),
+            Parts::Shape(ways) => ways.iter().map(|(_, way)| way).collect(),
+            Parts::Function { params, result } => params.iter().chain([&**result]).collect(),
+        }
+    }
+}
 
 impl Way {
-    /// Whether a function of the run form is made for it.
-    pub(super) fn remakes(&self) -> bool {
-        match self {
-            Way::Same => false,
-            Way::Remade { .. } => true,
-            Way::Proved { way, .. } | Way::Side { way, .. } => way.remakes(),
-            Way::Case { held, .. } | Way::Some(held) | Way::Option { held, .. } => held.remakes(),
-            Way::List { item, .. } => item.remakes(),
-        }
-    }
-
-    fn proves(&self) -> bool {
-        match self {
-            Way::Same | Way::Remade { .. } => false,
-            Way::Proved { .. } => true,
-            Way::Side { way, .. } => way.proves(),
-            Way::Case { held, .. } | Way::Some(held) | Way::Option { held, .. } => held.proves(),
-            Way::List { item, .. } => item.proves(),
-        }
-    }
-
     fn proved(self, rules: Vec<usize>) -> Way {
         match self {
             way if rules.is_empty() => way,
@@ -197,7 +251,7 @@ impl Way {
 impl<'a> Checker<'a> {
     /// How a value of type `found` becomes one of `target`, if it can.
     pub(crate) fn way(&self, found: &Ty, target: &Ty) -> Option<Way> {
-        self.way_in(found, target, &mut Vec::new())
+        self.way_in(found, target, &mut Search::default())
     }
 
     /// Whether a value of type `found` may be given where `target` is
@@ -208,7 +262,55 @@ impl<'a> Checker<'a> {
 
     /// Whether it may without anything to prove, as what a type holds must.
     pub(crate) fn fits_as_held(&self, found: &Ty, target: &Ty) -> bool {
-        self.held_way(found, target, &mut Vec::new()).is_some()
+        (self.way(found, target)).is_some_and(|way| !self.proves(&way))
+    }
+
+    /// Whether something is to be proved of what becomes another this way.
+    pub(super) fn proves(&self, way: &Way) -> bool {
+        self.any_way(
+            way,
+            &|way| matches!(way, Way::Proved { .. }),
+            &mut Vec::new(),
+        )
+    }
+
+    /// Whether a function of the run form is made for it.
+    pub(super) fn remakes(&self, way: &Way) -> bool {
+        let made = |way: &Way| match way {
+            Way::Remade { found, target } => self.as_shape(found, target).is_none(),
+            Way::Option { .. } | Way::List { .. } => self.proves(way),
+            _ => false,
+        };
+        self.any_way(way, &made, &mut Vec::new())
+    }
+
+    /// Whether `such` is so of the way or of one inside it.
+    pub(super) fn any_way(
+        &self,
+        way: &Way,
+        such: &dyn Fn(&Way) -> bool,
+        looked: &mut Looked,
+    ) -> bool {
+        such(way)
+            || match way {
+                Way::Same => false,
+                Way::Proved { way: held, .. }
+                | Way::Side { way: held, .. }
+                | Way::Case { held, .. }
+                | Way::Some(held)
+                | Way::Option { held, .. }
+                | Way::List { item: held, .. } => self.any_way(held, such, looked),
+                Way::Remade { found, target } => {
+                    let pair = (found.clone(), target.clone());
+                    if looked.contains(&pair) {
+                        return false;
+                    }
+                    looked.push(pair);
+                    (self.parts(found, target)).is_some_and(|parts| {
+                        (parts.ways().iter()).any(|way| self.any_way(way, such, looked))
+                    })
+                }
+            }
     }
 
     /// Whether every value of type `small` is one of `large` too, or is read
@@ -227,7 +329,32 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn way_in(&self, found: &Ty, target: &Ty, looked: &mut Looked) -> Option<Way> {
+    fn way_in(&self, found: &Ty, target: &Ty, looked: &mut Search) -> Option<Way> {
+        // Only these are made of others that can be reached along many ways.
+        if !matches!(
+            target,
+            Ty::Choice(_) | Ty::ValueRef(_) | Ty::Function { .. }
+        ) {
+            return self.find_way(found, target, looked);
+        }
+        let pair = (found.clone(), target.clone());
+        if let Some(known) = looked.known.get(&pair) {
+            return known.clone();
+        }
+        let (before, around) = (looked.pairs.len(), looked.back_to.take());
+        let way = self.find_way(found, target, looked);
+        let back_to = looked.back_to.filter(|k| *k < before);
+        if back_to.is_none() {
+            looked.known.insert(pair, way.clone());
+        }
+        looked.back_to = match (around, back_to) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        way
+    }
+
+    fn find_way(&self, found: &Ty, target: &Ty, looked: &mut Search) -> Option<Way> {
         if let Some(rules) = self.narrowing(found, target) {
             return Some(Way::Same.proved(rules));
         }
@@ -238,20 +365,34 @@ impl<'a> Checker<'a> {
                 way: Box::new(way),
             });
         }
-        // Refinements of one base that do not fit are siblings, or a base
-        // inside a list (SPEC.md §7.23.3).
-        if found.erased() == target.erased() {
+        // Refinements of one base that do not fit are siblings (SPEC.md §7.23.3).
+        if let (Ty::Refined { .. } | Ty::Identity { .. }, _) | (_, Ty::Identity { .. }) =
+            (found, target)
+            && !matches!(target, Ty::List(_) | Ty::Option(_) | Ty::Function { .. })
+            && found.erased() == target.erased()
+        {
             return None;
         }
-        // A case where its choice is expected (SPEC.md §7.29.4).
-        if let Ty::Choice(choice) = target
-            && let Some((case, held)) = self.case_way(found, choice, looked)
-        {
-            return Some(Way::Case {
-                choice: choice.clone(),
-                case,
-                held: Box::new(held),
-            });
+        // A case where its choice is expected, or a choice with fewer cases
+        // (SPEC.md §7.29.4, §7.63.1).
+        if let Ty::Choice(choice) = target {
+            if let Some(case) = self.case_of(found, choice) {
+                return Some(Way::Case {
+                    choice: choice.clone(),
+                    case,
+                    held: Box::new(Way::Same),
+                });
+            }
+            if let Some(way) = self.remade_way(found, target, looked) {
+                return Some(way);
+            }
+            if let Some((case, held)) = self.case_way(found, choice, looked) {
+                return Some(Way::Case {
+                    choice: choice.clone(),
+                    case,
+                    held: Box::new(held),
+                });
+            }
         }
         // The option that holds it (SPEC.md §7.17.5).
         if let Ty::Option(inner) = target
@@ -261,7 +402,7 @@ impl<'a> Checker<'a> {
         }
         match (found, target) {
             (Ty::Option(from), Ty::Option(to)) => {
-                let held = Box::new(self.held_way(from, to, looked)?);
+                let held = Box::new(self.way_in(from, to, looked)?);
                 Some(Way::Option {
                     from: (**from).clone(),
                     to: (**to).clone(),
@@ -269,7 +410,7 @@ impl<'a> Checker<'a> {
                 })
             }
             (Ty::List(from), Ty::List(to)) => {
-                let item = Box::new(self.held_way(from, to, looked)?);
+                let item = Box::new(self.way_in(from, to, looked)?);
                 Some(Way::List {
                     from: (**from).clone(),
                     to: (**to).clone(),
@@ -277,19 +418,7 @@ impl<'a> Checker<'a> {
                 })
             }
             (Ty::ValueRef(_), Ty::ValueRef(_)) | (Ty::Function { .. }, Ty::Function { .. }) => {
-                let pair = (found.clone(), target.clone());
-                if !looked.contains(&pair) {
-                    let before = looked.len();
-                    looked.push(pair);
-                    if self.parts_in(found, target, looked).is_none() {
-                        looked.truncate(before);
-                        return None;
-                    }
-                }
-                Some(Way::Remade {
-                    found: found.clone(),
-                    target: target.clone(),
-                })
+                self.remade_way(found, target, looked)
             }
             // One of a refinement is one of its base.
             (Ty::Refined { base, .. }, _) => self.way_in(base, target, looked),
@@ -302,18 +431,24 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The same for what another type holds: nothing is proved of it, since a
-    /// list has any number of items.
-    fn held_way(&self, found: &Ty, target: &Ty, looked: &mut Looked) -> Option<Way> {
-        (self.way_in(found, target, looked)).filter(|way| !way.proves())
+    /// The way of what is made of parts, where each becomes what is expected
+    /// of it: what holds itself does where everything else in it does.
+    fn remade_way(&self, found: &Ty, target: &Ty, looked: &mut Search) -> Option<Way> {
+        let pair = (found.clone(), target.clone());
+        let before = looked.pairs.len();
+        if !looked.again(&pair) && self.parts_in(found, target, looked).is_none() {
+            looked.pairs.truncate(before);
+            return None;
+        }
+        Some(Way::Remade {
+            found: found.clone(),
+            target: target.clone(),
+        })
     }
 
     /// The case of `choice` that a value of type `found` becomes, and how
-    /// (SPEC.md §7.29.4): the one it is of, or the only one that takes it.
-    fn case_way(&self, found: &Ty, choice: &str, looked: &mut Looked) -> Option<(usize, Way)> {
-        if let Some(case) = self.case_of(found, choice) {
-            return Some((case, Way::Same));
-        }
+    /// (SPEC.md §7.29.4) where it is of none: the only one that takes it.
+    fn case_way(&self, found: &Ty, choice: &str, looked: &mut Search) -> Option<(usize, Way)> {
         let mut takes = Vec::new();
         for (case, ty) in self.choice_cases(choice).iter().enumerate() {
             if let Some(way) = ty.as_ref().and_then(|ty| self.way_in(found, ty, looked)) {
@@ -328,7 +463,7 @@ impl<'a> Checker<'a> {
 
     /// The first side of a combination that fits where `target` is expected,
     /// also through a side that is a combination itself (SPEC.md §7.31.4).
-    fn side_way(&self, found: &Ty, target: &Ty, looked: &mut Looked) -> Option<(Vec<Take>, Way)> {
+    fn side_way(&self, found: &Ty, target: &Ty, looked: &mut Search) -> Option<(Vec<Take>, Way)> {
         for (take, side) in self.sides_of(found) {
             if let Some(rules) = self.narrowing(&side, target) {
                 return Some((vec![take], Way::Same.proved(rules)));
@@ -353,7 +488,7 @@ impl<'a> Checker<'a> {
     /// A combination of type `found` as the side `target`, and how that is
     /// taken (SPEC.md §7.31.5); `None` when no side fits.
     pub(super) fn as_side_way(&self, found: &Ty, target: &Ty) -> Option<Way> {
-        let (takes, way) = self.side_way(found, target, &mut Vec::new())?;
+        let (takes, way) = self.side_way(found, target, &mut Search::default())?;
         Some(Way::Side {
             takes,
             way: Box::new(way),
@@ -362,12 +497,31 @@ impl<'a> Checker<'a> {
 
     /// What a value or a function of type `found` is made of, as what `target`
     /// is made of; `None` where one of them does not fit.
-    fn parts(&self, found: &Ty, target: &Ty) -> Option<Parts> {
-        self.parts_in(found, target, &mut vec![(found.clone(), target.clone())])
+    pub(super) fn parts(&self, found: &Ty, target: &Ty) -> Option<Parts> {
+        let mut looked = Search::default();
+        looked.again(&(found.clone(), target.clone()));
+        self.parts_in(found, target, &mut looked)
     }
 
-    fn parts_in(&self, found: &Ty, target: &Ty, looked: &mut Looked) -> Option<Parts> {
+    fn parts_in(&self, found: &Ty, target: &Ty, looked: &mut Search) -> Option<Parts> {
         match (found, target) {
+            // A shape is fit by the fields it lists (SPEC.md §7.18.3).
+            (Ty::ValueRef(own), Ty::ValueRef(shape)) if self.is_fit_by_fields(shape) => {
+                let (own, shape) = (
+                    self.declared.get(own.as_str())?,
+                    self.declared.get(shape.as_str())?,
+                );
+                let fields = (shape.decl.fields.iter())
+                    .map(|asked| {
+                        let own = &own.decl.fields;
+                        let index = own.iter().position(|f| f.name.text == asked.name.text)?;
+                        let (own, asked) =
+                            (self.resolve(&own[index].ty)?, self.resolve(&asked.ty)?);
+                        Some((index, self.way_in(&own, &asked, looked)?))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(Parts::Shape(fields))
+            }
             (Ty::ValueRef(a), Ty::ValueRef(b)) => {
                 let (from, of) = self.made_parts(a)?;
                 let (to, _) = self.made_parts(b)?;
@@ -379,11 +533,18 @@ impl<'a> Checker<'a> {
                     self.declared.get(b.as_str())?,
                 );
                 let fields = (a.decl.fields.iter().zip(&b.decl.fields))
-                    .map(|(a, b)| {
-                        self.held_way(&self.resolve(&a.ty)?, &self.resolve(&b.ty)?, looked)
-                    })
+                    .map(|(a, b)| self.way_in(&self.resolve(&a.ty)?, &self.resolve(&b.ty)?, looked))
                     .collect::<Option<Vec<Way>>>()?;
                 Some(Parts::Value(fields))
+            }
+            // A state is of its own `state`.
+            (Ty::Choice(own), Ty::Choice(choice))
+                if !self.is_state(own) && !self.is_state(choice) =>
+            {
+                let cases = (self.choice_cases(own).iter())
+                    .map(|case| self.way_in(case.as_ref()?, target, looked))
+                    .collect::<Option<Vec<Way>>>()?;
+                (!cases.is_empty()).then_some(Parts::Choice(cases))
             }
             (
                 Ty::Function { params, result },
@@ -393,19 +554,18 @@ impl<'a> Checker<'a> {
                 },
             ) if params.len() == given.len() => {
                 let params = (params.iter().zip(given))
-                    .map(|(own, given)| self.held_way(given, own, looked))
+                    .map(|(own, given)| self.way_in(given, own, looked))
                     .collect::<Option<Vec<Way>>>()?;
-                let result = Box::new(self.held_way(result, asked, looked)?);
+                let result = Box::new(self.way_in(result, asked, looked)?);
                 Some(Parts::Function { params, result })
             }
             _ => None,
         }
     }
 
-    /// The route from `found` to `target`; `None` where it does not fit
-    /// without a proof.
+    /// The route from `found` to `target`; `None` where it does not fit.
     pub(super) fn route(&self, found: &Ty, target: &Ty) -> Option<Route> {
-        let way = self.held_way(found, target, &mut Vec::new())?;
+        let way = self.way(found, target)?;
         Some(self.route_of(&way, &mut Vec::new()))
     }
 
@@ -430,6 +590,13 @@ impl<'a> Checker<'a> {
                     Some(Parts::Value(fields)) => {
                         Route::value(fields.iter().map(|w| self.route_of(w, inside)).collect())
                     }
+                    Some(Parts::Choice(cases)) => {
+                        Route::Cases(cases.iter().map(|w| self.route_of(w, inside)).collect())
+                    }
+                    Some(Parts::Shape(fields)) => {
+                        let fields = fields.iter().map(|(k, w)| (*k, self.route_of(w, inside)));
+                        Route::Shape(fields.collect())
+                    }
                     Some(Parts::Function { params, result }) => {
                         let params = params.iter().map(|w| self.route_of(w, inside)).collect();
                         Route::function(params, self.route_of(&result, inside))
@@ -442,30 +609,47 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `of` made what `way` says, written at `span` of the file `path`.
-    pub(super) fn follow(&mut self, path: &str, span: Span, way: &Way, of: Expr) -> Expr {
+    /// `of` made what `way` says, at `place`.
+    pub(super) fn follow(&mut self, place: Place<'_>, way: &Way, of: Expr) -> Expr {
         match way {
             Way::Same => of,
             Way::Proved { way, rules } => {
-                let of = self.follow(path, span, way, of);
-                self.refine(span, of, rules.clone())
+                let of = self.follow(place, way, of);
+                match place.proves {
+                    true => self.refine(place.span, of, rules.clone()),
+                    false => of,
+                }
             }
             Way::Side { takes, way } => {
                 let of = take_sides(of, takes.clone());
-                self.follow(path, span, way, of)
+                self.follow(place, way, of)
             }
             Way::Case { choice, case, held } => {
-                let of = Box::new(self.follow(path, span, held, of));
+                let of = Box::new(self.follow(place, held, of));
                 Expr::Case {
                     choice: self.choice_index(choice),
                     case: *case,
                     of,
                 }
             }
-            Way::Some(held) => Expr::Some(Box::new(self.follow(path, span, held, of))),
+            Way::Some(held) => Expr::Some(Box::new(self.follow(place, held, of))),
+            // What it holds is proved where the function that makes the one of
+            // the other is called.
+            Way::Option { from, to, .. } if place.proves && self.proves(way) => {
+                let whole = |ty: &Ty| Ty::Option(Box::new(ty.clone()));
+                self.made_as(place, &whole(from), &whole(to), of)
+            }
+            Way::List { from, to, .. } if place.proves && self.proves(way) => {
+                let whole = |ty: &Ty| Ty::List(Box::new(ty.clone()));
+                self.made_as(place, &whole(from), &whole(to), of)
+            }
             Way::Option { from, to, held } => {
                 let option = || Box::new(Expr::Param(0));
-                let held = self.follow(path, span, held, Expr::Held(option()));
+                let held = self.follow(place, held, Expr::Held(option()));
+                // It is the same option where nothing is made of what it holds.
+                if held == Expr::Held(option()) {
+                    return of;
+                }
                 let ty = Ty::Option(Box::new(from.erased()));
                 Expr::Once {
                     of: Box::new(of),
@@ -477,67 +661,152 @@ impl<'a> Checker<'a> {
                     ty,
                 }
             }
-            Way::List { from, to, item } => Expr::ListMap {
-                from: from.erased(),
-                to: to.erased(),
-                of: Box::new(of),
-                item: Box::new(self.follow(path, span, item, Expr::Param(0))),
+            Way::List { from, to, item } => match self.follow(place, item, Expr::Param(0)) {
+                Expr::Param(0) => of,
+                item => Expr::ListMap {
+                    from: from.erased(),
+                    to: to.erased(),
+                    of: Box::new(of),
+                    item: Box::new(item),
+                },
             },
-            Way::Remade { found, target } => {
-                let function = self.remade(path, span, found, target);
-                self.at(
-                    span,
-                    Expr::Call {
-                        function,
-                        args: vec![of],
-                    },
-                )
-            }
+            Way::Remade { found, target } => match self.as_shape(found, target) {
+                Some((shape, fields)) => Expr::Shape {
+                    of: Box::new(of),
+                    shape,
+                    fields,
+                },
+                None => self.made_as(place, found, target, of),
+            },
+        }
+    }
+
+    /// The fields of a `found` that are those of the shape `target` as they are,
+    /// where all are.
+    fn as_shape(&self, found: &Ty, target: &Ty) -> Option<(usize, Vec<usize>)> {
+        let (Ty::ValueRef(shape), Some(Parts::Shape(fields))) = (target, self.parts(found, target))
+        else {
+            return None;
+        };
+        let fields = (fields.into_iter())
+            .map(|(field, way)| matches!(way, Way::Same).then_some(field))
+            .collect::<Option<_>>()?;
+        Some((self.value_index(shape), fields))
+    }
+
+    /// Whether `name` is a shape that a value fits by its fields alone, so that
+    /// it may be the type of a parameter (SPEC.md §7.18.2, §7.24.2).
+    pub(super) fn is_fit_by_fields(&self, name: &str) -> bool {
+        self.is_shape(name) && !self.limits.contains_key(name) && !self.asks(name)
+    }
+
+    /// `of`, a `found`, given to the function that makes a `target` of it. What
+    /// it takes is what that one `requires`.
+    fn made_as(&mut self, place: Place<'_>, found: &Ty, target: &Ty, of: Expr) -> Expr {
+        let function = self.remade(place, found, target);
+        let call = Expr::Call {
+            function,
+            args: vec![of],
+        };
+        match place.proves {
+            true => self.at(place.span, call),
+            false => call,
         }
     }
 
     /// The function of the run form that makes a `target` of a `found`, made
-    /// the first time, where `path` and `span` say.
-    fn remade(&mut self, path: &str, span: Span, found: &Ty, target: &Ty) -> usize {
+    /// the first time, where `place` says.
+    fn remade(&mut self, place: Place<'_>, found: &Ty, target: &Ty) -> usize {
+        let span = place.span;
+        // Its callers proved what it takes.
+        let place = Place {
+            proves: false,
+            ..place
+        };
         let known = |f: &&Fitted| f.found == *found && f.target == *target;
         if let Some(fitted) = self.fitted.iter().find(known) {
             return fitted.function;
         }
-        let parts = self.parts(found, target).expect("what fits");
+        let way = self.way(found, target).expect("what fits");
         let route = self.route(found, target).expect("what fits");
         let name = format!("{} as {}", found.text(), target.text());
         let own = Expr::Param(0);
+        let whole = matches!(way, Way::Option { .. } | Way::List { .. });
+        let parts = self.parts(found, target).filter(|_| !whole);
+        if !matches!(parts, Some(Parts::Function { .. })) {
+            let params = [("value".to_string(), found.clone())];
+            let function = self.make(name.clone(), &params, target);
+            self.fitted.push(Fitted {
+                found: found.clone(),
+                target: target.clone(),
+                function,
+                call: None,
+                route: route.clone(),
+            });
+        }
+        let last = self.instance_base + self.instances.len() - 1;
         match parts {
-            Parts::Value(fields) => {
-                let params = [("value".to_string(), found.clone())];
-                let function = self.make(name, &params, target);
-                self.fitted.push(Fitted {
-                    found: found.clone(),
-                    target: target.clone(),
-                    function,
-                    call: None,
-                    route,
+            None => {
+                self.body_of_made(place.path, last, |c| c.follow(place, &way, own));
+                last
+            }
+            Some(Parts::Choice(cases)) => {
+                let Ty::Choice(choice) = found else {
+                    unreachable!("a choice");
+                };
+                let choice = self.choice_index(choice);
+                self.body_of_made(place.path, last, |c| {
+                    let mut made: Option<Expr> = None;
+                    for (case, way) in cases.iter().enumerate().rev() {
+                        let of = Expr::CaseOf {
+                            of: Box::new(own.clone()),
+                            choice,
+                            case,
+                        };
+                        let this = c.follow(place, way, of);
+                        made = Some(match made {
+                            None => this,
+                            Some(others) => Expr::Choose {
+                                cond: Box::new(Expr::IsCase {
+                                    choice,
+                                    case,
+                                    of: Box::new(own.clone()),
+                                }),
+                                then: Box::new(this),
+                                otherwise: Box::new(others),
+                            },
+                        });
+                    }
+                    made.expect("a choice has cases")
                 });
+                last
+            }
+            Some(parts @ (Parts::Value(_) | Parts::Shape(_))) => {
+                let fields = match parts {
+                    Parts::Shape(fields) => fields,
+                    parts => (parts.ways().into_iter().cloned().enumerate()).collect(),
+                };
+                let function = last;
                 let (Ty::ValueRef(from), Ty::ValueRef(to)) = (found, target) else {
                     unreachable!("values made for types");
                 };
                 let (from, to) = (self.value_index(from), self.value_index(to));
-                self.body_of_made(path, function, |c| {
-                    let fields = (fields.iter().enumerate())
+                self.body_of_made(place.path, function, |c| {
+                    let fields = (fields.iter())
                         .map(|(field, way)| {
                             let of = Expr::Field {
                                 of: Box::new(own.clone()),
                                 value: from,
-                                field,
+                                field: *field,
                             };
-                            c.follow(path, span, way, of)
+                            c.follow(place, way, of)
                         })
                         .collect();
                     c.at(span, Expr::Record { value: to, fields })
                 });
                 function
             }
-            Parts::Function { params, result } => {
+            Some(Parts::Function { params, result }) => {
                 let (kind, _) = (self.kept_type(found), self.kept_type(target));
                 let Ty::Function {
                     params: given,
@@ -565,9 +834,9 @@ impl<'a> Checker<'a> {
                     route,
                 });
                 let through = self.kept_types[kind].call;
-                self.body_of_made(path, call, |c| {
+                self.body_of_made(place.path, call, |c| {
                     let mut args: Vec<Expr> = (params.iter().enumerate())
-                        .map(|(k, way)| c.follow(path, span, way, Expr::Param(k)))
+                        .map(|(k, way)| c.follow(place, way, Expr::Param(k)))
                         .collect();
                     args.push(Expr::Param(params.len()));
                     let called = Expr::Call {
@@ -575,7 +844,7 @@ impl<'a> Checker<'a> {
                         args,
                     };
                     let called = c.at(span, called);
-                    c.follow(path, span, &result, called)
+                    c.follow(place, &result, called)
                 });
                 function
             }
@@ -596,6 +865,11 @@ impl<'a> Checker<'a> {
         let Some(Parts::Function { params, result }) = self.parts(own, asked) else {
             unreachable!("function types that fit");
         };
+        let place = Place {
+            path,
+            span,
+            proves: true,
+        };
         let same = |way: &Way| matches!(way, Way::Same);
         if params.iter().all(same) && same(&result) {
             return (given, held);
@@ -603,7 +877,7 @@ impl<'a> Checker<'a> {
         let kept = (self.kept_types.iter()).any(|k| k.ty == *own && k.call == given.function);
         if kept && let [value] = &held[..] {
             let way = self.way(own, asked).expect("function types that fit");
-            let value = self.follow(path, span, &way, value.clone());
+            let value = self.follow(place, &way, value.clone());
             return self.kept_argument(asked, value);
         }
         let Ty::Function {
@@ -625,7 +899,7 @@ impl<'a> Checker<'a> {
                 let function = self.make(name, &called, gives);
                 self.body_of_made(path, function, |c| {
                     let args = (params.iter().enumerate())
-                        .map(|(k, way)| c.follow(path, span, way, Expr::Param(k)))
+                        .map(|(k, way)| c.follow(place, way, Expr::Param(k)))
                         .chain((params.len()..called.len()).map(Expr::Param))
                         .collect();
                     let call = Expr::Call {
@@ -633,7 +907,7 @@ impl<'a> Checker<'a> {
                         args,
                     };
                     let call = c.at(span, call);
-                    c.follow(path, span, &result, call)
+                    c.follow(place, &result, call)
                 });
                 let (written, route) = self.written_by(given.function);
                 let read = self.route(own, asked).expect("function types that fit");
@@ -656,7 +930,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A function of the run form without its body: its index there.
-    fn make(&mut self, name: String, params: &[(String, Ty)], result: &Ty) -> usize {
+    pub(super) fn make(&mut self, name: String, params: &[(String, Ty)], result: &Ty) -> usize {
         let made = RunFunction {
             name: name.clone(),
             params: (params.iter())
@@ -697,15 +971,21 @@ impl<'a> Checker<'a> {
     }
 
     /// Writes the body of the function `function`, whose places are in `path`.
-    fn body_of_made(&mut self, path: &str, function: usize, body: impl FnOnce(&mut Self) -> Expr) {
+    pub(super) fn body_of_made(
+        &mut self,
+        path: &str,
+        function: usize,
+        body: impl FnOnce(&mut Self) -> Expr,
+    ) {
         let sites = std::mem::take(&mut self.sites);
         let refine_sites = std::mem::take(&mut self.refine_sites);
         let expr = body(self);
         let sites = std::mem::replace(&mut self.sites, sites);
-        self.refine_sites = refine_sites;
+        let refine_sites = std::mem::replace(&mut self.refine_sites, refine_sites);
         let made = self.made_at(function);
         made.path = path.to_string();
         made.sites = sites;
+        made.refined.sites = refine_sites;
         made.body = vec![FnStmt::Return(expr)];
     }
 

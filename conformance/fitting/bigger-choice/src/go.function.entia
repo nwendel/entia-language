@@ -1,0 +1,8 @@
+function go(): List<Refund> {
+    let c: Payment := Card {
+        number := 3
+    }
+    return a(c, Voucher {
+        code := "z"
+    }) |> append(e(c, c)) |> append(h(c, c)) |> append(c(none, c)) |> append(c)
+}

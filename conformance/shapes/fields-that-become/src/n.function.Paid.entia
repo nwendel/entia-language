@@ -1,0 +1,3 @@
+function n(p: Paid): Int {
+    return 4
+}

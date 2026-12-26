@@ -1,4 +1,4 @@
-function all(positive: Positive, numbers: List<Int>): List<Int> {
+function all(positive: Positive, numbers: List<Positive>): List<Int> {
     let tag := Tag {
         number := 1
     }

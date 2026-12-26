@@ -1,0 +1,7 @@
+function called(f: function(Int): Never): Int {
+    ensures {
+        odd: result > 5 and result < 3
+    }
+
+    return f(1)
+}

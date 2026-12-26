@@ -1,0 +1,3 @@
+function go(): List<Int> {
+    return none1([1, 2])
+}

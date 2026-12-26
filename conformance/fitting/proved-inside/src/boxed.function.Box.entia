@@ -1,0 +1,7 @@
+function boxed(b: Box<Int>): Box<Positive> {
+    requires {
+        big: b.of > 2
+    }
+
+    return b
+}

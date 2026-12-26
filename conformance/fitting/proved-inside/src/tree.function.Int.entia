@@ -1,0 +1,25 @@
+function tree(n: Int): Tree<Positive> {
+    requires {
+        ok: n > 1
+    }
+
+    let t := Tree {
+        item := n
+        children := [
+            Tree {
+                item := n - 1
+                children := [
+                    Tree {
+                        item := 2
+                        children := []
+                    }
+                ]
+            },
+            Tree {
+                item := 5
+                children := []
+            }
+        ]
+    }
+    return t
+}

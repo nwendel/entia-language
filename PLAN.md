@@ -71,20 +71,18 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Make all comparisons work where `<`
-  does" (Niklas 2026-12-25; G8, "Left by G8" below, SPEC §7.24.4): `a > b`, `a <= b` and `a >= b`
-  mean what `<` says, for whatever operands it is for: two cases of a choice, lists, two types, and
-  a `<` with `requires`. An operator for a refinement of `Int` no longer takes over for plain `Int`s
-  (SPEC §7.20.3). Before it "Let actions call actions, drop `private`" (Niklas 2026-12-26,
-  moved up; G7, "Left by G7" below, SPEC §7.13).
+- Nothing: the first of the list below is next. Last done: "Accept more types that fit" (Niklas
+  2026-12-26; G9, "Left by G9" below, SPEC §7.63.7): a `List<Int>` is a `List<Positive>` where every
+  item is proved to be one, and so for whatever a type holds; a choice fits a bigger choice; a field of a
+  shape takes what becomes it; `Card` fits a limit by the `<` of `Payment`; a `where` may keep nothing.
+  Before it "Make all comparisons work where `<` does" (Niklas 2026-12-25; G8, "Left by G8" below, SPEC §7.24.4).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Accept more types that fit" (Niklas 2026-12-26; the first four under "Left by G6"): a shape's
-   fields take narrower types, a choice fits a wider choice, `where` may match nothing, and a
-   `List<Int>` counts as a `List<Positive>` where every item is proved to be one.
-   Also: with an `operator "<"` for two `Payment`s only, `card < other` of two `Card`s works, but `Card` does not
-   fit a limit that asks for `<` (`E0226`: no `orderBy` or `max` of `Card`s).
+1. "Prove long actions with many ifs" (Niklas 2026-12-26): a row of changes in one body, each under an
+   `if` of its own, is `E0311` today after about six, or three where the total has a product (the note under
+   "Left by G7"). Goal: `if`s that have nothing to do with each other, and `if`s that touch the same
+   total, must not multiply the cases.
 2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
 3. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
@@ -103,10 +101,19 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
 12. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
-13. "Sort types whose comparison has requirements" (Niklas 2026-12-26; the last language build, before the
-    talk about failures, the AUDIT console rework and the web demo): any operator or function that a shape asks
+13. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
+
+14. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call
+    itself for the parts of a value that holds itself, as those are smaller, and what it says of every part is
+    known in proofs (by induction). With it a tree of more than 1,000 written parts, and a known one whose children a
+    `select` or a loop makes (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
+
+15. "Keep what is known after sorting" (left by G9, 2026-12-26; the last language build, before the
+    talk about failures, the AUDIT console rework and the web demo): a function for items of any type can give only
+    items that it was given, so what is known of every item it gets is known of every item it gives (`orderBy`, and a
+    program's own). To be proved in Lean for every such function.
 
 To review with Niklas (nothing queued):
 
@@ -363,7 +370,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     "a closed order's `total` is above 0"). It is `E0311`; a call in each round, or a `requires`, helps.
     (Done with this: a sum after several appends in a row, in an `if` or through many calls; three were
     refused before. The same for items removed, in any order with appends and changes; two were refused.)
-  - A row of changes written out in one body, each under an `if` of its own, can take more steps than a proof
+  - (Queued as "Prove long actions with many ifs".) A row of changes written out in one body, each under an `if` of its own, can take more steps than a proof
     may: `E0311`, after up to a minute, as each `if` doubles the cases. About six are proved where the total
     is a sum of one field worked out again after each; where the sum has a product (`qty * price`) or the
     total is kept by hand, three can be too many. With `--certify` the limit is lower too (`E0314`). Each
@@ -371,17 +378,20 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     the action is not proved again (nine calls take 15 seconds, twelve 40).
   - An invariant that is broken at a call inside a loop is `E0311` (not proved) and not `E0310` with an
     example.
-  Left by G6 (rule 9; queued as "Accept more types that fit"):
-  - What a list, an option, a value or a function holds has to fit without a proof: a `List<Int>` is
-    no `List<Positive>`, though every item may be shown to be one. It takes a proof for each item of a
-    list, and for a function of each result.
-  - A shape asks for the very types of its fields: `HasPays { pays: List<Payment> }` does not take a
-    value with `pays: List<Card>`, as it takes none with a `Card` for a `Payment`.
-  - A choice is no wider choice (`Card or Cash` where `Card or Cash or Voucher` is expected), alone or in a
-    list; `when` makes one of the other.
-  - `cards |> where(test)` with a test that is never true of an item (`lambda card => false`, or `lambda
-    card: Payment => card is Cash`) is `E0311` inside `where` of `standard`; so it was before G6.
-  Not queued: a list that becomes one of a wider type is copied when the program runs.
+  Left by G9 (a value that can be shown to fit, fits):
+  - What is said of each part of a value that holds itself and is not known, such as a `Tree<Int>` that a
+    function is given, is not proved: such a `Tree<Int>` is no `Tree<Positive>` (`E0311`). Nor can a `requires` say it: a function that
+    calls itself for the children of a tree is refused, as it is not known to end (`E0312`). One written out is proved to
+    the last leaf, up to 1,000 parts in one proof; one whose children a `select` makes is not. A big piece of its own, queued as "Let functions walk through trees".
+  - `xs |> orderBy(lambda n => n)` of a `List<Int>` whose items are known to be above 0 is no `List<Positive>` (`E0311`): `orderBy`
+    is for items of any type and cannot promise that it gives only those it was given. `let ps: List<Positive> := xs` first, and
+    `ps |> orderBy(...)` is one. A big piece of its own, queued as "Keep what is known after sorting".
+  - A list of functions that nobody knows is no list of narrower ones (`E0311`): a limit there will always be, as
+    nothing can be said in a `requires` about whatever a function is given.
+  - An `n: Int` does not fit a limit (`<Item: Counted>`) that asks for `n: Positive`: a limit speaks of a type, not of a value.
+  - (Left by G6, not queued.) A list that becomes one of a wider type is copied when the program runs.
+  - (Done 2026-12-26, G9: the four that G6 left: lists proved item by item, fields of a shape, bigger choices,
+    a `where` that keeps nothing.)
   Left by G5 (rule 9; not queued unless named):
   - A function limited to `Ordered` does not compare with `=`, as an aggregate with its own
     `<` is `Ordered` too, and so cannot call `contains` or `countBy` with such an `Item` (it could

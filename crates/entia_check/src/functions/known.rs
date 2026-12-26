@@ -100,7 +100,10 @@ impl Said {
 pub(super) fn is_place(e: &Expr) -> bool {
     !matches!(
         e,
-        Expr::ListUpdate { .. } | Expr::ListMap { .. } | Expr::ListAll { .. }
+        Expr::ListUpdate { .. }
+            | Expr::ListMap { .. }
+            | Expr::ListAll { .. }
+            | Expr::ForEvery { .. }
     ) && e.children().into_iter().all(is_place)
 }
 

@@ -1,0 +1,45 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.18.3",
+    "7.63.1"
+  ],
+  "description": "A field fits a field of a shape that it becomes: a case its choice, an `Int` that is proved to be a `Positive`, what a list holds; and a function that takes the shape is one that takes the value.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "b",
+      "trace": false,
+      "output": {
+        "function": "b",
+        "result": "ok",
+        "value": 12
+      }
+    },
+    {
+      "command": "goBasket",
+      "trace": false,
+      "output": {
+        "function": "goBasket",
+        "result": "ok",
+        "value": 8
+      }
+    },
+    {
+      "command": "pays",
+      "trace": false,
+      "output": {
+        "function": "pays",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 8
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

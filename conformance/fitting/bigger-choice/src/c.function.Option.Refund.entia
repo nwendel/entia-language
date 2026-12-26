@@ -1,0 +1,3 @@
+function c(p: Option<Payment>, r: Refund): Refund {
+    return p else r
+}

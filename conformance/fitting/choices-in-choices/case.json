@@ -1,0 +1,9 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.63.1"
+  ],
+  "description": "Whether a type fits a choice whose cases are made of choices, twelve deep and each reached along many ways, is asked once for each pair of types.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

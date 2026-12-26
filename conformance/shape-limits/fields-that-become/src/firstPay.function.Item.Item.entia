@@ -1,0 +1,4 @@
+function firstPay<Item: Paid>(one: Item, two: Item): List<Payment> {
+    let p := one.pay
+    return [p, two.pay]
+}

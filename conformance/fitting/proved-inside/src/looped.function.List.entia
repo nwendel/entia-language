@@ -1,0 +1,13 @@
+function looped(numbers: List<Int>): List<Positive> {
+    var kept: List<Int> := []
+    for each n in numbers {
+        invariants {
+            good: kept |> all(lambda k => k > 0)
+        }
+
+        if n > 0 {
+            kept := kept |> append(n)
+        }
+    }
+    return kept
+}

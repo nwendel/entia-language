@@ -1,0 +1,3 @@
+function box(b: Box<Int>): Box<Positive> {
+    return b
+}

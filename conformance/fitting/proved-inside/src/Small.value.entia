@@ -1,0 +1,5 @@
+value Small refines Positive {
+    invariants {
+        small: value < 10
+    }
+}

@@ -1,0 +1,44 @@
+{
+  "milestone": "G9",
+  "spec": [
+    "7.24.3",
+    "7.63.1"
+  ],
+  "description": "A field of a type that is used with a limit may be of a narrower type than the shape says: in the body it is what the shape says, also asked with `is` and named by a `let`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "function": "a",
+        "result": "ok",
+        "value": [
+          6,
+          6
+        ]
+      }
+    },
+    {
+      "command": "b",
+      "trace": false,
+      "output": {
+        "function": "b",
+        "result": "ok",
+        "value": [
+          {
+            "Card": {
+              "number": 6
+            }
+          },
+          {
+            "Card": {
+              "number": 6
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

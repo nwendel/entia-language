@@ -1,0 +1,3 @@
+function f(g: function(Order): Int, o: Order): Int {
+    return g(o)
+}

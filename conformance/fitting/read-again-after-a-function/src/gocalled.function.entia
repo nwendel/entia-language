@@ -1,0 +1,3 @@
+function gocalled(): List<Positive> {
+    return called(9)
+}

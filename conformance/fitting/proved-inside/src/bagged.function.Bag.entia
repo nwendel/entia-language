@@ -1,0 +1,7 @@
+function bagged(b: Bag<Int>): Bag<Positive> {
+    requires {
+        big: b.items |> all(lambda n => n > 2)
+    }
+
+    return b
+}

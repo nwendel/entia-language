@@ -1,0 +1,3 @@
+function show(a: Payment): Int {
+    return 1
+}
