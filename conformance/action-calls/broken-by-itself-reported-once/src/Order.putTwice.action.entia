@@ -1,0 +1,4 @@
+action Order.putTwice(item: Item) {
+    self.putAndCount(item)
+    self.put(item)
+}

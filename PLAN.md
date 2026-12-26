@@ -71,8 +71,9 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Let lists of cases fit wider
-  lists" (Niklas 2026-12-25; G6, "Left by G6" below, SPEC §7.63).
+- Nothing: the first of the list below is next. Last done: "Let actions call actions, drop
+  `private`" (Niklas 2026-12-26, moved up; G7, "Left by G7" below, SPEC §7.13), and before it
+  "Let lists of cases fit wider lists" (G6, "Left by G6" below, SPEC §7.63).
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
@@ -86,21 +87,24 @@ Next, in this order (Niklas 2026-12-25; each in its own thread):
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
 6. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-7. "Let actions call any action" (decided 2026-12-22, was missing here; see
-    5b below).
-8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+7. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-9. "Allow dates and decimals in texts".
-10. "Allow identities with their own rules"; generated ones stay plain `Int`.
-11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+8. "Allow dates and decimals in texts".
+9. "Allow identities with their own rules"; generated ones stay plain `Int`.
+10. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-12. "Allow type parameters on every value".
-13. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+11. "Allow type parameters on every value".
+12. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
 
 To review with Niklas (nothing queued):
 
+- What can call what (actions, constructors, deletions, commands), and whether anything is
+  private (Niklas 2026-12-26: "all this what can call what needs a bigger think anyways").
+  Today: an action is called by commands and by the actions of its aggregate, a deletion of an
+  aggregate by commands only, a constructor from every body; nothing is private. Actions on
+  entities wait for this.
 - A rule for a forgotten `FileDb.save`.
 - Loading the same aggregate twice in one command.
 - The compiler knows the stores by a fixed list of names (`FileDb`, `MemoryDb`), and `E0299`
@@ -330,6 +334,15 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     where `card < Cash` is not: `>=` is one operator for every type that has `<`,
     and neither operand says `Payment`. A `let` with the type written says it.
   - (Done 2026-12-26, G5: a limit is checked at the call.)
+  Left by G7 (actions that call actions; not queued):
+  - An action gives nothing back to the action that calls it: `self.recount()` is a line, not a value.
+  - Entities have no actions (on hold, "What can call what" above).
+  - What the proofs do not follow yet, with or without a call: that a sum over a list only grows
+    when a loop appends to it (a rule like "a closed order's `total` is above 0", with the call after the loop
+    and not in it), and what a sum is after two appends in an `if`, or three in a row, when the action works
+    the whole sum out again or adds to it. Both are `E0311`; `requires` or a call in each round helps.
+  - An invariant that is broken at a call inside a loop is `E0311` (not proved) and not `E0310` with an
+    example.
   Left by G6 (rule 9; not queued):
   - What a list, an option, a value or a function holds has to fit without a proof: a `List<Int>` is
     no `List<Positive>`, though every item may be shown to be one. It takes a proof for each item of a
@@ -1540,8 +1553,9 @@ step since 2026-12-08; one milestone each:
         `E0225`). A change by identity of an entity in an entity's list
         (`lines[line].parcels[parcel]`) and loops nested two deep and more
         done 2026-12-22 (loops at any depth, above).
-  - [ ] X1b-4 Private actions become regular actions (decided
-        2026-12-22): `private` only stops commands from calling one; any
+  - [x] X1b-4 Actions call actions (2026-12-26, G7 above; decided first
+        2026-12-22 with a `private` that only stops commands from calling one, a
+        word that is gone now): any
         action may call any action; data, arguments that are expressions
         and calls inside `if` (§7.12.11, §7.13.2, §7.14.6). Queued as
         part b of step 5 in "Now and next".

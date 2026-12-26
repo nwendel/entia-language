@@ -1,0 +1,22 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5"
+  ],
+  "description": "The invariants of the entities in an aggregate hold after every called action too, as those of the aggregate.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Box.reset.action.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Box.resetOne.action.entia",
+      "line": 7,
+      "column": 5
+    }
+  ]
+}

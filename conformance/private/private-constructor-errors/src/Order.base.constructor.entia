@@ -1,3 +1,0 @@
-private constructor Order.base(id: Identity<Order>) {
-    return Order.restore(id, "x")
-}

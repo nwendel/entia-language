@@ -74,6 +74,14 @@ pub fn collect<T>(prove: impl FnOnce() -> T) -> (T, Vec<Proved>) {
     (out, proved)
 }
 
+/// Runs `ask` for its answer alone: what it proves is not kept.
+pub(crate) fn aside<T>(ask: impl FnOnce() -> T) -> T {
+    let kept = PROVED.with(|p| p.borrow_mut().take());
+    let out = ask();
+    PROVED.with(|p| *p.borrow_mut() = kept);
+    out
+}
+
 // ---- reading a script ----------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq)]

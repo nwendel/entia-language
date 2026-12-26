@@ -719,8 +719,8 @@ constructor Order.place(customer: Identity<Customer>, lines: List<LineInput>) {
   values (so `nickname := none` needs a parameter today); invariants proved
   on the returned value; `Db.insert`; `lines.append(OrderLine.create(...))`
   inside an action (needs expressions in actions); entity start states.
-- Private constructors (helpers, like `private action`) were built 2026-12-24.
-  Open: whether
+- Private constructors were built 2026-12-24 and dropped 2026-12-26 with the word
+  `private`. Open: whether
   values get named constructors too.
 
 ### Guarantee levels and data rules (decided 2026-11-30)
@@ -765,7 +765,31 @@ have to change in the future". Directions only; no SPEC section yet.
   `create` and `delete` keywords (superseded the same day by one `action`
   keyword with `new` / `delete` markers).
 
-### Private actions (decided 2026-11-30, implemented in E4)
+### Actions that call actions (decided 2026-12-26; replaces private actions)
+
+Niklas: "i also think we need to drop private actions for now", "yes action can
+call actions", "but it is just the private part that goes away, so any
+action can call any action", and of the invariants: "shouldn't the
+aggregate invariant hold after every action?". SPEC §7.13.
+
+- One kind of action. Any action calls any action of its aggregate with
+  `self.name(...)`; commands can call every one.
+- The word `private` is out of the language: also for constructors (his "yes",
+  2026-12-26). `E0229`, `E0242` and `W0303` are retired.
+- The invariants of the aggregate, and of the entities in it, hold after every
+  action, also a called one. Before the call they may be broken, so what the
+  called action needs is proved there from what the caller knows, not from the
+  invariants. A helper that breaks an invariant by itself is refused.
+- Which invariants the rounds of a loop with a call keep is found by the proofs
+  (Claude's choice, under "a smarter prover before more to write"): all of
+  them are tried, those not kept are left out until the rest are proved
+  together (`with_kept_rounds` in the prover; Lean `rounds_keep`).
+- What can call what as a whole (actions, constructors, deletions, commands),
+  and whether anything should be private, is to be reviewed with Niklas: "all this
+  what can call what needs a bigger think anyways" (PLAN, "To review with
+  Niklas"). Actions on entities are on hold.
+
+### Private actions (2026-11-30 to 2026-12-26, history)
 
 **Replaced in part 2026-12-22 (Niklas: "i expected private actions just
 to be a marker on a regular action and rules for how it can be called").**
@@ -3954,9 +3978,8 @@ constructors without an import).
 
 Field visibility across groups (moved here 2026-11-30, was a line in
 "Groups, files, browsing"): may an owning group mark fields private so
-other groups cannot read them? Not decided, not in SPEC. If adopted, note
-that `private` already marks private actions (helpers that are not steps),
-so a different word or a clear shared meaning is needed.
+other groups cannot read them? Not decided, not in SPEC. (`private` is free
+again since 2026-12-26.)
 
 Unwrapping an option on a move (Niklas, 2026-12-04: design it with
 expressions): a move from a state with `x: Option<T>` to one with `x: T`
@@ -5112,7 +5135,7 @@ read through it (`E0311`; would tie engine proofs to definitions).
   function has. `Make` only puts what is new in a slot.
 - What it needs is proved where the call is written, in a function, a lambda,
   an invariant or a constant too; in an action or another constructor it is a
-  need of that body (Claude's choice, the same as for a private action).
+  need of that body (Claude's choice, the same as for a called action).
 - **One aggregate is in one place** (Claude's choice): a `let` of a command
   holds a new aggregate, or one a store gives. `let again := order` is
   `E0301`: two names of one order that both change would be a second meaning
@@ -5125,9 +5148,9 @@ read through it (`E0311`; would tie engine proofs to definitions).
   then nothing else has to be followed.
 - `FileDb.insert(Order.create(...))` is a `let` without a name in front of the
   `insert`, so a store is given an aggregate in one way only.
-- `private constructor` is what several constructors share. `private deletion`
-  is refused for good, by meaning: who deletes an aggregate is outside it, and
-  a rule that deletions share is a function.
+- `private constructor` is what several constructors share (gone 2026-12-26: a
+  constructor like any other). A deletion is not called on `self`, by meaning: who
+  deletes an aggregate is outside it, and a rule that deletions share is a function.
 - The steps of a run (`--trace`) are the `let`s that hold a new aggregate and
   the calls of actions and deletions. An entity's constructor was one too; as
   a call among others inside an expression it no longer is.
@@ -5190,7 +5213,7 @@ read through it (`E0311`; would tie engine proofs to definitions).
   anywhere"): the whole aggregate at that line, what a command holds and a
   function reads. `let before := self` keeps what it was. Its entities still
   belong to it, and it changes only field by field.
-- **A private action is called `self.recount()`** (decided by Niklas
+- **An action is called `self.recount()`** (decided by Niklas
   2026-12-24): what the call changes is of the aggregate, and a call
   without `self` is always a function, which changes nothing.
 - With `self`, a parameter may have a field's name, so `E0285` is retired:

@@ -62,16 +62,10 @@
       "column": 11
     },
     {
-      "code": "W0303",
-      "file": "Job.both.constructor.entia",
-      "line": 1,
-      "column": 25
-    },
-    {
       "code": "E0310",
       "file": "Job.both.constructor.entia",
       "line": 1,
-      "column": 25
+      "column": 17
     },
     {
       "code": "E0310",

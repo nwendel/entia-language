@@ -1,0 +1,9 @@
+action Box.resetOne(line: Identity<Line>) {
+    requires {
+        there: self.lines |> any(lambda one => one.id = line)
+    }
+
+    self.lines[line].quantity := 0
+    self.touch()
+    self.lines[line].quantity := 1
+}

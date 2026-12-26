@@ -1,0 +1,51 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.3",
+    "7.13.5"
+  ],
+  "description": "Called actions may call others; `via` lists them from the action the command calls down to the one that wrote the move.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0300",
+      "file": "Order.aggregate.entia",
+      "line": 9,
+      "column": 9,
+      "path": [
+        {
+          "action": "Order.create",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "to": "Placed"
+            },
+            {
+              "dimension": "fulfillment",
+              "to": "Picking"
+            }
+          ]
+        },
+        {
+          "action": "Order.hold",
+          "moves": [
+            {
+              "dimension": "lifecycle",
+              "from": "Placed",
+              "to": "Cancelled"
+            },
+            {
+              "dimension": "fulfillment",
+              "from": "Picking",
+              "to": "Stopped",
+              "via": [
+                "Order.halt",
+                "Order.stopFulfillment"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

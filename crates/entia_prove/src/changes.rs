@@ -1184,7 +1184,14 @@ impl<'p> Unit<'p> {
         };
         let around = std::mem::replace(&mut self.shared, shared);
         let (extra, round_facts) = (self.extra.len(), self.round_facts.len());
-        let out = self.readings(env, parts, range, changes, lists);
+        let mut out = self.readings(env, parts, range, changes, lists);
+        // What a round makes of another loop in it may still read what was
+        // there before the round: then it is not known after the loop.
+        for value in &mut out.0 {
+            if value.as_ref().is_some_and(|value| self.reads_before(value)) {
+                *value = None;
+            }
+        }
         self.shared = around;
         for (facts, since) in [
             (&mut self.extra, extra),

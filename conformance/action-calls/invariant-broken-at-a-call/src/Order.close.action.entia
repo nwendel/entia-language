@@ -1,0 +1,8 @@
+action Order.close() {
+    requires {
+        some: self.total > 0
+        paid: self.payment is Paid
+    }
+
+    self.status: Open to Closed
+}

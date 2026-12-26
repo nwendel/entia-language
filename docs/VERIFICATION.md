@@ -74,7 +74,7 @@ one way to write a rule (principle 5).
 
 This is how Dafny, Verus and SPARK work, simplified by Entia's shape.
 
-The compiler proves an **inductive** statement per public action `A`:
+The compiler proves an **inductive** statement per action `A`:
 
 > For all states `s` and all parameter values `p`: if every invariant holds
 > in `s`, `A`'s `when` guard holds in `s`, and running `A(p)` on `s`
@@ -86,9 +86,10 @@ hold in the state it creates.
 Together that proves the invariants hold in every state any sequence of
 actions can produce (induction over the sequence), which is "for all
 inputs". `delete` needs nothing. Commands need nothing: they only call
-actions, and actions are atomic. Private actions are not steps (invariants
-need not hold after them, decided in E4); a call runs their body on the
-aggregate as it is there, so they are proved as part of each caller.
+actions, and actions are atomic. An action that another one calls is proved
+on its own like any other; at the call its body is read on the aggregate as it
+is there, and every invariant is proved again right after it (SPEC §7.13.5),
+since it need not hold before the call.
 
 ### Why Entia's VCs are easy
 
@@ -119,7 +120,7 @@ pass:
 | `self.lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |
 | `self.lines[k].f := e` | element with key `k` changed, every other element unchanged; that the key is there is an obligation of its own (SPEC §7.15.1) |
 | `for each x in self.lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
-| call to a private action | its body, run on the aggregate as it is at the call |
+| call to another action | its body, run on the aggregate as it is at the call; then each invariant is an obligation there, and known after it |
 | integer overflow | a failure (the semantics contract makes it a checked error), so the success path carries the in-range facts and the proof can use mathematical integers |
 
 Every invariant of the aggregate and of every entity kind it owns is

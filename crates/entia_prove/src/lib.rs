@@ -128,9 +128,16 @@ struct Needs {
     /// Which it is (`need_id`), when it is tried in the body it is
     /// written in, where not proving it is no error.
     tried: Option<usize>,
-    /// Where it is written: the file and the place in it.
-    written: (String, Span),
+    /// Where it is written: the file and the place in it, and what a report
+    /// says of that.
+    written: (String, Span, &'static str),
 }
+
+/// What a report says of an action where another one calls it.
+const CALLED: &str = "the action that is called";
+
+/// What a report at a call says of the place in what is called.
+const THERE: &str = "it is here";
 
 /// The needs that follow from the body they are in, for every run of it
 /// that is given what its `requires` say: no caller proves them.
@@ -303,6 +310,12 @@ struct Unit<'p> {
     /// Whether this is the body of an action, a constructor or a deletion
     /// itself: what it needs is tried there first (SPEC.md §7.15.1).
     tries: bool,
+    /// While what the rounds of an action's loops keep is looked for: each
+    /// obligation about it, with the loop's slot and which invariant.
+    keeping: Option<Vec<(usize, usize, usize)>>,
+    /// Whether what the invariants say after the actions a body calls is not
+    /// read: an example is found more easily without it.
+    unkept: bool,
     settled: Option<&'p Settled>,
     /// Per function that asks what a constructor needs, what it does.
     asked: HashMap<usize, Rc<Vec<FnStmt>>>,
@@ -1117,6 +1130,8 @@ struct Loop<'a> {
     from: &'a Expr,
     to: &'a Expr,
     invariants: &'a [LoopInvariant],
+    /// The invariants of the aggregate that every round keeps.
+    keeps: &'a [LoopInvariant],
     body: &'a [FnStmt],
 }
 
@@ -1217,6 +1232,8 @@ impl<'p> Unit<'p> {
             obligations: Vec::new(),
             calling: None,
             tries: false,
+            keeping: None,
+            unkept: false,
             settled: None,
             asked: HashMap::new(),
             guards: Vec::new(),
@@ -3155,8 +3172,29 @@ impl<'p> Unit<'p> {
             }
             _ => return,
         };
-        let of = need.within.clone().unwrap_or(called);
+        let mut of = need.within.clone().unwrap_or(called);
+        let mut tried = self.calling.is_none().then_some(id);
+        let place = function.sites[need.site];
+        let mut written = (function.file(need.site).to_string(), place, "needed here");
         let (what, holds, fails, kind, name) = match &need.what {
+            // No call of this body can make it true: it is an error here.
+            Needed::Kept {
+                rule,
+                of: owner,
+                after,
+                declared: (path, at),
+            } => {
+                of = owner.clone();
+                tried = None;
+                written = (path.clone(), *at, CALLED);
+                (
+                    format!("after `{after}`, the invariant `{rule}` of `{owner}`"),
+                    "holds",
+                    "does not hold",
+                    "invariant",
+                    rule.as_str(),
+                )
+            }
             Needed::Rule(name) => (
                 format!("the rule `{name}` of `{of}`"),
                 "holds",
@@ -3211,11 +3249,8 @@ impl<'p> Unit<'p> {
                     name: name.to_string(),
                     of: declared_name(&of).to_string(),
                 },
-                tried: self.calling.is_none().then_some(id),
-                written: (
-                    function.file(need.site).to_string(),
-                    function.sites[need.site],
-                ),
+                tried,
+                written,
             }),
             path,
             term: held.to_string(),
@@ -5803,8 +5838,22 @@ impl<'p> Unit<'p> {
                 // Nothing is asked where the constructor's own body
                 // settles it.
                 FnStmt::Check { need, .. } if self.settled_there(need) => None,
+                // Proved in the action that makes the call, not where that
+                // one is called.
+                FnStmt::Check { need, .. }
+                    if (self.calling.is_some() || self.unkept)
+                        && matches!(need.what, Needed::Kept { .. }) =>
+                {
+                    None
+                }
                 FnStmt::Check { cond, need } => {
-                    let term = self.boolean(env, cond, facts.as_deref());
+                    // What an invariant itself needs is proved where it is
+                    // declared.
+                    let asks = match need.what {
+                        Needed::Kept { .. } => None,
+                        _ => facts.as_deref(),
+                    };
+                    let term = self.boolean(env, cond, asks);
                     let function = env.function.expect("a check is in a body");
                     self.needs(function, need, &term, facts.as_deref());
                     self.passed.push(match self.guards.len() {
@@ -6083,6 +6132,7 @@ impl<'p> Unit<'p> {
                     from,
                     to,
                     invariants,
+                    keeps,
                     body,
                 } => {
                     let parts = Loop {
@@ -6090,6 +6140,7 @@ impl<'p> Unit<'p> {
                         from,
                         to,
                         invariants,
+                        keeps,
                         body,
                     };
                     self.repeat(env, &parts, facts.as_deref())
@@ -6288,9 +6339,15 @@ impl<'p> Unit<'p> {
         let Loop {
             slot,
             invariants,
+            keeps,
             body,
             ..
         } = *parts;
+        // What always fails is found without what is proved.
+        let keeps = match self.failing {
+            Some(_) => &[],
+            None => keeps,
+        };
         let function = env.function.expect("a loop is in a function");
         let changes = self.changes(env, parts);
         let range = (from, to);
@@ -6319,7 +6376,9 @@ impl<'p> Unit<'p> {
             self.again(env, &changes);
             env.lets[slot] = None;
             self.passed.extend(passes);
-            return ended.flatten();
+            let ended = ended.flatten();
+            self.kept_after(env, keeps, ended.as_ref().map(|ret| &ret.cond));
+            return ended;
         }
         let read = self.ended.len();
         let (stated, round_stated) = (self.extra.len(), self.round_facts.len());
@@ -6346,6 +6405,7 @@ impl<'p> Unit<'p> {
                 });
             }
         }
+        self.rounds_keep(env, parts, path);
         let before = env.lets.clone();
         let mut named = Vec::new();
         for (k, cell) in changes.cells.iter().enumerate() {
@@ -6367,6 +6427,10 @@ impl<'p> Unit<'p> {
         env.lets[slot] = Some(Sym::Int(format!("(- {step} 1)")));
         for invariant in invariants {
             let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
+            round.push(term);
+        }
+        for kept in keeps {
+            let term = self.quietly(|unit| unit.boolean(env, &kept.expr, None));
             round.push(term);
         }
         env.lets[slot] = Some(Sym::Int(step.clone()));
@@ -6398,6 +6462,7 @@ impl<'p> Unit<'p> {
                     approximate: true,
                 });
             }
+            self.rounds_keep(env, parts, Some(&facts));
         }
         self.guards.truncate(self.guards.len() - round.len());
         env.lets = before;
@@ -6435,6 +6500,7 @@ impl<'p> Unit<'p> {
             }
         }
         self.again(env, &changes);
+        self.kept_after(env, keeps, returns.as_ref());
         env.lets[slot] = None;
         if all {
             self.approximate = approximate;
@@ -6472,6 +6538,44 @@ impl<'p> Unit<'p> {
                 value: self.ending(env, value, &failed),
             }
         })
+    }
+
+    /// While what rounds keep is looked for: that the invariants `keeps` of
+    /// a loop hold here, before its first round or after one.
+    fn rounds_keep(&mut self, env: &Env<'p>, parts: &Loop<'_>, path: Option<&[String]>) {
+        let (Some(facts), Some(_)) = (path, &self.keeping) else {
+            return;
+        };
+        let function = env.function.expect("a loop is in a function");
+        for (k, kept) in parts.keeps.iter().enumerate() {
+            let term = self.boolean(env, &kept.expr, None);
+            let about = (parts.slot, k, self.obligations.len());
+            self.keeping.as_mut().expect("looked for").push(about);
+            self.obligations.push(Obligation {
+                site: kept.site,
+                goal: Goal::Loop {
+                    function: function.name.clone(),
+                    name: kept.name.clone(),
+                    first: false,
+                },
+                path: facts.to_vec(),
+                term,
+                approximate: true,
+            });
+        }
+    }
+
+    /// States after a loop, also one of no rounds, the invariants `keeps`
+    /// that its rounds keep; `returns` says when it returned.
+    fn kept_after(&mut self, env: &Env<'p>, keeps: &[LoopInvariant], returns: Option<&String>) {
+        for kept in keeps {
+            let term = self.quietly(|unit| unit.boolean(env, &kept.expr, None));
+            let mut here = format!("(and true {})", self.guards.join(" "));
+            if let Some(returns) = returns {
+                here = and(&here, &self.not_ended(returns));
+            }
+            self.learn(format!("(=> {here} {term})"));
+        }
     }
 
     /// Reads a loop whose numbers are literals, as a call on known values
@@ -7808,6 +7912,17 @@ impl<'p> Subject<'p> {
             _ => self.path,
         }
     }
+
+    /// For a place in what the body calls: the outermost one called on the
+    /// way there, and where the body calls it.
+    fn called(&self, site: usize) -> Option<(&'p str, &'p (String, Span))> {
+        let Body::Action(function) = &self.body else {
+            return None;
+        };
+        // An inner one ends before the one around it does.
+        let around = function.pasted.iter().rfind(|p| p.sites.contains(&site))?;
+        Some((around.via.first()?, &around.called))
+    }
 }
 
 /// The function `index`, as what is proved of it is read.
@@ -7898,12 +8013,13 @@ enum Body<'p> {
     },
 }
 
-fn prove_subject(
-    program: &Program,
-    subject: &Subject<'_>,
-    settled: &Settled,
-    out: &mut Vec<Diagnostic>,
-) {
+/// Starts reading `subject`: what it is read in, and what holds of its
+/// parameters.
+fn begun<'p>(
+    program: &'p Program,
+    subject: &Subject<'p>,
+    settled: &'p Settled,
+) -> (Unit<'p>, Env<'p>, Vec<String>) {
     let mut unit = Unit::new(program, subject.refine_sites);
     // A constructor makes something new and changes nothing.
     unit.changes_owner = matches!(subject.body, Body::Action(f) if f.makes().is_none());
@@ -7932,12 +8048,22 @@ fn prove_subject(
             _ => unit.valid(ty, param, &mut assumed),
         }
     }
-    let mut env = Env {
+    let env = Env {
         params,
         lets: function.map_or(Vec::new(), |f| vec![None; f.let_types.len()]),
         function,
         runs: false,
     };
+    (unit, env, assumed)
+}
+
+fn prove_subject(
+    program: &Program,
+    subject: &Subject<'_>,
+    settled: &Settled,
+    out: &mut Vec<Diagnostic>,
+) {
+    let (mut unit, mut env, mut assumed) = begun(program, subject, settled);
     // What `requires` itself builds or calls is proved without it.
     let about_parameters = assumed.len();
     for requires in subject.requires {
@@ -8214,6 +8340,7 @@ fn prove_subject(
             true => format!("{what} {fails} here"),
             false => format!("{what} {fails} here when {example}"),
         };
+        let before = out.len();
         match answer {
             Answer::Proved(used, _) => {
                 if fragile(used) {
@@ -8222,8 +8349,8 @@ fn prove_subject(
             }
             _ if never => {
                 let mut diagnostic = Diagnostic::new(Code::RuleBroken, file, span, broken(""));
-                if let Some((path, at)) = written {
-                    diagnostic = diagnostic.with_related(path, *at, "needed here");
+                if let Some((path, at, said)) = written {
+                    diagnostic = diagnostic.with_related(path, *at, *said);
                 }
                 out.push(diagnostic.with_rule(rule, Vec::new()));
             }
@@ -8252,8 +8379,8 @@ fn prove_subject(
                 if !example.is_empty() {
                     diagnostic = diagnostic.with_found(example);
                 }
-                if let Some((path, at)) = written {
-                    diagnostic = diagnostic.with_related(path, *at, "needed here");
+                if let Some((path, at, said)) = written {
+                    diagnostic = diagnostic.with_related(path, *at, *said);
                 }
                 out.push(diagnostic.with_rule(rule, values));
             }
@@ -8312,10 +8439,18 @@ fn prove_subject(
                     },
                 )
                 .with_rule(rule, Vec::new());
-                if let Some((path, at)) = written {
-                    diagnostic = diagnostic.with_related(path, *at, "needed here");
+                if let Some((path, at, said)) = written {
+                    diagnostic = diagnostic.with_related(path, *at, *said);
                 }
                 out.push(diagnostic);
+            }
+        }
+        if let Some((called, (path, at))) = subject.called(obligation.site) {
+            for d in &mut out[before..] {
+                let there = (std::mem::replace(&mut d.file, path.clone()), d.span);
+                d.span = *at;
+                d.message = format!("in `{called}`, called here: {}", d.message);
+                *d = d.clone().with_related(&there.0, there.1, THERE);
             }
         }
     }
@@ -8392,6 +8527,11 @@ pub fn prove_part_with(
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
     let settled = Settled::default();
     let failing = failing::AllFound::default();
+    let (program, mut proved) = match part {
+        Part::Only(_) => (Cow::Borrowed(program), Vec::new()),
+        _ => with_kept_rounds(program),
+    };
+    let program = &*program;
     let mut jobs_in_turn = body_jobs(program, part, &settled);
     jobs_in_turn.push(jobs(program, part, &settled));
     // In a turn of its own: what is found here changes no proof.
@@ -8400,7 +8540,6 @@ pub fn prove_part_with(
     progress(Progress { done: 0, total });
     let done = std::sync::atomic::AtomicUsize::new(0);
     let mut out = Vec::new();
-    let mut proved = Vec::new();
     for jobs in jobs_in_turn {
         for (diagnostics, more) in in_parallel(&jobs, &|| {
             let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -8411,6 +8550,7 @@ pub fn prove_part_with(
         }
     }
     out.extend(failing.diagnostics());
+    said_there(&mut out);
     (finished(out), proved)
 }
 
@@ -8500,27 +8640,131 @@ fn body_jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> 
     let changed = (program.bodies.iter()).flat_map(|b| b.actions.iter().chain(&b.deletions));
     bodies.push(changed.collect());
     let prove = |function: &'p Function| -> Job<'p> {
-        Box::new(move |out| {
-            let subject = Subject {
-                without_rules: false,
-                path: &function.path,
-                sites: &function.sites,
-                params: function
-                    .params
-                    .iter()
-                    .zip(&function.refined.params)
-                    .map(|(p, ty)| (p.name.as_str(), ty))
-                    .collect(),
-                requires: &[],
-                refine_sites: &function.refined.sites,
-                body: Body::Action(function),
-            };
-            prove_subject(program, &subject, settled, out);
-        })
+        Box::new(move |out| prove_subject(program, &action_subject(function), settled, out))
     };
     (bodies.into_iter())
         .map(|group| group.into_iter().map(prove).collect())
         .collect()
+}
+
+/// The body of an action, a constructor or a deletion.
+fn action_subject(function: &Function) -> Subject<'_> {
+    Subject {
+        without_rules: false,
+        path: &function.path,
+        sites: &function.sites,
+        params: (function.params.iter())
+            .zip(&function.refined.params)
+            .map(|(p, ty)| (p.name.as_str(), ty))
+            .collect(),
+        requires: &[],
+        refine_sites: &function.refined.sites,
+        body: Body::Action(function),
+    }
+}
+
+/// `program`, where each loop of an action says only the invariants its
+/// rounds do keep (SPEC.md §7.13.5): all it may keep are taken to hold when a
+/// round begins, those not proved to hold before the first round and after
+/// each are left out, and so on until all that are left are proved. With
+/// what was proved.
+fn with_kept_rounds(program: &Program) -> (Cow<'_, Program>, Vec<certify::Proved>) {
+    let loops = |f: &Function| any_loop(&f.body, &|keeps| !keeps.is_empty());
+    let places: Vec<(usize, usize)> = (program.bodies.iter().enumerate())
+        .flat_map(|(b, bodies)| (0..bodies.actions.len()).map(move |a| (b, a)))
+        .filter(|&(b, a)| loops(&program.bodies[b].actions[a]))
+        .collect();
+    if places.is_empty() {
+        return (Cow::Borrowed(program), Vec::new());
+    }
+    let found: Vec<_> = (places.iter())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    let jobs: Vec<Job<'_>> = (places.iter().zip(&found))
+        .map(|(&(b, a), found)| -> Job<'_> {
+            Box::new(move |_| {
+                let mut function = program.bodies[b].actions[a].clone();
+                while drop_unkept(program, &mut function) {}
+                *found.lock().expect("no proof panicked") = Some(function);
+            })
+        })
+        .collect();
+    let outcomes = in_parallel(&jobs, &|| {});
+    drop(jobs);
+    let mut program = program.clone();
+    for ((b, a), found) in places.into_iter().zip(found) {
+        let found = found.into_inner().expect("no proof panicked");
+        program.bodies[b].actions[a] = found.expect("every proof ran");
+    }
+    let proved = outcomes.into_iter().flat_map(|(_, proved)| proved);
+    (Cow::Owned(program), proved.collect())
+}
+
+/// Whether what a loop in `block`, at any depth, says its rounds keep is
+/// `such`.
+fn any_loop(block: &[FnStmt], such: &dyn Fn(&[LoopInvariant]) -> bool) -> bool {
+    block.iter().any(|s| {
+        matches!(s, FnStmt::For { keeps, .. } if such(keeps))
+            || s.blocks().into_iter().any(|inner| any_loop(inner, such))
+    })
+}
+
+/// Leaves out of the loops of the action `function` the invariants not
+/// proved to be kept by their rounds when all that are left are; whether
+/// there were any.
+fn drop_unkept(program: &Program, function: &mut Function) -> bool {
+    let settled = Settled::default();
+    let subject = action_subject(function);
+    let (mut unit, mut env, assumed) = begun(program, &subject, &settled);
+    unit.keeping = Some(Vec::new());
+    unit.block(&mut env, &function.body, Some(&[]));
+    if let (false, Some(span)) = (unit.merges.is_empty(), subject.sites.first()) {
+        unit.settle_merges(&assumed, subject.path, *span);
+    }
+    let mut unkept: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let mut proofs = Vec::new();
+    for (slot, k, index) in unit.keeping.take().expect("looked for") {
+        if unkept.contains(&(slot, k)) {
+            continue;
+        }
+        let obligation = &unit.obligations[index];
+        let script = unit.script(index, &assumed, obligation);
+        let proof = match solve_lemma(&script, &unit.sums) {
+            Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
+            _ => unit.prove_focused(&script),
+        };
+        match proof {
+            Some((used, script)) if !fragile(used) => proofs.push((obligation, script)),
+            _ => {
+                unkept.insert((slot, k));
+            }
+        }
+    }
+    if unkept.is_empty() {
+        for (obligation, script) in proofs {
+            let (Goal::Loop { name, .. }, Some(span)) = (&obligation.goal, subject.sites.first())
+            else {
+                continue;
+            };
+            let what = format!("the invariant `{name}` in the rounds of a loop");
+            certify::record(subject.path, *span, &what, None, &script);
+        }
+        return false;
+    }
+    drop(unit);
+    fn leave_out(block: &mut [FnStmt], unkept: &BTreeSet<(usize, usize)>) {
+        for s in block {
+            if let FnStmt::For { slot, keeps, .. } = s {
+                let mut k = 0..;
+                keeps.retain(|_| !unkept.contains(&(*slot, k.next().expect("endless"))));
+            }
+            for inner in s.blocks_mut() {
+                leave_out(inner, unkept);
+            }
+        }
+    }
+    leave_out(&mut function.body, &unkept);
+    true
 }
 
 /// The proofs of the obligations `part` names, one per declaration, in
@@ -8664,6 +8908,38 @@ fn failing_jobs<'p>(
         }));
     }
     jobs
+}
+
+/// Leaves out what is reported of an action where another one calls it
+/// (SPEC.md §7.13.6) when it is reported of the called one too: that is one
+/// mistake.
+fn said_there(out: &mut Vec<Diagnostic>) {
+    let rule = |d: &Diagnostic| d.rule.as_ref().map(|r| (r.name.clone(), r.of.clone()));
+    let of_call = |message: &str| [CALLED, THERE].contains(&message);
+    let own: Vec<_> = (out.iter())
+        .filter(|d| !d.related.iter().any(|r| of_call(&r.message)))
+        .map(|d| (rule(d), d.file.clone(), d.span))
+        .collect();
+    let there: Vec<_> = (out.iter())
+        .filter(|d| !d.related.iter().any(|r| r.message == THERE))
+        .map(|d| (rule(d), d.file.clone(), d.span))
+        .collect();
+    // A run that breaks an invariant names its last action.
+    let ends: Vec<_> = (out.iter())
+        .filter_map(|d| Some((rule(d), d.path.as_ref()?.last()?.action.clone())))
+        .collect();
+    out.retain(|d| {
+        !d.related.iter().any(|r| {
+            let place = (rule(d), r.file.clone(), r.span);
+            let name = r.file.rsplit('/').next().unwrap_or(&r.file);
+            let name = name.trim_end_matches(".action.entia").to_string();
+            match r.message.as_str() {
+                CALLED => own.contains(&place) || ends.contains(&(rule(d), name)),
+                THERE => there.contains(&place),
+                _ => false,
+            }
+        })
+    });
 }
 
 /// The diagnostics in the order of their places, each once.

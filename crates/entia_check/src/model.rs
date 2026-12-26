@@ -1005,7 +1005,7 @@ fn too_complex(
 type Lists<'p> = (&'p str, Vec<(States, States)>);
 
 /// The states and actions that no run gets to (SPEC.md §7.9), those for which
-/// that cannot be told, and the private actions nothing calls (§7.13.5).
+/// that cannot be told.
 fn unreached(program: &Program, answers: &[Answers<'_>]) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let mut never = |of: &Decl<'_>, (states, found): (&States, &States), by: &str| {
@@ -1109,26 +1109,6 @@ fn unreached(program: &Program, answers: &[Answers<'_>]) -> Vec<Diagnostic> {
             let what = format!("`{name}.{}` is ever enabled in a reachable state", f.name);
             let about = |a: &About<'_>| matches!(a, About::Success(g) if g.name == f.name);
             out.push(too_complex(program, place(bodies, f), &what, one, about));
-        }
-    }
-    for bodies in &program.bodies {
-        for (name, file, span) in &bodies.unused {
-            let message = match file.ends_with(".constructor.entia") {
-                true => format!(
-                    "private constructor `{0}.{name}` is never called by `{0}`",
-                    bodies.owner
-                ),
-                false => format!(
-                    "private action `{}.{name}` is never called by a public action",
-                    bodies.owner
-                ),
-            };
-            out.push(Diagnostic::new(
-                Code::UnusedPrivateAction,
-                file,
-                *span,
-                message,
-            ));
         }
     }
     out

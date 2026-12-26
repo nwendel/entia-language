@@ -1,0 +1,17 @@
+{
+  "milestone": "G7",
+  "spec": [
+    "§7.13.5",
+    "§7.13.6"
+  ],
+  "description": "An action that breaks an invariant when a command calls it is an error of that action, reported once: not again at the calls of it, also where the caller makes the invariant true afterwards.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.put.action.entia",
+      "line": 1,
+      "column": 14
+    }
+  ]
+}

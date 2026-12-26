@@ -9,7 +9,9 @@ use crate::actions::{directory, in_directory};
 use crate::commands::action_stem;
 use crate::core::{Field, Ty};
 use crate::generics::type_text;
-use crate::run::{Bodies, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role, Written};
+use crate::run::{
+    Bodies, LoopInvariant, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role, Written,
+};
 use crate::{steps, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span, written};
 use entia_syntax::ast::{
@@ -268,6 +270,7 @@ fn to_the_end(body: Vec<Stmt>, ended: usize) -> (Vec<Stmt>, bool, bool) {
                 from,
                 to,
                 invariants,
+                keeps,
                 body,
             } => {
                 let (mut body, _, some) = to_the_end(body, ended);
@@ -279,6 +282,7 @@ fn to_the_end(body: Vec<Stmt>, ended: usize) -> (Vec<Stmt>, bool, bool) {
                     from,
                     to,
                     invariants,
+                    keeps,
                     body,
                 };
                 (statement, false, some)
@@ -350,10 +354,33 @@ fn unless(ended: usize, then: Vec<Stmt>) -> Stmt {
     }
 }
 
+/// Whether an action is called in `block`, at any depth.
+fn calls_action(block: &[Stmt]) -> bool {
+    block.iter().any(|s| match s {
+        Stmt::Check { need, .. } => matches!(need.what, Needed::Kept { .. }),
+        s => s.blocks().into_iter().any(calls_action),
+    })
+}
+
+/// Says in the loops of `block` that call an action what their rounds may
+/// keep: `rules`, the invariants of the aggregate (SPEC.md §7.13.5).
+fn may_keep(block: &mut [Stmt], rules: &[LoopInvariant]) {
+    for s in block {
+        if let Stmt::For { body, keeps, .. } = s
+            && calls_action(body)
+        {
+            *keeps = rules.to_vec();
+        }
+        for inner in s.blocks_mut() {
+            may_keep(inner, rules);
+        }
+    }
+}
+
 /// `body` with a `Check` in front of each line that reads `list[identity]`:
 /// that the entity is there is what the body needs, read or changed, and
 /// the caller may be the one who knows it (SPEC.md §7.15.1). `pasted` says
-/// which places are in the private actions it calls.
+/// which places are in the actions it calls.
 fn with_look_ups(body: Vec<Stmt>, pasted: &[Pasted]) -> Vec<Stmt> {
     crate::needs::before_each(body, &|e| {
         let Expr::At { site, of } = e else {
@@ -1044,7 +1071,7 @@ impl<'a> Checker<'a> {
         if !loops.iter().any(|l| chain(&l.path) == list) {
             return Some(());
         }
-        // In a private action: where the public one calls it.
+        // In an action that another one calls: where that one does.
         let (at, span) = self.called_at.unwrap_or((scope.path, name.span));
         self.report(Diagnostic::new(
             Code::NotAllowedInForEach,
@@ -1300,7 +1327,7 @@ impl<'a> Checker<'a> {
         Some((owner, name.clone(), entity))
     }
 
-    /// The place in the reports of a change that a private action makes,
+    /// The place in the reports of a change that an action called here makes,
     /// which are told so.
     fn change_site(&mut self, place: &ValueExpr) -> Option<usize> {
         (!self.within.is_empty()).then(|| {
@@ -1643,7 +1670,7 @@ impl<'a> Checker<'a> {
 
     /// A line that is a call and changes the aggregate: `x.append(e)` and
     /// `x.remove(e)` of a list, a deletion of an entity (SPEC.md §7.12.11,
-    /// §7.25.2), a private action (§7.13.3). `None` for any other call.
+    /// §7.25.2), another action (§7.13.3). `None` for any other call.
     pub(super) fn own_call(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -1664,7 +1691,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         if of.is_own() {
-            return Some(self.private_call(cx, scope, let_types, call.span, field, args));
+            return Some(self.own_action_call(cx, scope, let_types, call.span, field, args));
         }
         if self.may_change(scope, call.span).is_none() {
             return Some(None);
@@ -1861,7 +1888,7 @@ impl<'a> Checker<'a> {
         own.ends = true;
         // Its body reads the entity, and nothing around it.
         let acting = scope.acting.replace(own);
-        let body = self.pasted(cx, scope, let_types, deletion, &slots);
+        let body = self.pasted(cx, scope, let_types, deletion, &slots, name.span);
         scope.acting = acting;
         out.extend(body?);
         let remove = self.without(&item.owner, item.field, item.position);
@@ -2218,6 +2245,7 @@ impl<'a> Checker<'a> {
                     written: Written::default(),
                 },
                 invariants: kept,
+                keeps: Vec::new(),
                 body: rounds,
             });
             out
@@ -2393,9 +2421,10 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// `self.name(args)`, a call of a private action (SPEC.md §7.13.3): its
-    /// rules on the aggregate as it is now, then its body.
-    fn private_call(
+    /// `self.name(args)`, a call of an action (SPEC.md §7.13.3): its rules
+    /// on the aggregate as it is now, then its body, then that the
+    /// invariants hold.
+    fn own_action_call(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &mut Scope<'a>,
@@ -2406,7 +2435,7 @@ impl<'a> Checker<'a> {
     ) -> Option<Vec<Stmt>> {
         self.may_change(scope, at)?;
         let owner = scope.acting.as_ref()?.owner.clone();
-        let callee = self.private_action(scope, &owner, name)?;
+        let callee = self.called_action(scope, &owner, name)?;
         if callee.1.params.len() != args.len() {
             self.report(
                 Diagnostic::new(
@@ -2429,16 +2458,16 @@ impl<'a> Checker<'a> {
         if first {
             self.called_at = Some((scope.path, at));
         }
-        let made = self.inlined(cx, scope, let_types, callee, args);
+        let made = self.inlined(cx, scope, let_types, callee, args, at);
         if first {
             self.called_at = None;
         }
         made
     }
 
-    /// The private action `name` of `owner`, or `E0228`, `E0229`; `None`
-    /// also for one with a report of its own.
-    fn private_action(
+    /// The action `name` of `owner`, or `E0228`, or `E0243` for a deletion;
+    /// `None` also for one with a report of its own.
+    fn called_action(
         &mut self,
         scope: &Scope<'_>,
         owner: &str,
@@ -2446,34 +2475,37 @@ impl<'a> Checker<'a> {
     ) -> Option<(&'a str, &'a Action)> {
         let found = self.action_named(owner, &name.text);
         let (code, message, fix) = match found {
-            Some((path, action)) if action.is_private_action() => {
+            Some((path, action)) if action.kind == ActionKind::Change => {
                 return (!self.unsound.contains(path)).then_some((path, action));
             }
-            Some(_) => (
-                Code::CallsPublicAction,
+            Some((_, action)) => (
+                Code::ActionFormMismatch,
                 format!(
-                    "`{owner}.{}` is a public action; an action can only call private actions, \
-                     because a public action is a step of its own",
-                    name.text
+                    "`{owner}.{}` {}; an action changes its `{owner}` by its actions",
+                    name.text,
+                    match action.kind {
+                        ActionKind::New => "makes a new one",
+                        _ => "deletes it, which a command does",
+                    }
                 ),
                 None,
             ),
             None if self.unread_action(owner, &name.text) => return None,
             None => {
-                let private: Vec<&str> = (self.actions.iter())
-                    .filter(|(_, a)| a.is_private_action() && a.aggregate.text == owner)
+                let actions: Vec<&str> = (self.actions.iter())
+                    .filter(|(_, a)| a.kind == ActionKind::Change && a.aggregate.text == owner)
                     .map(|(_, a)| a.name.text.as_str())
                     .collect();
                 (
                     Code::UnknownAction,
-                    format!("`{owner}` has no private action `{}`", name.text),
-                    suggestion(name, private),
+                    format!("`{owner}` has no action `{}`", name.text),
+                    suggestion(name, actions),
                 )
             }
         };
         self.report(
             Diagnostic::new(code, scope.path, name.span, message)
-                .with_expected(format!("a private action of `{owner}`"))
+                .with_expected(format!("an action of `{owner}`"))
                 .with_found(name.text.clone())
                 .with_fix(fix),
         );
@@ -2487,10 +2519,11 @@ impl<'a> Checker<'a> {
         let_types: &mut LetTypes,
         (path, callee): (&'a str, &'a Action),
         args: &'a [ValueExpr],
+        at: Span,
     ) -> Option<Vec<Stmt>> {
         let mut out = Vec::new();
         let slots = self.arguments(cx, scope, let_types, callee, args, &mut out)?;
-        out.extend(self.pasted(cx, scope, let_types, (path, callee), &slots)?);
+        out.extend(self.pasted(cx, scope, let_types, (path, callee), &slots, at)?);
         let acting = scope.acting.as_ref()?;
         for round in &acting.loops {
             out.push(Stmt::Let {
@@ -2498,7 +2531,60 @@ impl<'a> Checker<'a> {
                 value: self.at_path(&acting.own, &round.path),
             });
         }
+        // The invariants hold after every action (SPEC.md §7.13.5).
+        let (own, owner) = (acting.own.clone(), acting.owner.clone());
+        for (rule, of, cond) in self.rules_kept(&owner) {
+            let site = self.site(at);
+            let what = Needed::Kept {
+                rule,
+                of,
+                after: callee.dotted_name(),
+                declared: (path.to_string(), callee.name.span),
+            };
+            out.push(Stmt::Check {
+                cond: self.holds_of(&own, &owner, cond),
+                need: self.need(what, site),
+            });
+        }
         Some(out)
+    }
+
+    /// `holds`, on parameter 0, of `own`, an `owner`.
+    fn holds_of(&self, own: &Expr, owner: &str, holds: Expr) -> Expr {
+        Expr::Once {
+            ty: self.whole(owner).erased(),
+            of: Box::new(own.clone()),
+            item: Box::new(holds),
+        }
+    }
+
+    /// The invariants of `owner` and of the entities in it, at any depth:
+    /// the name of each, whose it is, and that it holds of `owner`,
+    /// parameter 0.
+    fn rules_kept(&self, owner: &str) -> Vec<(String, String, Expr)> {
+        let mut out: Vec<(String, String, Expr)> = (self.own_rules.get(owner).into_iter())
+            .flatten()
+            .map(|rule| {
+                let holds = rule.expr.without_places();
+                (rule.name.clone(), owner.to_string(), holds)
+            })
+            .collect();
+        let Some(decl) = self.decl_of(owner) else {
+            return out;
+        };
+        for (field, declared) in decl.fields.iter().enumerate() {
+            let Some(entity) = self.field_entity(owner, &declared.name.text) else {
+                continue;
+            };
+            for (rule, of, holds) in self.rules_kept(&entity) {
+                out.push((
+                    rule,
+                    of,
+                    Expr::of_every_entity(owner, field, &entity, holds),
+                ));
+            }
+        }
+        out
     }
 
     /// Works `args` out for the parameters of `callee`, each in a slot of
@@ -2539,6 +2625,7 @@ impl<'a> Checker<'a> {
         let_types: &mut LetTypes,
         (path, callee): (&'a str, &'a Action),
         slots: &[usize],
+        at: Span,
     ) -> Option<Vec<Stmt>> {
         // Its names are its own.
         let params: Vec<&'a str> = scope.params.iter().map(|(n, _)| *n).collect();
@@ -2562,6 +2649,7 @@ impl<'a> Checker<'a> {
         self.pasted.push(Pasted {
             sites: first..self.sites.len(),
             path: path.to_string(),
+            called: (around.to_string(), at),
             via: self.within.clone(),
         });
         self.within.pop();
@@ -3107,7 +3195,17 @@ impl<'a> Checker<'a> {
         if !creates {
             body.push(Stmt::Return(let_(0)));
         }
-        let body = with_look_ups(body, &self.pasted);
+        let mut body = with_look_ups(body, &self.pasted);
+        if action.kind == ActionKind::Change {
+            let rules: Vec<LoopInvariant> = (self.rules_kept(owner).into_iter())
+                .map(|(rule, of, holds)| LoopInvariant {
+                    name: format!("{of}.{rule}"),
+                    expr: self.holds_of(&let_(0), owner, holds),
+                    site: 0,
+                })
+                .collect();
+            may_keep(&mut body, &rules);
+        }
         let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
         // A constructor may leave the identity to a store (SPEC.md §7.34.2).
         let result = (self.constructors.iter())
@@ -3220,29 +3318,59 @@ impl<'a> Checker<'a> {
             .collect()
     }
 
-    /// Adds to the bodies of each aggregate and entity its private
-    /// constructors that nothing calls (SPEC.md §7.25.6), once every body
-    /// was read.
-    pub(crate) fn unused_constructors(&self, bodies: &mut [Bodies]) {
-        for (path, action) in &self.constructors {
-            let called = self.private_called.contains(&action.dotted_name());
-            if action.private.is_none() || called {
-                continue;
+    /// The invariants of the aggregate or entity `owner`.
+    fn rules_of(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        owner: &'a str,
+        path: &'a str,
+        decl: &'a Decl,
+    ) -> Vec<OwnRule> {
+        let mut out = Vec::new();
+        let mut scope = Scope {
+            path,
+            names: "a field of this aggregate",
+            params: vec![("", Some(self.whole(owner)))],
+            lets: Vec::new(),
+            vars: HashSet::new(),
+            known: Known::default(),
+            tried: HashMap::new(),
+            fields: Some(owner),
+            acting: Some(Acting::of(Expr::Param(0), owner)),
+            functions: Vec::new(),
+        };
+        for invariant in &decl.invariants {
+            self.run_name = Some(format!("{owner}.{}.rule", invariant.name.text));
+            self.sites.clear();
+            self.refine_sites.clear();
+            let before = self.out.len();
+            let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
+            self.run_name = None;
+            self.told(&mut scope, typed.expr.as_ref());
+            if typed.expr.is_none() {
+                self.unread(before, path, &invariant.name);
             }
-            let of = (bodies.iter_mut()).find(|b| b.owner == action.aggregate.text);
-            if let Some(of) = of {
-                of.unused
-                    .push((action.name.text.clone(), path.to_string(), action.name.span));
+            if let Some(e) = typed.expr {
+                out.push(OwnRule {
+                    name: invariant.name.text.clone(),
+                    data: false,
+                    expr: e,
+                    at: invariant.name.span,
+                    path: path.to_string(),
+                    sites: std::mem::take(&mut self.sites),
+                    refine_sites: std::mem::take(&mut self.refine_sites),
+                });
             }
         }
+        out
     }
 
     /// The bodies of every aggregate's and entity's actions, and its
     /// invariants.
     pub(super) fn bodies(&mut self, cx: &Cx<'_, 'a>) {
-        // A private action, or an entity's deletion, is checked on its own,
-        // and what it calls before it: where it is called, only what it does is read. One that fails
-        // is reported once, and what calls it is not checked further.
+        // An action calls what is checked before it, on its own: where that
+        // is called, only what it does is read. One that fails is reported
+        // once, and what calls it is not checked further.
         self.unsound = (self.actions.iter())
             .filter(|(_, a)| a.has_broken_members)
             .map(|(path, _)| *path)
@@ -3254,16 +3382,6 @@ impl<'a> Checker<'a> {
             })
             .collect();
         callees.extend(self.callees_first());
-        for (path, action) in callees {
-            if self.unsound.contains(path) {
-                continue;
-            }
-            let before = self.out.len();
-            if self.body_of(cx, path, action).is_none() {
-                self.unread(before, path, &action.name);
-                self.unsound.insert(path);
-            }
-        }
         let mut owners: Vec<(&'a str, &'a str, &'a Decl)> = self
             .declared
             .iter()
@@ -3271,6 +3389,32 @@ impl<'a> Checker<'a> {
             .map(|(name, d)| (*name, d.path, d.decl))
             .collect();
         owners.sort_by_key(|(_, path, _)| *path);
+        // The invariants first: they hold after every action, also one that
+        // another calls.
+        self.own_rules = (owners.iter())
+            .map(|&(owner, path, decl)| (owner, self.rules_of(cx, owner, path, decl)))
+            .collect();
+        let deletions = (self.actions.iter().copied()).filter(|(_, a)| {
+            let of = self.decl_of(&a.aggregate.text);
+            a.kind == ActionKind::Delete && of.is_some_and(|d| d.kind == DeclKind::Aggregate)
+        });
+        callees.extend(deletions.collect::<Vec<_>>());
+        let mut bodies: HashMap<&'a str, RunFunction> = HashMap::new();
+        for (path, action) in callees {
+            if self.unsound.contains(path) {
+                continue;
+            }
+            let before = self.out.len();
+            match self.body_of(cx, path, action) {
+                Some(made) => {
+                    bodies.insert(path, made);
+                }
+                None => {
+                    self.unread(before, path, &action.name);
+                    self.unsound.insert(path);
+                }
+            }
+        }
         for (owner, path, decl) in owners {
             let lists = (0..decl.fields.len())
                 .filter(|f| {
@@ -3285,7 +3429,7 @@ impl<'a> Checker<'a> {
                 drafts: Vec::new(),
                 actions: Vec::new(),
                 deletions: Vec::new(),
-                invariants: Vec::new(),
+                invariants: self.own_rules.get(owner).cloned().unwrap_or_default(),
                 starts: Vec::new(),
                 places: Vec::new(),
                 states: (decl.dimensions.iter())
@@ -3294,7 +3438,6 @@ impl<'a> Checker<'a> {
                         (file, d.states.iter().map(|s| s.name.span).collect())
                     })
                     .collect(),
-                unused: Vec::new(),
             };
             // Constructors are functions, made with the others.
             for (k, (path, create)) in self.constructors.iter().enumerate() {
@@ -3307,40 +3450,25 @@ impl<'a> Checker<'a> {
                     false => out.creates.push(self.instance_base + k),
                 }
             }
-            let mut called: HashSet<String> = HashSet::new();
             let actions: Vec<(&'a str, &'a Action)> = self
                 .actions
                 .iter()
                 .filter(|(path, a)| {
                     a.aggregate.text == owner
-                        && a.private.is_none()
                         && a.kind != ActionKind::New
                         && !self.unsound.contains(path)
                 })
                 .copied()
                 .collect();
             for (path, action) in actions {
-                let before = self.out.len();
-                let Some(made) = self.body_of(cx, path, action) else {
-                    self.unread(before, path, &action.name);
+                let Some(made) = bodies.remove(path) else {
                     continue;
                 };
                 out.places
                     .push((action.name.text.clone(), action.name.span));
-                called.extend(made.pasted.iter().flat_map(|p| p.via.iter().cloned()));
                 match action.kind {
                     ActionKind::Delete => out.deletions.push(made),
                     _ => out.actions.push(made),
-                }
-            }
-            for (path, action) in &self.actions {
-                if action.aggregate.text == owner
-                    && action.private.is_some()
-                    && action.kind != ActionKind::New
-                    && !called.contains(&action.dotted_name())
-                {
-                    let name = action.name.text.clone();
-                    out.unused.push((name, path.to_string(), action.name.span));
                 }
             }
             if out.creates.is_empty() && out.drafts.is_empty() {
@@ -3348,41 +3476,6 @@ impl<'a> Checker<'a> {
                     let name = format!("{owner} {}", k + 1);
                     let index = self.made_instance(name, start);
                     out.creates.push(index);
-                }
-            }
-            let mut scope = Scope {
-                path,
-                names: "a field of this aggregate",
-                params: vec![("", Some(self.whole(owner)))],
-                lets: Vec::new(),
-                vars: HashSet::new(),
-                known: Known::default(),
-                tried: HashMap::new(),
-                fields: Some(owner),
-                acting: Some(Acting::of(Expr::Param(0), owner)),
-                functions: Vec::new(),
-            };
-            for invariant in &decl.invariants {
-                self.run_name = Some(format!("{owner}.{}.rule", invariant.name.text));
-                self.sites.clear();
-                self.refine_sites.clear();
-                let before = self.out.len();
-                let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
-                self.run_name = None;
-                self.told(&mut scope, typed.expr.as_ref());
-                if typed.expr.is_none() {
-                    self.unread(before, path, &invariant.name);
-                }
-                if let Some(e) = typed.expr {
-                    out.invariants.push(OwnRule {
-                        name: invariant.name.text.clone(),
-                        data: false,
-                        expr: e,
-                        at: invariant.name.span,
-                        path: path.to_string(),
-                        sites: std::mem::take(&mut self.sites),
-                        refine_sites: std::mem::take(&mut self.refine_sites),
-                    });
                 }
             }
             self.bodies.push(out);

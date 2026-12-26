@@ -1,0 +1,10 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.5",
+    "7.9"
+  ],
+  "description": "An action that nothing calls is no warning, nor is one that only such an action calls: a command may call each.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

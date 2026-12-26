@@ -1,0 +1,4 @@
+action Order.addThenNote(item: Item) {
+    self.items.append(item)
+    self.writeDown()
+}

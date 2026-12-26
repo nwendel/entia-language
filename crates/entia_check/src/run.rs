@@ -1,5 +1,5 @@
 //! The run form of a checked program (SPEC.md §11.3): its declarations and
-//! every body, typed, with private actions and operators in place. The state
+//! every body, typed, with called actions and operators in place. The state
 //! checker, the prover, the code generator (`entia_codegen`) and the Lean
 //! reference all read this form.
 
@@ -581,6 +581,20 @@ impl Expr {
         self.rebuilt(&Expr::Param, &Expr::Let, &|_, of| *of)
     }
 
+    /// That `holds`, on parameter 0, is true of every `entity` of the list
+    /// `field` of parameter 0, an `owner`.
+    pub fn of_every_entity(owner: &str, field: usize, entity: &str, holds: Expr) -> Expr {
+        Expr::ListAll {
+            element: Ty::EntityRef(entity.to_string()),
+            of: Box::new(Expr::EntityField {
+                of: Box::new(Expr::Param(0)),
+                entity: owner.to_string(),
+                field,
+            }),
+            item: Box::new(holds),
+        }
+    }
+
     /// [`Self::substitute`], with every marked place made what `at` says.
     fn rebuilt(
         &self,
@@ -1134,6 +1148,11 @@ pub enum FnStmt {
         /// What every round keeps true (SPEC.md §7.19.7); not run.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         invariants: Vec<LoopInvariant>,
+        /// The invariants of the aggregate an action changes, when an action
+        /// is called in the loop: the rounds may keep them, and the proofs
+        /// find out which they do (SPEC.md §7.13.5); not run.
+        #[serde(skip)]
+        keeps: Vec<LoopInvariant>,
         body: Vec<FnStmt>,
     },
     /// Runs `then` when `cond` is true and `otherwise` (empty without an
@@ -1314,8 +1333,9 @@ macro_rules! exprs {
                 from,
                 to,
                 invariants,
+                keeps,
                 ..
-            } => (invariants.$iter().map(|i| & $($m)? i.expr))
+            } => (invariants.$iter().chain(keeps).map(|i| & $($m)? i.expr))
                 .chain([from, to])
                 .collect(),
             FnStmt::Command { args, .. } | FnStmt::Act { args, .. } => args.$iter().collect(),
@@ -1397,7 +1417,7 @@ pub struct Need {
     /// by its place among the functions, and which of its needs, in the
     /// order they are written, all that one it calls needs being one.
     pub of: Option<(usize, usize)>,
-    /// The private action or the deletion it is written in, when that is
+    /// The called action or the deletion it is written in, when that is
     /// not the body itself.
     pub within: Option<String>,
     /// Where it is written, one of the function's `sites`.
@@ -1419,6 +1439,14 @@ pub enum Needed {
     Different,
     /// All that this constructor, called there, needs.
     Call(String),
+    /// The invariant `rule` of `of` holds after the action `after`, which
+    /// another one calls and which is `declared` there (SPEC.md §7.13.5).
+    Kept {
+        rule: String,
+        of: String,
+        after: String,
+        declared: (String, Span),
+    },
 }
 
 /// The constructors, actions and deletions of an aggregate or an entity as
@@ -1448,10 +1476,6 @@ pub struct Bodies {
     /// each state's name (SPEC.md §7.1).
     #[serde(skip)]
     pub states: Vec<(String, Vec<Span>)>,
-    /// The private actions that no action calls (SPEC.md §7.13.5): the
-    /// name, the file and the place.
-    #[serde(skip)]
-    pub unused: Vec<(String, String, Span)>,
 }
 
 impl Function {
@@ -1573,7 +1597,7 @@ pub struct Function {
     #[serde(skip)]
     pub read_names: HashMap<usize, String>,
     /// For the body of an action, the places among `sites` that are in the
-    /// private actions it calls (SPEC.md §7.13.3), inner calls first.
+    /// actions it calls (SPEC.md §7.13.3), inner calls first.
     #[serde(skip)]
     pub pasted: Vec<Pasted>,
     #[serde(rename = "letTypes")]
@@ -1597,13 +1621,15 @@ pub struct Function {
     pub refined: Refined,
 }
 
-/// The body of a private action where it was called.
+/// The body of an action, or of an entity's deletion, where it was called.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pasted {
     /// Its places, among the `sites` of the action.
     pub sites: std::ops::Range<usize>,
     pub path: String,
-    /// The private actions called on the way to it, and itself.
+    /// The file and the place of the call.
+    pub called: (String, Span),
+    /// What was called on the way to it, and itself.
     pub via: Vec<String>,
 }
 
@@ -1616,7 +1642,7 @@ impl Function {
         }
     }
 
-    /// The private actions through which the action got to the place
+    /// The actions through which the action got to the place
     /// `site`.
     pub fn via(&self, site: usize) -> &[String] {
         let of = self.pasted.iter().find(|p| p.sites.contains(&site));

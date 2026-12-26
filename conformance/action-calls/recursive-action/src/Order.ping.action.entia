@@ -1,0 +1,3 @@
+action Order.ping() {
+    self.pong()
+}

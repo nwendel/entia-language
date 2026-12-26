@@ -1,4 +1,4 @@
-private action Order.append(day: Int) {
+action Order.append(day: Int) {
     self.status: Open or Closed to Closed {
         day := day
         note := "closed"

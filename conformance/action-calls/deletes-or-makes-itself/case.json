@@ -1,0 +1,22 @@
+{
+  "milestone": "D1",
+  "spec": [
+    "§7.13.2"
+  ],
+  "description": "An action calls the actions of its aggregate, not a deletion or a constructor on `self` (`E0243`): it changes the aggregate, and only a command deletes it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0243",
+      "file": "Order.cancel.action.entia",
+      "line": 6,
+      "column": 10
+    },
+    {
+      "code": "E0243",
+      "file": "Order.cancel.action.entia",
+      "line": 7,
+      "column": 10
+    }
+  ]
+}

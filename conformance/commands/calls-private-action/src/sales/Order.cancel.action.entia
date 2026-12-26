@@ -1,4 +1,0 @@
-action Order.cancel() {
-    self.lifecycle: Draft or Placed to Cancelled
-    self.pickAll()
-}

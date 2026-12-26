@@ -1,0 +1,29 @@
+{
+  "milestone": "E4",
+  "spec": [
+    "7.13.3",
+    "7.12.3"
+  ],
+  "description": "An action called after another change goes on from it: a field can be set again and a dimension moved again. `cancel` and `hold` stop the fulfillment twice, and `Stopped` is not `Picking or Packed`, so they are never enabled (W0302).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Order.cancel.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0302",
+      "file": "Order.hold.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

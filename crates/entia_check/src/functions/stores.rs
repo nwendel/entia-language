@@ -141,7 +141,7 @@ impl<'a> Checker<'a> {
             Err(true) => None,
             Err(false) => {
                 let candidates = self.action_names(aggregate_path, aggregate, |a| {
-                    a.private.is_none() && (a.kind == ActionKind::New) == creating
+                    (a.kind == ActionKind::New) == creating
                 });
                 let what = if creating { "constructor" } else { "action" };
                 self.report(
@@ -282,9 +282,6 @@ impl<'a> Checker<'a> {
             };
             return Typed::of(ty, None);
         };
-        if action.private.is_some() {
-            self.private_constructor_call(scope.path, action, name);
-        }
         let args = self.action_args(cx, scope, action, args, *close);
         if self.gives[place].is_none() {
             self.waits.insert(place);
@@ -294,30 +291,6 @@ impl<'a> Checker<'a> {
             ty: self.gives[place].clone(),
             expr: args.map(|args| self.at(name.span, Expr::Call { function, args })),
         }
-    }
-
-    /// Only what its aggregate or entity declares calls a private constructor
-    /// (SPEC.md §7.25.6).
-    fn private_constructor_call(&mut self, path: &str, action: &Action, name: &Name) {
-        let own = (self.constructors.iter().chain(&self.actions))
-            .any(|(p, a)| *p == path && a.aggregate.text == action.aggregate.text);
-        if own {
-            self.private_called.insert(action.dotted_name());
-            return;
-        }
-        let (called, owner) = (action.dotted_name(), &action.aggregate.text);
-        self.report(
-            Diagnostic::new(
-                Code::CallsPrivateAction,
-                path,
-                name.span,
-                format!(
-                    "`{called}` is a private constructor; only the constructors, actions and \
-                     deletions of `{owner}` call it"
-                ),
-            )
-            .with_found(name.text.clone()),
-        );
     }
 
     /// The slot of an aggregate that `target` names, for an action or
@@ -501,13 +474,6 @@ impl<'a> Checker<'a> {
                 format!(
                     "`{}` is a constructor; it creates an aggregate: write `let x := {}(...)`",
                     action.dotted_name(),
-                    action.dotted_name()
-                ),
-            )),
-            _ if action.private.is_some() => Some((
-                Code::CallsPrivateAction,
-                format!(
-                    "`{}` is a private action; a command calls only public actions",
                     action.dotted_name()
                 ),
             )),

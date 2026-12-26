@@ -6,7 +6,7 @@
     "7.45.9",
     "7.46.10"
   ],
-  "description": "One loop of an action does all a function's body may: a `let`, a function given the changed entity, a call of a private action inside `if`, a change of one entity picked by identity in the loop entity's own list, a move and a sum, each line seeing the ones above it; a constructor works out an identity from its parameters.",
+  "description": "One loop of an action does all a function's body may: a `let`, a function given the changed entity, a call of an action inside `if`, a change of one entity picked by identity in the loop entity's own list, a move and a sum, each line seeing the ones above it; a constructor works out an identity from its parameters.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
