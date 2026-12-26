@@ -1,0 +1,3 @@
+value Reader<Item: Type> {
+    read: function(Item): Int
+}

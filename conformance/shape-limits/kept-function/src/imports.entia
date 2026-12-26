@@ -1,0 +1,17 @@
+import standard {
+    value Int
+    shape Type
+    operator "+"(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

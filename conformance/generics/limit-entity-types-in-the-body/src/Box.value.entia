@@ -1,0 +1,3 @@
+value Box<Held: Type> {
+    held: Held
+}

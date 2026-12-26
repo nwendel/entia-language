@@ -1,0 +1,4 @@
+function fresh<Item: Aggregate>(item: Unidentified<Item>): Int {
+    let all: List<Unidentified<Item>> := []
+    return count(all)
+}

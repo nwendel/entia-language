@@ -1,0 +1,3 @@
+function last(a: Last<Order>): Int {
+    return 1
+}

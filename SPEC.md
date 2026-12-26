@@ -3324,7 +3324,7 @@ use, so a use reports nothing about the body.
 What a call or an operator of the program in the body means is decided there too, once
 for every type (§7.24.5): with `kind<Item: Type>` and a `kind` for `Money`,
 `kind(a)` in a function limited to `Type` is the first, also in its use with
-a `Money`. (Before 2026-12-26 it was chosen again for each use, and could
+a `Money`; and so is `kind` given by its name (§7.39.3), as in `items |> select(kind)`. (Before 2026-12-26 it was chosen again for each use, and could
 then be one that does not fit the body.) What the limit asks for is that of
 the type of each use (§7.24.3), and so is an operator that is written once for a
 shape (§7.24.4).
@@ -3377,8 +3377,8 @@ result has the result type with those types. So:
   the function, naming the type, the limit and why (`` `Order` is not a
   `Value`, the limit of `Item` of `same`: an aggregate is no value ``). For
   a limit that is a shape §7.24.3 says what fits;
-- a type that is no `Value` for a type parameter that stands in a value with type
-  parameters in the header, as in `function wrap<Item: Type>(item: Item):
+- a type that is no `Value` for a type parameter that a value with type
+  parameters holds in the header, as in `function wrap<Item: Type>(item: Item):
   Box<Item>`: `E0226`, likewise. A value holds only values (§7.49.3),
   whatever the limit;
 - a shape (§7.18): `E0226`, at the name of the function; a type parameter
@@ -3630,7 +3630,7 @@ decided 2026-12-10; there is no special word for it). Without one it is
   the limit `Entity`; in a field it is an unknown type. (Inside another type it was
   `E0900` before 2026-12-26.)
 - Each operator and function the shape asks for has at least one
-  parameter of that type: otherwise `E0261`, at the quoted operator or the
+  parameter with it in its type, alone or inside another type: otherwise `E0261`, at the quoted operator or the
   name.
 - A shape with only fields has no type parameter: one is `E0258`, at its
   name.
@@ -3672,7 +3672,12 @@ a function limited to `Ordered` does not compare with `=` (`E0226`; before
 2026-12-26 every shape allowed it), unless its header puts the type parameter in a
 value (`counts: List<Counted<Key>>`): it then stands for values only (§7.22.4), and is a
 `Value` in the body. Any other operator on it is
-`E0255`, at the operator. In the run form the function exists once for
+`E0255`, at the operator. A call of a function the shape asks for, or a use of
+its operator, is one when a type parameter with that limit is in the type of an
+argument; its arguments are then read as those of any function (§7.22.4): `none`, `[]`, a
+literal, a lambda and a function by its name are for the types the shape
+states. Where they do not fit, and no other function of that name is for
+them, it is `E0247`, naming the shape. In the run form the function exists once for
 each list of types it is used with (§7.22.5), where each operator and
 function is the one of that type. What §7.19 proves is proved for each
 of those; there is no proof for all types, since no type stands for
@@ -7975,7 +7980,11 @@ within the limit, as in a call (§7.22.4): `E0226` otherwise, at the type. So
 a type parameter limited to `Type` of a generic function is `E0226` for one
 limited to `Value`. Whatever the limit, a value holds only values:
 `Box<Order>` is `E0226`, at `Order`, and so is `Box { item := order }`, at `Box`. A
-function over an aggregate, `Box<function(Order): Int>`, is a value. In the header of a
+function over an aggregate, `Box<function(Order): Int>`, is a value, and so is
+`Reader<Order>` for `value Reader<Item: Type> { read: function(Item): Int }`: a value
+holds what a type parameter stands for where that stands in a field on its own, in a
+list or an option, or for one that another value holds, and not where it is only
+what a function takes or gives or what an `Identity` is of. In the header of a
 generic function `Box<Item>` may be written with `Item: Type`; the type parameter
 then stands for values only (§7.22.4), and only there: a body that makes a
 `Box` of an `Item` that no `Box<Item>` in its header names needs the limit
@@ -9771,7 +9780,7 @@ now means parameters of a command without a `uses` block. U2 reserved
 var` and `when on an expression` (§7.29.5); all four are allowed since
 2026-12-22. X19 reserves `type parameter of a value limited by
 a shape`, `type parameters on a refinement, a choice or a combination`,
-`value with type parameters of an aggregate`, `value that
+`value that
 holds itself with other types` and `more than 1000 uses of a generic
 value` (§7.49). L7 reserves `value keeping a function as` a field of an
 aggregate or an entity (§7.50.4); the others it reserved are allowed since

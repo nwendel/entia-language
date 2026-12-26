@@ -1,0 +1,3 @@
+function asks(a: Asks<Order>): Int {
+    return 1
+}

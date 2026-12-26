@@ -947,7 +947,11 @@ impl<'a> Checker<'a> {
                         }
                         self.value_order.push(&name.text)
                     }
-                    DeclKind::Shape => self.shape_order.push(&name.text),
+                    // One with a type parameter is only a limit, and not in the
+                    // run form (SPEC.md §7.24.2).
+                    DeclKind::Shape if decl.type_parameters.is_empty() => {
+                        self.shape_order.push(&name.text)
+                    }
                     _ => {}
                 }
             }
@@ -1788,8 +1792,7 @@ impl<'a> Checker<'a> {
                 return;
             };
             let limit = type_parameter.limit.text.as_str();
-            let why = (self.kind_miss(&found, limit)).or_else(|| self.not_held(&found));
-            if let Some(why) = why {
+            if let Some(why) = self.value_misses(generic, type_parameter, &found) {
                 let limited = (type_parameter.name.text.as_str(), limit);
                 let of = generic.name.as_ref().map_or("", |n| n.text.as_str());
                 self.beyond_limit(path, arg.name.span, &found, limited, of, &[why]);

@@ -1,0 +1,10 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let money := Money {
+        amount := 1
+    }
+    Console.write("{joined(money).amount} {measured(money)} {counted([money, money])}")
+}

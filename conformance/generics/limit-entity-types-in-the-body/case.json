@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.3",
+    "7.22.6"
+  ],
+  "description": "A body limited to `Entity` or `Aggregate` writes types with its type parameter anywhere: at a lambda, a `let`, a `var`, in a list, an option and a value with type parameters; and it is given to a function limited to a shape for entities.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "2 2\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":5,\"lines\":[]}]}\n"
+    }
+  ]
+}

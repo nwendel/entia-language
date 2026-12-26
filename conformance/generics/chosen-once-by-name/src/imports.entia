@@ -1,0 +1,18 @@
+import standard {
+    value Int
+    shape Type
+}
+
+import standard.collections {
+    type List
+    function at(List, Int)
+    function select(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

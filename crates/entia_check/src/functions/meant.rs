@@ -139,6 +139,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether one of the functions of the program named `name`, or several,
+    /// are for these arguments.
+    pub(super) fn fits_one(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        name: &str,
+        args: &[&ValueExpr],
+    ) -> bool {
+        let keys: Vec<&'a str> = (cx.overloads.get(name).into_iter().flatten().copied()).collect();
+        !matches!(
+            self.meant_of(cx, scope, args, &keys, None, false),
+            Meant::None
+        )
+    }
+
     /// The one of `keys` that these arguments mean; with `exact` only one that
     /// is for exactly their types.
     fn meant_of(

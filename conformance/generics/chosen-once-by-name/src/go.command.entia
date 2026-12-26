@@ -1,0 +1,12 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let money := Money {
+        amount := 1
+    }
+    Console.write(
+        "{called([money]) |> at(0)} {named([money]) |> at(0)} {kept(money)} {plain([money]) |> at(0)}"
+    )
+}

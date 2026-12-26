@@ -1,0 +1,35 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.1",
+    "7.24.3"
+  ],
+  "description": "A call of what a shape asks for with other arguments is told at the call, with the name of the shape and never with a type of the program; a function that has the type parameter in none of its parameters says nothing of the type.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0261",
+      "file": "Empty.shape.entia",
+      "line": 2,
+      "column": 14
+    },
+    {
+      "code": "E0247",
+      "file": "few.function.Item.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0247",
+      "file": "other.function.Item.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0247",
+      "file": "wrong.function.Item.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

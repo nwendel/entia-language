@@ -1,0 +1,15 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.3"
+  ],
+  "description": "What a shape asks for is called as any function: with `none`, `[]`, a value for an option, a lambda, a function by its name, inside another call and in a pipeline; also one with its type parameter only inside other types.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "3 21 2\n"
+    }
+  ]
+}

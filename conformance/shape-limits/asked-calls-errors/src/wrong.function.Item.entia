@@ -1,0 +1,3 @@
+function wrong<Item: Bag>(item: Item): Item {
+    return join(item, [1])
+}

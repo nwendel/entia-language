@@ -1,0 +1,3 @@
+value Deep<Item: Type> {
+    inner: List<Last<Item>>
+}

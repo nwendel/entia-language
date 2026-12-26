@@ -1,0 +1,4 @@
+function kept<Item: Type>(item: Item): Int {
+    let f: function(Item): Int := kind
+    return f(item)
+}

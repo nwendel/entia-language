@@ -1,0 +1,3 @@
+function totalOf(items: List<Money>): Int {
+    return count(items) * 10
+}

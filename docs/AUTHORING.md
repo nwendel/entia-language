@@ -1037,7 +1037,7 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
   the same (`E0310` when it does not).
 - `<Item: Type>` after the name stands for the type that fits; write the
   limit, as for a function. Each operator or function in a shape takes
-  at least one `Item` (`E0261`), and a shape that asks for something
+  at least one parameter with `Item` in its type, `Item` or `List<Item>` (`E0261`), and a shape that asks for something
   without it is `E0261` too.
 - The shape's own limit counts: only values fit `shape Described<Item: Value>`,
   only entities and aggregates `shape Named<Item: Entity>`, anything

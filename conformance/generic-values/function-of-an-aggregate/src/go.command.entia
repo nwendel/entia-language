@@ -1,0 +1,17 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, 5)
+    let both := Both {
+        box := Box {
+            held := lambda other: Order => other.total + 1
+        }
+        readers := [readerOf(totalOf)]
+    }
+    let f := both.box.held
+    Console.write(
+        "{f(order)} {both.box.held(order)} {readWith(readerOf(totalOf), order)} {count(both.readers)}"
+    )
+}

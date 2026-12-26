@@ -134,6 +134,8 @@ impl<'a> Checker<'a> {
             ));
         }
         match (kind, ty) {
+            // The `String` that stands for every entity (SPEC.md §7.22.6).
+            ("Entity" | "Aggregate", Ty::String) if self.for_every => None,
             ("Value", _) => self.no_value(ty).map(|no| match no {
                 NoValue::Parameter(name) => {
                     format!(
@@ -288,10 +290,6 @@ impl<'a> Checker<'a> {
         ty: &Ty,
         depth: usize,
     ) -> Vec<String> {
-        // A `String` for every type (SPEC.md §7.22.6).
-        if self.for_every && *ty == Ty::String && matches!(limit, "Entity" | "Aggregate") {
-            return Vec::new();
-        }
         let mut why = self.limit_misses(cx, ty, limit, depth);
         if why.is_empty() && signature.held_in_values.contains(name) {
             why.extend(self.not_held(ty));
@@ -321,23 +319,71 @@ impl<'a> Checker<'a> {
     /// The type parameters of `function` that stand in a value with type
     /// parameters in its header, as `Item` in `Box<Item>` does.
     pub(super) fn held_in_values(&self, function: &Function) -> HashSet<String> {
-        let mut out = HashSet::new();
-        for ty in (function.params.iter().map(|p| &p.ty)).chain([&function.result]) {
-            self.held_in(ty, false, &function.type_parameters, &mut out);
-        }
-        out
+        let types = (function.params.iter().map(|p| &p.ty)).chain([&function.result]);
+        (function.type_parameters.iter())
+            .map(|p| &p.name.text)
+            .filter(|name| {
+                (types.clone()).any(|ty| self.held_in(ty, false, name, &mut HashSet::new()))
+            })
+            .cloned()
+            .collect()
     }
 
-    fn held_in(&self, ty: &TypeRef, held: bool, of: &[TypeParameter], out: &mut HashSet<String>) {
-        let name = &ty.name.text;
-        if held && of.iter().any(|p| p.name.text == *name) {
-            out.insert(name.clone());
+    /// Whether a value made from `generic` holds what its type parameter
+    /// `name` stands for: not where that is only what a kept function takes
+    /// or gives, or what an identity is of (SPEC.md §7.49.3).
+    pub(super) fn value_holds(&self, generic: &Decl, name: &str) -> bool {
+        self.fields_hold(generic, name, &mut HashSet::new())
+    }
+
+    /// Why the type parameter of the value `generic` does not stand for `ty`:
+    /// it is not within the limit, or no value where the value holds it.
+    pub(crate) fn value_misses(
+        &self,
+        generic: &Decl,
+        type_parameter: &TypeParameter,
+        ty: &Ty,
+    ) -> Option<String> {
+        self.kind_miss(ty, &type_parameter.limit.text).or_else(|| {
+            let held = self.value_holds(generic, &type_parameter.name.text);
+            held.then(|| self.not_held(ty)).flatten()
+        })
+    }
+
+    /// [`Self::value_holds`]; `seen` are the values that are being looked at.
+    fn fields_hold(
+        &self,
+        generic: &Decl,
+        name: &str,
+        seen: &mut HashSet<(String, String)>,
+    ) -> bool {
+        let of = generic.name.as_ref().map_or("", |name| name.text.as_str());
+        seen.insert((of.to_string(), name.to_string()))
+            && (generic.fields.iter()).any(|field| self.held_in(&field.ty, true, name, seen))
+    }
+
+    /// Whether the type parameter `name` stands in `ty` where a value holds
+    /// it; `held` says whether a value holds the `ty` itself.
+    fn held_in(
+        &self,
+        ty: &TypeRef,
+        held: bool,
+        name: &str,
+        seen: &mut HashSet<(String, String)>,
+    ) -> bool {
+        let of = ty.name.text.as_str();
+        if held && of == name {
+            return true;
         }
-        let held = held && !matches!(name.as_str(), "Identity" | "function")
-            || self.generic_value(name).is_some();
-        for arg in ty.args.iter().flatten() {
-            self.held_in(arg, held, of, out);
+        let args = ty.args.as_deref().unwrap_or_default();
+        if let Some(generic) = self.generic_value(of) {
+            return (args.iter().zip(&generic.type_parameters)).any(|(arg, parameter)| {
+                let holds = self.fields_hold(generic, &parameter.name.text, &mut seen.clone());
+                self.held_in(arg, holds, name, seen)
+            });
         }
+        let held = held && !matches!(of, "Identity" | "function");
+        args.iter().any(|arg| self.held_in(arg, held, name, seen))
     }
 
     /// Whether what the type parameters stand for is within their limits.

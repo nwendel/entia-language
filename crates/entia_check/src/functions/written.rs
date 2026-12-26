@@ -18,6 +18,8 @@ pub(crate) struct NamedFunction {
     /// What the name names in the file ([`Checker::named_in`]).
     names: (Vec<String>, bool),
     ty: Ty,
+    /// Which of them is meant in the body of a generic function (SPEC.md §7.22.3).
+    decided: Option<String>,
     given: Given,
     /// Which function was picked, for the names a file uses (§1.5.3).
     chose: Vec<(String, String)>,
@@ -58,10 +60,12 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether the program or the standard library has a function `name`.
+    /// Whether the program, the standard library or the limit of a type
+    /// parameter has a function `name`.
     fn names_function(&self, cx: &Cx<'_, 'a>, name: &str) -> bool {
         name.starts_with(char::is_lowercase)
-            && (cx.signatures.contains_key(name)
+            && (self.limit_asks(name)
+                || cx.signatures.contains_key(name)
                 || cx.overloads.contains_key(name)
                 || cx.broken.contains(name)
                 || self.library.is_function(name)
@@ -100,6 +104,10 @@ impl<'a> Checker<'a> {
                         params: parameter.params.clone(),
                         result: Box::new(parameter.result.clone()),
                     });
+                }
+                // Of what a limit asks for, the place says for which type.
+                if self.limit_asks(name) {
+                    return None;
                 }
                 let signature = match self.named_in(cx, scope.path, name) {
                     // What `standard` provides is known like one with a body.
@@ -272,8 +280,12 @@ impl<'a> Checker<'a> {
         let (keys, provided) = self.named_in(cx, scope.path, name);
         let own = !provided && keys.iter().any(|key| key.ends_with(OTHER));
         let meant = (keys.into_iter().map(str::to_string).collect(), provided);
+        let used = (scope.path.to_string(), span, name.to_string());
+        let decided = (self.decided.get(&used))
+            .filter(|_| !self.type_parameters.is_empty())
+            .map(|key| key.to_string());
         let known = (self.named_functions.iter())
-            .find(|f| f.name == name && f.names == meant && f.ty == *asked);
+            .find(|f| f.name == name && f.names == meant && f.ty == *asked && f.decided == decided);
         if let Some(known) = known {
             let (given, chose) = (known.given.clone(), known.chose.clone());
             for (used, key) in chose {
@@ -314,7 +326,14 @@ impl<'a> Checker<'a> {
         } else {
             String::new()
         };
-        let run = format!("{name}{mark}({})", types.join(", "));
+        let types = types.join(", ");
+        let mut run = format!("{name}{mark}({types})");
+        // Another one of that name for these types, meant elsewhere.
+        if let Some(key) = &decided
+            && self.named_functions.iter().any(|f| f.given.name == run)
+        {
+            run = format!("{key}{mark}({types})");
+        }
         let outer = self.run_name.replace(run.clone());
         let made = self.function_argument(cx, &nowhere, &place, &lambda, params, result, make);
         self.run_name = outer;
@@ -332,6 +351,7 @@ impl<'a> Checker<'a> {
             name: name.to_string(),
             names: meant,
             ty: asked.clone(),
+            decided,
             given: given.clone(),
             chose,
         });

@@ -2185,7 +2185,8 @@ impl<'a> Checker<'a> {
                 (function.type_parameters.iter())
                     .zip(&instance.types)
                     .any(|(p, ty)| {
-                        matches!(p.limit.text.as_str(), "Entity" | "Aggregate") && *ty == Ty::String
+                        matches!(self.kind_of_limit(&p.limit.text), "Entity" | "Aggregate")
+                            && *ty == Ty::String
                     });
             self.given = instance.given.clone();
             self.run_name = Some(instance.name.clone());
@@ -3003,6 +3004,21 @@ impl<'a> Checker<'a> {
                 let key = match keys.as_slice() {
                     [one] if !provided => Some(*one),
                     _ => self.overload(cx, scope.path, name, params),
+                };
+                // Which one it is, is decided once for every type, as for a call.
+                let used = (scope.path.to_string(), arg.span, name.clone());
+                let key = match (self.witnessing.is_some(), self.decided.get(&used)) {
+                    _ if self.limit_asks(name) => None,
+                    (true, _) => {
+                        if let Some(key) = key {
+                            self.decided.insert(used, key);
+                        }
+                        key
+                    }
+                    (false, Some(decided)) if !self.type_parameters.is_empty() => {
+                        key.filter(|key| key == decided)
+                    }
+                    (false, _) => key,
                 };
                 let plain = key.and_then(|k| Some((k, cx.signatures.get(k)?)));
                 let plain = plain.filter(|(key, s)| {
@@ -6293,10 +6309,7 @@ impl<'a> Checker<'a> {
             }
             ValueExprKind::Call { name, args, .. }
                 if !cx.signatures.contains_key(name.text.as_str())
-                    || args.iter().any(|a| {
-                        matches!(self.peek(cx, scope, a), Some(Ty::ValueRef(n))
-                            if self.shape_limits.contains_key(&n))
-                    }) =>
+                    || self.limit_asks(&name.text) =>
             {
                 self.peek_overload(cx, scope, &name.text, args)
             }
@@ -6422,10 +6435,8 @@ impl<'a> Checker<'a> {
                     true => types.iter().cloned().collect::<Option<Vec<Ty>>>(),
                     false => None,
                 };
-                if let Some(all) = &of_values
-                    && let Some(found) = self.asked_of_limit(true, symbol, all)
-                {
-                    return found.result;
+                if let Some((_, result)) = self.asked_for(cx, scope, true, symbol, &operands) {
+                    return result;
                 }
                 match self.operator_for(cx, scope, symbol, &operands, None) {
                     OperatorUse::Own(key) => {

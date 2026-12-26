@@ -1,0 +1,35 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.49.3",
+    "7.50.2"
+  ],
+  "description": "Where a value holds an aggregate itself, at any depth, it is `E0226`; a value that keeps a function is no field of an aggregate yet, whatever the function takes.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Shelf.aggregate.entia",
+      "line": 3,
+      "column": 13
+    },
+    {
+      "code": "E0226",
+      "file": "asks.function.Asks.entia",
+      "line": 1,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "deep.function.Deep.entia",
+      "line": 1,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "last.function.Last.entia",
+      "line": 1,
+      "column": 23
+    }
+  ]
+}

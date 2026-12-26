@@ -1,0 +1,16 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.22.3",
+    "7.39.3"
+  ],
+  "description": "A function given by its name in the body of a generic function is the one a call there means, decided once for every type; for the types of a program without type parameters it is chosen as before.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "1 1 1 2\n"
+    }
+  ]
+}

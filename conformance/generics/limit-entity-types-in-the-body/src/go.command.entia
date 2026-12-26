@@ -1,0 +1,9 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, 5)
+    let n := same([1, 2, 1], order.number, order)
+    Console.write("{n} {via(order)}")
+}

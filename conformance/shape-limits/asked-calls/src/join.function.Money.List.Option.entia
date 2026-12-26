@@ -1,0 +1,5 @@
+function join(one: Money, all: List<Money>, maybe: Option<Money>): Money {
+    return Money {
+        amount := one.amount + count(all)
+    }
+}

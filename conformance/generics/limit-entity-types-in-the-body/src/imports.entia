@@ -1,0 +1,23 @@
+import standard {
+    type Option
+    value Int
+    shape Type
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function count(List)
+    function count(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+    type Unidentified
+    shape Aggregate
+    shape Entity
+}

@@ -5625,10 +5625,13 @@ this was the intention all the time with those constraints". SPEC §7.22.1, §7.
 - **`Entity` and `Aggregate` are limits** of functions, operators and shapes, with `Identity<Item>` and `Unidentified<Item>`. What
   an `Identity<Item>` holds differs per entity, so a body cannot read it. Such a function is proved for every type, used or not,
   with a `String` in place of the entity and of its identity: the body knows no more of them than of any type.
-- **A call in a generic body means one function for every use** (found by the review). It was chosen again for each use, so
+- **A call in a generic body means one function for every use** (found by the review), and so does a function given by its name. It was chosen again for each use, so
   a use with an aggregate could take a `kind` for aggregates that gives another type, and the error came inside the function.
 - **A shape asks for functions with its type parameter inside other types**, as `Identity<Item>`: the first thing one wants of a shape for
   entities. The rule against it was a shortcut of X13.
+  What the shape asks for is called as any function is, with its arguments read for the shape's types.
+- **A generic value holds what its fields hold**, not what a function in them takes: `Reader<Order>` with a field `read:
+  function(Item): Int` is a value, as `Box<function(Order): Int>` is.
 - **A shape's own limit counts** (Claude's choice; asked of Niklas 2026-12-26, not answered yet): `Ordered<Item: Type>` lets an
   aggregate with its own `<` fit, so `=` is not allowed in a function limited to `Ordered`. Before, every shape allowed `=`, which was
   only right while every type was a value. The other way is that only values are `Ordered`.

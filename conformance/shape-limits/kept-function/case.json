@@ -1,0 +1,17 @@
+{
+  "milestone": "G5",
+  "spec": [
+    "7.24.2",
+    "7.24.3",
+    "7.50"
+  ],
+  "description": "A function is kept in a program with a shape that is only a limit, beside one with fields: a lambda that calls what the shape asks for, and that function by its name.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "4 2\n"
+    }
+  ]
+}

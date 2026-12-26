@@ -1,0 +1,3 @@
+function named<Item: Type>(items: List<Item>): List<Int> {
+    return items |> select(kind)
+}

@@ -1,0 +1,5 @@
+function twice<Item: Counts>(item: Item): Int {
+    let byLambda: function(Item): Int := lambda other => sizeOf(other)
+    let byName: function(Item): Int := sizeOf
+    return byLambda(item) + byName(item)
+}

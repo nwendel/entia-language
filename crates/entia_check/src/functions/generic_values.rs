@@ -31,7 +31,7 @@ impl<'a> Checker<'a> {
         for arg in args {
             let ty = self.resolve(arg)?;
             stand_in |= self.mentions_type_parameter(&ty);
-            written.push(self.written_type(&ty, arg.name.span)?);
+            written.push(self.written_type(&ty, arg.name.span));
         }
         self.made_value(&t.name.text, written, stand_in)
     }
@@ -64,7 +64,7 @@ impl<'a> Checker<'a> {
         let mut stand_in = false;
         for ty in types {
             stand_in |= self.mentions_type_parameter(ty);
-            written.push(self.written_type(ty, span)?);
+            written.push(self.written_type(ty, span));
         }
         self.made_value(generic, written, stand_in)
     }
@@ -87,57 +87,40 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `ty` written as a type, at `span`; `None` for a type that cannot be
-    /// written (an aggregate itself, a function).
-    pub(crate) fn written_type(&self, ty: &Ty, span: Span) -> Option<TypeRef> {
-        let named = |text: &str| TypeRef {
+    /// `ty` written as a type, at `span`.
+    pub(crate) fn written_type(&self, ty: &Ty, span: Span) -> TypeRef {
+        let applied = |text: &str, args: Option<Vec<TypeRef>>| TypeRef {
             name: Name {
                 text: text.to_string(),
                 span,
             },
-            args: None,
+            args,
         };
-        let applied = |text: &str, inner: &Ty| {
-            Some(TypeRef {
-                name: Name {
-                    text: text.to_string(),
-                    span,
-                },
-                args: Some(vec![self.written_type(inner, span)?]),
-            })
-        };
-        Some(match ty {
+        let named = |text: &str| applied(text, None);
+        let of = |text: &str, inner: TypeRef| applied(text, Some(vec![inner]));
+        match ty {
             Ty::Bool => named("Bool"),
             Ty::Int => named("Int"),
             Ty::Decimal => named("Decimal"),
             Ty::String => named("String"),
             Ty::Date => named("Date"),
             Ty::Instant => named("Instant"),
-            Ty::List(inner) => applied("List", inner)?,
-            Ty::Option(inner) => applied("Option", inner)?,
-            Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Choice(name) => named(name),
+            Ty::List(inner) => of("List", self.written_type(inner, span)),
+            Ty::Option(inner) => of("Option", self.written_type(inner, span)),
+            Ty::ValueRef(name) | Ty::EntityRef(name) | Ty::Aggregate(name) | Ty::Choice(name) => {
+                named(name)
+            }
             Ty::Refined { name, .. } => named(name),
-            Ty::Identity { entity, .. } => TypeRef {
-                name: Name {
-                    text: "Identity".to_string(),
-                    span,
-                },
-                args: Some(vec![named(entity)]),
-            },
+            Ty::Identity { entity, .. } => of("Identity", named(entity)),
+            Ty::Unidentified(name) => of("Unidentified", named(name)),
+            Ty::Deleted(name) => of("Deleted", named(name)),
             // The result stands last, as it is parsed.
-            Ty::Function { params, result } => TypeRef {
-                name: Name {
-                    text: "function".to_string(),
-                    span,
-                },
-                args: Some(
-                    (params.iter().chain([&**result]))
-                        .map(|ty| self.written_type(ty, span))
-                        .collect::<Option<_>>()?,
-                ),
-            },
-            Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) => return None,
-        })
+            Ty::Function { params, result } => {
+                let types = params.iter().chain([&**result]);
+                let types = types.map(|ty| self.written_type(ty, span)).collect();
+                applied("function", Some(types))
+            }
+        }
     }
 
     /// What §7.49.1 asks of the type parameters of a value: `true` when
@@ -253,7 +236,9 @@ impl<'a> Checker<'a> {
                 type_parameter.name.text.clone(),
                 type_parameter.limit.text.clone(),
             );
-            self.held_in_values.insert(type_parameter.name.text.clone());
+            if self.value_holds(decl, &type_parameter.name.text) {
+                self.held_in_values.insert(type_parameter.name.text.clone());
+            }
         }
     }
 
@@ -474,27 +459,11 @@ impl<'a> Checker<'a> {
         };
         for (ty, type_parameter) in types.iter().zip(&generic.type_parameters) {
             let limit = type_parameter.limit.text.as_str();
-            let why = (self.kind_miss(ty, limit)).or_else(|| self.not_held(ty));
-            if let Some(why) = why {
+            if let Some(why) = self.value_misses(generic, type_parameter, ty) {
                 let limited = (type_parameter.name.text.as_str(), limit);
                 self.beyond_limit(scope.path, name.span, ty, limited, generic_name, &[why]);
                 return failed(self);
             }
-        }
-        if types
-            .iter()
-            .any(|t| self.written_type(t, name.span).is_none())
-        {
-            self.report(
-                Diagnostic::new(
-                    Code::NotYetSupported,
-                    scope.path,
-                    name.span,
-                    format!("`{generic_name}` holds only values, not an aggregate"),
-                )
-                .with_found("value with type parameters of an aggregate"),
-            );
-            return failed(self);
         }
         // Not made yet: the checker has asked for it (SPEC.md §7.49.6).
         let Some(Ty::ValueRef(instance)) = self.instance_of_types(generic_name, &types, name.span)
@@ -560,7 +529,7 @@ impl<'a> Checker<'a> {
         let span = self.generic_value(generic)?.name.as_ref()?.span;
         let mut written = Vec::with_capacity(types.len());
         for ty in types {
-            written.push(self.written_type(ty, span)?);
+            written.push(self.written_type(ty, span));
         }
         let name = generics::instance_name(generic, &written);
         let _ = self.instance_of_types(generic, types, span);
