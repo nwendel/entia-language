@@ -1537,9 +1537,10 @@ pub struct OwnRule {
 }
 
 /// The name a function of the run form was declared with: a use of a
-/// generic function is `pick<Int>` there (SPEC.md §7.22.5).
+/// generic function is `pick<Int>` there (SPEC.md §7.22.5), and one with functions
+/// for its parameters `twice(demo.lambda1)` (§7.39.5).
 pub fn declared_name(name: &str) -> &str {
-    name.split('<').next().unwrap_or(name)
+    name.split(['<', '(']).next().unwrap_or(name)
 }
 
 /// The name by which a function without parameters is run: `total` for the one
@@ -1934,6 +1935,10 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
             *ty = ty.kept();
             named.extend(function_types(ty));
         }
+    }
+    for ty in (program.agreements.iter_mut()).flat_map(|a| &mut a.params) {
+        *ty = ty.kept();
+        named.extend(function_types(ty));
     }
     for name in named {
         if !program.choices.iter().any(|c| c.name == name) {

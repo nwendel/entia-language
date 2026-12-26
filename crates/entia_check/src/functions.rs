@@ -98,6 +98,14 @@ struct FunctionParameter<'s> {
     given: Option<(Given, Vec<usize>)>,
 }
 
+/// The parameters of a function in a scope and in the run form.
+pub(super) struct Parameters<'s> {
+    params: Vec<(&'s str, Option<Ty>)>,
+    /// The names in the run form, of as many.
+    names: Vec<String>,
+    functions: Vec<FunctionParameter<'s>>,
+}
+
 impl<'a> Checker<'a> {
     /// What the type parameters of `pattern` stand for when `found` is
     /// given where `pattern` is asked; a second type for the same type
@@ -2224,12 +2232,13 @@ impl<'a> Checker<'a> {
             if typed.is_none() {
                 self.unread(before, path, &function.name);
             }
+            let parameters = self.parameters_of(function, instance.given.clone());
             self.given.clear();
             self.for_every = false;
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
-                self.agreement_of(&cx, path, function, &typed.name, Some(&instance.types));
+                self.agreement_of(&cx, path, function, &typed.name, parameters);
                 out.push(typed);
             }
         }
@@ -3633,29 +3642,13 @@ impl<'a> Checker<'a> {
         reported
     }
 
-    fn function(
-        &mut self,
-        path: &'a str,
-        function: &'a Function,
-        cx: &Cx<'_, 'a>,
-    ) -> Option<RunFunction> {
-        // An entity type written in a function's header is a parameter it
-        // reads (SPEC.md §7.55), and `E0232` in an operator's; a type
-        // parameter may stand for an entity, as `Item` of `all` does for
-        // the items of an owned list (§7.45.8).
-        // The parameters that take a function are not parameters of the
-        // run form: in a use, what each was given is called by its name,
-        // and what its calls get after their own arguments comes in
-        // parameters after the others (SPEC.md §7.39.5).
-        let given = std::mem::take(&mut self.given);
-        let run_name = self
-            .run_name
-            .take()
-            .unwrap_or_else(|| function.name.text.clone());
-        self.run_name = Some(run_name.clone());
-        self.checking = Some(function.name.text.clone());
+    /// The parameters of a function whose parameters that take a function are
+    /// `given` these. Those are not parameters of the run form: in a use, what each
+    /// was given is called by its name, and what its calls get after their own
+    /// arguments comes in parameters after the others (SPEC.md §7.39.5).
+    fn parameters_of(&self, function: &'a Function, given: Vec<Given>) -> Parameters<'a> {
         let mut params: Vec<(&'a str, Option<Ty>)> = Vec::new();
-        let mut param_names: Vec<String> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         let mut functions: Vec<FunctionParameter<'a>> = Vec::new();
         for p in &function.params {
             let takes = p.ty.name.text == "function";
@@ -3670,7 +3663,7 @@ impl<'a> Checker<'a> {
                 }
                 ty => {
                     params.push((p.name.text.as_str(), ty));
-                    param_names.push(p.name.text.clone());
+                    names.push(p.name.text.clone());
                 }
             }
         }
@@ -3679,10 +3672,39 @@ impl<'a> Checker<'a> {
             for (name, ty) in &given.captures {
                 places.push(params.len());
                 params.push(("", Some(ty.clone())));
-                param_names.push(format!("{}.{name}", parameter.name));
+                names.push(format!("{}.{name}", parameter.name));
             }
             parameter.given = Some((given, places));
         }
+        Parameters {
+            params,
+            names,
+            functions,
+        }
+    }
+
+    fn function(
+        &mut self,
+        path: &'a str,
+        function: &'a Function,
+        cx: &Cx<'_, 'a>,
+    ) -> Option<RunFunction> {
+        // An entity type written in a function's header is a parameter it
+        // reads (SPEC.md §7.55), and `E0232` in an operator's; a type
+        // parameter may stand for an entity, as `Item` of `all` does for
+        // the items of an owned list (§7.45.8).
+        let given = std::mem::take(&mut self.given);
+        let run_name = self
+            .run_name
+            .take()
+            .unwrap_or_else(|| function.name.text.clone());
+        self.run_name = Some(run_name.clone());
+        self.checking = Some(function.name.text.clone());
+        let Parameters {
+            params,
+            names: param_names,
+            functions,
+        } = self.parameters_of(function, given);
         let mut scope = Scope {
             path,
             names: if is_constant(function) {
@@ -6710,8 +6732,8 @@ impl<'a> Checker<'a> {
     }
 
     /// What `symbol` means for operands of a built-in type that has it: that,
-    /// but for an operator of the program where the file sees only that one
-    /// (SPEC.md §1.5.3).
+    /// but for an operator of the program for that very type where the file sees
+    /// only that one (SPEC.md §1.5.3).
     fn instead_of_built_in(
         &self,
         cx: &Cx<'_, 'a>,
@@ -6738,9 +6760,32 @@ impl<'a> Checker<'a> {
             return OperatorUse::Standard;
         }
         match self.meant(cx, scope, symbol, operands, asked) {
-            Meant::One(key) if sees(key) => OperatorUse::Own(key),
+            Meant::One(key)
+                if sees(key)
+                    && self.instead_of_library(cx, scope, symbol, key, operands)
+                    && !self.of_other_types(cx, scope, symbol, key, operands) =>
+            {
+                OperatorUse::Own(key)
+            }
             _ => OperatorUse::Standard,
         }
+    }
+
+    /// Whether the operator `key` of the program is for built-in types for which
+    /// the standard library has `symbol` too, not for what holds one of them, as
+    /// an `Option` does.
+    fn instead_of_library(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        key: &'a str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        (self.params_for(cx, scope, key, operands)).is_some_and(|params| {
+            let of: Vec<Ty> = params.iter().map(Ty::erased).collect();
+            self.library.operator(symbol, &of).is_some()
+        })
     }
 
     /// Whether the standard library declares `symbol` for these operands: they

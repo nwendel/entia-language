@@ -1,0 +1,16 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4"
+  ],
+  "description": "A `>` for cards in a folder that sees only the `<` for payments goes with that one: a file with the `<` for cards gets `>` from it, and has to import the standard library's. So `a < b` and `a > b` are never both true.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0262",
+      "file": "shop/above.function.Card.Card.entia",
+      "line": 16,
+      "column": 24
+    }
+  ]
+}

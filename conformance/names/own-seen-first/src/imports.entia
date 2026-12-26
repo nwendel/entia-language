@@ -4,7 +4,9 @@ import standard {
     value Int
     value String
     operator "*"(Int, Int)
-    operator ">"(Int, Int)
+    operator "-"(Int, Int)
+    operator "/="(Item, Item)
+    operator "="(Item, Item)
 }
 
 import standard.collections {

@@ -342,6 +342,11 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     not (`E0255`): it is `3 < weight`, which nothing says. It takes an `operator "<"(a: Int, b: Weight)` too.
   - A type whose `<` has `requires` has all four, but does not fit `Ordered`, as a function for any
     `Ordered` type does not know what to prove (SPEC §7.24.3): no `max` or `orderBy` of such.
+  - A folder with its own `operator "<"` for a refinement of `Int` or `Decimal` compares all such numbers by that one, so
+    `value > 0` of a plain `Int` there asks for a proof that both are of the refinement. The rules of
+    such a type go into another folder.
+  - The body of a program's own `operator "<"(a: Int, b: Int)` has no library comparison of `Int`s to use: `a > b`
+    there is that `<` again. It says it in another way (`a - b = 2`), or calls a function of another folder.
   Left by G7 (actions that call actions; not queued):
   - An action gives nothing back to the action that calls it: `self.recount()` is a line, not a value.
   - Entities have no actions (on hold, "What can call what" above).

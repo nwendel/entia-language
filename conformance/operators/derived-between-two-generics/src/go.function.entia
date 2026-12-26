@@ -1,0 +1,15 @@
+function go(): List<Bool> {
+    let one := Weight {
+        grams := 1
+    }
+    return [
+        other(one, Box<Weight> {
+            of := one
+        }),
+        other(one, Box<Weight> {
+            of := Weight {
+                grams := 2
+            }
+        })
+    ]
+}

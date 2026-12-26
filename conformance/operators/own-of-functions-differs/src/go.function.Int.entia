@@ -1,0 +1,3 @@
+function go(more: Int): Bool {
+    return (lambda n: Int => n + more) > (lambda n: Int => n)
+}

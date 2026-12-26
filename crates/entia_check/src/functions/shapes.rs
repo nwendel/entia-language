@@ -6,7 +6,7 @@
 
 use super::limits::{Owner, kind_of_shape};
 use super::meant::{Asked, Meant};
-use super::{Cx, OperatorUse, Scope, Typed, flexible, natural, operator_text, ty_text};
+use super::{Cx, OperatorUse, Parameters, Scope, Typed, flexible, natural, operator_text, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use crate::generics::substitute;
@@ -83,24 +83,23 @@ fn nowhere() -> Span {
     }
 }
 
+/// Parameters of these names and types.
+fn named<'s>(names: &'s [String], types: &[Ty]) -> Vec<(&'s str, Option<Ty>)> {
+    let names = names.iter().map(String::as_str);
+    names.zip(types.iter().cloned().map(Some)).collect()
+}
+
 /// Names for parameters that no program can write.
 fn stand_ins(count: usize) -> Vec<String> {
     (0..count).map(|k| format!("<{k}>")).collect()
 }
 
-/// A scope with nothing but parameters of these types.
-fn parameters_scope<'s>(
-    path: &'s str,
-    names: impl Iterator<Item = &'s str>,
-    params: &[Ty],
-) -> Scope<'s> {
+/// A scope with nothing but these parameters.
+fn parameters_scope<'s>(path: &'s str, params: Vec<(&'s str, Option<Ty>)>) -> Scope<'s> {
     Scope {
         path,
         names: "a parameter of the operator",
-        params: names
-            .zip(params)
-            .map(|(n, t)| (n, Some(t.clone())))
-            .collect(),
+        params,
         lets: Vec::new(),
         vars: Default::default(),
         known: Default::default(),
@@ -810,10 +809,26 @@ impl<'a> Checker<'a> {
                 self.operator_for(cx, scope, symbol, operands, None),
                 OperatorUse::Standard
             )
-            || self
-                .built_in_type(cx, scope, symbol, operands, true)
-                .is_some();
+            || self.is_of_library(cx, scope, symbol, operands);
         (!has && self.body_uses(cx, scope, template, operands).is_some()).then_some(template)
+    }
+
+    /// Whether the standard library's own operator `symbol` for a built-in type is
+    /// the one for these operands: `>` of two `Int`s goes with its `<`, and is not
+    /// the one where `<` is an operator of the program (SPEC.md §7.24.4).
+    fn is_of_library(
+        &self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        symbol: &str,
+        operands: &[&ValueExpr],
+    ) -> bool {
+        self.built_in_type(cx, scope, symbol, operands, true)
+            .is_some()
+            && (self.of_a_limit(scope, symbol, operands)
+                || (self.written_once(symbol, operands.len()))
+                    .and_then(|template| self.body_uses(cx, scope, template, operands))
+                    .is_none_or(|(key, _)| key.is_empty()))
     }
 
     /// The body that the standard library writes once for the operator `symbol`.
@@ -855,7 +870,9 @@ impl<'a> Checker<'a> {
     /// Whether the operator `key` of the program is for other types than what
     /// the body that the standard library writes once for `symbol` uses for these
     /// operands: with `<` for two `Card`s and for two `Pay`s, a `>` for two
-    /// `Pay`s is not the one of two `Card`s, as it goes with the other `<`.
+    /// `Pay`s is not the one of two `Card`s, as it goes with the other `<`. The
+    /// `<` that it goes with is the one that its own file means, by which it is
+    /// proved ([`Self::agreement`]).
     pub(super) fn of_other_types(
         &self,
         cx: &Cx<'_, 'a>,
@@ -874,7 +891,8 @@ impl<'a> Checker<'a> {
             return false;
         };
         let names = stand_ins(params.len());
-        let own = parameters_scope(scope.path, names.iter().map(String::as_str), &params);
+        let path = self.names().path_of(key).unwrap_or(scope.path);
+        let own = parameters_scope(path, named(&names, &params));
         let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
         let operands: Vec<&ValueExpr> = operands.iter().collect();
         self.body_uses(cx, &own, template, &operands) != Some(uses)
@@ -890,7 +908,7 @@ impl<'a> Checker<'a> {
         types: &[Ty],
     ) -> bool {
         let names = stand_ins(types.len());
-        let scope = parameters_scope(path, names.iter().map(String::as_str), types);
+        let scope = parameters_scope(path, named(&names, types));
         let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, nowhere())).collect();
         self.of_other_types(
             cx,
@@ -967,7 +985,7 @@ impl<'a> Checker<'a> {
         };
         // Of built-in types only, where the program has no such `<` either, the
         // operand is what is wrong (SPEC.md §7.20.4).
-        if (self.built_in_type(cx, scope, symbol, operands, true)).is_some()
+        if self.is_of_library(cx, scope, symbol, operands)
             || matches!(meant, OperatorUse::Standard) && !operands.iter().any(of_program)
         {
             return None;
@@ -1304,49 +1322,36 @@ impl<'a> Checker<'a> {
             return;
         }
         for (path, function) in declared {
-            self.agreement_of(cx, path, function, &function.name.text, None);
+            let parameters = self.parameters_of(function, Vec::new());
+            self.agreement_of(cx, path, function, &function.name.text, parameters);
         }
     }
 
-    /// The same of one operator, or of its use `name` where its type
-    /// parameters stand for `types`.
+    /// The same of one operator, or of its use `name`, with these parameters.
     pub(super) fn agreement_of(
         &mut self,
         cx: &Cx<'_, 'a>,
         path: &str,
         function: &Function,
         name: &str,
-        types: Option<&[Ty]>,
+        parameters: Parameters<'_>,
     ) {
         let Some(operator) = &function.operator else {
             return;
         };
-        if function.has_broken_members {
+        if function.has_broken_members || parameters.params.iter().any(|(_, ty)| ty.is_none()) {
             return;
         }
-        let Some(signature) = cx.signatures.get(function.name.text.as_str()) else {
-            return;
-        };
-        let bound: HashMap<String, Ty> = (signature.type_parameters.iter())
-            .map(|(name, _)| name.clone())
-            .zip(types.into_iter().flatten().cloned())
-            .collect();
-        let params = (signature.params.iter())
-            .map(|p| p.as_ref().map(|p| self.stands_for(p, &bound)))
-            .collect::<Option<Vec<Ty>>>();
-        let Some(params) = params else {
-            return;
-        };
         let names: Vec<&str> = (function.params.iter())
             .map(|p| p.name.text.as_str())
             .collect();
         let requires: Vec<&ValueExpr> = function.requires.iter().map(|(_, e)| e).collect();
         let used = (operator.text.as_str(), operator.span);
-        self.agreement(cx, path, name, used, &names, params, &requires);
+        self.agreement(cx, path, name, used, &names, parameters, &requires);
     }
 
-    /// The rule that the operator `name`, `symbol` on parameters of the
-    /// types `params`, gives what the one that the standard library writes once
+    /// The rule that the operator `name`, `symbol` on `names`, which are among its
+    /// `parameters`, gives what the one that the standard library writes once
     /// for a shape does: for all values of its parameters for which its
     /// `requires` hold, as `(a > b) = (b < a)`. Nothing when no such operator is
     /// written, or its body has no meaning for these types.
@@ -1358,14 +1363,17 @@ impl<'a> Checker<'a> {
         name: &str,
         (symbol, span): (&str, Span),
         names: &[&str],
-        params: Vec<Ty>,
+        parameters: Parameters<'_>,
         requires: &[&ValueExpr],
     ) {
-        let Some((shape, _, template)) = self.library.of_shape(symbol, params.len()).next() else {
+        let Some((shape, _, template)) = self.library.of_shape(symbol, names.len()).next() else {
             return;
         };
         let shape = shape.to_string();
-        let scope = parameters_scope(path, names.iter().copied(), &params);
+        let scope = Scope {
+            functions: parameters.functions,
+            ..parameters_scope(path, parameters.params)
+        };
         let operands: Vec<ValueExpr> = names.iter().map(|n| name_expr(n, span)).collect();
         let own = operator_expr(symbol, operands.clone(), span);
         let refs: Vec<&ValueExpr> = operands.iter().collect();
@@ -1395,8 +1403,8 @@ impl<'a> Checker<'a> {
                 path: path.to_string(),
                 name: name.to_string(),
                 shape,
-                names: names.iter().map(|n| n.to_string()).collect(),
-                params,
+                names: parameters.names,
+                params: scope.params.into_iter().filter_map(|(_, ty)| ty).collect(),
                 expr,
                 site: self.sites.len() - 1,
                 sites: std::mem::take(&mut self.sites),
@@ -1461,13 +1469,19 @@ impl Checker<'_> {
                 continue;
             };
             let names: Vec<&str> = ["a", "b"].into_iter().take(params.len()).collect();
+            let types = params.iter().cloned().map(Some);
+            let parameters = Parameters {
+                params: names.iter().copied().zip(types).collect(),
+                names: names.iter().map(|n| n.to_string()).collect(),
+                functions: Vec::new(),
+            };
             self.agreement(
                 &cx,
                 declaration.path,
                 &declaration.name,
                 (symbol, nowhere()),
                 &names,
-                params.clone(),
+                parameters,
                 &[],
             );
         }

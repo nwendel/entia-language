@@ -1,0 +1,17 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4",
+    "7.39.5"
+  ],
+  "description": "A `>` of two functions that gives something else than their `<`: `E0310` at the quoted operator, with what the function reads as the example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "greaterThan.operator.function.function.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}

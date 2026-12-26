@@ -504,6 +504,13 @@ impl Names {
         self.keys.get(key).map(|at| &self.declared[*at].target)
     }
 
+    /// The file of the function or operator the checker knows by `key`.
+    pub(crate) fn path_of(&self, key: &str) -> Option<&str> {
+        self.keys
+            .get(key)
+            .map(|at| self.declared[*at].path.as_str())
+    }
+
     /// Whether a file sees the function or operator `key`.
     pub(crate) fn sees_key(&self, path: &str, key: &str) -> bool {
         self.keyed(key).is_some_and(|t| self.sees(path, t))

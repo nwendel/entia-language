@@ -1,0 +1,16 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4",
+    "7.20.3"
+  ],
+  "description": "With a `<` of its own for two `Int`s a program gets `>` and `<=` from that one and declares a `>=` that agrees with it; what a limit asks for stays the standard library's.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[[false,true,false,true],[true,false,true,false],[true,false,true,false]]}\n"
+    }
+  ]
+}

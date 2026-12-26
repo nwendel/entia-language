@@ -1,0 +1,5 @@
+function go(): List<Bool> {
+    let nothing: Option<String> := none
+    let some: Option<String> := "a"
+    return [after("a"), "x" > "a", "x" <= "a", "a" >= "x", some > nothing, nothing >= some]
+}

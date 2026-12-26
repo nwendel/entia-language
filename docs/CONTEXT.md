@@ -5719,6 +5719,13 @@ their meaning from the same `<`. SPEC §7.24.4.
   The other choice, `weight > 3` as `not (weight < 3)`, is wrong for a weight of 3.
 - **One's own `>` goes with the `<` it is proved to agree with.** With a `<` for cards and one for payments, a `>` for payments was meant for two
   cards too, so `a < b` and `a > b` could both be true. Now the `<` for the operands decides, and the `>` is only a quicker way to work out that one.
+  The `<` that a `>` goes with is the one that its own file means, as that is what the proof reads; the file of the use may see another.
+- **The library's own `>` on numbers obeys that too**: it goes with the library's `<`. A program with its own `<` for `Int` gets `>` from that
+  one, by `operator ">"(Item, Item)`. What a limit asks for stays the library's in every file.
+- **A built-in type is not read as an `Option` of it for an operator**: a file that sees only the program's `<` for two options does not get it for
+  two texts, where the texts have one of their own; it is asked to import that. Before, `"x" > "a"` was false there without a word.
+- **A `>` of functions is proved for each function it is given**, like one with type parameters for each list of types: there is nothing to
+  call before that.
 - **What is proved of one's own operator is of where both have a meaning**: what the `<` `requires`, and that an operand is of the refinement
   it takes, is assumed. That a `>` says something where the `<` does not is allowed.
 - **`=` is not part of it** (coordinator 2026-12-26, from what Niklas decided 2026-12-09): it has one meaning for all values.

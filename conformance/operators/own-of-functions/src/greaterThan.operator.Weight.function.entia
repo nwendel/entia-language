@@ -1,0 +1,7 @@
+operator ">"(a: Weight, b: function(Int): Int): Bool {
+    requires {
+        light: a.grams < 100
+    }
+
+    return a.grams > b(a.grams)
+}

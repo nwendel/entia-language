@@ -1,0 +1,16 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4",
+    "1.5.3"
+  ],
+  "description": "With a `<` of options in the program, two texts are compared by the `<` of texts, which the file does not write and so does not import.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[true,true,false,false,true,false]}\n"
+    }
+  ]
+}

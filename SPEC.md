@@ -226,7 +226,10 @@ command find(order: Int) {
 - Of what a file does not see, what fits the place is meant, and its import asked
   for: an effect in a `uses`, a shape as a limit, a function or an operator for
   these arguments. What it does see goes first: with `standard`'s `>` imported,
-  `"b" > "a"` is that one, whatever `operator ">"` another folder declares.
+  `"b" > "a"` is that one, whatever `operator ">"` another folder declares. An operator
+  of the program is meant for operands of a built-in type that has that operator only
+  where it is for that type itself, or for a refinement of it: where the file sees an
+  `operator "<"` for two options, `"a" < "b"` still is the standard library's, and its import asked for.
 - A message that names both writes the program's as `` `NotFound` of the program ``.
 - What a declaration must be to mean something is not about its name: a program
   declares no `=` or `/=` (§7.20.1), no effect and nothing `intrinsic`
@@ -3785,13 +3788,20 @@ of the standard library itself: they stay `intrinsic`, and a test of the
 compiler proves them equal to the bodies above.
 
 It wins only where it goes with the same `<`: where the `<` that the body uses for the types of
-its parameters is the one that it uses for the operands. With `<` for two `Card`s and another `<`
+its parameters, in the file of that operator, is the one that it uses for the operands, in the
+file of the use. So `a < b` and `a > b` are never both true. With `<` for two `Card`s and another `<`
 for two `Payment`s, a `>` for two `Payment`s is proved to agree with the second.
 `card > other` of two `Card`s is then `other < card`, by the first, and
 never by an order that `card < other` does not follow.
 
+The same holds of the standard library's own `>`, `<=` and `>=` on `Int` and `Decimal`, which go
+with its `<` on them. Where a file sees an `operator "<"(a: Int, b: Int)` of the program in place of
+the library's (§1.5.3.1, §7.20.3), or one for a refinement of `Int`, `2 > 1` is `1 < 2` by that one,
+and needs the import of `operator ">"(Item, Item)`.
+
 An operator of the program with type parameters wins too, for each list of
-types it is used with, and is proved to agree for each of them.
+types it is used with, and is proved to agree for each of them. So does one that takes a
+function (§7.39), for each function that it is given: for all that the function reads of where it is written.
 
 7.24.5 **Functions that share a name.** Several functions may have one
 name when each is for other parameter types. Each is in its own file,

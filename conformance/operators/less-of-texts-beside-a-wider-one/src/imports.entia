@@ -1,0 +1,6 @@
+import standard {
+    type Option
+    value Bool
+    value String
+    shape Value
+}

@@ -1,0 +1,16 @@
+{
+  "milestone": "G8",
+  "spec": [
+    "7.24.4",
+    "7.39.5"
+  ],
+  "description": "A `>` of two functions, and of a value and a function, is proved to agree with `<` for the functions it is used with, whatever they read of where they are written.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[true,false,true]}\n"
+    }
+  ]
+}

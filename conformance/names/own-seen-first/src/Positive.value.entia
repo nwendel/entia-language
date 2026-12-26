@@ -1,5 +1,5 @@
 value Positive refines Int {
     invariants {
-        more: value > 0
+        notZero: value /= 0
     }
 }
