@@ -208,15 +208,24 @@ impl<'a> Checker<'a> {
     /// time: its index among the cases of that choice, and the index of
     /// its value in the run form.
     fn kept_case(&mut self, kind: usize, given: Given) -> (usize, usize) {
-        let named = (self.named_functions.iter()).find(|f| f.given.function == given.function);
-        let (written, route) = match named {
-            Some(named) => (named.written.clone(), named.route.clone()),
-            None => (Written::Run(given.function), Route::Same),
-        };
+        let (written, route) = self.written_by(given.function);
         let known = (self.kept_cases.iter())
             .position(|c| c.kind == kind && c.written == written && c.route == route);
         let global = known.unwrap_or_else(|| self.new_case(kind, given, written, route, None));
         (self.case_place(global), self.kept_record(global))
+    }
+
+    /// The written function that the function `function` of the run form is, and
+    /// how that is read (SPEC.md §7.63.5).
+    pub(super) fn written_by(&self, function: usize) -> (Written, Route) {
+        if let Some(called) = self.called_as.iter().find(|c| c.function == function) {
+            return (called.written.clone(), called.route.clone());
+        }
+        let named = (self.named_functions.iter()).find(|f| f.given.function == function);
+        match named {
+            Some(named) => (named.written.clone(), named.route.clone()),
+            None => (Written::Run(function), Route::Same),
+        }
     }
 
     fn new_case(

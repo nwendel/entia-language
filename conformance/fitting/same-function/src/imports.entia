@@ -3,6 +3,7 @@ import standard {
     value Bool
     value Int
     value String
+    shape Value
     operator "="(Item, Item)
 }
 

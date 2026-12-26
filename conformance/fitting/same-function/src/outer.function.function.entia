@@ -1,0 +1,7 @@
+function outer(f: function(Payment): Int): List<Bool> {
+    let k: function(Card): Int := f
+    return inner(f, Box {
+        of := k
+        label := ""
+    })
+}

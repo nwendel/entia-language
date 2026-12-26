@@ -339,6 +339,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - A choice is no wider choice (`Card or Cash` where `Card or Cash or Voucher` is expected), alone or in a
     list; `when` makes one of the other.
   - A list that becomes one of a wider type is copied when the program runs.
+  - `cards |> where(test)` with a test that is never true of an item (`lambda card => false`, or `lambda
+    card: Payment => card is Cash`) is `E0311` inside `where` of `standard`; so it was before G6.
   Left by G5 (rule 9; not queued unless named):
   - A function limited to `Ordered` does not compare with `=`, as an aggregate with its own
     `<` is `Ordered` too, and so cannot call `contains` or `countBy` with such an `Item` (it could

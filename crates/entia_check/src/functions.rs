@@ -31,8 +31,8 @@ mod kept;
 mod known;
 mod limits;
 mod meant;
-pub(crate) use fitting::Fitted;
 use fitting::Way;
+pub(crate) use fitting::{CalledAs, Fitted};
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 pub(crate) use written::NamedFunction;
 mod seen;
@@ -877,6 +877,7 @@ struct Saved {
     kept_types: usize,
     kept_cases: usize,
     named_functions: usize,
+    called_as: usize,
     fitted: usize,
     agreements: usize,
     invariants: usize,
@@ -1813,6 +1814,7 @@ impl<'a> Checker<'a> {
         self.kept_types.clear();
         self.kept_cases.clear();
         self.named_functions.clear();
+        self.called_as.clear();
         self.fitted.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
@@ -2776,8 +2778,7 @@ impl<'a> Checker<'a> {
         {
             let (given, held) =
                 self.function_argument(cx, scope, callee, arg, params, result, make)?;
-            let given = self.called_as(scope.path, arg.span, given, &own, &asked);
-            return Some((given, held));
+            return Some(self.called_as(scope.path, arg.span, (given, held), &own, &asked));
         }
         match &arg.ungrouped().kind {
             ValueExprKind::Lambda {
@@ -3844,6 +3845,7 @@ impl<'a> Checker<'a> {
             kept_types: self.kept_types.len(),
             kept_cases: self.kept_cases.len(),
             named_functions: self.named_functions.len(),
+            called_as: self.called_as.len(),
             fitted: self.fitted.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
@@ -3859,6 +3861,7 @@ impl<'a> Checker<'a> {
         self.kept_types.truncate(saved.kept_types);
         self.kept_cases.truncate(saved.kept_cases);
         self.named_functions.truncate(saved.named_functions);
+        self.called_as.truncate(saved.called_as);
         self.fitted.truncate(saved.fitted);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);

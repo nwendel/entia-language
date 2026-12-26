@@ -102,6 +102,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         kept_types: Vec::new(),
         kept_cases: Vec::new(),
         named_functions: Vec::new(),
+        called_as: Vec::new(),
         fitted: Vec::new(),
         hidden: Vec::new(),
         standard: false,
@@ -585,6 +586,8 @@ struct Checker<'a> {
     kept_cases: Vec<functions::KeptCase>,
     /// The functions given by a name that stands for a call of them.
     named_functions: Vec<functions::NamedFunction>,
+    /// The functions given for another type than their own (SPEC.md §7.63.5).
+    called_as: Vec<functions::CalledAs>,
     /// The types that are read as others by a function of the run form (SPEC.md
     /// §7.63.4, §7.63.5).
     fitted: Vec<functions::Fitted>,

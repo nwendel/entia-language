@@ -1,0 +1,4 @@
+function inner(f: function(Card): Int, b: Box<function(Card): Int>): List<Bool> {
+    let g: function(Card): Int := f
+    return [g = b.of, b.of = g]
+}

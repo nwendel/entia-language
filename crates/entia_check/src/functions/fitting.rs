@@ -5,6 +5,7 @@
 //! option, a value made from one with type parameters, and a function, whose
 //! parameters go the other way.
 
+use super::kept::Written;
 use super::{Given, Instance, Take, take_sides, widens};
 use crate::Checker;
 use crate::core::{Field, Ty};
@@ -138,6 +139,18 @@ pub(crate) struct Fitted {
     /// arguments of `target`.
     pub(crate) call: Option<usize>,
     pub(crate) route: Route,
+}
+
+/// A function that is given where one of another type is asked for: the
+/// function of the run form that calls it.
+#[derive(Debug, Clone)]
+pub(crate) struct CalledAs {
+    of: usize,
+    asked: Ty,
+    pub(super) function: usize,
+    /// The written function that it is, and how that is read.
+    pub(super) written: Written,
+    pub(super) route: Route,
 }
 
 /// The pairs of types that are known to fit, or are being looked at: what
@@ -570,21 +583,28 @@ impl<'a> Checker<'a> {
     }
 
     /// The function `given`, of the type `own`, as one that is called with what
-    /// `asked` says, and then with what `given` reads of where it was written.
+    /// `asked` says, and then with what `given` reads of where it was written:
+    /// `held`. One that is a value already is read as a value of that type.
     pub(super) fn called_as(
         &mut self,
         path: &str,
         span: Span,
-        given: Given,
+        (given, held): (Given, Vec<Expr>),
         own: &Ty,
         asked: &Ty,
-    ) -> Given {
+    ) -> (Given, Vec<Expr>) {
         let Some(Parts::Function { params, result }) = self.parts(own, asked) else {
             unreachable!("function types that fit");
         };
         let same = |way: &Way| matches!(way, Way::Same);
         if params.iter().all(same) && same(&result) {
-            return given;
+            return (given, held);
+        }
+        let kept = (self.kept_types.iter()).any(|k| k.ty == *own && k.call == given.function);
+        if kept && let [value] = &held[..] {
+            let way = self.way(own, asked).expect("function types that fit");
+            let value = self.follow(path, span, &way, value.clone());
+            return self.kept_argument(asked, value);
         }
         let Ty::Function {
             params: takes,
@@ -594,15 +614,15 @@ impl<'a> Checker<'a> {
             unreachable!("a function type");
         };
         let name = format!("{} called as {}", given.name, asked.text());
-        let known = self.instances.iter().position(|i| i.name == name);
+        let known = (self.called_as.iter()).find(|c| c.of == given.function && c.asked == *asked);
         let function = match known {
-            Some(known) => self.instance_base + known,
+            Some(known) => known.function,
             None => {
                 let called: Vec<(String, Ty)> = (takes.iter().enumerate())
                     .map(|(k, ty)| (format!("argument{}", k + 1), ty.clone()))
                     .chain(given.captures.iter().cloned())
                     .collect();
-                let function = self.make(name.clone(), &called, gives);
+                let function = self.make(name, &called, gives);
                 self.body_of_made(path, function, |c| {
                     let args = (params.iter().enumerate())
                         .map(|(k, way)| c.follow(path, span, way, Expr::Param(k)))
@@ -615,14 +635,19 @@ impl<'a> Checker<'a> {
                     let call = c.at(span, call);
                     c.follow(path, span, &result, call)
                 });
+                let (written, route) = self.written_by(given.function);
+                let read = self.route(own, asked).expect("function types that fit");
+                self.called_as.push(CalledAs {
+                    of: given.function,
+                    asked: asked.clone(),
+                    function,
+                    written,
+                    route: route.then(read),
+                });
                 function
             }
         };
-        Given {
-            function,
-            name,
-            captures: given.captures,
-        }
+        (Given { function, ..given }, held)
     }
 
     fn made_at(&mut self, function: usize) -> &mut RunFunction {

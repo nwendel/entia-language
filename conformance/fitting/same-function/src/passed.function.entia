@@ -1,0 +1,9 @@
+function passed(): List<List<Bool>> {
+    let n := 3
+    let value: function(Payment): Int := one
+    let box := Box<function(Card): Int> {
+        of := lambda c => 1
+        label := ""
+    }
+    return [outer(one), outer(lambda p => 3), outer(lambda p => n), outer(value), inner(one, box)]
+}
