@@ -7,7 +7,7 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "Order.add.action.entia",
       "line": 1,
       "column": 14

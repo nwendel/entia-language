@@ -1,0 +1,9 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "Four lines are appended, each in an `if` of its own, and then counted in four more: the rule is broken until the last.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -6928,12 +6928,22 @@ impl<'p> Unit<'p> {
             let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
             self.learn(format!("(=> {reached} {term})"));
         }
+        let some = known.iter().any(Option::is_some);
         for (cell, value) in changes.cells.iter().zip(known) {
             if let Some(value) = value {
                 self.put(env, cell, value);
             }
         }
         self.again(env, &changes);
+        // Where some of what they read is known and some is not, they are
+        // what ties the one to the other. What always fails is found
+        // without what is proved.
+        if some && !all && self.failing.is_none() {
+            for invariant in invariants {
+                let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
+                self.learn(format!("(=> {reached} {term})"));
+            }
+        }
         self.kept_after(env, keeps, returns.as_ref());
         env.lets[slot] = None;
         if all {
@@ -7151,7 +7161,7 @@ impl<'p> Unit<'p> {
         let mut ifs = 0;
         while let Some((name, is)) = names_in(&term).into_iter().find_map(|name| {
             let is = self.named_ints.get(name)?;
-            let choice = is.starts_with("(ite ") && is.len() < LONG_JOINED;
+            let choice = is.starts_with("(ite ") && is.len() < 8 * LONG_JOINED;
             let known = match parts(is)?.as_slice() {
                 ["+" | "-", _, by] => literal(by).is_some(),
                 _ => ends && choice && ifs < MOST_ENDS,

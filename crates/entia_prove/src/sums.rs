@@ -665,8 +665,8 @@ fn shifted(t: &str) -> String {
         return format!("(ite {} {} {})", print(cond), side(a), side(b));
     }
     match linear(&S::List(items)) {
-        Some((x, k)) if !x.starts_with('(') || k != 0 => rendered(&x, k),
-        _ => t.to_string(),
+        Some((x, k)) => rendered(&x, k),
+        None => t.to_string(),
     }
 }
 
@@ -1709,7 +1709,11 @@ impl Sums {
                 // In each, the term with what the condition is there.
                 let known = |value: bool| {
                     let mut t = term.replace(&c, &value.to_string());
-                    if let Some(inner) = c.strip_prefix("(not ").and_then(|r| r.strip_suffix(')')) {
+                    let turned = c
+                        .strip_prefix("(ite ")
+                        .and_then(|r| r.strip_suffix(" false true)"));
+                    let not = c.strip_prefix("(not ").and_then(|r| r.strip_suffix(')'));
+                    if let Some(inner) = not.or(turned) {
                         t = t.replace(inner, &(!value).to_string());
                     }
                     match parse(&t) {

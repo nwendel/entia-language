@@ -1,0 +1,6 @@
+constructor Line.create(id: Identity<Line>, qty: Int) {
+    return Line {
+        id := id
+        qty := qty
+    }
+}

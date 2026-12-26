@@ -34,11 +34,17 @@ fn is_straight(s: &FnStmt) -> bool {
 /// Whether there is a value of type `ty` whatever the program says: one with
 /// rules may have none.
 fn always_one(ty: &Ty) -> bool {
-    match ty {
-        Ty::Bool | Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => true,
-        Ty::List(_) | Ty::Option(_) => true,
-        _ => false,
-    }
+    matches!(
+        ty,
+        Ty::Bool
+            | Ty::Int
+            | Ty::Decimal
+            | Ty::String
+            | Ty::Date
+            | Ty::Instant
+            | Ty::List(_)
+            | Ty::Option(_)
+    )
 }
 
 /// What a proof made this way is about, for a report.
@@ -571,7 +577,8 @@ impl<'p> Unit<'p> {
         if let Some(FnStmt::For { invariants, .. }) = rest.of {
             for invariant in invariants {
                 let term = self.boolean(&env, &invariant.expr, None);
-                self.asks(invariant.site, &term, Some(&self.passed[passed..].to_vec()));
+                let path = self.passed[passed..].to_vec();
+                self.asks(invariant.site, &term, Some(&path));
             }
         }
     }

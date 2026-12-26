@@ -3090,7 +3090,9 @@ first and counts them after, the ways through these do count, and a
 long enough row is `E0311`. No program writes anything for the proofs: there is no
 syntax for what holds after an `if`.
 
-Inside a round of a loop that is read exactly (§7.46.1, §7.46.10) there is no
+In a loop with `invariants`, the `if`s of a round are settled as those of a body are, with
+what the invariants say of the round before; after the loop they hold of what is known exactly of a place and of what is not, and so tie a total
+to the list it counts. Inside a round of a loop that is read exactly (§7.46.1, §7.46.10) there is no
 place to stop at, as such a round stands for all of them. What the `if`s of one round leave is said once
 there (§7.46.11), and a test that reads what an `if` before it left has a name.
 

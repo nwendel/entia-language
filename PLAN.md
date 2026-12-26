@@ -378,10 +378,10 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     example.
   Left by G10 (rows of `if`s; limits there will always be, as no prover proves everything):
   - Where a rule stays broken over many `if`s, the ways through those count: a body that first appends each of its lines in
-    an `if` of its own, and then counts them in as many others with the same tests, is `E0311` when the row is long. A total
-    that is changed right after its line, in the same `if` or in the next, has no such limit.
-  - Inside a round of a loop that is read exactly (SPEC §7.46), a long row of `if`s on one list can still be `E0311`: a round stands for all of them, so
-    there is no place to settle at. With `invariants` on the loop, or the row in an action of its own, it is proved.
+    an `if` of its own, and then counts them in as many others with the same tests, is proved for about four lines (none before) and
+    `E0311` from there. A total that is changed right after its line, in the same `if` or in the next, has no such limit.
+  - In a loop whose rounds change both a list and a total under an `if`, the loop's `invariants` say how they belong together, as for one
+    `if` alone; then a row in the round has no limit either.
   - A row that is wrong is refused, but when it is long it can be `E0311` without an example and not `E0310` with one.
   - What lines after an `if` need is looked for up to the first call that may give nothing; what is needed further on is proved
     of the body read whole.

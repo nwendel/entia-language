@@ -388,6 +388,10 @@ pub(super) fn site_of<T: ?Sized>(of: &T) -> usize {
 /// the proof has it, so what a round does is known only where it is gone.
 pub(super) const MARK: &str = "|before the round ";
 
+/// What is read of one round of a loop: given the slots before and after it,
+/// and the name of the round.
+type ReadRound<'a, 'p, T> = dyn FnMut(&mut Unit<'p>, [&Env<'p>; 2], &str) -> Option<T> + 'a;
+
 impl<'p> Unit<'p> {
     /// What the loop over `slot` changes.
     pub(super) fn changes<'a>(&self, env: &Env<'p>, parts: &Loop<'a>) -> Changes<'a> {
@@ -798,7 +802,7 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         (from, to): (&str, &str),
         changes: &Changes<'_>,
-        read: &mut dyn FnMut(&mut Self, [&Env<'p>; 2], &str) -> Option<T>,
+        read: &mut ReadRound<'_, 'p, T>,
     ) -> Option<(T, Option<Ending>)> {
         let round = self.each_name();
         let mut inside = env.copy();

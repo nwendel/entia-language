@@ -1,0 +1,40 @@
+action Order.t(news: List<Line>, a0: Int, a1: Int, a2: Int, a3: Int, a4: Int, a5: Int, a6: Int, a7: Int) {
+    for each line in news {
+        invariants {
+            t: self.total = (self.lines |> sum(lambda l => l.qty))
+        }
+    
+        if a0 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+        if a1 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+        if a2 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+        if a3 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+        if a4 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+        if a5 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+        if a6 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+        if a7 > 0 and (self.lines |> all(lambda z => z.id /= line.id)) {
+            self.lines.append(line)
+            self.total := self.total + line.qty
+        }
+    }
+}
