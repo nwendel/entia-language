@@ -663,6 +663,8 @@ mod tests {
             data.to_json(),
             json!({"Item": [{"id": -1}, {"id": 9}, {"id": 10}]})
         );
+        assert_eq!(data.next_identity("Item", "id"), Ok(11));
+        assert_eq!(data.next_identity("Line", "id"), Ok(1));
         // What is no number of the program's comes after them.
         let mut data =
             Data::from_json(&json!({"Item": [{"id": 9223372036854775808u64}, {}, {"id": 3}]}))
@@ -672,8 +674,6 @@ mod tests {
             data.to_json(),
             json!({"Item": [{"id": 3}, {"id": 5}, {"id": 9223372036854775808u64}, {}]})
         );
-        assert_eq!(data.next_identity("Item", "id"), Ok(11));
-        assert_eq!(data.next_identity("Line", "id"), Ok(1));
         // A type is kept as a list; an empty object is read as one.
         let read =
             Data::from_json(&json!({"Order": {"Order/1": {}}, "Item": [{"id": 1}], "Note": {}}))
