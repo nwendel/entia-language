@@ -5926,3 +5926,5 @@ formatting". SPEC §7.30.
   gives up a promise that programs use. Values, lists and choices are compared by number as before.
 - **An enumeration refines any type that is one word** (`Decimal`, `Date`, `Instant` and `Bool` too, SPEC §7.53.1), so its cases follow the same rule. A case is a number, not its
   digits: `0.5` is the case `low := 0.50`, and a text shows it as it was written.
+- **An identity is no base of a refinement or an enumeration** (`value DayId refines Identity<Day>` is `E0260`, SPEC §7.23.1; nor is an `Unidentified` or a `Deleted`; Claude): its rules are
+  written on the type it holds (§7.35.1). It was accepted, and the first literal for it crashed the check.
