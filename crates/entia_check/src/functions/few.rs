@@ -710,6 +710,7 @@ impl<'a> Checker<'a> {
             limit_gives: entries(&self.limit_gives, &from, &to),
             limit_uses: entries(&self.limit_uses, &first, &last),
             decided: entries(&self.decided, &first, &last),
+            no_places: entries(&self.no_places, &from, &to),
         }
     }
 
@@ -721,6 +722,7 @@ impl<'a> Checker<'a> {
         put_back(&mut self.limit_gives, &from, &to, noted.limit_gives);
         put_back(&mut self.limit_uses, &first, &last, noted.limit_uses);
         put_back(&mut self.decided, &first, &last, noted.decided);
+        put_back(&mut self.no_places, &from, &to, noted.no_places);
     }
 
     // ---- What is asked -------------------------------------------------
@@ -1323,6 +1325,7 @@ pub(super) struct Noted<'a> {
     limit_gives: Vec<(At, Ty)>,
     limit_uses: Vec<(UsedAt, Vec<Ty>)>,
     decided: Vec<(UsedAt, &'a str)>,
+    pub(super) no_places: Vec<(At, ())>,
 }
 
 /// Before the first and after the last place that is in `span`.

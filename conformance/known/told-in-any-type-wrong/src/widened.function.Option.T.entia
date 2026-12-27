@@ -1,0 +1,11 @@
+function widened<T: Value>(a: Option<T>, d: T): T {
+    let cards := [
+        Card {
+            number := 1
+        }
+    ]
+    if beside(cards, a) is none {
+        return d
+    }
+    return beside(cards, a)
+}

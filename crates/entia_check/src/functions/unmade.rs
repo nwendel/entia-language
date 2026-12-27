@@ -3,11 +3,14 @@
 //! form there. What is known of a place (§7.61.3) is known of run forms, so it
 //! gets one that stands for it, which nothing runs.
 
+use super::known::is_place;
 use super::{Checker, Cx, Expr, Scope, Typed, names_read};
 use crate::generics::type_text;
+use entia_diagnostics::Span;
 use entia_syntax::ast::{Pattern, ValueExpr, ValueExprKind};
 
-/// `e` without where it is written: two that are written alike are one.
+/// `e` without where it is written: two that are written alike are one. But a
+/// `lambda` is a function of its own wherever one is.
 fn as_written(e: &ValueExpr) -> String {
     use ValueExprKind as Kind;
     let named = |fields: &[(entia_syntax::ast::Name, ValueExpr)]| {
@@ -55,7 +58,8 @@ fn as_written(e: &ValueExpr) -> String {
                 let ty = ty.as_ref().map(type_text).unwrap_or_default();
                 format!("{}: {ty}", name.text)
             });
-            format!("lambda {}", params.collect::<Vec<_>>().join(", "))
+            let params = params.collect::<Vec<_>>().join(", ");
+            format!("lambda {params} at {:?}", e.span)
         }
         Kind::Is { cases, .. } => {
             let cases = cases.iter().map(|case| match case {
@@ -74,6 +78,12 @@ fn as_written(e: &ValueExpr) -> String {
 }
 
 impl<'a> Checker<'a> {
+    /// What is at `span` is made for each item of a list, so nothing is known
+    /// of it as a place (`is_place`).
+    pub(super) fn no_place(&mut self, path: &str, span: Span) {
+        self.no_places.insert((path.to_string(), span), ());
+    }
+
     /// `typed`, what `e` is, with a run form that stands for its own where it
     /// has none as its body is checked for every type, with nothing reported. It is a call of a function that is
     /// not there, with all that `e` reads: the same one for what is written
@@ -85,13 +95,23 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         typed: Typed,
     ) -> Typed {
-        let (Some(_), Some(ty), None) = (&self.witnessing, &typed.ty, &typed.expr) else {
+        if self.witnessing.is_none() {
+            return typed;
+        }
+        let Some(ty) = &typed.ty else {
             return typed;
         };
-        let called: Vec<_> = (self.noted(scope.path, e.span).choices.into_iter())
-            .map(|(_, called)| called)
-            .collect();
-        let is = format!("{ty:?} {called:?} {}", as_written(e));
+        if let Some(made) = &typed.expr {
+            if !is_place(made) {
+                self.no_place(scope.path, e.span);
+            }
+            return typed;
+        }
+        let noted = self.noted(scope.path, e.span);
+        let called: Vec<_> = noted.choices.iter().map(|(_, called)| called).collect();
+        // Where the one that is made would be no place, it is like no other.
+        let alone = (!noted.no_places.is_empty()).then_some(e.span);
+        let is = format!("{ty:?} {called:?} {alone:?} {}", as_written(e));
         let mut names = Vec::new();
         names_read(e, &mut names);
         names.retain(|name| scope.named(name).is_some());

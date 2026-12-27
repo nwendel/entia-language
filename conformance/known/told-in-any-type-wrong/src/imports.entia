@@ -1,5 +1,12 @@
 import standard {
     type Option
+    value Bool
+    value Int
     shape Ordered
     shape Value
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
 }

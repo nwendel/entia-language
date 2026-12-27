@@ -5931,6 +5931,9 @@ impl<'a> Checker<'a> {
     /// `of` as a `target`, made as `way` says; without its run form where the
     /// body is only read for every type.
     fn taken(&mut self, path: &str, span: Span, of: Option<Expr>, way: &Way, target: &Ty) -> Typed {
+        if self.witnessing.is_some() && self.item_by_item(way) {
+            self.no_place(path, span);
+        }
         let expr = of
             .filter(|_| self.witnessing.is_none() || !self.remakes(way))
             .map(|of| {

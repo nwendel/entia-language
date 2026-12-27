@@ -284,6 +284,15 @@ impl<'a> Checker<'a> {
         self.any_way(way, &made, &mut Vec::new())
     }
 
+    /// Whether a list is made again on the way, item by item.
+    pub(super) fn item_by_item(&self, way: &Way) -> bool {
+        let made = |way: &Way| match way {
+            Way::List { item, .. } => !matches!(**item, Way::Same) && !self.proves(way),
+            _ => false,
+        };
+        self.any_way(way, &made, &mut Vec::new())
+    }
+
     /// Whether `such` is so of the way or of one inside it.
     pub(super) fn any_way(
         &self,
