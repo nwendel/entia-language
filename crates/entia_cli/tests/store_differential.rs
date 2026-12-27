@@ -356,7 +356,7 @@ fn program(name: &str, files: &[(&str, &str)]) -> PathBuf {
 const MEMO: (&str, &str) = (
     "Memo.aggregate.entia",
     r#"aggregate Memo {
-    generated identity id: Int
+    identity id: Int
     text: String
 
     invariants {

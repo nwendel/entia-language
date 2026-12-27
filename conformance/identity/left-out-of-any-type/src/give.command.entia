@@ -1,0 +1,4 @@
+command give(number: Identity<Num>, side: Identity<Seat>) {
+    let num := withIdentity(Num.leave(), number)
+    let seat := withIdentity(Seat.leave(), side)
+}

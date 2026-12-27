@@ -1,0 +1,34 @@
+import standard {
+    value Int
+    value String
+    operator "/="(Item, Item)
+    operator "<"(Int, Int)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}
+
+import standard.entities {
+    type Identity
+    type Unidentified
+    function withIdentity(Unidentified, Identity)
+}
+
+import standard.storage {
+    effect FileDb
+}
+
+import standard.text {
+    function length(String)
+}
+
+import standard.time {
+    value Date
+}

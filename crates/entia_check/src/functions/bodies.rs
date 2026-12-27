@@ -3023,9 +3023,8 @@ impl<'a> Checker<'a> {
         // Without an identity, which a store gives (SPEC.md §7.34.2).
         let mut left_out = None;
         if name.text == UNIDENTIFIED {
-            let generated = |f: &Declared| f.identity.is_some() && f.generated.is_some();
             let identity = (decl.kind == DeclKind::Aggregate)
-                .then(|| decl.fields.iter().position(generated))
+                .then(|| decl.fields.iter().position(|f| f.identity.is_some()))
                 .flatten();
             if identity.is_none() {
                 self.report(
@@ -3034,9 +3033,8 @@ impl<'a> Checker<'a> {
                         scope.path,
                         name.span,
                         format!(
-                            "only an aggregate with a `generated identity` has an \
-                             `Unidentified<...>`; `{of}` is made with its identity: `return \
-                             {of} {{ ... }}`"
+                            "only an aggregate has an `Unidentified<...>`, which a store gives its \
+                             identity; `{of}` is made with its identity: `return {of} {{ ... }}`"
                         ),
                     )
                     .with_expected(of)

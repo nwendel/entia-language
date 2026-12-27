@@ -21,6 +21,7 @@ import standard.collections {
 
 import standard.entities {
     type Identity
+    type Unidentified
 }
 
 import standard.text {

@@ -1,4 +1,4 @@
 aggregate Note {
-    generated identity identity: Int
+    identity identity: Int
     text: String
 }

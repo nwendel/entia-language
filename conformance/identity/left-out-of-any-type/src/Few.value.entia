@@ -1,0 +1,5 @@
+value Few refines Slot {
+    invariants {
+        isFew: value = 1 or value = 2
+    }
+}

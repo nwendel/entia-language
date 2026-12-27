@@ -1,0 +1,5 @@
+constructor Order.leave(note: String) {
+    return Unidentified<Order> {
+        note := note
+    }
+}

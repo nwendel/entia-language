@@ -1,0 +1,16 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.34.1"
+  ],
+  "description": "An identity that a store gives is written like every other: a word before `identity` is an error (E0100). `generated` is a name like every other.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0100",
+      "file": "Order.aggregate.entia",
+      "line": 2,
+      "column": 15
+    }
+  ]
+}

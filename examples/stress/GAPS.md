@@ -42,7 +42,7 @@ unchanged, and its file names point at the sketch.
 
 - **G23. An identity cannot be erased.** `Customer` is kept by its email,
   so `anonymize` cannot remove it. Personal data as an identity is a trap
-  a generated identity (I5) avoids; the program keeps the sketch's choice
+  a number the store gives (I5) avoids; the program keeps the sketch's choice
   to show it.
 - **G24. A command with effects cannot make or read entities.**
   `OrderLine.create(...)` there is `E0900` ("does not make entities yet"),

@@ -1,0 +1,4 @@
+constructor Num.leave() {
+    return Unidentified<Num> {
+    }
+}

@@ -1,4 +1,4 @@
 aggregate Order {
-    generated identity id: Int
+    identity id: Int
     total: Int
 }

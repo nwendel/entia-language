@@ -1,0 +1,12 @@
+command notGiven() {
+    uses {
+        FileDb
+        MemoryDb
+    }
+
+    let fine := withIdentity(Text.leave(), "T-1")
+    let text := FileDb.insert(Text.leave())
+    FileDb.insert(Text.leave())
+    let kept := Text.leave()
+    let other := [MemoryDb.insert(kept)]
+}

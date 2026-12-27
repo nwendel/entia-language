@@ -1,0 +1,4 @@
+aggregate Note {
+    identity number: Int
+    generated: Int
+}

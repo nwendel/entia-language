@@ -2592,12 +2592,13 @@ impl<'p> Unit<'p> {
                 }
                 let fields = fields
                     .iter()
-                    .zip(owner.fields)
-                    .map(|(value, field)| match value {
+                    .enumerate()
+                    .map(|(k, value)| match value {
                         // The identity an `Unidentified` leaves out
-                        // (SPEC.md §7.34.2): any value of its type.
-                        Expr::None { .. } if !matches!(field.ty, Ty::Option(_)) => {
-                            self.answer(&field.ty)
+                        // (SPEC.md §7.34.2): any value of its type, which
+                        // keeps the rules of that.
+                        Expr::None { .. } if !matches!(owner.fields[k].ty, Ty::Option(_)) => {
+                            self.answer(&owner.field_type(k))
                         }
                         _ => self.eval(env, value, path),
                     })

@@ -1,0 +1,7 @@
+aggregate Seat {
+    identity side: Side
+
+    invariants {
+        isSide: side = "left" or side = "right"
+    }
+}

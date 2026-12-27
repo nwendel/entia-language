@@ -1,0 +1,4 @@
+enumeration Side refines String {
+    left := "left"
+    right := "right"
+}

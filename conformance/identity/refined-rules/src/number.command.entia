@@ -1,0 +1,7 @@
+command number() {
+    uses {
+        FileDb
+    }
+
+    let num := FileDb.insert(Num.leave())
+}

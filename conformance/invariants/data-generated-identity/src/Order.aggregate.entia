@@ -1,5 +1,5 @@
 aggregate Order {
-    generated identity number: Int
+    identity number: Int
     note: String
     status: OrderStatus
 

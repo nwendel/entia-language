@@ -1303,36 +1303,6 @@ impl<'a> Checker<'a> {
         if !keyed {
             return;
         }
-        // `generated` leaves the identity to a store (SPEC.md §7.34.1): of
-        // an aggregate, and a number.
-        for field in keys.iter().filter(|f| f.generated.is_some()) {
-            let at = field.generated.expect("filtered");
-            if line {
-                self.report(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        path,
-                        at,
-                        "a `generated` identity of an entity is not supported yet",
-                    )
-                    .with_found("generated identity of an entity"),
-                );
-            } else if field.ty.args.is_some() || field.ty.name.text != "Int" {
-                self.report(
-                    Diagnostic::new(
-                        Code::InvalidKey,
-                        path,
-                        at,
-                        "a `generated` identity is a plain `Int`: the store gives the next number, and \
-                         nothing says which numbers a store gives, so a type with rules of its \
-                         own could be broken by one; a program that sets the identity itself \
-                         leaves `generated` out",
-                    )
-                    .with_expected("`Int`")
-                    .with_found(generics::type_text(&field.ty)),
-                );
-            }
-        }
         let what = if line { "entity" } else { "aggregate" };
         let Some(first) = keys.first() else {
             if let (Some(name), false) = (&decl.name, decl.has_broken_members) {
