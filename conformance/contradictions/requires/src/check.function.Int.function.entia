@@ -1,0 +1,8 @@
+function check(n: Int, test: function(Int): Bool): Int {
+    requires {
+        passes: test(n)
+        fails: not test(n)
+    }
+
+    return n
+}

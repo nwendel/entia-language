@@ -1,0 +1,605 @@
+//! Rules that contradict each other (SPEC.md §7.64): the rules of one
+//! declaration, with what the types they read say, that no value can keep
+//! all of. Such a value can never be made, and such a function never called.
+//!
+//! What is asked is one proof per declaration, that nothing keeps its rules.
+//! Where it is not found the rules stay as they are: whether they can be kept
+//! is not known then, which is no mistake.
+
+use super::*;
+
+/// One rule of the program, or of the body that is asked about.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub(super) enum RuleId {
+    /// Of a value or a refinement, by its place in `Program::invariants`.
+    Invariant(usize),
+    /// Of an entity or an aggregate, by its place among the owners, and
+    /// which of its own.
+    Owner(usize, usize),
+    /// Which rule of the `requires` that is asked about.
+    Requires(usize),
+}
+
+/// What a reading for this knows more than one for a proof.
+#[derive(Clone, Default)]
+pub(super) struct Rules {
+    /// Those that are taken not to be written.
+    pub(super) left_out: BTreeSet<RuleId>,
+    /// Those that were stated of something.
+    pub(super) stated: BTreeSet<RuleId>,
+    /// The functions whose promises (SPEC.md §7.43) were taken to be kept.
+    pub(super) promised: BTreeSet<String>,
+    /// The functions given to the one that is asked about: nothing is known of
+    /// them, as its rules are for whatever it is given.
+    given: Vec<usize>,
+}
+
+impl Rules {
+    /// Whether the rule `id` is stated; it is noted that it was.
+    pub(super) fn says(&mut self, id: RuleId) -> bool {
+        let says = !self.left_out.contains(&id);
+        if says {
+            self.stated.insert(id);
+        }
+        says
+    }
+
+    /// Whether `function` was given to the one that is asked about.
+    pub(super) fn is_given(&self, function: usize) -> bool {
+        self.given.contains(&function)
+    }
+}
+
+/// What has rules.
+#[derive(Clone, Copy)]
+enum Of<'p> {
+    Value(usize),
+    Refinement(usize),
+    /// An entity or an aggregate.
+    Owner(usize),
+    /// A function or an operator.
+    Function(usize),
+    /// A constructor, an action or a deletion, and of what.
+    Body(&'p Function, &'p str),
+}
+
+/// How a message and a tool name a rule.
+struct Named<'p> {
+    rule: Rule,
+    path: &'p str,
+    at: Span,
+}
+
+impl Named<'_> {
+    /// `` the rule `big` of `fee` ``
+    fn text(&self) -> String {
+        format!("{} {}", self.kind(false), self.named())
+    }
+
+    fn kind(&self, several: bool) -> &'static str {
+        match (self.rule.kind, several) {
+            ("invariant", false) => "the invariant",
+            ("invariant", true) => "the invariants",
+            (_, false) => "the rule",
+            (_, true) => "the rules",
+        }
+    }
+
+    fn named(&self) -> String {
+        format!("`{}` of {}", self.rule.name, function_text(&self.rule.of))
+    }
+}
+
+/// What one reading of a declaration says.
+enum Answered<'p> {
+    /// Its rules can be kept, or nobody knows.
+    Fine,
+    /// The types it reads have no value: that is a mistake of theirs.
+    Elsewhere,
+    Contradicts {
+        own: Vec<Named<'p>>,
+        others: Vec<Named<'p>>,
+        promised: BTreeSet<String>,
+    },
+}
+
+/// What bodies that change an aggregate or an entity call, and what that
+/// calls: it may be given one in the middle of a change, which need not keep
+/// its invariants then (SPEC.md §7.13.5).
+struct AmidChanges<'p> {
+    functions: HashSet<usize>,
+    /// Actions and deletions, by their dotted names.
+    bodies: HashSet<&'p str>,
+}
+
+impl<'p> AmidChanges<'p> {
+    fn of(program: &'p Program) -> Self {
+        let mut functions: HashSet<usize> = HashSet::new();
+        let mut bodies = HashSet::new();
+        let mut read = Vec::new();
+        for (k, function) in program.functions.iter().enumerate() {
+            if function.makes().is_some() {
+                read.extend(
+                    owners::calls(&function.body)
+                        .into_iter()
+                        .filter(|c| *c != k),
+                );
+            }
+        }
+        for b in &program.bodies {
+            for function in b.actions.iter().chain(&b.deletions) {
+                read.extend(owners::calls(&function.body));
+                let via = function.pasted.iter().flat_map(|p| &p.via);
+                bodies.extend(via.map(String::as_str));
+            }
+        }
+        while let Some(k) = read.pop() {
+            if functions.insert(k) {
+                read.extend(owners::calls(&program.functions[k].body));
+            }
+        }
+        AmidChanges { functions, bodies }
+    }
+
+    fn has(&self, program: &Program, of: Of<'_>) -> bool {
+        match of {
+            Of::Function(k) => self.functions.contains(&k),
+            Of::Body(function, owner) => match function.makes() {
+                Some(_) => {
+                    (self.functions.iter()).any(|k| std::ptr::eq(&program.functions[*k], function))
+                }
+                None => (self.bodies).contains(format!("{owner}.{}", function.name).as_str()),
+            },
+            Of::Value(_) | Of::Refinement(_) | Of::Owner(_) => false,
+        }
+    }
+}
+
+/// What is found of all rules of a program.
+#[derive(Default)]
+pub struct Contradictions {
+    found: Vec<Contradiction>,
+}
+
+struct Contradiction {
+    diagnostic: Diagnostic,
+    /// The rules that contradict each other.
+    rules: Vec<Rule>,
+    /// The functions whose promises this rests on.
+    promised: BTreeSet<String>,
+}
+
+impl Contradictions {
+    pub fn is_empty(&self) -> bool {
+        self.found.is_empty()
+    }
+
+    /// `all` with these, and without what follows from them: that one of the
+    /// rules does not hold somewhere is no mistake of its own, as they never all
+    /// do, nor is that an action or a deletion with such rules never runs. One
+    /// that rests on a promise which `all` says is not kept is no contradiction.
+    pub fn with(self, mut all: Vec<Diagnostic>) -> Vec<Diagnostic> {
+        let unkept: BTreeSet<String> = (all.iter().filter_map(|d| d.rule.as_ref()))
+            .filter(|rule| rule.kind == "ensures")
+            .map(|rule| declared_name(&rule.of).to_string())
+            .collect();
+        let kept = |f: &String| !unkept.contains(declared_name(f));
+        let found: Vec<Contradiction> = (self.found.into_iter())
+            .filter(|c| c.promised.iter().all(kept))
+            .collect();
+        all.retain(|d| {
+            let is_dead = d.code == Code::DeadAction.id()
+                && found.iter().any(|own| own.diagnostic.file == d.file);
+            !is_dead
+                && !(d.rule.as_ref()).is_some_and(|rule| {
+                    (found.iter().flat_map(|c| &c.rules)).any(|r| {
+                        (r.kind, &r.name) == (rule.kind, &rule.name)
+                            && declared_name(&r.of) == declared_name(&rule.of)
+                    })
+                })
+        });
+        all.extend(found.into_iter().map(|c| c.diagnostic));
+        all
+    }
+}
+
+/// The rules of `program` that contradict each other (SPEC.md §7.64).
+pub fn contradictions(program: &Program) -> Contradictions {
+    let mut all: Vec<Of<'_>> = (0..program.values.len()).map(Of::Value).collect();
+    all.extend((0..program.refinements.len()).map(Of::Refinement));
+    all.extend((0..program.entities.len() + program.aggregates.len()).map(Of::Owner));
+    all.extend(
+        (program.functions.iter().enumerate()).filter_map(|(k, function)| match &function.role {
+            Role::Plain => Some(Of::Function(k)),
+            Role::Makes(owner) => Some(Of::Body(function, owner)),
+            Role::Asks { .. } | Role::Reads { .. } => None,
+        }),
+    );
+    for b in &program.bodies {
+        let changed = b.actions.iter().chain(&b.deletions);
+        all.extend(changed.map(|function| Of::Body(function, &b.owner)));
+    }
+    // Of a declaration with type parameters or with functions as parameters
+    // only what stands for every use of it says that nothing can keep its rules.
+    all.retain(|of| {
+        let name = match of {
+            Of::Value(k) => &program.values[*k].name,
+            Of::Function(k) => &program.functions[*k].name,
+            Of::Refinement(_) | Of::Owner(_) | Of::Body(..) => return true,
+        };
+        !program.one_use.contains(name)
+    });
+    // It may be there several times, all in one file, which declares one thing.
+    let mut declared: BTreeMap<&str, Vec<Of<'_>>> = BTreeMap::new();
+    for of in all {
+        if let Some((_, rule)) = own_rules(program, of).first() {
+            declared.entry(rule.path).or_default().push(of);
+        }
+    }
+    let uses: Vec<Of<'_>> = declared.values().flatten().copied().collect();
+    let answers: Vec<_> = uses.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    let amid = std::sync::OnceLock::new();
+    let jobs: Vec<Job<'_>> = (uses.iter().zip(&answers))
+        .map(|(&of, answer)| -> Job<'_> {
+            let amid = &amid;
+            Box::new(move |_| {
+                let amid = || (amid.get_or_init(|| AmidChanges::of(program))).has(program, of);
+                *answer.lock().expect("no proof panicked") = Some(answered(program, of, &amid));
+            })
+        })
+        .collect();
+    in_parallel(&jobs, &|| {});
+    drop(jobs);
+    let mut answers = (answers.into_iter())
+        .map(|answer| answer.into_inner().expect("no proof panicked"))
+        .map(|answer| answer.expect("every proof ran"));
+    let mut found = Contradictions::default();
+    for uses in declared.values() {
+        let mut contradicts = None;
+        let mut fine = false;
+        for answer in answers.by_ref().take(uses.len()) {
+            match answer {
+                Answered::Fine => fine = true,
+                Answered::Elsewhere => {}
+                Answered::Contradicts {
+                    own,
+                    others,
+                    promised,
+                } => {
+                    contradicts.get_or_insert((own, others, promised));
+                }
+            }
+        }
+        if let (Some((own, others, promised)), false) = (contradicts, fine) {
+            found.found.push(Contradiction {
+                diagnostic: diagnostic(uses[0], &own, &others),
+                promised,
+                rules: own.into_iter().map(|named| named.rule).collect(),
+            });
+        }
+    }
+    found
+}
+
+fn diagnostic(of: Of<'_>, own: &[Named<'_>], others: &[Named<'_>]) -> Diagnostic {
+    let last = own.last().expect("a rule of its own");
+    let so = match of {
+        Of::Value(_) | Of::Refinement(_) | Of::Owner(_) => {
+            format!("there can be no {}", function_text(&last.rule.of))
+        }
+        Of::Function(_) | Of::Body(..) => {
+            format!("{} can never be called", function_text(&last.rule.of))
+        }
+    };
+    let listed = |all: Vec<String>| match all.as_slice() {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => all.concat(),
+    };
+    let own_text = match own {
+        [one] => one.text(),
+        [before @ .., last] => {
+            let mut names: Vec<String> = (before.iter())
+                .map(|named| format!("`{}`", named.rule.name))
+                .collect();
+            names.push(last.named());
+            format!("{} {}", last.kind(true), listed(names))
+        }
+        [] => unreachable!("a rule of its own"),
+    };
+    let never = match (own.len(), others.is_empty()) {
+        (1, true) => "can never be true".to_string(),
+        (_, true) => "can never all be true".to_string(),
+        (_, false) => format!(
+            "can never be true together with {}",
+            listed(others.iter().map(Named::text).collect())
+        ),
+    };
+    let message = format!("{own_text} {never}, so {so}");
+    let mut diagnostic = Diagnostic::new(Code::RulesContradict, last.path, last.at, message);
+    for named in own[..own.len() - 1].iter().chain(others) {
+        diagnostic = diagnostic.with_related(named.path, named.at, named.text());
+    }
+    diagnostic.with_rule(last.rule.clone(), Vec::new())
+}
+
+/// The rules `of` states itself, in the order they are written.
+fn own_rules<'p>(program: &'p Program, of: Of<'p>) -> Vec<(RuleId, Named<'p>)> {
+    let ids: Vec<RuleId> = match of {
+        Of::Value(_) | Of::Refinement(_) => (program.invariants.iter().enumerate())
+            .filter(|(_, i)| !i.from_side && is_of(i, of))
+            .map(|(k, _)| RuleId::Invariant(k))
+            .collect(),
+        Of::Owner(owner) => (0..Owner::of(program, owner).rules().len())
+            .map(|k| RuleId::Owner(owner, k))
+            .collect(),
+        Of::Function(_) | Of::Body(..) => {
+            return (required(program, of).into_iter().enumerate())
+                .map(|(k, (_, named))| (RuleId::Requires(k), named))
+                .collect();
+        }
+    };
+    (ids.into_iter())
+        .map(|id| (id, named(program, id)))
+        .collect()
+}
+
+/// Whether the invariant `i` is one of `of`, a value or a refinement.
+fn is_of(i: &Invariant, of: Of<'_>) -> bool {
+    match of {
+        Of::Value(k) => !i.refinement && i.value == k,
+        Of::Refinement(k) => i.refinement && i.value == k,
+        _ => false,
+    }
+}
+
+fn named(program: &Program, id: RuleId) -> Named<'_> {
+    let invariant = |name: &str, of: &str| Rule {
+        kind: "invariant",
+        name: name.to_string(),
+        of: declared_name(of).to_string(),
+    };
+    match id {
+        RuleId::Invariant(k) => {
+            let i = &program.invariants[k];
+            let of = match i.refinement {
+                true => &program.refinements[i.value].name,
+                false => &program.values[i.value].name,
+            };
+            Named {
+                rule: invariant(&i.name, of),
+                path: &i.path,
+                at: i.at,
+            }
+        }
+        RuleId::Owner(owner, k) => {
+            let owner = Owner::of(program, owner);
+            let rule = &owner.rules()[k];
+            Named {
+                rule: invariant(&rule.name, owner.name),
+                path: &rule.path,
+                at: rule.at,
+            }
+        }
+        RuleId::Requires(_) => unreachable!("only of what is asked about"),
+    }
+}
+
+/// The rules of the `requires` of `of`, a function or a body.
+fn required<'p>(program: &'p Program, of: Of<'p>) -> Vec<(&'p Expr, Named<'p>)> {
+    let named = |function: &'p Function, of: String, name: &str, at: Span| Named {
+        rule: Rule {
+            kind: "requires",
+            name: name.to_string(),
+            of,
+        },
+        path: &function.path,
+        at,
+    };
+    match of {
+        Of::Function(k) => {
+            let function = &program.functions[k];
+            let of = declared_name(&function.name);
+            (function.requires.iter())
+                .filter_map(|r| Some((&r.expr, named(function, of.to_string(), &r.name, r.at?))))
+                .collect()
+        }
+        Of::Body(function, owner) => (function.body.iter())
+            .filter_map(|s| {
+                let (cond, need) = own_rule(s)?;
+                let Needed::Rule(name) = &need.what else {
+                    return None;
+                };
+                let of = match function.makes() {
+                    Some(_) => function.name.clone(),
+                    None => format!("{owner}.{}", function.name),
+                };
+                let at = function.sites[need.site];
+                Some((cond, named(function, of, name, at)))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The rule of the `requires` of a body itself that `s` is: the first things
+/// it asks (SPEC.md §7.15.1).
+fn own_rule(s: &FnStmt) -> Option<(&Expr, &Need)> {
+    match s {
+        FnStmt::Check { cond, need }
+            if matches!(need.what, Needed::Rule(_))
+                && need.of.is_none()
+                && need.within.is_none() =>
+        {
+            Some((cond, need))
+        }
+        _ => None,
+    }
+}
+
+/// What the rules of `of` say. `amid`: whether it may be given what is in the
+/// middle of a change.
+fn answered<'p>(program: &'p Program, of: Of<'p>, amid: &dyn Fn() -> bool) -> Answered<'p> {
+    let own = own_rules(program, of);
+    let mut left_out = BTreeSet::new();
+    let Some(mut found) = contradict(program, of, &left_out) else {
+        return Answered::Fine;
+    };
+    let kept = |id: &RuleId| matches!(id, RuleId::Owner(..));
+    if found.stated.iter().any(kept) && amid() {
+        left_out.extend(found.stated.iter().copied().filter(kept));
+        found = match contradict(program, of, &left_out) {
+            Some(found) => found,
+            None => return Answered::Fine,
+        };
+    }
+    let ids: BTreeSet<RuleId> = own.iter().map(|(id, _)| *id).collect();
+    if contradict(program, of, &left_out.union(&ids).copied().collect()).is_some() {
+        return Answered::Elsewhere;
+    }
+    // Those that are left are needed for it, each of them: those of its types
+    // are left out first, so that no more of them are named than need be.
+    let others: BTreeSet<RuleId> = found.stated.difference(&ids).copied().collect();
+    let each = |set: &BTreeSet<RuleId>| -> Vec<BTreeSet<RuleId>> {
+        set.iter().map(|id| BTreeSet::from([*id])).collect()
+    };
+    for some in ([others.clone()].into_iter())
+        .chain(each(&others))
+        .chain(each(&ids))
+    {
+        let more: BTreeSet<RuleId> = left_out.union(&some).copied().collect();
+        if more.len() > left_out.len()
+            && let Some(rest) = contradict(program, of, &more)
+        {
+            (left_out, found) = (more, rest);
+        }
+    }
+    let needed = |id: &RuleId| !left_out.contains(id);
+    Answered::Contradicts {
+        own: (own.into_iter())
+            .filter_map(|(id, named)| needed(&id).then_some(named))
+            .collect(),
+        others: (others.iter().filter(|id| needed(id)))
+            .map(|id| named(program, *id))
+            .collect(),
+        promised: found.promised,
+    }
+}
+
+/// The rules and promises that were stated, where it is proved that nothing keeps those of
+/// `of` and of what it reads, without those `left_out`.
+fn contradict(program: &Program, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Option<Rules> {
+    let whole;
+    let subject = match of {
+        Of::Value(_) | Of::Refinement(_) => {
+            let first = program.invariants.iter().find(|i| is_of(i, of));
+            invariant_subject(program, first.expect("a rule"))
+        }
+        Of::Owner(owner) => {
+            let rule = Owner::of(program, owner).rules().first().expect("a rule");
+            whole = owner_type(program, owner);
+            rule_subject(rule, &whole)
+        }
+        Of::Function(k) => function_subject(program, k, false),
+        Of::Body(function, _) => action_subject(function),
+    };
+    let rules = Rules {
+        left_out: left_out.clone(),
+        given: match of {
+            Of::Function(k) => given_to(program, &program.functions[k]),
+            _ => Vec::new(),
+        },
+        ..Rules::default()
+    };
+    let settled = Settled::default();
+    let (mut unit, mut env, mut assumed) = begun_with(rules, program, &subject, &settled);
+    let exprs: Vec<(RuleId, &Expr)> = match of {
+        Of::Value(_) | Of::Refinement(_) => (program.invariants.iter().enumerate())
+            .filter(|(_, i)| is_of(i, of))
+            .map(|(k, i)| (RuleId::Invariant(k), &i.expr))
+            .collect(),
+        Of::Owner(owner) => (Owner::of(program, owner).rules().iter().enumerate())
+            .map(|(k, rule)| (RuleId::Owner(owner, k), &rule.expr))
+            .collect(),
+        Of::Function(_) | Of::Body(..) => (required(program, of).iter().enumerate())
+            .map(|(k, (expr, _))| (RuleId::Requires(k), *expr))
+            .collect(),
+    };
+    // What a body changes is in a `let`, and what its rules read may be.
+    let mut before = match of {
+        Of::Body(function, _) => function.body.as_slice(),
+        _ => &[],
+    };
+    for (id, expr) in exprs {
+        while let Some((s, rest)) = before.split_first() {
+            before = rest;
+            match s {
+                FnStmt::Let { slot, value } => {
+                    env.lets[*slot] = Some(unit.eval(&env, value, None));
+                }
+                _ if own_rule(s).is_some() => break,
+                _ => {}
+            }
+        }
+        if unit.rules.says(id) {
+            assumed.push(unit.boolean(&env, expr, None));
+        }
+    }
+    env.params.iter().for_each(|p| in_ranges(p, &mut assumed));
+    let nothing = Obligation {
+        site: 0,
+        goal: Goal::Ends(0),
+        path: Vec::new(),
+        term: "false".to_string(),
+        approximate: true,
+    };
+    let script = unit.script(usize::MAX, &assumed, &nothing);
+    let proved = match solve_lemma(&script, &unit.sums) {
+        Answer::Proved(..) => true,
+        // What is known of sums is told apart from the rest only there.
+        _ if !unit.sums.prefixes.is_empty() => {
+            matches!(solve_sums(&script, &unit.sums), Answer::Proved(..))
+        }
+        _ => false,
+    };
+    proved.then_some(unit.rules)
+}
+
+/// The functions that `function`, a use of one that takes functions, was made
+/// for: they are named after it (`twice<Int>(half)`, SPEC.md §7.39.5).
+fn given_to(program: &Program, function: &Function) -> Vec<usize> {
+    let mut depth = 0;
+    let mut start = None;
+    let mut names = Vec::new();
+    for (at, c) in function.name.char_indices() {
+        match c {
+            '(' if depth == 0 && start.is_none() => start = Some(at + 1),
+            ')' | ',' if depth == 0 => {
+                if let Some(from) = start {
+                    names.push(function.name[from..at].trim());
+                    start = Some(at + 1);
+                }
+            }
+            '(' | '<' => depth += 1,
+            ')' | '>' => depth -= 1,
+            _ => {}
+        }
+    }
+    (program.functions.iter().enumerate())
+        .filter(|(_, f)| names.contains(&f.name.as_str()))
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// That every `Int` in `sym`, but those in lists, is one a run can have.
+fn in_ranges(sym: &Sym, out: &mut Vec<String>) {
+    match sym {
+        Sym::Int(term) => out.push(failing::in_range(term)),
+        Sym::Record(_, parts) => parts.iter().for_each(|p| in_ranges(p, out)),
+        Sym::Choice { cases, .. } => cases.iter().for_each(|p| in_ranges(p, out)),
+        Sym::Option { value, .. } => in_ranges(value, out),
+        Sym::Entity { fields, held, .. } => {
+            fields.iter().chain(held).for_each(|p| in_ranges(p, out));
+        }
+        Sym::Bool(_) | Sym::Dec(_) | Sym::Text(_) | Sym::List(_) | Sym::Items(..) => {}
+    }
+}

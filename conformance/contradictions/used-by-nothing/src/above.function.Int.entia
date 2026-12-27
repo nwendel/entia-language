@@ -1,0 +1,7 @@
+function above(n: Int): Int {
+    ensures {
+        x: result > n
+    }
+
+    return n
+}

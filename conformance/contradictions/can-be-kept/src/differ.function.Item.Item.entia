@@ -1,0 +1,7 @@
+function differ<Item: Value>(a: Item, b: Item): Int {
+    requires {
+        other: a /= b
+    }
+
+    return 1
+}

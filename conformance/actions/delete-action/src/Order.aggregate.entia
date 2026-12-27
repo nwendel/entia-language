@@ -3,6 +3,6 @@ aggregate Order {
     lifecycle: OrderLifecycle
 
     invariants {
-        neverClosed: lifecycle is Open
+        neverLost: lifecycle is Open or lifecycle is Closed
     }
 }

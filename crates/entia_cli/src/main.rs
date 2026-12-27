@@ -1082,6 +1082,9 @@ fn check_program(
         // What the program reaches, before the constants are worked out:
         // their values come from the compiled code too (SPEC.md §7.59.3).
         let reached = entia_check::intrinsics::reached(&program);
+        // Rules that can never all be true: every proof of what has them would
+        // be of nothing (SPEC.md §7.64).
+        let contradictions = contradictions(&program);
         // What the solver proved, for Lean to re-check (`--certify`).
         let mut proved = Vec::new();
         // With `--certify`, the program as it is before the constants are
@@ -1113,7 +1116,7 @@ fn check_program(
                 errors = errors_of(&more);
                 front.diagnostics.extend(more);
             }
-            if !errors {
+            if !errors && contradictions.is_empty() {
                 return Err(message.clone());
             }
             front.diagnostics.extend(found);
@@ -1136,6 +1139,7 @@ fn check_program(
         } else {
             front.diagnostics.extend(failed);
         }
+        front.diagnostics = contradictions.with(front.diagnostics);
         // What the proofs rest on that no Lean proof checked (SPEC.md
         // §7.59), before the proofs go to Lean.
         // Only the proofs the program relies on: of its own declarations
@@ -1313,6 +1317,29 @@ fn span_of(spans: &[(String, entia_diagnostics::Span)], name: &str) -> entia_dia
             start: entia_diagnostics::Position { line: 1, column: 1 },
             end: entia_diagnostics::Position { line: 1, column: 1 },
         })
+}
+
+#[cfg(feature = "prover")]
+use entia_prove::contradictions;
+
+/// A tool without the prover accepts only programs without rules.
+#[cfg(not(feature = "prover"))]
+fn contradictions(_: &entia_check::run::Program) -> Contradictions {
+    Contradictions
+}
+
+#[cfg(not(feature = "prover"))]
+struct Contradictions;
+
+#[cfg(not(feature = "prover"))]
+impl Contradictions {
+    fn is_empty(&self) -> bool {
+        true
+    }
+
+    fn with(self, all: Vec<Diagnostic>) -> Vec<Diagnostic> {
+        all
+    }
 }
 
 #[cfg(feature = "prover")]

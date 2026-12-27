@@ -1,0 +1,9 @@
+aggregate Box {
+    identity key: String
+    status: OrderStatus
+
+    invariants {
+        isOpen: status is Open
+        isClosed: status is Closed
+    }
+}

@@ -1,0 +1,8 @@
+value Rule {
+    test: function(Int): Bool
+
+    invariants {
+        yes: test(1)
+        no: not test(1)
+    }
+}

@@ -1,0 +1,7 @@
+function above(n: Int, t: function(Int): Int): Int {
+    requires {
+        d: t(n) > viaHalf(n)
+    }
+
+    return 1
+}

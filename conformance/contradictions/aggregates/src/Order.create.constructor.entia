@@ -1,0 +1,13 @@
+constructor Order.create(key: Identity<Order>, total: Int) {
+    requires {
+        big: total > 5
+        small: total < 3
+    }
+
+    return Order {
+        key := key
+        lines := []
+        total := total
+        status: Open
+    }
+}

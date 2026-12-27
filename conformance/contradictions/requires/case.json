@@ -1,0 +1,53 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.1",
+    "7.64.2"
+  ],
+  "description": "Rules of the `requires` of functions and operators that no call can keep: with the types of the parameters, past the largest `Int`, for every type, for every function given, and of lists and sums. Not reported again at the calls.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0306",
+      "file": "between.function.Int.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "check.function.Int.function.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "items.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "past.function.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "plus.operator.Money.Money.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "same.function.Item.Item.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "total.function.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

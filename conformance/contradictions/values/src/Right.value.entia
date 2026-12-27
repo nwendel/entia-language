@@ -1,0 +1,7 @@
+value Right {
+    y: Int
+
+    invariants {
+        above: y > 5
+    }
+}

@@ -7,7 +7,7 @@ use crate::File;
 use crate::core::{self, Dimension, EntityDecl, Field, Ty, ValueDecl};
 use entia_diagnostics::{Span, written};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Aggregate {
@@ -1156,6 +1156,9 @@ pub struct Requires {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub of: Option<String>,
     pub expr: Expr,
+    /// The place of its name; none where no one wrote it (`of`).
+    #[serde(skip)]
+    pub at: Option<Span>,
 }
 
 /// `name: expression` of `ensures` (SPEC.md §7.43): `Param k` with `k` the
@@ -1755,6 +1758,12 @@ pub struct Invariant {
     pub refined: Refined,
     pub name: String,
     pub expr: Expr,
+    /// The place of its name.
+    #[serde(skip)]
+    pub at: Span,
+    /// The combination has it from one of its sides (SPEC.md §7.31.3).
+    #[serde(skip)]
+    pub from_side: bool,
     #[serde(skip)]
     pub path: String,
     #[serde(skip)]
@@ -1817,6 +1826,12 @@ pub struct Program {
     /// but with their refinements: only the proofs read them.
     #[serde(skip)]
     pub value_fields: Vec<Vec<Ty>>,
+    /// The values and functions made for one use of a declaration with type
+    /// parameters, or with functions as parameters, of which another use may
+    /// know less (SPEC.md §7.64.2): not so with `String` for every type
+    /// parameter that no shape limits.
+    #[serde(skip)]
+    pub one_use: HashSet<String>,
     /// The field types of the aggregates, as in `aggregates` but with their
     /// refinements: only the proofs read them.
     #[serde(skip)]
@@ -1942,6 +1957,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.agreements = typed.agreements;
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
+    program.one_use = typed.one_use;
     // A function type is a choice, with a case for each function that is a
     // value of it somewhere, which holds what that function reads of where it
     // was written (SPEC.md §7.50.5). The choices follow the declared ones, the

@@ -1,0 +1,7 @@
+function total(all: List<Positive>): Int {
+    requires {
+        below: added(all) < 0
+    }
+
+    return 1
+}

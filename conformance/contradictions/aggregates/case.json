@@ -1,0 +1,58 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.1"
+  ],
+  "description": "The same of an entity, an aggregate, a constructor, an action and a deletion, on data and on states, with the invariants of the aggregate.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0306",
+      "file": "Box.aggregate.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Line.entity.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Order.close.action.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Order.create.constructor.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Order.pay.action.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Order.purge.deletion.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

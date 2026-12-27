@@ -1,0 +1,7 @@
+function rests(n: Int): Int {
+    requires {
+        s: above(n) < n
+    }
+
+    return n
+}

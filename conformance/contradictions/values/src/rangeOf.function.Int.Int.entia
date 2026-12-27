@@ -1,0 +1,6 @@
+function rangeOf(low: Int, high: Int): Range {
+    return Range {
+        low := low
+        high := high
+    }
+}

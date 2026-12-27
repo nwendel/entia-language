@@ -17,6 +17,12 @@
       "file": "TaskReview.state.entia",
       "line": 4,
       "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "TaskLifecycle.state.entia",
+      "line": 6,
+      "column": 5
     }
   ]
 }

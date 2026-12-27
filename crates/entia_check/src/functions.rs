@@ -2063,6 +2063,9 @@ impl<'a> Checker<'a> {
                 // (SPEC.md §7.49.2).
                 if !decl.type_parameters.is_empty() {
                     if self.value_type_parameters(file.path, decl, false) {
+                        // Also there with `String`, used or not, as a
+                        // function is.
+                        self.value_for_every_type(decl);
                         let saved = self.save();
                         self.enter_value_type_parameters(file.path, decl);
                         self.value_invariants(file.path, decl, &cx);
@@ -2080,6 +2083,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 self.value_invariants(file.path, decl, &cx);
+                self.note_one_use(decl);
             }
         }
         // What a call of each command needs and gives (SPEC.md §7.52),
@@ -2212,6 +2216,18 @@ impl<'a> Checker<'a> {
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
+                let every_type = (function.type_parameters.iter().zip(&instance.types))
+                    .all(|(p, ty)| self.stands_for_every(&p.limit.text, ty));
+                // One that is given by its name may be one that the rules call
+                // themselves; a lambda has no name, and only the parameters
+                // it is given to call it.
+                let mut given = HashSet::new();
+                let every_function = (instance.given.iter()).all(|g| {
+                    given.insert(g.function) && self.lambdas.iter().any(|l| l.3 == g.function)
+                });
+                if !every_type || !every_function {
+                    self.one_use.insert(typed.name.clone());
+                }
                 self.agreement_of(&cx, path, function, &typed.name, parameters);
                 out.push(typed);
             }
@@ -3728,7 +3744,7 @@ impl<'a> Checker<'a> {
             }
             let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
             self.told(&mut scope, typed.expr.as_ref());
-            requires.push((name.text.clone(), typed.expr));
+            requires.push((name, typed.expr));
         }
         // `ensures` reads the parameters and the result, which it calls
         // `result`: the parameter after the last (SPEC.md §7.43.2).
@@ -3823,9 +3839,10 @@ impl<'a> Checker<'a> {
                 .into_iter()
                 .map(|(name, expr)| {
                     Some(RunRequires {
-                        name,
+                        name: name.text.clone(),
                         of: None,
                         expr: expr?,
+                        at: Some(name.span),
                     })
                 })
                 .collect::<Option<Vec<_>>>()?,
@@ -5741,6 +5758,8 @@ impl<'a> Checker<'a> {
                         },
                         name: format!("{side}.{}", invariant.name.text),
                         expr,
+                        at: invariant.name.span,
+                        from_side: true,
                         path: side_path.to_string(),
                         sites: std::mem::take(&mut self.sites),
                     });
@@ -5786,6 +5805,8 @@ impl<'a> Checker<'a> {
                     },
                     name: invariant.name.text.clone(),
                     expr,
+                    at: invariant.name.span,
+                    from_side: false,
                     path: path.to_string(),
                     sites: std::mem::take(&mut self.sites),
                 });

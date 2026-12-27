@@ -1,0 +1,5 @@
+value Small refines Big {
+    invariants {
+        small: value < 3
+    }
+}

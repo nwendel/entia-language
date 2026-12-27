@@ -1,0 +1,3 @@
+function checkInt(n: Int): Int {
+    return check(n, lambda k => k > 0)
+}

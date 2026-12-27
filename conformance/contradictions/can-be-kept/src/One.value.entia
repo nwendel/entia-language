@@ -1,0 +1,5 @@
+value One refines Int {
+    invariants {
+        one: value = 1
+    }
+}

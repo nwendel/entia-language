@@ -1,0 +1,8 @@
+function items(all: List<Positive>): Int {
+    requires {
+        some: count(all) > 0
+        little: all |> any(lambda n => n < 1)
+    }
+
+    return 1
+}

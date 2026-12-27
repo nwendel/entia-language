@@ -1,0 +1,8 @@
+function empty(all: List<Int>): Int {
+    requires {
+        big: all |> all(lambda n => n > 5)
+        small: all |> all(lambda n => n < 3)
+    }
+
+    return 1
+}

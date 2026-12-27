@@ -1,0 +1,6 @@
+function ofHalf(n: Int): Int {
+    if half(n) /= half(n) {
+        return unlike(n, half)
+    }
+    return 0
+}

@@ -1111,7 +1111,8 @@ action that ends well from no state a run gets to (`W0302 dead-action`,
 at the action's name after the dot, in the action's file). An action that
 another one calls runs where that one does, whatever it could do on its
 own: it has a `W0302` only when none of its callers ever runs either.
-Constructors have no `W0302`.
+One whose own rules can never all be true is an error instead (`E0306`,
+§7.64). Constructors have no `W0302`.
 
 What can always be said, for any number of states (Niklas, 2026-12-25: "if there is no
 action to move to a state or a constructor which sets it then the state is
@@ -8255,7 +8256,9 @@ with type parameters with, it has one value, named with them
 as if it had been declared with that name in the same file. Those values
 follow the value they are made from in the order of §7.17 (path order),
 in the order first needed; the value with type parameters itself is not a
-value of the run form. The code generator, the proofs
+value of the run form. It is also
+there with `String` for each of them, used or not, as a function is (§7.22.6): its
+rules are proved for every type. The code generator, the proofs
 and the reference executor see only those values. **[Lean: nothing new
 reaches the run form]** A program that makes more than 1000 values this way, or one for a
 type with more than 32 types inside one another, is `E0900`, construct
@@ -9956,6 +9959,78 @@ proved: no run can ask it, so a constant that needs it is proved and not run. `e
   n)` holds the numbers that it was given, and `orderBy`, which is for items of any type, has no `=` to say so with. Say the type first:
   after `let positives: List<Positive> := numbers`, `positives |> orderBy(lambda n => n)` is a `List<Positive>`.
 
+### 7.64 Rules that contradict each other (2026-12-27, G11)
+
+Niklas said yes to this on 2026-12-27, after the question whether rules that nothing can ever keep should be an
+error. Until then such rules were accepted, and only what used them was refused: a value that
+can never be made, or a function that can never be called and so may promise anything.
+
+```entia
+value Range {
+    low: Int
+    high: Int
+
+    invariants {
+        up: low > high
+        down: high > low
+    }
+}
+```
+
+```
+Range.value.entia:7:9: error[E0306] the invariants `up` and `down` of `Range` can never all be true, so there can be no `Range`
+```
+
+7.64.1 **The rule.** The rules of one declaration that can never all be true are `E0306
+rules-contradict`. It is asked wherever rules are written that something else has to keep:
+
+- the `invariants` of a value, a refinement, a combination, an entity and an aggregate, on data and on
+  states;
+- the `requires` of a function, an operator, a constructor, an action and a deletion.
+
+One rule that is never true (`low > low`) is the same mistake. The promises of an `ensures` and
+the `invariants` of a loop are kept by the body they are written in, which is proved (§7.19.3, §7.43): of those that contradict each
+other one does not hold there, `E0310` or `E0311`.
+
+7.64.2 **What counts.** Everything the types say: the rules of the types of the fields or the parameters, at any depth,
+those of the base and of the sides, and the invariants of the aggregate an action is of. An `Int` is
+one a run can have, so `n > 9223372036854775807` is never true. What a function in a rule gives is
+known as in any proof (§7.19.3).
+
+- **With type parameters**, the rules contradict each other only when they do for every list of types: `same` with `a = b` and
+  `a /= b`. That is asked of the use with `String`, which a function (§7.22.6) and a value (§7.49.6) with type parameters has whether
+  the program uses it or not. That the one use of it cannot keep them says nothing: a `Pair<Bool>` of three different items cannot
+  exist, and an `Option` of it is `none`. With a type parameter that a shape limits nothing is asked yet, as no
+  type stands for all that fit the shape.
+- **With a function as a parameter**, only when they do whatever the function gives: `test(n)` and `not test(n)`. That
+  is asked of the uses that give each parameter a `lambda` of its own: a function given by its name may be one that the rules call themselves
+  (`t(n) /= half(n)`), and one given to two parameters is equal to itself.
+- **A promise that is not kept** (§7.43) makes no contradiction: where the rules rest on one, only that is reported.
+- **Where the solver finds no answer, the rules are accepted.** That is no error and no warning: as with §7.62, an error is never a
+  guess, and a value that nobody can make is still refused where it is made.
+
+7.64.3 **In the middle of a change** the invariants of an aggregate and of its entities need not hold (§7.13.5). So for an action or a
+deletion that another action calls, and for a function or a constructor that is called from such a body, on the way
+or directly, those invariants do not count: an action may be written for just the state that its caller makes in between
+(`between: self.status is Closed and self.pay is Unpaid`, where a closed order is always paid). For
+any other one they count, as every aggregate it is given keeps them.
+
+7.64.4 **What is said.** The error is at the name of the last of the rules that contradict each other and names all of them
+that are needed for it, the ones of other declarations too, each with its place in `related`; a rule that has no part in it is not
+named. `rule` is that last one (§10.1).
+
+```
+Small.value.entia:3:9: error[E0306] the invariant `small` of `Small` can never be true together with the invariant `big` of `Big`, so there can be no `Small`
+```
+
+It is said once, where the mistake is. A declaration that has no rule at fault, as the types it reads have no value, has no
+error of its own: where the rules of one of them contradict each other, that is the error. Where they do so for one use of it only
+(a value that holds a `Triple<Bool>` of three different items), nothing says so yet. Nor is it said that one of these rules does not hold where a value is made or a function called
+(`E0300`, `E0310`, `E0311`), or that an action with such rules never runs (`W0302`): one of them never holds.
+
+7.64.5 **Proofs and Lean.** No proof rests on this: it only refuses programs. A proof
+about a value that cannot exist was right before, and said nothing. So it has no counterpart in Lean.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -10225,7 +10300,7 @@ declared by reserved concepts are not reported as unknown when used.
   moves of a constructor; `via` is present only on a move a
   called action wrote, §7.13.5). A change of an owned list has `list` and
   `entities` as well (§7.14.7).
-- `rule` is present on `E0300`, `E0310` and `E0311` (§7.19.3): `{ "kind", "name",
+- `rule` is present on `E0300`, `E0306` (§7.64.4), `E0310` and `E0311` (§7.19.3): `{ "kind", "name",
   "of" }`, where `kind` is `"invariant"` (`of` is the value, or the
   aggregate for an invariant that reads data, §7.44.4) or
   `"requires"` (`of` is the function called) or `"loop-invariant"` (`of` is
@@ -10378,6 +10453,7 @@ usage or I/O errors.
 | E0303 | out-of-date | 7.28.2, 7.52.1 | G2 |
 | E0304 | too-complex | 7.9, 7.14.7 | V6 |
 | E0305 | always-fails | 7.62 | V7 |
+| E0306 | rules-contradict | 7.64 | G11 |
 | E0310 | rule-broken | 7.19.3 | X3 |
 | E0311 | cannot-prove | 7.19.3 | X3 |
 | E0312 | may-not-end | 7.19.6, 7.51.2 | X4 |

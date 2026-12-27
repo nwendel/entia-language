@@ -479,6 +479,38 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Checker<'a> {
+    /// Whether what holds of a use with `ty` for a type parameter limited to
+    /// `limit` holds of every use (SPEC.md §7.22.6): of a `String` the proofs
+    /// know no more than of any type.
+    pub(super) fn stands_for_every(&self, limit: &str, ty: &Ty) -> bool {
+        *ty == Ty::String && self.shape_decl(limit).is_none()
+    }
+
+    /// Asks for the use of the value `generic` that stands for every type.
+    pub(super) fn value_for_every_type(&self, generic: &Decl) {
+        if let Some(name) = &generic.name {
+            let types = vec![Ty::String; generic.type_parameters.len()];
+            self.instance_of_types(&name.text, &types, name.span);
+        }
+    }
+
+    /// Notes the value `made` as made for one use, when it does not stand for
+    /// every use of the value it is made from.
+    pub(super) fn note_one_use(&mut self, made: &Decl) {
+        let (Some(name), Some(generic)) = (&made.name, &made.instance_of) else {
+            return;
+        };
+        let Some(generic) = self.generic_value(generic) else {
+            return;
+        };
+        let every = (generic.type_parameters.iter().zip(&made.instance_args)).all(|(p, arg)| {
+            (self.resolve(arg)).is_some_and(|ty| self.stands_for_every(&p.limit.text, &ty))
+        });
+        if !every {
+            self.one_use.insert(name.text.clone());
+        }
+    }
+
     /// The value with type parameters a made value was made from, and the
     /// types it was made for, a type parameter as the value type of its
     /// name (SPEC.md §7.49.5); `None` for any other name.

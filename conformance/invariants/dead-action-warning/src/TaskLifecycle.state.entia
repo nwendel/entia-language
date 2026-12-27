@@ -3,6 +3,8 @@ state TaskLifecycle {
     }
     Done {
     }
+    Archived {
+    }
 
     transitions {
         Open to Done

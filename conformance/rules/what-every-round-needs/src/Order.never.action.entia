@@ -1,6 +1,6 @@
 action Order.never(n: Int) {
     requires {
-        never: n > n
+        never: n > 9000000000
     }
 
     self.total := self.total + 1

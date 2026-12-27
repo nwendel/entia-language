@@ -165,9 +165,11 @@ impl<'p> Unit<'p> {
         let Sym::Entity { entity, .. } = whole else {
             unreachable!("an entity or an aggregate, not {whole:?}")
         };
-        for rule in self.owner(*entity).rules() {
-            let term = self.rule_on(rule, whole);
-            out.push(term);
+        for (k, rule) in self.owner(*entity).rules().iter().enumerate() {
+            if self.rules.says(RuleId::Owner(*entity, k)) {
+                let term = self.rule_on(rule, whole);
+                out.push(term);
+            }
         }
     }
 
@@ -368,7 +370,7 @@ impl<'p> Unit<'p> {
 }
 
 /// The functions a body calls itself.
-fn calls(body: &[FnStmt]) -> Vec<usize> {
+pub(super) fn calls(body: &[FnStmt]) -> Vec<usize> {
     let body = serde_json::to_value(body).unwrap_or_default();
     let mut all = Vec::new();
     reach::objects(&body, &mut all);

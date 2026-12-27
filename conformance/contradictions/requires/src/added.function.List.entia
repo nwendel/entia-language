@@ -1,0 +1,7 @@
+function added(all: List<Positive>): Int {
+    var sum := 0
+    for each n in all {
+        sum := sum + n
+    }
+    return sum
+}

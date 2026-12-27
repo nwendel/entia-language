@@ -1,0 +1,8 @@
+function between(n: Int): Int {
+    requires {
+        big: n > 5
+        small: n < 3
+    }
+
+    return n
+}

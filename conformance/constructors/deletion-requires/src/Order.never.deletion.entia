@@ -1,6 +1,6 @@
 deletion Order.never() {
     requires {
-        isDraft: self.lifecycle is Draft
-        isPlaced: self.lifecycle is Placed
+        notDraft: not self.lifecycle is Draft
+        notPlaced: not self.lifecycle is Placed
     }
 }

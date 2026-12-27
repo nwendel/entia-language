@@ -1,0 +1,9 @@
+function cubes(a: Int, b: Int, c: Int): Int {
+    requires {
+        hasA: a > 0
+        hasB: b > 0
+        fermat: a * a * a + b * b * b = c * c * c
+    }
+
+    return 1
+}

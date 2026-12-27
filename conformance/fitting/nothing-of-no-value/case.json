@@ -41,6 +41,18 @@
       "file": "byTorn.function.Int.entia",
       "line": 3,
       "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Never.value.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Torn.value.entia",
+      "line": 7,
+      "column": 9
     }
   ]
 }

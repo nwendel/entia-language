@@ -1,0 +1,8 @@
+action Order.pay(amount: Int) {
+    requires {
+        owes: self.total < 0
+        some: amount > 0
+    }
+
+    self.total := self.total + amount
+}

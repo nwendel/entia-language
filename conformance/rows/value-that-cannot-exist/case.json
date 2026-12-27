@@ -29,6 +29,12 @@
       "file": "tried.command.entia",
       "line": 17,
       "column": 14
+    },
+    {
+      "code": "E0306",
+      "file": "Never.value.entia",
+      "line": 5,
+      "column": 9
     }
   ]
 }

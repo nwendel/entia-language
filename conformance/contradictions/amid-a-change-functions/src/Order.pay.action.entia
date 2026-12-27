@@ -1,0 +1,10 @@
+action Order.pay(amount: Int) {
+    requires {
+        some: amount > 0
+    }
+
+    self.paid := self.paid + amount
+    if self.paid > self.total {
+        self.total := self.total + missing(self)
+    }
+}

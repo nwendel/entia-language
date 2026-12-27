@@ -1,0 +1,7 @@
+value Left {
+    x: Int
+
+    invariants {
+        above: x > 5
+    }
+}

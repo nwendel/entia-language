@@ -1,0 +1,3 @@
+value Triples {
+    p: Option<Triple<Bool>>
+}

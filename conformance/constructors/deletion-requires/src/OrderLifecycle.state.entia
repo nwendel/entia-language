@@ -3,6 +3,8 @@ state OrderLifecycle {
     }
     Placed {
     }
+    Lost {
+    }
 
     transitions {
         Draft to Placed

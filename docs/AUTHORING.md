@@ -300,9 +300,13 @@ deletion Order.purge() {
   add a `requires` rule to its action (or split the action), rather than weakening
   the invariant.
 - Warnings for unreachable states (`W0301`) and actions that can never fire
-  (`W0302`) usually mean a missing action or a contradictory guard. Where
+  (`W0302`) usually mean a missing action or a guard on a state nothing gets to. Where
   that cannot be told, as it depends on too many state fields at once, it is an error (`E0304`): let
   fewer of them depend on each other.
+
+- Rules that can never all be true are an error where they are written (`E0306`, SPEC.md §7.64), in `invariants` and in `requires`:
+  it names the rules that contradict each other, those of the types they read too. Correct or remove one of them;
+  a call or a `Name { ... }` that breaks them is not reported besides.
 
 ### `self`: what an action is of
 

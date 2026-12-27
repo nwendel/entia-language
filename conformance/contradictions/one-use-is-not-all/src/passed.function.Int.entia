@@ -1,0 +1,3 @@
+function passed(n: Int): Int {
+    return pass(n, lambda z => z + 1)
+}

@@ -1,0 +1,6 @@
+function aboveHalf(n: Int): Int {
+    if half(n) > half(n) {
+        return above(n, half)
+    }
+    return 0
+}

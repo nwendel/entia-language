@@ -1,0 +1,22 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.3"
+  ],
+  "description": "What an action calls may be called while the invariants do not hold, so the rules of `payAgain` and `settle` do not contradict them. No action calls `never`: its rule does. `inner`, which only `never` calls, is not run in any state (`W0302`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0302",
+      "file": "Order.inner.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0306",
+      "file": "Order.never.action.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

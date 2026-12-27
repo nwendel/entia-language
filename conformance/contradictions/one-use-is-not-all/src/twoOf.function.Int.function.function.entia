@@ -1,0 +1,7 @@
+function twoOf(n: Int, t: function(Int): Int, u: function(Int): Int): Int {
+    requires {
+        d: t(n) < u(n)
+    }
+
+    return 1
+}
