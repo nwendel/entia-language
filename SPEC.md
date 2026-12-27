@@ -5701,7 +5701,9 @@ is `E0267`, and so is setting the identity inside one. `Unidentified<Item>` is d
 (`intrinsic type Unidentified<Item: Aggregate>`); that it has the fields of
 `Item` but the identity is filled in by the compiler, as the held type of
 `Identity<Item>` is (§7.14.9). Both are noted as open in PLAN.md: the
-language may get a general way to say them.
+language may get a general way to say them. For the invariants of `Order`,
+proved where the constructor makes it, the identity is any value of its type,
+so the rules of that hold of it (§7.35.1) and nothing else is known.
 
 7.34.3 **A store that gives identities** declares a second `insert`:
 
