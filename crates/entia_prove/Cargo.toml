@@ -13,7 +13,9 @@ serde.workspace = true
 serde_json.workspace = true
 # Compiles Z3 from source, unless `scripts/z3.sh` was run (as CI does): then
 # the library of the same release is linked. A new version of Z3 goes there too.
-z3 = { version = "0.25.0", features = ["vendored"] }
+# `bundled` is the old name of the feature `vendored`: a rename makes every
+# computer compile Z3 once more, so it goes with the next version of Z3.
+z3 = { version = "0.25.0", features = ["bundled"] }
 
 [lints]
 workspace = true

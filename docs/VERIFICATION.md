@@ -414,7 +414,7 @@ trust.
 ## 6. The solver and how it ships
 
 - **Z3**, statically linked into `entia.exe` through the `z3` Rust crate
-  (its vendored build compiles Z3 from source). MIT licence. Z3 is the
+  (its bundled build compiles Z3 from source). MIT licence. Z3 is the
   solver Dafny, Verus and F* use, and it is the strongest at the
   quantifier, datatype and sequence mix that Entia's VCs have.
 - It ships inside the one `entia` dev tool (decided 2026-12-03 that the

@@ -26,7 +26,11 @@ if [ "$(uname -sm)" != "Linux x86_64" ]; then
 fi
 
 # `z3-src` 504.1.0 is Z3 5.4.1.
-crate=$(grep -A1 '^name = "z3-src"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p')
+crate=$(grep -A1 '^name = "z3-src"$' Cargo.lock | sed -n 's/^version = "\(.*\)"$/\1/p') || true
+if [ -z "$crate" ]; then
+  echo "Cargo.lock names no z3-src: scripts/z3.sh cannot tell which Z3 to link" >&2
+  exit 1
+fi
 IFS=. read -r major_minor patch _ <<<"$crate"
 locked="$((major_minor / 100)).$((major_minor % 100)).$patch"
 if [ "$locked" != "$version" ]; then
