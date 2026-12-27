@@ -1,0 +1,4 @@
+/// The text without the spaces, tabs and line breaks at its start and its
+/// end.
+intrinsic function trim(text: String): String {
+}
