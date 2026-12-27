@@ -76,9 +76,9 @@ Running:
      (`identity number: OrderNo` with `value OrderNo refines String { ... }`), for aggregates and entities, and so may a combination of such fields. The rules are
      proved where the program makes the identity (`Order.place("A-1")` is `E0310`), known where it has one, and checked on a command's
      argument and on what a store gives. With it: a number below 0 is a literal for an identity too (`Order.create(-3)`).
-  2. The word `generated` goes (Niklas 2026-12-27: "If the store accepts an unidentified and returns something with identity then no new syntax is
-     needed"): `identity number: Int`, and a constructor that returns `Unidentified<Order>` says that the store gives the number. Until Niklas
-     has settled how a store says which identities it gives (below, "To review with Niklas"), the `insert` of one whose identity is no plain `Int` is an error there.
+  2. Done: the word `generated` is gone (Niklas 2026-12-27: "If the store accepts an unidentified and returns something with identity then no new syntax is
+     needed"): `identity number: Int`, and a constructor that returns `Unidentified<Order>` leaves the identity to a store's `insert`, for any aggregate.
+     What a store cannot give is `E0226` at the `insert`.
 - Last done before it: "Remember what a name was set to" (Niklas 2026-12-25: "yes"; G12 below, SPEC §7.61.3), in three pull requests.
   1. Done: what a name or a field is set to is known
   of it as what a test tells is, with every part of the value (`note := 3` and then `note + 1`; `pay := Card { ... }` and then `pay.number`), until something may
@@ -192,6 +192,8 @@ To review with Niklas (nothing queued):
 - How a store says in its own `insert` which identities it gives (Niklas 2026-12-27: "It is up to the store what it allows", "it should be
   obvious to the language when declaring the store methods signature"). Shown to him, "not sure": `insert(unidentified: Unidentified<Aggregate<Int>>):
   Aggregate<Int>`, an aggregate whose identity is an `Int`. It goes with the point above: today the compiler knows it of `FileDb` and `MemoryDb`.
+  Also known to the compiler by name around it: that `insert` is the one operation with two forms, what `withIdentity` does, and
+  the fields of `Unidentified<...>`, `Identity<...>` and `Deleted<...>`.
 - Whether a calculation too long for the build to follow (SPEC §7.62.3) should be `E0304
   too-complex` instead of left to the run. Left as it is "for now" (Niklas 2026-12-25): it would
   refuse correct loops of many rounds. The strict form is a proof that every number fits.
@@ -844,7 +846,7 @@ ten steps queued before were pieces of three general rules; rule 10):
      `NotFound` when another let of the same identity was deleted, so a
      deletion is never undone. Left out, told to Niklas: a `let` that
      holds a `Deleted<...>` (built since, 2c-2 above). A store never gives a
-     `generated` number again (Niklas, "fix
+     number again (Niklas, "fix
      numbes"): the highest one a deletion took out is kept beside the
      data (`"Order/id": 5`), so an old reference gives `NotFound`
      instead of naming a newer order.
@@ -1955,13 +1957,13 @@ step since 2026-12-08; one milestone each:
       type); `order.id` only for an aggregate without one.
       `conformance/identity/aggregate-declared`, `aggregate-rules`,
       `stores/kept-one-way`, `run/declared-identity`.
-- [x] I5 `generated identity` and `Unidentified<Order>` (decided by Niklas
-      2026-12-11 except the word `generated`), SPEC §7.34: a constructor
+- [x] I5 `Unidentified<Order>` (decided by Niklas 2026-12-11; the word
+      `generated` it had was never his and is gone since 2026-12-27), SPEC §7.34: a constructor
       returns `Unidentified<Order> { ... }` without the identity; `FileDb`
       and `MemoryDb` declare `insert(unidentified:
       Unidentified<Aggregate>): Aggregate` and give the next number of the
       type; `E0289` for an `Unidentified<...>` used after its insert.
-      `conformance/identity/generated`, `generated-rules`. Open: the
+      `conformance/identity/store-gives`, `store-gives-rules`. Open: the
       number of a deleted highest aggregate was given again (fixed
       2026-12-23 with the stored deletion: the store keeps the highest
       number given); the rule "an effect without the second

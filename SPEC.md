@@ -431,7 +431,7 @@ shape_member  = field                                              (* §7.18.1 *
 entity_decl   = "entity" UpperName "{" { data_member NL } "}" ;    (* §7.14.1 *)
 aggregate_decl = "aggregate" UpperName "{" { data_member NL } "}" ;
 data_member   = field | invariants ;
-field         = [ [ "generated" ] "identity" ] lowerName ":" type ;   (* §7.14.1, §7.34.1 *)
+field         = [ "identity" ] lowerName ":" type ;                    (* §7.14.1, §7.33.1 *)
 invariants    = "invariants" "{" rule NL { rule NL } "}" ;         (* §7.7, §7.19.1 *)
 rule          = lowerName ":" expression ;
 state_decl    = "state" UpperName "{" { state_member NL } "}" ;    (* §7.1 *)
@@ -546,7 +546,7 @@ effect_member = "supports" "{" { lowerName NL } "}" | "commit" "{" "}" ;     (* 
 **Read with the grammar:**
 - `if`, `for`, `var`, `repeat`, `defer`, `else`, `each`, `to`, `where`,
   `with`, `lambda`, `uses`, `start`, `transitions`, `identity`,
-  `generated`, `constructor`, `deletion`, `operator`, `shape`,
+  `constructor`, `deletion`, `operator`, `shape`,
   `enumeration`, `constant`, `deployable`, `refines`, `value`, `type`,
   `intrinsic`, `effect`, `operation`, `read`, `immediate`, `atomic`,
   `supports` and `commit` are words only where the grammar has them, and
@@ -4878,7 +4878,7 @@ type, in the order the types first got an aggregate; each is a **list** of
 the type's aggregates, in the order of their identities (§7.33.4), each
 written as §12.4 writes it without the member `aggregate`, so with the
 identity among its fields (§7.33.5). After a deletion took out the
-aggregate with the highest `generated` number of a type, the file also
+aggregate with the highest number of a type whose identity is an `Int`, the file also
 has a member named for that identity, `"Order/id": 5`, with the highest
 number given (§7.34.5); a file without it has given none above what it
 keeps:
@@ -4933,7 +4933,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 
 | Import | Type | Meaning |
 |---|---|---|
-| `insert` | `(type: i32) -> i64` | the next number of the `generated` identity named in memory (`Order/number`, §7.34.5) |
+| `insert` | `(type: i32) -> i64` | the next number of the identity named in memory (`Order/number`, §7.34.5) |
 | `save` | `(length: i32)` | keep the aggregate in memory, named as it is asked for (§7.33.6) |
 | `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the identity named in memory (§7.33.6), or 0 |
 | `all` | `(type: i32) -> i32` | the cursor on the aggregates of the type named in memory (§7.33.6); their count |
@@ -5642,7 +5642,7 @@ given `Order/number/` and the identity as JSON (`Order/number/"A-1001"`,
 `Item/id/7`), as `delete` is; `all` is given `Order/number`, as `insert` is; and `save` is given
 `Order/number/` and the aggregate as JSON
 (`Order/number/{"number":"A-1001",...}`).
-`insert` is called only for a `generated` identity (§7.34.5).
+`insert` is called only for an `Unidentified<...>` (§7.34.5).
 
 7.33.7 **A command** (§7.16) creates an aggregate with an expression for
 its identity (`Order.create("A-1", 3)`). A reference to one is an
@@ -5655,14 +5655,14 @@ identity among the fields and no other id (§7.36).
 
 7.33.8 **Not yet.** Identities for entities that a store gives (I7).
 
-7.34 **Identities a store gives (decided 2026-12-11, I5).** An aggregate
-whose identity is `generated` is made in two ways: with its identity, as
-every aggregate of §7.33, or without one, as an `Unidentified<Order>` that
+7.34 **Identities a store gives (decided 2026-12-11, I5; without a word for
+it since 2026-12-27, G13).** An aggregate is made in two ways: with its
+identity, as in §7.33, or without one, as an `Unidentified<Order>` that
 a store gives the identity when it is inserted.
 
 ```
 aggregate Order {
-    generated identity number: Int
+    identity number: Int
     note: String
 }
 
@@ -5683,23 +5683,21 @@ command placeOrder(note: String) {
 }
 ```
 
-7.34.1 **Declaring.** `generated` is written in front of `identity`
-(`generated identity number: Int`), and only there. The field is an `Int`:
-another type is `E0233`, a refinement of `Int` too: nothing says which numbers a
-store gives, so one could break its rules. A `generated` identity of an entity is reserved
-(`E0900`, construct `generated identity of an entity`, I7). Everything of
-§7.33 holds for the aggregate: a constructor that returns `Order` sets the
-identity from an `Identity<Order>`, and a store keeps it by that.
-`generated` is not a reserved word elsewhere.
+7.34.1 **Nothing is declared for it.** The aggregate says what its identity
+is (§7.33.1), of any type, and not where it comes from: a constructor that
+returns `Unidentified<Order>` leaves it out, one that returns `Order` sets it
+from an `Identity<Order>`, and one aggregate may have both. (Until
+2026-12-27 the identity had to be marked `generated`. Niklas: "If the store
+accepts an unidentified and returns something with identity then no new
+syntax is needed".)
 
 7.34.2 **A constructor that leaves the identity out** returns
 `Unidentified<Order> { ... }`, or what another such constructor gives
 (`return Order.create(note)`): every field of `Order` but the identity,
 and its start states. The name in front of `<` is `Unidentified`
 (anything else is `E0267`, with a `fix`), and it is imported like every
-type of `standard` (`type Unidentified`). `Unidentified<A>` of an
-aggregate `A` without a `generated identity` is `E0267`, and so is setting
-the identity inside one. `Unidentified<Item>` is declared in `standard`
+type of `standard` (`type Unidentified`). `Unidentified<Line>` of an entity
+is `E0267`, and so is setting the identity inside one. `Unidentified<Item>` is declared in `standard`
 (`intrinsic type Unidentified<Item: Aggregate>`); that it has the fields of
 `Item` but the identity is filled in by the compiler, as the held type of
 `Identity<Item>` is (§7.14.9). Both are noted as open in PLAN.md: the
@@ -5719,6 +5717,14 @@ operations that share a name so far. `FileDb` and
 `MemoryDb` declare it. Giving an `Unidentified<...>` to the `insert` of an
 effect without it is `E0226`. Which of the two a call means follows from
 the type of its argument.
+
+Which identities it gives is the store's to say (Niklas 2026-12-27: "It is up
+to the store what it allows"). `FileDb` and `MemoryDb` give an `Int`, so an
+`Unidentified<Order>` whose identity is another type, or a refinement of
+`Int`, whose rules a number could break, is `E0226` at the argument; the
+program gives it an identity with `withIdentity` (§7.34.7). The header above
+cannot say that yet, so the compiler knows it of these two stores (PLAN.md,
+"To review with Niklas").
 
 7.34.4 **In a command.** A `let` holds the result of such a
 constructor, and so does every other name an aggregate can have (§7.16.2).
@@ -5779,7 +5785,7 @@ aggregate (`E0226`); another number of arguments is `E0230`. The
 fields of `Unidentified<Item>`, what the function does is filled in by the
 compiler.
 
-7.34.6 **Not yet.** Other types than `Int`; entities (I7); a store written in
+7.34.6 **Not yet.** A store that gives other identities than an `Int`; entities (I7); a store written in
 Entia that
 declares the second `insert` itself.
 
@@ -5802,8 +5808,7 @@ aggregate Order {
 type parameters (`Two<Int>`, §7.49.4), or a combination (§7.31) whose
 fields are such. A value with a field of another type (a
 `Bool`, a list, another value) or a choice as the type of an identity is
-`E0233`. The value may have invariants. A `generated` identity stays an
-`Int` (§7.34.1).
+`E0233`. The value may have invariants.
 
 **A type with rules (G13, Niklas 2026-12-25).** Wherever the type of an
 identity, or of a field of one, may be a type `T`, it may be a refinement
@@ -5867,7 +5872,7 @@ a field marked `identity` is `E0233`, at its name, as for an entity
   aggregates in it is `BrokenDatabase`), and in failures (`NotFound` and
   `AlreadyStored` carry the identity);
 - `x.id` and `E0286 not-stored` (§7.28.2): an aggregate a store numbers
-  declares `generated identity id: Int` and is made as an
+  declares `identity id: Int` and is made as an
   `Unidentified<...>` (§7.34), so it has no identity to read before
   `insert`;
 - the implicit `id` and `E0215` (§4.3);

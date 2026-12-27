@@ -5,7 +5,7 @@
     "7.60.5",
     "7.28.3"
   ],
-  "description": "What a call stored, changed or deleted before it failed is undone when its failure is caught, and what the command itself did before the `try` stays: `tryTwo` keeps its own order and neither of the two that `openTwo` opened. The next `generated` number is the one after the last order kept. A deferred write of the call does not happen, one of the command does. An order deleted by a call that failed is still there. A failure nobody catches keeps nothing of the whole run.",
+  "description": "What a call stored, changed or deleted before it failed is undone when its failure is caught, and what the command itself did before the `try` stays: `tryTwo` keeps its own order and neither of the two that `openTwo` opened. The next number is the one after the last order kept. A deferred write of the call does not happen, one of the command does. An order deleted by a call that failed is still there. A failure nobody catches keeps nothing of the whole run.",
   "verdict": "accepted",
   "diagnostics": [],
   "canFail": [

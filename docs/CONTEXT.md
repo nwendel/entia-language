@@ -545,7 +545,7 @@ effect; only the command touches a store.
   alone, as built in step 2; giving it to a store's `delete` is `E0299`.
 - Aggregates only (Niklas, 2026-12-23): an entity is still dropped by an
   action of its aggregate (`lines[l].drop()`), with no store.
-- A store never gives a `generated` number again (Niklas 2026-12-23,
+- A store never gives a number again (Niklas 2026-12-23,
   "fix numbes", after asking that we stop taking shortcuts): once the
   highest order is deleted, the store keeps its number beside the data
   (`"Order/id": 5` in `db.json`) and the next order gets 6, so an old
@@ -2852,14 +2852,10 @@ Decided by Niklas:
   `Order without number`, `value: identity of Item`.
 
 Claude's proposals, not confirmed by Niklas:
-- The marker `generated identity number: Int` on the field of an aggregate
-  whose constructors may leave the identity to the store (asked twice, no
-  answer; built that way in I5 unless he says otherwise). A generated
-  identity is an `Int`.
 - An identity may be a value of several fields (`value OrderNumber { year:
   Int  sequence: Int }`), for entities and aggregates (I6). A store only
   compares identities; a command argument of such a type is reserved.
-- Entities with a generated identity (I7): the appended entity gets it when
+- Entities whose identity a store gives (I7): the appended entity gets it when
   the store writes the aggregate, so actions and invariants do not read
   such an identity; `lines[line]` still works.
 - New numbers the program makes itself come from input or from a counter
@@ -2881,9 +2877,9 @@ host is asked with `Order/number/"A-1"` and `Order/number`, and `save`
 names the field in `identity`. A command without effects writes the
 identity as a literal and still numbers its result's aggregates in `id`.
 
-**I5 as built (2026-12-11).** `generated identity number: Int` marks an
-identity a store may give (the word `generated` is Claude's; Niklas has
-not confirmed it). The aggregate then has both kinds of constructor:
+**I5 as built (2026-12-11).** (Until 2026-12-27 the identity had to be marked
+`generated`, a word Niklas never confirmed; "The word `generated` is
+gone" below.) An aggregate may have both kinds of constructor:
 `return Order { number := number ... }` and `return Unidentified<Order> {
 ... }` without the identity. `let order := FileDb.insert(unidentified)`
 gives the `Order`; nothing is "upgraded", the `Unidentified<Order>` is
@@ -2921,7 +2917,7 @@ takes the fields), and commands without effects cannot write one.
 **I8 as built (2026-12-11).** Every aggregate declares its identity
 (`E0233` otherwise). All conformance programs and examples moved: plain
 ones got `identity key: String` set by the constructor from a literal;
-programs with stores use `generated identity id: Int` with
+programs with stores use `identity id: Int` with
 `Unidentified<...>` and `let order := FileDb.insert(unidentified)`.
 `Order/1` is gone from arguments, `db.json`, failures and the results of
 commands; `order.id`, `E0286` and `E0215` are retired. A reference to an
@@ -5885,5 +5881,19 @@ rules was not. Niklas: "queue it". SPEC §7.35.1. The rest is mine (mechanics).
   Identity<Floor>`, `3` could be either and is `E0226`; `id < 3` uses the program's own `<` for that identity, not that of `Int`.
 - **A value made from one with type parameters** (`Two<Int>`) is a value whose fields are simple, so it may be an identity.
 - **The rules hold from outside too**: a command's argument for an `Identity<Order>` is checked by the type it holds.
-- **Numbers a store gives stay plain `Int`** (Niklas was not sure about stores that promise which numbers they give): `ensures` on operations
+- **A store gives plain `Int`s only** (Niklas was not sure about stores that promise which numbers they give): `ensures` on operations
   is noted for later in PLAN.md.
+
+## The word `generated` is gone (decided 2026-12-27)
+
+`generated identity number: Int` was Claude's word, asked about twice in December, never answered and built anyway. Niklas, when he saw it: "It is
+not syntax I want", "If the store accepts an unidentified and returns something with identity then no new syntax is needed". SPEC §7.34.
+
+- **The aggregate says what its identity is, not where it comes from.** A constructor that returns `Unidentified<Order>` leaves it out, for any
+  aggregate and any type of identity.
+- **"It is up to the store what it allows"**: `FileDb` and `MemoryDb` give an `Int`. Niklas wants a store's own signature to say it. `Aggregate<Int>` was shown to
+  him: "Not sure". Until that is settled the compiler knows it of the two stores, as one fact in one place (`Library::store_gives`), and what they
+  cannot give is an error at the `insert`.
+- **Standing rule from this** (Niklas: "you made too specific decisions again to solve problems", "Be really careful about simplifying things like this", "Even when you tell
+  me it is hard to see due to all the text"): a new word, a special case or something the compiler knows by name is shown to him before it is
+  built, as a message of its own with one small example.

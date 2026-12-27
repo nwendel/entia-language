@@ -491,11 +491,14 @@ impl Library {
         }
     }
 
-    /// Whether the store `effect` has an `insert` that takes an
-    /// `Unidentified<...>` and gives it an identity (SPEC.md §7.34.3).
-    pub fn store_assigns(&self, effect: &str) -> bool {
+    /// The type of the identities the store `effect` gives, when it has an
+    /// `insert` that takes an `Unidentified<...>` (SPEC.md §7.34.3). That it
+    /// is `Int` is known here of the stores there are: the header of the
+    /// operation cannot say it yet (PLAN.md, "To review with Niklas").
+    pub(crate) fn store_gives(&self, effect: &str) -> Option<Ty> {
         self.get(&format!("{effect}.insert{ASSIGN_SUFFIX}"))
             .is_some_and(|d| matches!(d.kind, Kind::StoreOperation { .. }))
+            .then_some(Ty::Int)
     }
 
     /// Whether the operation `name` of `effect` gives a value (SPEC.md
@@ -1565,7 +1568,7 @@ pub fn read(files: &[(&'static str, &'static str)]) -> Library {
         {
             // `withIdentity<Item: Aggregate>(unidentified: Unidentified<Item>,
             // identity: Identity<Item>): Item` (SPEC.md §7.34.7): for every
-            // aggregate with a `generated` identity.
+            // aggregate.
             let of = |ty: &TypeRef, wrapper: &str| {
                 ty.name.text == wrapper
                     && matches!(ty.args.as_deref(), Some([arg]) if arg.args.is_none() && arg.name.text == "Item")

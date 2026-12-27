@@ -1,0 +1,75 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.34.1",
+    "7.34.2",
+    "7.34.7",
+    "7.35.1"
+  ],
+  "description": "A constructor may leave out the identity of any aggregate, whatever its type: a refinement, a value of several fields, a `Date`. `withIdentity` makes the aggregate with one, whose rules are checked as everywhere.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "leave",
+      "stdout": "{\"command\":\"leave\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"note\":\"draft\"},{\"aggregate\":\"Car\"},{\"aggregate\":\"Day\"}]}\n"
+    },
+    {
+      "command": "keep",
+      "arguments": [
+        "WEB-1"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "number": "WEB-1",
+            "note": "first"
+          }
+        ],
+        "Car": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 3
+            }
+          }
+        ],
+        "Day": [
+          {
+            "day": "2026-01-01"
+          }
+        ]
+      }
+    },
+    {
+      "command": "keep",
+      "arguments": [
+        "x"
+      ],
+      "stdout": "{\"command\":\"keep\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"isLong\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "WEB-1",
+            "note": "first"
+          }
+        ],
+        "Car": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 3
+            }
+          }
+        ],
+        "Day": [
+          {
+            "day": "2026-01-01"
+          }
+        ]
+      }
+    }
+  ]
+}

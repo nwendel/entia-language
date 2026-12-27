@@ -824,7 +824,7 @@ impl<'a> Checker<'a> {
                 let Some((source, at)) = typed.expr.as_ref().and_then(read_slot) else {
                     return (None, Some(ty));
                 };
-                if !self.library.store_assigns(&effect.text) {
+                let Some(gives) = self.library.store_gives(&effect.text) else {
                     self.report(
                         Diagnostic::new(
                             Code::TypeMismatch,
@@ -838,6 +838,32 @@ impl<'a> Checker<'a> {
                         )
                         .with_expected(format!("`{aggregate}`"))
                         .with_found(format!("`Unidentified<{aggregate}>`")),
+                    );
+                    return (None, Some(ty));
+                };
+                // An identity that is another type, or has rules a given one
+                // may break, is not the store's to give.
+                let held = self
+                    .declared_identity(&aggregate)
+                    .and_then(|field| self.resolve(&field.ty));
+                if let Some(held) = held.filter(|held| *held != gives) {
+                    let (held, gives) = (ty_text(&held), ty_text(&gives));
+                    self.report(
+                        Diagnostic::new(
+                            Code::TypeMismatch,
+                            scope.path,
+                            given.span,
+                            format!(
+                                "`{}` gives identities that are an `{gives}`, and the identity \
+                                 of `{aggregate}` is a `{held}`: make it with its identity, or \
+                                 give it one with `withIdentity`",
+                                effect.text
+                            ),
+                        )
+                        .with_expected(format!("an aggregate whose identity is an `{gives}`"))
+                        .with_found(format!(
+                            "`Unidentified<{aggregate}>`, identified by a `{held}`"
+                        )),
                     );
                     return (None, Some(ty));
                 }

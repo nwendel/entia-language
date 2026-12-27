@@ -1,0 +1,4 @@
+constructor Text.leave() {
+    return Unidentified<Text> {
+    }
+}

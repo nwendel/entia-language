@@ -72,9 +72,6 @@ pub struct Field {
     pub ty: TypeRef,
     /// The span of the `identity` marker, when present (SPEC.md §7.14.1).
     pub identity: Option<Span>,
-    /// The span of the `generated` marker in front of `identity`, when
-    /// present (SPEC.md §7.34.1).
-    pub generated: Option<Span>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2801,29 +2798,18 @@ impl Lower<'_> {
         let lower: Vec<SyntaxToken> = tokens(node)
             .filter(|t| t.kind() == SyntaxKind::LowerName)
             .collect();
-        let (generated, identity, name) = match lower.as_slice() {
-            [first, marker, name, ..]
-                if first.text() == "generated" && marker.text() == "identity" =>
-            {
-                (
-                    Some(self.index.span(first.text_range())),
-                    Some(self.index.span(marker.text_range())),
-                    self.token_name(name),
-                )
-            }
+        let (identity, name) = match lower.as_slice() {
             [marker, name, ..] if marker.text() == "identity" => (
-                None,
                 Some(self.index.span(marker.text_range())),
                 self.token_name(name),
             ),
-            [name, ..] => (None, None, self.token_name(name)),
+            [name, ..] => (None, self.token_name(name)),
             [] => return None,
         };
         Some(Field {
             name,
             ty: self.type_ref(&node.children().find(|n| n.kind() == SyntaxKind::Type)?)?,
             identity,
-            generated,
         })
     }
 

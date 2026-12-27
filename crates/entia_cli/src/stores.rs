@@ -399,7 +399,7 @@ impl Stores {
     // ---- the operations (SPEC.md §7.28.7) ---------------------------------
 
     /// The next number of the identity field named after the type
-    /// (`Order/number`), for a `generated` identity (SPEC.md §7.34.5).
+    /// (`Order/number`), for an aggregate without one (SPEC.md §7.34.5).
     pub fn insert(&mut self, store: &str, ty: &str) -> Result<i64, Trap> {
         let asked = asked(ty)?;
         let next = self.db(store)?.working.next_identity(asked.ty, asked.field);

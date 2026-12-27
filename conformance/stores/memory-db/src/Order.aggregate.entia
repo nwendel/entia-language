@@ -1,5 +1,5 @@
 aggregate Order {
-    generated identity id: Int
+    identity id: Int
     number: String
     quantity: Int
 

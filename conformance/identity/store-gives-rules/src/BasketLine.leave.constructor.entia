@@ -1,0 +1,4 @@
+constructor BasketLine.leave() {
+    return Unidentified<BasketLine> {
+    }
+}

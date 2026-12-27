@@ -1,0 +1,14 @@
+command keep(number: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    FileDb.insert(withIdentity(Order.leave("first"), number))
+    FileDb.insert(withIdentity(Car.leave(), Identity<Car> {
+        value := Place {
+            side := Side.left
+            slot := 3
+        }
+    }))
+    FileDb.insert(withIdentity(Day.leave(), "2026-01-01"))
+}

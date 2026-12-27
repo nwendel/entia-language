@@ -1,0 +1,4 @@
+constructor Day.leave() {
+    return Unidentified<Day> {
+    }
+}

@@ -1,0 +1,4 @@
+constructor Car.leave() {
+    return Unidentified<Car> {
+    }
+}

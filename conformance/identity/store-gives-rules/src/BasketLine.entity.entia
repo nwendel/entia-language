@@ -1,0 +1,3 @@
+entity BasketLine {
+    identity line: Int
+}

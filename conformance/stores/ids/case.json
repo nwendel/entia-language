@@ -4,7 +4,7 @@
     "7.28.2",
     "7.30.3"
   ],
-  "description": "An aggregate a store numbers declares `generated identity id: Int`: `order.id` is its identity, an `Identity<Order>`, after `insert` gave the `Order`, after `get`, and in a loop over `all`. `id.value` is the number; identities are compared with `=`.",
+  "description": "An aggregate a store numbers declares `identity id: Int`: `order.id` is its identity, an `Identity<Order>`, after `insert` gave the `Order`, after `get`, and in a loop over `all`. `id.value` is the number; identities are compared with `=`.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
