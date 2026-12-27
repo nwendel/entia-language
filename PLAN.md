@@ -82,7 +82,7 @@ Running:
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-Steps 1, 2 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+Steps 1, 2 and 16 to 19 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
 time). The first two come first, before saving
 and changing states (Niklas 2026-12-27). In a trial they had most of what is refused today accepted (the first alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
@@ -97,39 +97,42 @@ intrinsic.
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
-3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+3. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
+    invariants `low > high` and `high > low` of one value, wherever rules are written (`invariants`, `requires`). Today such a value can
+    never be made, and a function that requires it can never be called, without a word about why.
+4. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+5. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-5. "Change states with an assignment": `order.status := before`.
-6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+6. "Change states with an assignment": `order.status := before`.
+7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-7. "Let commands take any argument type". A value with several fields cannot be typed after
+8. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+9. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-9. "Allow dates and decimals in texts".
-10. "Allow identities with their own rules"; generated ones stay plain `Int`.
-11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+10. "Allow dates and decimals in texts".
+11. "Allow identities with their own rules"; generated ones stay plain `Int`.
+12. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-12. "Allow type parameters on every value".
-13. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+13. "Allow type parameters on every value".
+14. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
-14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+15. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+16. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
     `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+17. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
     one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+18. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+19. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
