@@ -51,8 +51,6 @@ jobs:
       - name: Z3 (the release's library, not compiled)
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: empty-cache-trial
       - name: cargo clippy -D warnings
         run: scripts/check.sh clippy
 
@@ -73,8 +71,6 @@ jobs:
       - name: Z3 (the release's library, not compiled)
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: empty-cache-trial
       - name: Lean toolchain (from proofs/lean-toolchain)
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
@@ -107,8 +103,6 @@ jobs:
       - name: Z3 (the release's library, not compiled)
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: empty-cache-trial
       - name: Build Rust workspace
         run: cargo build --workspace
       - name: Conformance suite (Rust implementation)
