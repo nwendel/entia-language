@@ -82,7 +82,7 @@ Running:
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-Steps 1, 2 and 15 to 19 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+Steps 1, 2 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
 time). The first two come first, before saving
 and changing states (Niklas 2026-12-27). In a trial they had most of what is refused today accepted (the first alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
@@ -129,9 +129,7 @@ intrinsic.
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-18. "Sort by more than one thing" (Niklas 2026-12-27): `thenBy` after `orderBy`, proved the same way. Open: `orderBy` gives a plain list,
-    which does not remember what it was sorted by.
-19. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
@@ -1184,6 +1182,8 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- Sorting by more than one thing (Niklas 2026-12-27, "skip thenby for now"): `thenBy` after `orderBy`, proved in order the
+  same way. Open: `orderBy` gives a plain list, which does not remember what it was sorted by.
 - What a loop returns is known only to be valid where which round returns hangs on the rounds
   before: a function that returns 7 from inside such a loop cannot promise `result >= 0`
   (`E0311`; found by the review of V7, 2026-12-25).
