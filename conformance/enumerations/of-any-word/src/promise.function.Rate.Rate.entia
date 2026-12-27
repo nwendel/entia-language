@@ -1,0 +1,8 @@
+function promise(a: Rate, b: Rate): String {
+    requires {
+        same: a = b
+        low: a is Rate.low
+    }
+
+    return name(b)
+}

@@ -1,0 +1,29 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.53.2",
+    "7.30.5"
+  ],
+  "description": "A `Decimal` and a `Bool` that may be no case are not the enumeration (`E0310`). Of the one case `0.50` the number is proved, and not how a text shows it (`E0311`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "f.function.Decimal.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "g.function.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "t.function.Rate.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

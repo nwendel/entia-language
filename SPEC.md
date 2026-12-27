@@ -8895,23 +8895,24 @@ of a file and as the concept of an import entry (§7.53.6); elsewhere it is
 a name. The header is that of a refinement (§7.23.1): `refines` and one
 base, which must be written (`enumeration Hint { ... }` is `E0100`,
 expecting `refines`); `refines A and B` is `E0100` too. The base is
-`Int`, `String`, or a refinement whose base is one of them, at any
+a type whose values are one plain word (§7.30.2: `Int`, `Decimal`, `String`, `Bool`, `Date` or
+`Instant`; only `Int` and `String` before 2026-12-27, G15), or a refinement of one, at any
 depth (`DefinitionKey refines String`). A base that is a `List`, an
 `Option`, a shape, an entity or an aggregate is `E0260
-invalid-refinement`, as for a refinement; any other value (`Bool`,
-`Decimal`, `Date`, `Instant`, a value with fields, a choice, a combination)
+invalid-refinement`, as for a refinement; any other value (a value with fields, a choice, a combination)
 is reserved (`E0900`, construct `enumeration of T`, at the base). An
 unknown base is `E0201`.
 
 The body holds the **cases**, one per line, in the order they are written:
 `name := literal`, a `lowerName` and a literal of the base's built-in type
-(a text for `String`, a number for `Int`, `-` before a number included).
+(a text for `String`, `Date` and `Instant`, a number for `Int` and `Decimal`, `-` before a number
+included, `true` or `false` for `Bool`), as a constant of the type is written.
 Any other member (a field, `invariants`) is `E0100`. It is `E0297
 invalid-enumeration`:
 
 - an enumeration without cases (at its name);
 - two cases with the same value (at the second value, naming the first
-  case).
+  case): `=` is true of them (§12.3.1), as of `0.5` and `0.50`.
 
 A case named twice is `E0200`, at the second. A literal of another type
 than the base's (`question1 := 1` with a `String` base) is `E0226`, at the
@@ -8949,7 +8950,8 @@ the proofs, the run form or Lean is new:
   of its base, are siblings (§7.23.3) and do not mix;
 - in the proofs, a value of the enumeration is one of its cases (§7.23.5);
 - when the program runs it is its base (§7.23.6): `entia run` writes
-  `AuditOption.never` as `"never"`;
+  `AuditOption.never` as `"never"`; a `Decimal` that is the case `low := 0.50` keeps the digits it
+  was written with, so a text may show it as `0.5` (§7.30.5);
 - text from outside is checked against it as against any refinement: a
   command's parameter (§7.26.6) whose argument is no case fails with
   `BrokenInvariant`, `"invariant": "isCase"`.
@@ -8986,7 +8988,7 @@ cases, which for a valid value (its rule `isCase`, §7.53.2) is exactly when
 it is the last case; the proofs know that rule (§7.23.5), so they read the
 same. Nothing new reaches the run form or Lean. **[Lean: the `if`
 chain is Core; `Entia.Core.Enumeration.when_picks_case` proves that, for
-distinct case values and a value among them, the chain runs the block of
+distinct case values (a `Decimal` by its number) and a value among them, the chain runs the block of
 the case equal to it.]**
 
 7.53.6 **Imports.** An enumeration of another folder or of a library is
@@ -9006,7 +9008,7 @@ one case per line, `name := literal`, in the order written; it does not
 sort them.
 
 7.53.8 **Not yet.** A case whose value is not a literal; a base whose
-values are not `Int` or `String`; rules of an enumeration's own beyond
+values are not one plain word; rules of an enumeration's own beyond
 `isCase`, and fields; a test of one case as an expression (`if answer is
 AuditOption.never`; `answer = AuditOption.never` works today). An
 enumeration without a base is not planned (Niklas, 2026-12-20): a choice

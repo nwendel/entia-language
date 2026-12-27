@@ -6,7 +6,7 @@
     "7.53.3",
     "1.3.1"
   ],
-  "description": "What an enumeration's declaration may not be: without cases or with two cases of one value (`E0297`), a case named twice or a constant file beside a case (`E0200`), a case whose value is no literal or a base that is not `Int` or `String` underneath (`E0900`), a literal of another type (`E0226`), a base that is a `List` (`E0260`), no `refines` or a field (`E0100`), a file not named `.enumeration` (`E0213`); two enumerations of one base do not mix (`E0226`).",
+  "description": "What an enumeration's declaration may not be: without cases or with two cases of one value (`E0297`), a case named twice or a constant file beside a case (`E0200`), a case whose value is no literal or a base that is a value with fields (`E0900`), a literal of another type (`E0226`), a base that is a `List` (`E0260`), no `refines` or a field (`E0100`), a file not named `.enumeration` (`E0213`); two enumerations of one base do not mix (`E0226`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -32,6 +32,12 @@
       "file": "Flag.enumeration.entia",
       "line": 1,
       "column": 26
+    },
+    {
+      "code": "E0226",
+      "file": "Flag.enumeration.entia",
+      "line": 2,
+      "column": 12
     },
     {
       "code": "E0260",

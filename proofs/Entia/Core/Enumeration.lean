@@ -22,22 +22,43 @@ proved where the value is made or checked at the boundary, §7.53.2):
 namespace Entia.Run
 open Entia.Core
 
-/-- The literal of a case of an enumeration (§7.53.1): a text or a whole
-number. -/
+/-- The literal of a case of an enumeration (§7.53.1): a text (of a
+`String`, a `Date` or an `Instant`), a whole number, a decimal, or `true` or
+`false`. -/
 inductive CaseValue where
   | text (s : String)
   | int (n : Int)
+  | dec (digits : String)
+  | bool (b : Bool)
+
+/-- What makes two cases the same: a decimal is its number, however it is
+written (§12.3.1). -/
+inductive CaseKey where
+  | text (s : String)
+  | int (n : Int)
+  | dec (number : List Char × List Char)
+  | bool (b : Bool)
   deriving DecidableEq
+
+def CaseValue.key : CaseValue → CaseKey
+  | .text s => .text s
+  | .int n => .int n
+  | .dec d => .dec (decNorm d)
+  | .bool b => .bool b
 
 /-- The literal as an expression of the run form. -/
 def CaseValue.expr : CaseValue → Expr
   | .text s => .text s
   | .int n => .int n
+  | .dec d => .dec d
+  | .bool b => .bool b
 
 /-- The value the literal is. -/
 def CaseValue.value : CaseValue → Value
   | .text s => .text s
   | .int n => .int n
+  | .dec d => .dec d
+  | .bool b => .bool b
 
 /-- The `if`s the checker writes for a `when` on an enumeration (§7.53.5):
 each block but the last behind the comparison of `subject` with its case's
@@ -51,9 +72,9 @@ theorem CaseValue.eval_expr (call : Nat → List Value → Except Failure Value)
     eval call params lets c.expr = .ok c.value := by
   cases c <;> simp [CaseValue.expr, CaseValue.value, eval, pure, Except.pure]
 
-/-- Two literals are equal values exactly when they are the same literal. -/
-theorem CaseValue.eq_value (a b : CaseValue) : Value.eq a.value b.value = decide (a = b) := by
-  cases a <;> cases b <;> simp [CaseValue.value, Value.eq, Value.eqBy] <;>
+/-- Two literals are equal values exactly when their keys are the same. -/
+theorem CaseValue.eq_value (a b : CaseValue) : Value.eq a.value b.value = decide (a.key = b.key) := by
+  cases a <;> cases b <;> simp [CaseValue.value, CaseValue.key, Value.eq, Value.eqBy] <;>
     exact Bool.eq_iff_iff.mpr (by simp)
 
 /-- A block followed by nothing runs as the block. -/
@@ -71,7 +92,7 @@ theorem then_done (call : Nat → List Value → Except Failure Value) (params :
 theorem eval_compare (call : Nat → List Value → Except Failure Value)
     (params lets : List Value) (subject : Expr) (v c : CaseValue)
     (hs : eval call params lets subject = .ok v.value) :
-    eval call params lets (.equal subject c.expr) = .ok (.bool (decide (v = c))) := by
+    eval call params lets (.equal subject c.expr) = .ok (.bool (decide (v.key = c.key))) := by
   simp only [eval, hs, CaseValue.eval_expr, bind, Except.bind, pure, Except.pure,
     CaseValue.eq_value]
 
@@ -80,15 +101,15 @@ block. -/
 theorem when_picks_last (call : Nat → List Value → Except Failure Value)
     (params lets : List Value) (subject : Expr) (v : CaseValue)
     (hs : eval call params lets subject = .ok v.value) (last : Block) :
-    ∀ arms : List (CaseValue × Block), v ∉ arms.map Prod.fst →
+    ∀ arms : List (CaseValue × Block), v.key ∉ arms.map (·.1.key) →
       evalBlock call params lets (whenChain subject arms last)
         = evalBlock call params lets last
   | [], _ => rfl
   | (c, b) :: arms, hnot => by
-    have hne : v ≠ c := by
+    have hne : v.key ≠ c.key := by
       intro h
       exact hnot (by simp [h])
-    have hrest : v ∉ arms.map Prod.fst := by
+    have hrest : v.key ∉ arms.map (·.1.key) := by
       intro h
       exact hnot (by simp only [List.map_cons, List.mem_cons]; exact Or.inr h)
     have ih := when_picks_last call params lets subject v hs last arms hrest
@@ -102,7 +123,8 @@ when the cases' values differ. -/
 theorem when_picks_arm (call : Nat → List Value → Except Failure Value)
     (params lets : List Value) (subject : Expr) (v : CaseValue)
     (hs : eval call params lets subject = .ok v.value) (last b : Block) :
-    ∀ arms : List (CaseValue × Block), (arms.map Prod.fst).Nodup → (v, b) ∈ arms →
+    ∀ arms : List (CaseValue × Block), (arms.map (·.1.key)).Nodup →
+      (v.key, b) ∈ arms.map (fun arm => (arm.1.key, arm.2)) →
       evalBlock call params lets (whenChain subject arms last)
         = evalBlock call params lets b
   | [], _, hmem => by simp at hmem
@@ -110,14 +132,15 @@ theorem when_picks_arm (call : Nat → List Value → Except Failure Value)
     have hc := eval_compare call params lets subject v c hs
     simp only [List.map_cons, List.nodup_cons] at hnd
     rcases List.mem_cons.mp hmem with h | h
-    · obtain ⟨rfl, rfl⟩ := Prod.mk.inj h
-      simp only [whenChain, evalBlock, hc, decide_true, bind, Except.bind]
+    · obtain ⟨hk, rfl⟩ := Prod.mk.inj h
+      simp only [whenChain, evalBlock, hc, hk, decide_true, bind, Except.bind]
       exact then_done call params (evalBlock call params lets b)
-    · have hne : v ≠ c := by
+    · have hne : v.key ≠ c.key := by
         intro hvc
         apply hnd.1
         rw [← hvc]
-        exact List.mem_map.mpr ⟨(v, b), h, rfl⟩
+        obtain ⟨arm, harm, heq⟩ := List.mem_map.mp h
+        exact List.mem_map.mpr ⟨arm, harm, (Prod.mk.inj heq).1⟩
       have ih := when_picks_arm call params lets subject v hs last b arms hnd.2 h
       simp only [whenChain, evalBlock, hc, decide_eq_false hne, bind, Except.bind]
       rw [ih]
@@ -130,18 +153,19 @@ theorem when_picks_case (call : Nat → List Value → Except Failure Value)
     (params lets : List Value) (subject : Expr) (v : CaseValue)
     (hs : eval call params lets subject = .ok v.value)
     (arms : List (CaseValue × Block)) (lastValue : CaseValue) (last b : Block)
-    (hnd : ((arms ++ [(lastValue, last)]).map Prod.fst).Nodup)
-    (hmem : (v, b) ∈ arms ++ [(lastValue, last)]) :
+    (hnd : ((arms ++ [(lastValue, last)]).map (·.1.key)).Nodup)
+    (hmem : (v.key, b) ∈ (arms ++ [(lastValue, last)]).map (fun arm => (arm.1.key, arm.2))) :
     evalBlock call params lets (whenChain subject arms last)
       = evalBlock call params lets b := by
   simp only [List.map_append, List.map_cons, List.map_nil] at hnd
   have hnd' := List.nodup_append.mp hnd
+  rw [List.map_append] at hmem
   rcases List.mem_append.mp hmem with h | h
   · exact when_picks_arm call params lets subject v hs last b arms hnd'.1 h
-  · simp only [List.mem_singleton, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
+  · simp only [List.map_cons, List.map_nil, List.mem_singleton, Prod.mk.injEq] at h
+    obtain ⟨hk, rfl⟩ := h
     apply when_picks_last call params lets subject v hs b arms
     intro hin
-    exact hnd'.2.2 v hin v (List.mem_singleton_self v) rfl
+    exact hnd'.2.2 v.key hin lastValue.key (List.mem_singleton_self _) hk
 
 end Entia.Run

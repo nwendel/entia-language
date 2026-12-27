@@ -1,0 +1,10 @@
+function answer(of: Answer): String {
+    when of {
+        is Answer.yes {
+            return "yes"
+        }
+        is Answer.no {
+            return "no"
+        }
+    }
+}

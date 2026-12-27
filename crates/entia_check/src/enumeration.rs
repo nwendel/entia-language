@@ -5,31 +5,50 @@
 
 use crate::Checker;
 use crate::core::Ty;
+use crate::dates::{is_date, is_instant, one_way};
+use crate::run::{Expr, is_one_word};
 use entia_diagnostics::{Code, Diagnostic};
 use entia_syntax::ast::{Decl, DeclKind, UnaryOp, ValueExpr, ValueExprKind, enumeration_literal};
 
-/// The value of a case's literal, to compare cases: the text of a
-/// `String`, the digits of an `Int` with `-` in front when negative.
-pub(crate) fn literal_key(value: &ValueExpr) -> Option<String> {
-    match &value.ungrouped().kind {
-        ValueExprKind::String(text) => Some(format!("\"{text}")),
-        ValueExprKind::Integer(digits) => Some(digits.trim_start_matches('0').to_string()),
+/// The value of a case, whose literal is `value`, of an enumeration of `base`
+/// (SPEC.md §7.53.1); `None` for a literal that is not of that type, which is
+/// reported where the case is checked as a constant.
+pub(crate) fn case_value(base: &Ty, value: &ValueExpr) -> Option<Expr> {
+    let (minus, literal) = match &value.ungrouped().kind {
         ValueExprKind::Unary {
             op: UnaryOp::Neg,
             of,
             ..
-        } => match &of.kind {
-            ValueExprKind::Integer(digits) => {
-                let digits = digits.trim_start_matches('0');
-                Some(if digits.is_empty() {
-                    String::new()
-                } else {
-                    format!("-{digits}")
-                })
-            }
-            _ => None,
-        },
-        _ => None,
+        } => ("-", &of.kind),
+        kind => ("", kind),
+    };
+    Some(match (literal, base.erased()) {
+        (ValueExprKind::Integer(digits), Ty::Int) => {
+            Expr::Int(format!("{minus}{digits}").parse().ok()?)
+        }
+        (ValueExprKind::Integer(digits) | ValueExprKind::Decimal(digits), Ty::Decimal) => {
+            let zero = digits.bytes().all(|c| matches!(c, b'0' | b'.'));
+            let minus = if zero { "" } else { minus };
+            Expr::Dec(format!("{minus}{digits}"))
+        }
+        (ValueExprKind::String(text), Ty::String) => Expr::Text(text.clone()),
+        (ValueExprKind::String(text), Ty::Date) if is_date(text) => Expr::Text(text.clone()),
+        (ValueExprKind::String(text), Ty::Instant) if is_instant(text) => Expr::Text(one_way(text)),
+        (ValueExprKind::Bool(is), Ty::Bool) => Expr::Bool(*is),
+        _ => return None,
+    })
+}
+
+/// Whether two cases have equal values: a `Decimal` by its number (SPEC.md
+/// §12.3.1).
+fn same_value(a: &Expr, b: &Expr) -> bool {
+    let number = |digits: &str| match digits.contains('.') {
+        true => (digits.trim_end_matches('0').trim_end_matches('.')).to_string(),
+        false => digits.to_string(),
+    };
+    match (a, b) {
+        (Expr::Dec(a), Expr::Dec(b)) => number(a) == number(b),
+        _ => a == b,
     }
 }
 
@@ -41,7 +60,7 @@ impl<'a> Checker<'a> {
         else {
             return;
         };
-        // A base whose values are not `Int` or `String` is reserved; one
+        // A base whose values are not one plain word is reserved; one
         // that is no value is `E0260`, reported with the refinement.
         let kind = self.declared.get(base.name.text.as_str()).map(|d| d.kind);
         let invalid_base = matches!(base.name.text.as_str(), "List" | "Option")
@@ -49,9 +68,12 @@ impl<'a> Checker<'a> {
                 kind,
                 Some(DeclKind::Shape | DeclKind::Entity | DeclKind::Aggregate)
             );
-        if !invalid_base
-            && let Some(ty) = self.resolve(base)
-            && !matches!(ty.erased(), Ty::Int | Ty::String)
+        let ty = match invalid_base {
+            true => return,
+            false => self.resolve(base),
+        };
+        if let Some(ty) = &ty
+            && !is_one_word(&ty.erased())
         {
             self.report(
                 Diagnostic::new(
@@ -60,15 +82,13 @@ impl<'a> Checker<'a> {
                     base.name.span,
                     format!(
                         "an enumeration of `{}` is not supported yet; an enumeration refines \
-                         `Int`, `String`, or a refinement of one of them",
+                         an `Int`, a `Decimal`, a `String`, a `Bool`, a `Date`, an `Instant`, or a \
+                         refinement of one of them",
                         base.name.text
                     ),
                 )
                 .with_found(format!("enumeration of {}", base.name.text)),
             );
-            return;
-        }
-        if invalid_base {
             return;
         }
         if enumeration.cases.is_empty() {
@@ -89,7 +109,7 @@ impl<'a> Checker<'a> {
             }
             return;
         }
-        let mut seen: Vec<(String, &entia_syntax::ast::Name)> = Vec::new();
+        let mut seen: Vec<(Expr, &entia_syntax::ast::Name)> = Vec::new();
         for case in &enumeration.cases {
             if !enumeration_literal(&case.value) {
                 self.report(
@@ -107,10 +127,10 @@ impl<'a> Checker<'a> {
                 );
                 continue;
             }
-            let Some(key) = literal_key(&case.value) else {
+            let Some(key) = ty.as_ref().and_then(|ty| case_value(ty, &case.value)) else {
                 continue;
             };
-            if let Some((_, first)) = seen.iter().find(|(k, _)| *k == key) {
+            if let Some((_, first)) = seen.iter().find(|(k, _)| same_value(k, &key)) {
                 self.report(
                     Diagnostic::new(
                         Code::InvalidEnumeration,

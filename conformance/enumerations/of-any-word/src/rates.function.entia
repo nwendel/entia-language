@@ -1,0 +1,3 @@
+function rates(): List<Rate> {
+    return constantsOf()
+}

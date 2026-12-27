@@ -1,0 +1,73 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.53.1",
+    "7.53.2",
+    "7.53.3",
+    "7.53.4",
+    "7.53.5",
+    "7.30.2",
+    "7.26.6"
+  ],
+  "description": "An enumeration of a `Decimal`, a `Date`, a `Bool` and an `Instant`, and of a refinement of a `Decimal`: its cases in a `when`, after `is`, in a promise, from `constantsOf()` and in a text, as a field, as an identity, typed for a command and kept by a store. A `Decimal` is a case by its number and keeps its digits.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "f",
+      "output": {
+        "function": "f",
+        "result": "ok",
+        "value": [
+          "low 0.5",
+          "high 1",
+          "high 1.0",
+          "off -2.50",
+          "free 0.0",
+          "c",
+          "2027-01-01",
+          "yes",
+          "no",
+          "0.50 9.99 2026-01-02T10:00:00.5Z true",
+          "true false"
+        ]
+      }
+    },
+    {
+      "command": "rates",
+      "output": {
+        "function": "rates",
+        "result": "ok",
+        "value": [
+          "0",
+          "0.50",
+          "1",
+          "-2.5"
+        ]
+      }
+    },
+    {
+      "command": "report",
+      "arguments": [
+        "0.5",
+        "2026-12-25",
+        "2026-01-02T10:00:00.5Z",
+        "true",
+        "2026-12-25"
+      ],
+      "stdout": "low 0.5 0.5 2026-12-25 2026-01-02T10:00:00.5Z true 2026-12-25\n"
+    },
+    {
+      "command": "report",
+      "arguments": [
+        "0.6",
+        "2026-12-26",
+        "2026-01-02T10:00:00.5Z",
+        "yes",
+        "2027-01-02"
+      ],
+      "stdout": "{\"command\":\"report\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"rate\",\"type\":\"Rate\",\"invariant\":\"isCase\"},{\"parameter\":\"day\",\"type\":\"Holiday\",\"invariant\":\"isCase\"},{\"parameter\":\"answer\",\"type\":\"Answer\",\"invariant\":\"Bool\"},{\"parameter\":\"id\",\"type\":\"Holiday\",\"invariant\":\"isCase\"}]}},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

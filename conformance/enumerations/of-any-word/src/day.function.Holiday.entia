@@ -1,0 +1,10 @@
+function day(day: Holiday): String {
+    ensures {
+        same: day is Holiday.christmas implies result = "c"
+    }
+
+    if day is Holiday.christmas {
+        return "c"
+    }
+    return "{day}"
+}

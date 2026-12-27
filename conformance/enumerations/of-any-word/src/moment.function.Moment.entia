@@ -1,0 +1,3 @@
+function moment(of: Moment): Bool {
+    return of is Moment.start
+}

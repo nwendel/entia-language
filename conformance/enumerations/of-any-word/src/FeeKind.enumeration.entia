@@ -1,0 +1,4 @@
+enumeration FeeKind refines Fee {
+    small := 1.5
+    big := 9.99
+}

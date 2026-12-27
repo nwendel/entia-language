@@ -185,15 +185,21 @@ pub struct EnumerationCase {
 pub const IS_CASE: &str = "isCase";
 
 /// Whether a case's value is a literal an enumeration takes (SPEC.md
-/// §7.53.1): a text, a number, or `-` before a number.
+/// §7.53.1): a text, a number, `-` before a number, `true` or `false`.
 pub fn enumeration_literal(value: &ValueExpr) -> bool {
     match &value.ungrouped().kind {
-        ValueExprKind::String(_) | ValueExprKind::Integer(_) => true,
+        ValueExprKind::String(_)
+        | ValueExprKind::Integer(_)
+        | ValueExprKind::Decimal(_)
+        | ValueExprKind::Bool(_) => true,
         ValueExprKind::Unary {
             op: UnaryOp::Neg,
             of,
             ..
-        } => matches!(of.kind, ValueExprKind::Integer(_)),
+        } => matches!(
+            of.kind,
+            ValueExprKind::Integer(_) | ValueExprKind::Decimal(_)
+        ),
         _ => false,
     }
 }

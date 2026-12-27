@@ -1,0 +1,8 @@
+function t(rate: Rate): String {
+    ensures {
+        text: result = "0.50"
+    }
+
+    return "{rate}"
+}
+

@@ -1,0 +1,5 @@
+value Fee refines Decimal {
+    invariants {
+        small: value < 10
+    }
+}

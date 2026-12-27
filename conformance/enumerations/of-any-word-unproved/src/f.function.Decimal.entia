@@ -1,0 +1,3 @@
+function f(rate: Decimal): Rate {
+    return rate
+}

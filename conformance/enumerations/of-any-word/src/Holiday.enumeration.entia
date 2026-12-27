@@ -1,0 +1,4 @@
+enumeration Holiday refines Date {
+    christmas := "2026-12-25"
+    newYear := "2027-01-01"
+}

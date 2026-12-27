@@ -1,0 +1,7 @@
+function h(rate: Rate): Decimal {
+    ensures {
+        is5: result = 0.5
+    }
+
+    return rate
+}
