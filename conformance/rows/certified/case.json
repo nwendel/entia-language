@@ -1,0 +1,10 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "Lean proves each `if` of a row again: ones that add to one list and total, and ones that change a field each.",
+  "certify": true,
+  "verdict": "accepted",
+  "diagnostics": []
+}

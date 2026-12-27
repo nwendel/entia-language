@@ -1,0 +1,120 @@
+constructor Card.create(
+    key: Identity<Card>,
+    a0: Int,
+    a1: Int,
+    a2: Int,
+    a3: Int,
+    a4: Int,
+    a5: Int,
+    a6: Int,
+    a7: Int,
+    a8: Int,
+    a9: Int,
+    a10: Int,
+    a11: Int,
+    a12: Int,
+    a13: Int,
+    a14: Int,
+    a15: Int,
+    a16: Int,
+    a17: Int
+) {
+    requires {
+        n0: a0 >= 0
+        n1: a1 >= 0
+        n2: a2 >= 0
+        n3: a3 >= 0
+        n4: a4 >= 0
+        n5: a5 >= 0
+        n6: a6 >= 0
+        n7: a7 >= 0
+        n8: a8 >= 0
+        n9: a9 >= 0
+        n10: a10 >= 0
+        n11: a11 >= 0
+        n12: a12 >= 0
+        n13: a13 >= 0
+        n14: a14 >= 0
+        n15: a15 >= 0
+        n16: a16 >= 0
+        n17: a17 >= 0
+    }
+
+    var x := 0
+    x := x + a0
+    if a0 > 5 {
+        x := x - 5
+    }
+    x := x + a1
+    if a1 > 5 {
+        x := x - 5
+    }
+    x := x + a2
+    if a2 > 5 {
+        x := x - 5
+    }
+    x := x + a3
+    if a3 > 5 {
+        x := x - 5
+    }
+    x := x + a4
+    if a4 > 5 {
+        x := x - 5
+    }
+    x := x + a5
+    if a5 > 5 {
+        x := x - 5
+    }
+    x := x + a6
+    if a6 > 5 {
+        x := x - 5
+    }
+    x := x + a7
+    if a7 > 5 {
+        x := x - 5
+    }
+    x := x + a8
+    if a8 > 5 {
+        x := x - 5
+    }
+    x := x + a9
+    if a9 > 5 {
+        x := x - 7
+    }
+    x := x + a10
+    if a10 > 5 {
+        x := x - 5
+    }
+    x := x + a11
+    if a11 > 5 {
+        x := x - 5
+    }
+    x := x + a12
+    if a12 > 5 {
+        x := x - 5
+    }
+    x := x + a13
+    if a13 > 5 {
+        x := x - 5
+    }
+    x := x + a14
+    if a14 > 5 {
+        x := x - 5
+    }
+    x := x + a15
+    if a15 > 5 {
+        x := x - 5
+    }
+    x := x + a16
+    if a16 > 5 {
+        x := x - 5
+    }
+    x := x + a17
+    if a17 > 5 {
+        x := x - 5
+    }
+    return Card {
+        key := key
+        points := x
+    }
+}

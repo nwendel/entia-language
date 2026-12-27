@@ -1,0 +1,48 @@
+function looped(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int {
+    ensures {
+        notBelow: result >= 0
+    }
+
+    var sum := 0
+    if a > 0 {
+        for each i in 1 to a {
+            sum := sum + i
+        }
+    }
+    if b > 0 {
+        for each i in 1 to b {
+            sum := sum + i
+        }
+    }
+    if c > 0 {
+        for each i in 1 to c {
+            sum := sum + i
+        }
+    }
+    if d > 0 {
+        for each i in 1 to d {
+            sum := sum + i
+        }
+    }
+    if e > 0 {
+        for each i in 1 to e {
+            sum := sum + i
+        }
+    }
+    if f > 0 {
+        for each i in 1 to f {
+            sum := sum + i
+        }
+    }
+    if g > 0 {
+        for each i in 1 to g {
+            sum := sum + i
+        }
+    }
+    if h > 0 {
+        for each i in 1 to h {
+            sum := sum + i
+        }
+    }
+    return sum
+}

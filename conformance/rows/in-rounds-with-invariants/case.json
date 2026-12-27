@@ -1,0 +1,9 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "A row of eight `if`s in each round of a loop, on a list and its total, that the loop's `invariants` tie together.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

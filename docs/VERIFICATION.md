@@ -483,7 +483,11 @@ programs. This design keeps that division and closes the gap between them:
    producing proofs that Lean reconstructs (Lean-SMT); not done, since it
    ships a second solver and needs Lean-SMT and Mathlib, and Lean
    re-proving gives the same guarantee. A proof Lean does not find is
-   `E0314`, so `--certify` is for release builds.
+   `E0314`, so `--certify` is for release builds. **On hold since
+   2026-12-27 (Niklas), until the incremental build:** the checks on GitHub
+   no longer re-check the suite's proofs, so in daily work Z3 is trusted. The
+   Lean proofs of the core and the comparison of the compiler with the Lean
+   reference go on as before.
 7. **Rules on constants: two runs agree (N6b, 2026-12-19, SPEC.md
    §7.42.6.3).** Since N6 a constant's own rules are checked by the run
    that works it out (compiled code with tests), not proved. With

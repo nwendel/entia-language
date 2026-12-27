@@ -1,0 +1,15 @@
+command promised(a: Int, b: Int): Int {
+    ensures {
+        r: result >= 0
+    }
+
+    var x := 0
+    if a > 0 {
+        x := 0 - a
+    }
+    if b > 0 {
+        return x
+    }
+    let n := stop()
+    return x
+}

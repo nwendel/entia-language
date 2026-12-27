@@ -1,0 +1,7 @@
+command demo(): Order {
+    let order := Order.create("A")
+    order.add(Line.create(1, 5))
+    order.add(Line.create(2, 2))
+    order.raise(1, 2, 3, 4, 5, 6, 7, 20)
+    return order
+}

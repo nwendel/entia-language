@@ -1,0 +1,52 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "In a row of eight, one `if` leaves what is promised or needed false: functions, constructors, commands and loops say so.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.create.constructor.entia",
+      "line": 1,
+      "column": 19
+    },
+    {
+      "code": "E0310",
+      "file": "added.function.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "climbed.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "climbed.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 9,
+      "column": 13
+    },
+    {
+      "code": "E0310",
+      "file": "needing.function.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 31,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "returning.function.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "total.command.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

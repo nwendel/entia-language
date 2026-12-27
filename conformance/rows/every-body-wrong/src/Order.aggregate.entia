@@ -1,0 +1,8 @@
+aggregate Order {
+    identity key: String
+    high: Int
+
+    invariants {
+        notBelow: high >= 0
+    }
+}

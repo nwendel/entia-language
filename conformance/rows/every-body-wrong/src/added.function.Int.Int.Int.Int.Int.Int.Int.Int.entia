@@ -1,0 +1,32 @@
+function added(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int): Int {
+    ensures {
+        notBelow: result >= 0
+    }
+
+    var sum := 0
+    if a > 0 {
+        sum := sum + a
+    }
+    if b > 0 {
+        sum := sum + b
+    }
+    if c > 0 {
+        sum := sum - c
+    }
+    if d > 0 {
+        sum := sum + d
+    }
+    if e > 0 {
+        sum := sum + e
+    }
+    if f > 0 {
+        sum := sum + f
+    }
+    if g > 0 {
+        sum := sum + g
+    }
+    if h > 0 {
+        sum := sum + h
+    }
+    return sum
+}

@@ -1,0 +1,42 @@
+action Order.change(a: Identity<Line>, b: Identity<Line>, c: Identity<Line>, d: Identity<Line>, e: Identity<Line>, f: Identity<Line>, g: Identity<Line>, h: Identity<Line>, i: Identity<Line>, j: Identity<Line>, quantity: Int) {
+    if self.lines |> any(lambda line => line.id = a) {
+        self.total := self.total + (quantity - self.lines[a].quantity) * self.lines[a].price
+        self.lines[a].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = b) {
+        self.total := self.total + (quantity - self.lines[b].quantity) * self.lines[b].price
+        self.lines[b].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = c) {
+        self.total := self.total + (quantity - self.lines[c].quantity) * self.lines[c].price
+        self.lines[c].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = d) {
+        self.total := self.total + (quantity - self.lines[d].quantity) * self.lines[d].price
+        self.lines[d].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = e) {
+        self.total := self.total + (quantity - self.lines[e].quantity) * self.lines[e].price
+        self.lines[e].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = f) {
+        self.total := self.total + (quantity - self.lines[f].quantity) * self.lines[f].price
+        self.lines[f].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = g) {
+        self.total := self.total + (quantity - self.lines[g].quantity) * self.lines[g].price
+        self.lines[g].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = h) {
+        self.total := self.total + (quantity - self.lines[h].quantity) * self.lines[h].price
+        self.lines[h].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = i) {
+        self.total := self.total + (quantity - self.lines[i].quantity) * self.lines[i].price
+        self.lines[i].quantity := quantity
+    }
+    if self.lines |> any(lambda line => line.id = j) {
+        self.total := self.total + (quantity - self.lines[j].quantity) * self.lines[j].price
+        self.lines[j].quantity := quantity
+    }
+}

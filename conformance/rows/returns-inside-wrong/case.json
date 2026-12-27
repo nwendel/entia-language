@@ -1,0 +1,28 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "What a function gives inside an `if` or a loop after a row of `if`s is not what it promises.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "eitherWay.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 19,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "inALoop.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 19,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "inside.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 19,
+      "column": 9
+    }
+  ]
+}

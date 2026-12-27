@@ -1,0 +1,22 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "One `if` of a row changes the line a loop is at and forgets the total.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.grow.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.grow.action.entia",
+      "line": 4,
+      "column": 13
+    }
+  ]
+}

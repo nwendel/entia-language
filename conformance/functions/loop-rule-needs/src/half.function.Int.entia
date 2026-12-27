@@ -1,0 +1,7 @@
+function half(x: Int): Int {
+    requires {
+        aboveZero: x > 0
+    }
+
+    return x
+}

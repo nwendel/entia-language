@@ -1,0 +1,8 @@
+entity Line {
+    identity id: Int
+    quantity: Int
+
+    invariants {
+        notBelow: quantity >= 0
+    }
+}

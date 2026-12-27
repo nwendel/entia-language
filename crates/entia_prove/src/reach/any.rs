@@ -279,7 +279,7 @@ pub(in crate::reach) fn any_length(program: &Program, target: &Step<'_>, goal: &
     };
     let mut params = z3::Params::new();
     params.set_u32("rlimit", ANY_BUDGET);
-    if solver.set_params(&params).is_err() || solver.load_smtlib2(script).is_err() {
+    if solver.set_params(&params).is_err() || !crate::load(&solver, script) {
         return Any::Unknown;
     }
     match solver.check() {

@@ -1,0 +1,34 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "`Never` has no values, so `stop` always fails. What follows the row is read ahead to find what each `if` must keep, and a value that is made there says nothing of the `if`s before it: the rules broken before `stop` are still refused.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "afterRow.command.entia",
+      "line": 8,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "madeInside.command.entia",
+      "line": 12,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "promised.command.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "tried.command.entia",
+      "line": 17,
+      "column": 14
+    }
+  ]
+}

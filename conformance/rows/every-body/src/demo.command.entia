@@ -1,0 +1,5 @@
+command demo(x: Int, y: Int): Order {
+    let order := Order.create("A", x, y, x, y, x, y, x, y)
+    order.move(Up { by := 2 }, Stay { }, Down { by := 3 }, Stay { }, Up { by := 1 }, Up { by := 1 }, Down { by := 1 }, Stay { })
+    return order
+}

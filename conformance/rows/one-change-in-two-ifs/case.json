@@ -1,0 +1,9 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "Eight times in a row a line is appended in one `if` and counted in the next with the same test: the rule is broken between the two, and holds again after the second.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

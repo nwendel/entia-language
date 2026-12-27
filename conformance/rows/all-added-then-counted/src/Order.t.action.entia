@@ -1,0 +1,23 @@
+action Order.t(l0: Line, l1: Line, l2: Line) {
+    let t0 := self.lines |> all(lambda z => z.id /= l0.id)
+    if t0 {
+        self.lines.append(l0)
+    }
+    let t1 := self.lines |> all(lambda z => z.id /= l1.id)
+    if t1 {
+        self.lines.append(l1)
+    }
+    let t2 := self.lines |> all(lambda z => z.id /= l2.id)
+    if t2 {
+        self.lines.append(l2)
+    }
+    if t0 {
+        self.total := self.total + l0.qty
+    }
+    if t1 {
+        self.total := self.total + l1.qty
+    }
+    if t2 {
+        self.total := self.total + l2.qty
+    }
+}

@@ -2999,7 +2999,9 @@ the loop (`E0216`); an `invariants` block elsewhere in a function is
 `E0100`. Each rule gives two obligations, at its name: it is true **before the first
 round**, with the loop's name being `first - 1`; and it is true **after a
 round** that did not return, given that it was true after the round
-before (with the loop's name one lower). After the loop, when `first <=
+before (with the loop's name one lower). What a call in a rule needs itself (its
+`requires`) is proved in both places too, with the rules above it known
+(2026-12-27; before, it was not asked). After the loop, when `first <=
 last` and no round returned, every invariant is known with the loop's name being `last`: a round that
 returns need not keep them, so of a run that returned nothing is known by them, also in what called
 the function. And
@@ -3021,6 +3023,89 @@ hangs on nothing the rounds before left: such a loop is read exactly
 proved and that arose after such unknown values came into play is
 `E0311`, never `E0310` (the after-a-round obligation always). A loop
 always ends: `last` is evaluated once.
+
+7.19.8 **Rows of `if`s (2026-12-26, G10).** Niklas, 2026-12-26: "Ifs that
+don't depend on each other shouldn't cause multiplication of scenarios".
+A body with twenty `if`s in a row has a million ways through it. The
+proofs do not go through them: they settle each `if` before the next.
+
+```entia
+action Order.change(a: Line, b: Line, c: Line) {
+    if self.lines |> all(lambda line => line.id /= a.id) {
+        self.lines.append(a)
+        self.total := self.total + a.quantity * a.price
+    }
+    if self.lines |> all(lambda line => line.id /= b.id) {
+        self.lines.append(b)
+        self.total := self.total + b.quantity * b.price
+    }
+    if self.lines |> all(lambda line => line.id /= c.id) {
+        self.lines.append(c)
+        self.total := self.total + c.quantity * c.price
+    }
+}
+```
+
+Where the sides of an `if` or a `when` come together again, the proofs ask
+whether what has to hold later holds there already. What does is known from
+there on, and is all that is known of what the `if` changed; what it did not
+change is known as before. So each `if` is a proof of its own size, from what
+held before that one `if`, and a row takes time that grows with the number of
+`if`s and not with the ways through them. **[Lean]** (`Entia.Run.row_keeps`)
+
+What is looked for where an `if` ends:
+
+- the invariants of each aggregate and entity that it changed, and of the entities these own;
+- what the lines after it need, with every `if` and loop on the way there taken
+  as leaving things as they are: the `requires` and the checks of the calls, the rules of the values made, and what
+  the body promises where it gives its value: the `ensures` (§7.43, §7.52.2) and, of a constructor, the invariants of what it makes;
+- where it is in a round of a loop, the loop's `invariants` at the end of that round;
+- the same as if the plain lines after it changed nothing either: with `x := x + a` before each `if`, that `x >= 0` at the end is asked of
+  what is added up at the end, and of what `x` is already, which is what the next `if` needs;
+- that what the body reads again after each change of it is still what is there: the line that a loop over `self.lines` is at;
+- what is needed inside a later `if` or loop, what the body gives in it included, where that was not proved without it.
+
+The lines after an `if` are looked at only as far as the body surely gets. What a call made
+says something of the `if`s before it only when there is such a value: a command that always
+fails may promise a value of a type whose rules contradict each other, and from a value that
+cannot exist anything would follow.
+
+It works the same in every body and at every depth: an `if` in an `if`, an
+`else if`, a `when` on a choice or a state, and an `if` one side of which
+returns. A body that has one `if` only is read whole.
+
+Where an `if` breaks something that held before it, the proofs wait: they settle at the end of the first `if`
+after it where that holds again, and what changed since it last held is settled there together. So one
+change may be written in several `if`s:
+
+```entia
+let isNew := self.lines |> all(lambda line => line.id /= a.id)
+if isNew {
+    self.lines.append(a)
+}
+if isNew {
+    self.total := self.total + a.quantity
+}
+```
+
+With `--certify` (§7.48) Lean re-checks every
+proof the program relies on: of what was proved where an `if` ends, that is what a later proof uses.
+For a loop over lines with many `if`s that was not done after more than four minutes when it
+was last measured (2026-12-27, when `--certify` went on hold).
+
+Nothing is refused for this. What is not proved so is proved of the body read whole, as
+if this section were not there, and the errors and their examples (`E0310`,
+`E0311`) come from that. What rests on the `invariants` of a loop that are not proved is asked of the whole body
+too, for an example that breaks it; without one only the invariant is reported. Where a rule stays broken over many `if`s, as when a body appends all its lines
+first and counts them after, the ways through these do count, and a
+long enough row is `E0311`. No program writes anything for the proofs: there is no
+syntax for what holds after an `if`.
+
+In a loop with `invariants`, the `if`s of a round are settled as those of a body are, with
+what the invariants say of the round before; after the loop they hold of what is known exactly of a place and of what is not, and so tie a total
+to the list it counts. Inside a round of a loop that is read exactly (§7.46.1, §7.46.10) there is no
+place to stop at, as such a round stands for all of them. What the `if`s of one round leave is said once
+there (§7.46.11), and a test that reads what an `if` before it left has a name.
 
 7.20 **Operators of the program (decided 2026-12-09, X6).** A program can
 say what an operator of §7.17.3 means for its own values. An **operator**
@@ -6952,7 +7037,11 @@ invariant to assume, may make it `E0311`. Stating what the proof needs
 as an invariant or a `requires` rule of its own makes each proof short.
 A few procedures of Z3 (its nonlinear arithmetic) do not stop at the
 step limit, so each check also has a backstop of 20 seconds (2026-12-14,
-E8): a check that reaches it is not known, `E0311`, never a hang. The
+E8): a check that reaches it is not known, `E0311`, never a hang. Neither
+limit ends the reading of what is asked: what is left of a list after many
+changes is written through each of them. So a check that would be more than
+5,000,000 characters written out is not asked (2026-12-27), and the sum of
+a term of more than 10,000 is not worked out: both are not known. The
 backstop is far above what a proof within the step limit takes, so the
 step limit stays what decides.
 
@@ -7606,7 +7695,9 @@ the loop:
   before left*, such as `found := true`, `self.status: Open to Closed` or
   `last := line.price`: it holds what the last round that did so gave it,
   and what it held before when none did. **[Lean:
-  `Rounds.written`]**
+  `Rounds.written`]** What another place held before the round is such a
+  thing the rounds before left: after `last := next`, where the rounds also
+  change `next`, `last` is some value of its type (2026-12-26).
 - *What the loop did not fail on.* When the loop has ended, every round
   passed its checks, so what the checks say holds for each.
 - *A value the proofs know nothing of*, such as a text with names in it
@@ -7634,7 +7725,10 @@ keeps an invariant such as `shipped >= 0`, when the entity says `quantity
 
 7.46.11 **How much the proofs read.** What a long body leaves is written as
 one term; a part of it that is used more than once is given a name, so the
-term does not double at every line. A term that would still be longer than
+term does not double at every line. What the two sides of an `if` have in
+common is written once: after `if a > 0 { x := x + a }`, `x` is `x + (a, or 0
+where a is not above 0)`, and not one of two values that each hold all that `x` was
+before. A term that would still be longer than
 50,000 characters is read as some value of its type, and what then cannot
 be proved is `E0311`: a long action never makes the build hang.
 
@@ -7865,6 +7959,12 @@ then not let a program through. Nothing a program says changes, and
 without `--certify` nothing changes either; it is meant for release
 builds, where the extra time matters less.
 
+**On hold since 2026-12-27 (Niklas), until the incremental build**
+(PLAN.md). `--certify` stays as this section says, and never accepts what
+it did not re-check. But the project's checks no longer run it over the
+suite, so it may refuse (`E0314`) or take long on a correct program,
+most likely one that uses what was added since.
+
 7.48.1 **What `--certify` does.** `entia check --certify` and `entia build
 --certify` check the program as without it; when it has no errors, every
 obligation the solver proved is stated as a Lean theorem: for all values
@@ -7962,10 +8062,10 @@ whose run was too long to check its rules is still the compiled code's
 alone (§7.42.6.2). The reference that runs them may be its compiled form,
 kept in the cache folder (§7.48.5), which is trusted as the Lean release
 is. The solver is no longer trusted. Every build lists what it takes on faith (§7.59). **[Lean: the theorems are Lean; no theorem
-about them is needed. The conformance runs check that every proof the
-suite's accepted programs have is re-checked (`scripts/check.sh
-certify`); every constant of an accepted program in the suite whose
-run checks its rules is run again by Lean in the same runs.]**
+about them is needed. `scripts/check.sh certify` checks that every proof the
+suite's accepted programs have is re-checked, and that every constant
+of theirs whose run checks its rules is run again by Lean; it is run
+by hand while `--certify` is on hold.]**
 
 7.48.5 **What is kept between runs (2026-12-19).** `--certify` keeps two
 things in a cache folder, to save time, and neither changes what is
@@ -9668,8 +9768,8 @@ reported. Then:
 - **A `Decimal`** has at least the digits that are known: those written (`1.00` has two after the point,
   `1` none) and what `+`, `-` and `*` make of them (§12.8). Of a parameter none are known.
 - **There is an end to it.** A body is read through 40,000 expressions, those of the calls
-  in it and of the rounds of its loops included; past that, the rest of it is read
-  without them. And the solver answers within a limit of steps. What is not found so is left to the run: an error is
+  in it and of the rounds of its loops included, a long term counting as several; past that, the body is read
+  without them, and what an `if` did to a list is not followed. And the solver answers within a limit of steps. What is not found so is left to the run: an error is
   never a guess, and what is accepted may still fail.
 
 7.62.4 **Not found**, and left to the run: that a store always fails (it is the store that

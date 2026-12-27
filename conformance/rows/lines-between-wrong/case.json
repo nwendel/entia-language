@@ -1,0 +1,40 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "A plain line before each `if` of a row, that adds what is never below 0, and an `if` that then takes 5 away where more than 5 was added: the tenth takes 7, so 6 more leaves less than 0. Refused in each of the five kinds of body.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Card.collect.action.entia",
+      "line": 1,
+      "column": 13
+    },
+    {
+      "code": "E0311",
+      "file": "Card.create.constructor.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0311",
+      "file": "collect.command.entia",
+      "line": 22,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "points.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 43,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "rounds.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
+      "line": 49,
+      "column": 13
+    }
+  ]
+}

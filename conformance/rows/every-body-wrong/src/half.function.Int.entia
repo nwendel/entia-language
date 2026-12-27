@@ -1,0 +1,13 @@
+function half(size: Int): Int {
+    requires {
+        notBelow: size >= 0
+    }
+    ensures {
+        notBelow: result >= 0
+    }
+
+    if size > 1 {
+        return 1 + half(size - 2)
+    }
+    return 0
+}

@@ -1,0 +1,5 @@
+command demo(size: Int): Order {
+    let order := Order.create("A")
+    order.set(size)
+    return order
+}

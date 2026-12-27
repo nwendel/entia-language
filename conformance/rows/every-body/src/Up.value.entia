@@ -1,0 +1,7 @@
+value Up {
+    by: Int
+
+    invariants {
+        above: by > 0
+    }
+}

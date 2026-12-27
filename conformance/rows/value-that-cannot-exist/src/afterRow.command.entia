@@ -1,0 +1,13 @@
+command afterRow(a: Int, b: Int): Int {
+    var x := 0
+    var z := 0
+    if a > 0 {
+        x := 0 - a
+    }
+    if b > 0 {
+        z := half(x)
+    }
+    let n := stop()
+    let y := half(x)
+    return y + z + n.x
+}

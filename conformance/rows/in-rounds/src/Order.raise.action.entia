@@ -1,0 +1,36 @@
+action Order.raise(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int) {
+    for each line in self.lines {
+        if line.quantity > a {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+        if line.quantity > b {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+        if line.quantity > c {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+        if line.quantity > d {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+        if line.quantity > e {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+        if line.quantity > f {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+        if line.quantity > g {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+        if line.quantity > h {
+            line.quantity := line.quantity + 1
+            self.total := self.total + 1
+        }
+    }
+}

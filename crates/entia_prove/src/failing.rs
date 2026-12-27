@@ -388,6 +388,7 @@ impl<'p> Unit<'p> {
             said: where_reached(&self.guards, &ends),
             from: self.obligations.len() + 1,
             learned: true,
+            settled: Vec::new(),
         });
         let guards = self.guards.clone();
         let failing = self.now_failing();
@@ -941,7 +942,7 @@ impl Unit<'_> {
         z3::with_z3_config(&z3::Config::new(), || {
             let solver = z3::Solver::new();
             let script = grounded(&script).unwrap_or(script);
-            if solver.set_params(&looking(QUICK)).is_err() || solver.load_smtlib2(script).is_err() {
+            if solver.set_params(&looking(QUICK)).is_err() || !crate::load(&solver, script) {
                 return;
             }
             for index in (0..end).rev() {
@@ -1057,7 +1058,7 @@ fn follows(script: &str) -> bool {
         z3::with_z3_config(&z3::Config::new(), || {
             let solver = z3::Solver::new();
             solver.set_params(&looking(BUDGET / 10)).is_ok()
-                && solver.load_smtlib2(script).is_ok()
+                && crate::load(&solver, script)
                 && solver.check() == z3::SatResult::Unsat
         })
     };

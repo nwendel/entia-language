@@ -1,0 +1,38 @@
+action Order.set(size: Int) {
+    if size > 0 {
+        self.field0 := size - 0
+    }
+    if size > 1 {
+        self.field1 := size - 1
+    }
+    if size > 2 {
+        self.field2 := size - 2
+    }
+    if size > 3 {
+        self.field3 := size - 3
+    }
+    if size > 4 {
+        self.field4 := size - 4
+    }
+    if size > 5 {
+        self.field5 := size - 5
+    }
+    if size > 6 {
+        self.field6 := size - 6
+    }
+    if size > 7 {
+        self.field7 := size - 7
+    }
+    if size > 8 {
+        self.field8 := size - 8
+    }
+    if size > 9 {
+        self.field9 := size - 9
+    }
+    if size > 10 {
+        self.field10 := size - 10
+    }
+    if size > 11 {
+        self.field11 := size - 11
+    }
+}

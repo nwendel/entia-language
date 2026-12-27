@@ -1,0 +1,82 @@
+action Order.move(a: Move, b: Move, c: Move, d: Move, e: Move, f: Move, g: Move, h: Move) {
+    when a {
+        is Up {
+            self.high := self.high + a.by
+        }
+        is Down {
+            self.low := self.low - a.by
+        }
+        is Stay {
+        }
+    }
+    when b {
+        is Up {
+            self.high := self.high + b.by
+        }
+        is Down {
+            self.low := self.low - b.by
+        }
+        is Stay {
+        }
+    }
+    when c {
+        is Up {
+            self.high := self.high + c.by
+        }
+        is Down {
+            self.low := self.low - c.by
+        }
+        is Stay {
+        }
+    }
+    when d {
+        is Up {
+            self.high := self.high + d.by
+        }
+        is Down {
+            self.low := self.low - d.by
+        }
+        is Stay {
+        }
+    }
+    when e {
+        is Up {
+            self.high := self.high + e.by
+        }
+        is Down {
+            self.low := self.low - e.by
+        }
+        is Stay {
+        }
+    }
+    when f {
+        is Up {
+            self.high := self.high + f.by
+        }
+        is Down {
+            self.low := self.low - f.by
+        }
+        is Stay {
+        }
+    }
+    when g {
+        is Up {
+            self.high := self.high + g.by
+        }
+        is Down {
+            self.low := self.low - g.by
+        }
+        is Stay {
+        }
+    }
+    when h {
+        is Up {
+            self.high := self.high + h.by
+        }
+        is Down {
+            self.low := self.low - h.by
+        }
+        is Stay {
+        }
+    }
+}

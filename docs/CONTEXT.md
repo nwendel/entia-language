@@ -5754,3 +5754,58 @@ that can be shown to fit a wider or a refined type fits it, wherever it stands. 
   a body is proved to the last leaf. A tree nobody knows is not: that needs a proof by induction, which nothing here writes.
 - **Found on the way, fixed**: a list made by a loop inside another loop left a name in the proof that nothing declared, so
   every proof about it was `E0311`.
+
+## Rows of `if`s (queued and built 2026-12-26)
+
+Queue item "Prove long actions with many ifs". Niklas, 2026-12-26: "Ifs that don't depend on each other shouldn't cause multiplication of
+scenarios". SPEC §7.19.8, §7.46.11.
+
+- **The rule**: where the sides of an `if` come together, what has to hold later is proved to hold there already, and what follows is read
+  from that alone. So a row of `if`s is as many small proofs. Lean: `Entia.Run.row_keeps`.
+- **Only in the prover.** No syntax, no `requires`, no splitting of an action. A hand-written "this holds here" was not chosen: a program
+  would say for the solver what the prover can work out.
+- **What to look for is not guessed**: the invariants of what changed, and what the lines after need, read ahead with every `if` on the way left out.
+- **It only adds proofs.** What it does not prove is asked of the body read whole, as before, and errors and examples come from there.
+- **One change in several `if`s** (`if isNew { append }`, `if isNew { count }`): an `if` that breaks what held before it is settled together
+  with those after it, where that holds again.
+- **The body whole first, where that is almost nothing to prove** (2026-12-27; a 50th of a proof's budget with
+  at most four `if`s, a 250th with more): a short body keeps the proofs it had. With
+  more budget the solver also proves six `if`s so, in a moment, but Lean then takes minutes to re-check them. For the same reason a body with
+  more than four is proved whole only where the proof's core tests at most four conditions.
+- **Lean gets what a proof rests on** (2026-12-27): where an `if` ends more is proved than what follows turns out to need. With `--certify` only
+  the facts in the unsat core of a later proof are re-checked, from the body's own proofs backwards; a fact that cannot be told
+  in a script counts as needed, and one that is not needed is taken out of the script Lean gets, so none is trusted unchecked. Without this the checks on GitHub took 4.5 hours in place of 45 minutes.
+- **What two sides share is written once** (`x + (a or 0)`, and not two values that each hold all of `x`), for the bodies read whole.
+- **Reading ahead assumes nothing of a value that may not exist**: a command that always fails may promise a value of a type whose rules
+  contradict each other, and everything follows from such a value. Found by trying to break it, before it was merged.
+- **Every reading asks what the body asks**: what a `requires` itself needs is asked in the readings of rows too, through the same function. The
+  first version left it to the body read whole, which is skipped when the rows prove everything, so a false promise was accepted. Found by the review.
+- **The line a loop is at** is a copy, read again after each change: where an `if` ends, that it is still the line in the list is one of
+  the things proved there. Without it a row that changes the line and the total was `E0311` from nine `if`s.
+- **A sum of a term with many conditions** (SPEC §7.46): a comparison that reads what many `if`s left is one condition as it is, not worked
+  out into all its ways, and a condition is an `if` around the term, not a factor of it. So such a sum is the same however often it is read, and stays linear.
+- **What the body promises is asked of what is there now, too** (2026-12-27, found by the review): read ahead through the plain lines that follow, a
+  promise speaks of all they add, and what the next `if` needs does not follow from that. An action never had this, as its invariants are asked
+  of the aggregate as the `if` left it. It is one reading ahead with and without those lines, so it is so in every kind of body.
+  What is proved from a loop's `invariants` that are not proved themselves is still asked of the whole body, for the example: it breaks that too.
+- **A limit on what is asked, not only on the answer** (2026-12-27): the solver's steps do not count what it takes to read a question, and what is left
+  of a list after n removals doubles n times. So a script too long written out is not asked, and the sum of a too long term is not worked out
+  (SPEC §7.44.8). Without it thirteen removals in a row took over a minute though settling them takes two seconds, and a wrong row could take minutes to refuse.
+- **What a rule of a loop needs itself is asked** (2026-12-27, found by the review, also so before this work): a call in `invariants` has its `requires` proved like any other.
+- **From others**: Rattle (Niklas's pointer) has its proofs written by hand, so it has no such problem and no answer to it. The idea of a fact at the
+  place where paths join is that of loop invariants, here found by the prover.
+- **Found on the way, fixed**: `last := next` in a loop that also changes `next` was taken for a round that leaves `last` alone, so a
+  false `ensures` was accepted, with numbers, texts, `Bool`s and values with fields (also before this work). SPEC §7.46.10 now says what such a `var` is.
+
+## `--certify` is on hold (decided 2026-12-27)
+
+Niklas: "put the certify on hold for now". Lean proving every answer of the solver again was the slowest check on GitHub by far (45 minutes, once
+4.5 hours), and work on the prover went into what is easy for Lean and not into what programs need. SPEC §7.48.
+
+- **What stops**: the checks on GitHub and the default local check no longer run it, and nothing is changed only to make a program pass it.
+- **What stays**: the flag, its code and its cases, and its promise that a program it accepts was re-checked. The Lean proofs of the core, the
+  reference and the comparison of the compiler with it are not part of this and go on.
+- **What it costs**: day to day Z3's answers are trusted, as they always were in a build without `--certify`. A newer feature may be refused
+  with `--certify` though it is right.
+- **What brings it back**: the incremental build, which keeps Lean's proofs from one run to the next. What to do then is in PLAN.md, "Left with `--certify` on hold".
+- A conformance case about `--certify` is checked without it as any other case (mine): not one is skipped, and the runner says how many there are.

@@ -1,0 +1,6 @@
+command demo() {
+    let one := Line.create(1, 5)
+    let two := Line.create(2, 50)
+    let order := Order.create("A", [one, two])
+    order.grow(1, 5, 0, 7, 0, 20, 2, 40, 0, 1000)
+}

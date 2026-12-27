@@ -2255,7 +2255,7 @@ impl Asked {
         };
         let solver = z3::Solver::new();
         let script = unit.script(usize::MAX, &assumed, &obligation);
-        solver.load_smtlib2(script).ok()?;
+        crate::load(&solver, script).then_some(())?;
         Some(Asked {
             solver,
             with: vec![None; cands.len()],

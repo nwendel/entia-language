@@ -1,0 +1,8 @@
+aggregate Card {
+    identity key: Int
+    points: Int
+
+    invariants {
+        notNegative: points >= 0
+    }
+}

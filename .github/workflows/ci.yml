@@ -5,9 +5,10 @@ name: ci
 # format (seconds), clippy (its own check-mode build), `reference` (the Lean
 # build, the tests with the differential comparison against Lean, and the
 # audited conformance run) and `conformance` (the conformance suite on the
-# Rust implementation, and every proof re-checked by Lean). The two long
-# jobs each build the Rust workspace; the test and conformance runners run a
-# few cases at a time, one per processor.
+# Rust implementation). The two long jobs each build the Rust workspace; the
+# test and conformance runners run a few cases at a time, one per processor.
+# Lean re-checking every proof (`scripts/check.sh certify`) is on hold
+# (Niklas 2026-12-27; PLAN.md, "Left with `--certify` on hold"): no job runs it.
 
 # Runs on pull requests and on pushes to main only, so a pull request's branch
 # is not built twice (once for the push and once for the pull request).
@@ -80,13 +81,6 @@ jobs:
         run: scripts/check.sh lean
       - name: Build Rust workspace
         run: cargo build --workspace
-      # The same for this job's `--certify` runs (the audited conformance
-      # suite's `"certify": true` cases): kept under a key of its own.
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/entia
-          key: entia-reference-${{ github.run_id }}
-          restore-keys: entia-reference-
       - name: Tests, differential against Lean, audited conformance
         run: scripts/check.sh reference
       - name: Disk use
@@ -94,43 +88,17 @@ jobs:
         run: df -h /
 
   conformance:
-    name: Conformance and Lean re-check (--certify)
+    name: Conformance
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
-      # `--certify` runs `lean` of the release in proofs/lean-toolchain;
-      # it needs the toolchain only, not the build of the proofs.
-      - name: Lean toolchain (from proofs/lean-toolchain)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain none
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v6
-        with:
-          path: ~/.elan/toolchains
-          key: lean-toolchain-${{ hashFiles('proofs/lean-toolchain') }}
-      - name: Install the Lean release
-        run: cd proofs && lean --version
       - name: Build Rust workspace
         run: cargo build --workspace
-      # What `--certify` keeps between runs (SPEC.md §7.48.5): the Lean
-      # reference compiled, and which tactic proved each obligation. It only
-      # saves time; every proof is still checked by Lean. A new key each run
-      # (saved at the end), restored from the latest one. Restored before
-      # the conformance suite, whose `"certify": true` cases re-check in
-      # Lean too.
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/entia
-          key: entia-certify-${{ github.run_id }}
-          restore-keys: entia-certify-
       - name: Conformance suite (Rust implementation)
         run: scripts/check.sh conformance
-      - name: Every proof re-checked by Lean (--certify)
-        run: scripts/check.sh certify
       - name: Disk use
         if: always()
         run: df -h /

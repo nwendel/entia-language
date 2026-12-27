@@ -1,0 +1,17 @@
+command madeInside(a: Int, b: Int, c: Int): Int {
+    var x := 0
+    var z := 0
+    if c > 0 {
+        let m := stop()
+        z := m.x
+    }
+    if a > 0 {
+        x := 0 - a
+    }
+    if b > 0 {
+        z := half(x)
+    }
+    let n := stop()
+    let y := half(x)
+    return y + z + n.x
+}

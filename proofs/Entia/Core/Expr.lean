@@ -256,6 +256,47 @@ theorem calls_keep {ι : Type} (inv : ι → List Value → Prop) :
           (fun b hb => given b (List.mem_cons_of_mem _ hb))
           (own body List.mem_cons_self lets mid before (given body List.mem_cons_self lets before) hr) h
 
+/-- Each `if` of a row, or `when`, with what follows it up to the next, is proved on its own: from what
+is known where it begins it leaves what is known where it ends (SPEC §7.19.8). -/
+def settledEach (known : List Value → Prop) :
+    List ((List Value → Except Failure Flow) × (List Value → Prop)) → Prop
+  | [] => True
+  | one :: more =>
+    (∀ lets after, known lets → one.1 lets = .ok (.next after) → one.2 after) ∧
+      settledEach one.2 more
+
+/-- What is known at the end of a row: what is where the last of it ends. -/
+def knownAfter (known : List Value → Prop) :
+    List ((List Value → Except Failure Flow) × (List Value → Prop)) → List Value → Prop
+  | [] => known
+  | one :: more => knownAfter one.2 more
+
+/-- **A row of `if`s is settled one at a time (SPEC §7.19.8).** What is known where a row ends holds of
+every run through it, whatever each `if` did, when each was proved on its own: nothing is proved of two of
+them together. What is known where one ends may be less than what is so there, and never more, since the
+next proof starts from it alone. -/
+theorem row_keeps :
+    ∀ (row : List ((List Value → Except Failure Flow) × (List Value → Prop)))
+      (known : List Value → Prop) (lets after : List Value),
+      settledEach known row → known lets → inTurn (row.map (·.1)) lets = .ok (.next after) →
+      knownAfter known row after := by
+  intro row
+  induction row with
+  | nil =>
+    intro known lets after _ before h
+    simp only [List.map_nil, inTurn] at h
+    cases h
+    exact before
+  | cons one more ih =>
+    intro known lets after each before h
+    simp only [List.map_cons, inTurn, bind, Except.bind] at h
+    split at h
+    · cases h
+    · rename_i flow hr
+      cases flow with
+      | returned v => simp [pure, Except.pure] at h
+      | next mid => exact ih one.2 mid after each.2 (each.1 lets mid before hr) h
+
 /-- A let is read back from its slot. -/
 theorem slot_read (lets : List Value) (k : Nat) (v : Value) : (setSlot lets k v)[k]? = some v := by
   unfold setSlot

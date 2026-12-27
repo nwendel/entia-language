@@ -1,0 +1,89 @@
+function eitherWay(
+    a0: Int,
+    a1: Int,
+    a2: Int,
+    a3: Int,
+    a4: Int,
+    a5: Int,
+    a6: Int,
+    a7: Int,
+    a8: Int,
+    a9: Int,
+    a10: Int,
+    a11: Int,
+    a12: Int,
+    a13: Int,
+    a14: Int
+): Int {
+    ensures {
+        e: result >= 0
+    }
+
+    var x := 0
+    var y := 0
+    if a0 > 0 {
+        x := x + a0
+        y := y + a0 + 1
+    }
+    if a1 > 0 {
+        x := x + a1
+        y := y + a1 + 1
+    }
+    if a2 > 0 {
+        x := x + a2
+        y := y + a2 + 1
+    }
+    if a3 > 0 {
+        x := x + a3
+        y := y + a3 + 1
+    }
+    if a4 > 0 {
+        x := x + a4
+        y := y + a4 + 1
+    }
+    if a5 > 0 {
+        x := x + a5
+        y := y + a5 + 1
+    }
+    if a6 > 0 {
+        x := x + a6
+        y := y + a6 + 1
+    }
+    if a7 > 0 {
+        x := x + a7
+        y := y + a7 + 1
+    }
+    if a8 > 0 {
+        x := x + a8
+        y := y + a8 + 1
+    }
+    if a9 > 0 {
+        x := x + a9
+        y := y + a9 + 1
+    }
+    if a10 > 0 {
+        x := x + a10
+        y := y + a10 + 1
+    }
+    if a11 > 0 {
+        x := x + a11
+        y := y + a11 + 1
+    }
+    if a12 > 0 {
+        x := x + a12
+        y := y + a12 + 1
+    }
+    if a13 > 0 {
+        x := x + a13
+        y := y + a13 + 1
+    }
+    if a14 > 0 {
+        return y - x
+    } else {
+        if a14 < -5 {
+            return y - x
+        }
+        x := x - 1
+    }
+    return y - x
+}
