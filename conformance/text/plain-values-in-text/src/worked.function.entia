@@ -1,4 +1,4 @@
 function worked(): List<Short> {
     let price: Decimal := 0.50
-    return ["{price * 2}", "{-price}", "{99.50 + 1}", "{twice(12.50)}"]
+    return ["{price * 2}", "{-price}", "{9.50 + 1}", "{twice(12.50)}"]
 }
