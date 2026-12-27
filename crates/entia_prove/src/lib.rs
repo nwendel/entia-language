@@ -134,6 +134,8 @@ struct Needs {
     what: String,
     holds: &'static str,
     fails: &'static str,
+    /// What is said of it where it holds on no run.
+    never: &'static str,
     rule: Rule,
     /// Which it is (`need_id`), when it is tried in the body it is
     /// written in, where not proving it is no error.
@@ -3420,7 +3422,7 @@ impl<'p> Unit<'p> {
         let place = function.sites[need.site];
         let mut written = (function.file(need.site).to_string(), place, "needed here");
         let mut after_call = None;
-        let (what, holds, fails, kind, name) = match &need.what {
+        let (what, holds, fails, never, kind, name) = match &need.what {
             Needed::Begins { .. } => return,
             // No call of this body can make it true: it is an error here.
             Needed::Kept {
@@ -3439,6 +3441,7 @@ impl<'p> Unit<'p> {
                     format!("after `{after}`, the invariant `{rule}` of `{owner}`"),
                     "holds",
                     "does not hold",
+                    "never holds",
                     "invariant",
                     rule.as_str(),
                 )
@@ -3447,6 +3450,7 @@ impl<'p> Unit<'p> {
                 format!("the rule `{name}` of `{of}`"),
                 "holds",
                 "does not hold",
+                "never holds",
                 "requires",
                 name.as_str(),
             ),
@@ -3454,6 +3458,7 @@ impl<'p> Unit<'p> {
                 format!("the move `{moved}` in `{of}`"),
                 "starts from its state",
                 "does not start from its state",
+                "never starts from its state",
                 "move",
                 moved.as_str(),
             ),
@@ -3461,6 +3466,7 @@ impl<'p> Unit<'p> {
                 format!("the identity `{of}` looks up"),
                 "is in the list",
                 "is not in the list",
+                "is never in the list",
                 "identity",
                 "found",
             ),
@@ -3468,6 +3474,7 @@ impl<'p> Unit<'p> {
                 format!("the identity of what `{of}` appends"),
                 "is new",
                 "is not new",
+                "is never new",
                 "identity",
                 "new",
             ),
@@ -3475,6 +3482,7 @@ impl<'p> Unit<'p> {
                 format!("what `{called}` needs in `{of}`"),
                 "holds",
                 "does not hold",
+                "never holds",
                 "needs",
                 called.as_str(),
             ),
@@ -3482,6 +3490,7 @@ impl<'p> Unit<'p> {
                 format!("the entities in what `{of}` makes"),
                 "each have an identity of their own",
                 "do not each have an identity of their own",
+                "never each have an identity of their own",
                 "identity",
                 "different",
             ),
@@ -3492,6 +3501,7 @@ impl<'p> Unit<'p> {
                 what,
                 holds,
                 fails,
+                never,
                 rule: Rule {
                     kind,
                     name: name.to_string(),
@@ -6223,6 +6233,7 @@ impl<'p> Unit<'p> {
         let mut earlier: Vec<Ret> = Vec::new();
         let mut last = None;
         for statement in block {
+            let passed = self.passed.len();
             let before = ((self.joins.is_some() || !self.reads_through())
                 && matches!(statement, FnStmt::If { .. } | FnStmt::Match { .. }))
             .then(|| self.unsettled(env));
@@ -6592,6 +6603,12 @@ impl<'p> Unit<'p> {
                 facts = with(&facts, &[&not]);
                 self.gives(&ret.value);
                 earlier.push(ret);
+            }
+            // What the blocks in it needed held where they ran, and it holds
+            // after it too.
+            if !matches!(statement, FnStmt::Check { .. }) && self.passed.len() > passed {
+                let held: Vec<&str> = self.passed[passed..].iter().map(String::as_str).collect();
+                facts = with(&facts, &held);
             }
             self.made(env, block, statement);
             if let Some(before) = before {

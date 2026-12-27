@@ -800,7 +800,7 @@ fn cannot_be(unit: &Unit<'_>, assumed: &Assumed, path: &[String], needs: &[usize
 /// The report of `need`, false on every run that comes to `site`.
 fn never_true(subject: &Subject<'_>, site: usize, need: &Needs) -> Diagnostic {
     let (file, span) = (subject.file(site), subject.sites[site]);
-    let message = format!("{} {} here", need.what, need.fails);
+    let message = format!("{} {} here", need.what, need.never);
     let diagnostic = match subject.called(site) {
         // What an action it calls needs is needed where it is called.
         Some((_, (path, at))) => Diagnostic::new(Code::RuleBroken, path, *at, message)

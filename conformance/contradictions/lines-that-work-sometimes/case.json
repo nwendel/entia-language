@@ -4,7 +4,7 @@
     "7.64.6",
     "7.64.3"
   ],
-  "description": "Lines that some caller can give what they need are accepted: a call that works on some runs, though not when it comes to the move in it (`sometimes`), one in the middle of a change that breaks an invariant (`payAfter`), and one nobody knows of (`cubes`).",
+  "description": "Lines that some caller can give what they need are accepted: a call that works on some runs, though not when it comes to the move in it (`sometimes`), one in the middle of a change that breaks an invariant (`payAfter`), one after an `if` and a loop that need not run (`afterIf`), and one nobody knows of (`cubes`).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

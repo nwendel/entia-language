@@ -1,0 +1,8 @@
+action Order.afterIf(n: Int, m: Int) {
+    if m > 0 {
+        self.inner(n)
+    } else {
+        self.inner(n + 1)
+    }
+    self.big(n)
+}

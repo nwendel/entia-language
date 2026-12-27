@@ -79,6 +79,8 @@ Running:
      a closed order and then moves it from open, or `n > 5` where the action it calls requires `n < 3`.
 - After it, in the same thread: a small fix, done: an aggregate or an entity without a constructor may have a start state with fields (`state S { start Open { n: Int } }`),
   which stopped `entia check` with "cannot work out the constants: failed to compile". No other kind of field in a state, an aggregate, an entity or a value stops it so.
+  With it: what a line in an `if`, a `when` or a loop needs is known after it too (`if n > 0 { self.small(n) }` and then a call that contradicts it),
+  and the message of such a line says "never holds here".
 - Last done before it: "Stop recompiling Z3 in the checks" (Niklas 2026-12-27: "move that small fix up?"), in two pull requests:
   1. Done: every job on GitHub that builds Rust links the library of the Z3 release (`scripts/z3.sh`: the version `Cargo.lock` names, its download
      checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs when a changed
@@ -116,6 +118,7 @@ intrinsic.
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
+    And (left by G11) a move in a loop that never starts from its state, as the line before the loop left it, is found: closed before the loop, closed again in every round.
 7. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
 8. "Change states with an assignment": `order.status := before`.

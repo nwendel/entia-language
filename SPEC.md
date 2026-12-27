@@ -2336,7 +2336,8 @@ What does not follow there is no error yet, unless it is false on every run
 that comes there (`E0310`, §7.64.6): it is proved at every call in
 a command, with everything known at the call (§7.16.4). An action's own
 `requires` is always proved at the call. A need holds for the lines after
-it, as a test there would say; what a round of a loop needs is known after
+it, as a test there would say: after an `if` or a `when`, that it held if
+its branch ran; what a round of a loop needs is known after
 the loop, never in it. The rule of a *function* that an action calls is no
 need of the action: that call is written in the action and proved there. What a
 *constructor* needs that an action, a deletion or another constructor calls is
@@ -10059,7 +10060,7 @@ action Order.close(by: Int) {
 - **Of a call**, it is the call that never works: whatever way what it calls takes, something it needs is
   false. A call that works on some runs is accepted, also when it never gets through one of the `if`s in what it calls; what
   those runs need is left to the callers as before.
-- It is said once, where the line is, without values, as they would show one run of many, and with the place of the need as a
+- It is said once, where the line is ("the rule `small` of `Order.pay` never holds here"), without values, as they would show one run of many, and with the place of the need as a
   related place. A body that calls this one, and a command that does, has no error for it. Nor is the action a `W0302`.
 - A function, a command and a rule leave nothing to their callers, so there it was `E0310` already.
 - Where it is only so because of an invariant or a promise that is reported not to hold, nothing is said: that comes first.

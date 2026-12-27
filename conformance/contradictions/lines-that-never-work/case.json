@@ -4,7 +4,7 @@
     "7.64.6",
     "7.15.1"
   ],
-  "description": "A line of an action or a constructor that no caller can give what it needs: a move, a rule of an action, a deletion or a constructor it calls, an identity it looks up or appends, by the `requires`, an `if`, a loop, the lines before it and the invariants, also where what is called fails in both ways it can take. Said once: neither `around`, which calls `outer`, nor the command has an error.",
+  "description": "A line of an action or a constructor that no caller can give what it needs: a move, a rule of an action, a deletion or a constructor it calls, an identity it looks up or appends, by the `requires`, an `if`, a loop, the lines before it (also those in an `if` or a loop that has ended) and the invariants, also where what is called fails in both ways it can take. Said once: neither `around`, which calls `outer`, nor the command has an error.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -18,6 +18,18 @@
       "file": "Order.addNegative.action.entia",
       "line": 6,
       "column": 28
+    },
+    {
+      "code": "E0310",
+      "file": "Order.afterIf.action.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.afterLoop.action.entia",
+      "line": 5,
+      "column": 5
     },
     {
       "code": "E0310",
