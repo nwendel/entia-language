@@ -1,0 +1,7 @@
+function sameParameter(a: Decimal): String {
+    ensures {
+        same: result = show(a)
+    }
+
+    return show(a)
+}

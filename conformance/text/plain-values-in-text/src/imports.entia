@@ -1,0 +1,26 @@
+import standard {
+    value Bool
+    value Decimal
+    value Int
+    type Option
+    value Primitive
+    value String
+    operator ">="(Decimal, Decimal)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator "-"(Decimal, Decimal)
+    operator "+"(Decimal, Decimal)
+    operator "*"(Decimal, Decimal)
+}
+import standard.collections {
+    type List
+    function select(List, function)
+}
+import standard.text {
+    value StructuredString
+    function length(String)
+}
+import standard.time {
+    value Date
+    value Instant
+}

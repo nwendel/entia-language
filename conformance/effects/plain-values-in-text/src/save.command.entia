@@ -1,0 +1,11 @@
+command save(day: Date, price: Price) {
+    uses {
+        Console
+        FileDb
+    }
+
+    FileDb.insert(Day.create(day, price))
+    let got := FileDb.get(Identity<Day> { value := day })
+    got.raise(0.50)
+    Console.write("{got.label}, {got.id.value} {got.price}")
+}

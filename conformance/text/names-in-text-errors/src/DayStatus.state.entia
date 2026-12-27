@@ -1,0 +1,11 @@
+state DayStatus {
+    start Open {
+        until: Date
+    }
+    Closed {
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

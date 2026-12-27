@@ -1,0 +1,11 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.30.5",
+    "7.43.5",
+    "7.50.6"
+  ],
+  "description": "The same call with a `Decimal` gives the same text where the digits are the same too: the same parameter, the same sum, the same kept function; and where the texts are said to be equal. What only asks for the numbers follows from equal numbers.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

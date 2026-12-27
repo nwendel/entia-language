@@ -375,7 +375,7 @@ impl Shape {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Helper {
     Json(Ty),
-    Eq(Ty),
+    Eq(Ty, bool),
     JsonAggregate(usize),
     /// An `Unidentified<...>` of the aggregate: every member but its
     /// identity (SPEC.md §7.34, §12.4).
@@ -876,9 +876,13 @@ impl Gen<'_> {
         let buf = rf(BUF);
         let (name, params, results) = match &helper {
             Helper::Json(ty) => (format!("json {ty:?}"), vec![buf, self.rep(ty)], vec![]),
-            Helper::Eq(ty) => {
+            Helper::Eq(ty, digits) => {
                 let rep = self.rep(ty);
-                (format!("eq {ty:?}"), vec![rep, rep], vec![ValType::I32])
+                (
+                    format!("eq {ty:?}{}", if *digits { " by digits" } else { "" }),
+                    vec![rep, rep],
+                    vec![ValType::I32],
+                )
             }
             Helper::JsonAggregate(a) => (
                 format!("json {}", self.program.aggregates[*a].name),
@@ -953,11 +957,14 @@ impl Gen<'_> {
     }
 
     /// The function `(a, b) -> i32` that compares two values (SPEC.md §12.3).
-    fn eq_fn(&mut self, ty: &Ty) -> u32 {
+    /// `digits`: a `Decimal` is equal to one with the same digits only, as what
+    /// a lambda read is compared (§7.50.8).
+    fn eq_fn(&mut self, ty: &Ty, digits: bool) -> u32 {
         match ty {
             Ty::String | Ty::Date | Ty::Instant => rt::BYTES_EQ,
+            Ty::Decimal if digits => rt::BYTES_EQ,
             Ty::Decimal => rt::DEC_EQ,
-            _ => self.helper_fn(Helper::Eq(ty.clone())),
+            _ => self.helper_fn(Helper::Eq(ty.clone(), digits)),
         }
     }
 
@@ -966,7 +973,7 @@ impl Gen<'_> {
     fn helper(&mut self, helper: &Helper) -> Fb {
         match helper {
             Helper::Json(ty) => self.json(ty),
-            Helper::Eq(ty) => self.eq(ty),
+            Helper::Eq(ty, digits) => self.eq(ty, *digits),
             Helper::Check(ty) => self.check_helper(ty),
             Helper::Read(_) | Helper::ReadAggregate(_) | Helper::ReadDim(..) => {
                 self.read_helper(helper)
@@ -1179,7 +1186,7 @@ impl Gen<'_> {
         f
     }
 
-    fn eq(&mut self, ty: &Ty) -> Fb {
+    fn eq(&mut self, ty: &Ty, digits: bool) -> Fb {
         let mut f = Fb::new(2);
         match ty {
             Ty::Refined { .. } | Ty::Identity { .. } | Ty::Deleted(_) | Ty::Function { .. } => {
@@ -1187,6 +1194,7 @@ impl Gen<'_> {
             }
             // The same case, and equal values (SPEC.md §7.29.6).
             Ty::Choice(name) => {
+                let digits = digits || name.starts_with("function(");
                 let choice = self.choice_index(name);
                 let ty = self.choices[choice];
                 let cases = self.program.choices[choice].cases.clone();
@@ -1213,7 +1221,7 @@ impl Gen<'_> {
                         f.op(I::LocalGet(side));
                         self.take_case(&mut f, choice, k);
                     }
-                    f.ops([I::Call(self.eq_fn(case)), I::Return, I::End]);
+                    f.ops([I::Call(self.eq_fn(case, digits)), I::Return, I::End]);
                 }
                 f.op(I::I32Const(0));
             }
@@ -1234,7 +1242,7 @@ impl Gen<'_> {
                     I::Return,
                     I::End,
                 ]);
-                let call = self.eq_fn(element);
+                let call = self.eq_fn(element, digits);
                 let mut read = Fb::new(0);
                 self.element(&mut read, element);
                 count_loop(&mut f, i, n, |f| {
@@ -1273,7 +1281,7 @@ impl Gen<'_> {
                     f.op(I::LocalGet(side));
                     self.unwrap(&mut f, inner);
                 }
-                f.op(I::Call(self.eq_fn(inner)));
+                f.op(I::Call(self.eq_fn(inner, digits)));
             }
             Ty::ValueRef(name) => {
                 let index = self.value_index(name);
@@ -1284,7 +1292,7 @@ impl Gen<'_> {
                         f.ops([I::LocalGet(side), get(ty, k as u32)]);
                     }
                     f.ops([
-                        I::Call(self.eq_fn(&field.ty)),
+                        I::Call(self.eq_fn(&field.ty, digits)),
                         I::I32Eqz,
                         I::If(BlockType::Empty),
                         I::I32Const(0),
@@ -1342,7 +1350,7 @@ impl Gen<'_> {
         let equal = match key_ty {
             Ty::Int => I::I64Eq,
             Ty::String | Ty::Date => I::Call(rt::BYTES_EQ),
-            _ => I::Call(self.eq_fn(&key_ty)),
+            _ => I::Call(self.eq_fn(&key_ty, false)),
         };
         let mut read = Fb::new(0);
         self.element(&mut read, element);
@@ -2362,7 +2370,7 @@ impl Gen<'_> {
             Expr::Equal { ty, left, right } => {
                 self.expr(f, function, lets, left);
                 self.expr(f, function, lets, right);
-                f.op(I::Call(self.eq_fn(ty)));
+                f.op(I::Call(self.eq_fn(ty, false)));
             }
             Expr::Not(of) => {
                 self.expr(f, function, lets, of);
@@ -2440,33 +2448,15 @@ impl Gen<'_> {
                 }
             }
             // A text with expressions inside (SPEC.md §7.30.4): the parts put
-            // one after the other into a buffer, an `Int` in decimal and a
-            // `Bool` as `true` or `false`.
+            // one after the other into a buffer, each as its word.
             Expr::Join(parts) => {
                 let buf = f.local(rf(BUF));
                 f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
                 for part in parts {
-                    match self.expr_ty(function, part).plain() {
-                        Ty::Int => {
-                            f.get(buf);
-                            self.expr(f, function, lets, part);
-                            f.op(I::Call(rt::PUT_I64));
-                        }
-                        Ty::Bool => {
-                            self.expr(f, function, lets, part);
-                            f.op(I::If(BlockType::Empty));
-                            self.put(f, buf, "true");
-                            f.op(I::Else);
-                            self.put(f, buf, "false");
-                            f.op(I::End);
-                        }
-                        Ty::String => {
-                            f.get(buf);
-                            self.expr(f, function, lets, part);
-                            f.op(I::Call(rt::PUT_BYTES));
-                        }
-                        other => unreachable!("a part of a text of type {other:?}"),
-                    }
+                    f.get(buf);
+                    self.expr(f, function, lets, part);
+                    let ty = self.expr_ty(function, part);
+                    self.put_word(f, &ty);
                 }
                 f.get(buf);
                 f.op(I::Call(rt::BUF_TEXT));
@@ -3209,7 +3199,7 @@ impl Gen<'_> {
             .refined
             .params
             .iter()
-            .all(entia_check::run::typed_in)
+            .all(entia_check::run::is_one_word)
         {
             return None;
         }

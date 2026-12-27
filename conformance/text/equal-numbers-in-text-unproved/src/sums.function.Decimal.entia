@@ -1,0 +1,7 @@
+function sums(a: Decimal): String {
+    ensures {
+        same: result = show(a)
+    }
+
+    return show(a + 0.00)
+}

@@ -51,7 +51,7 @@ What is proved:
 
 TRUSTED DEFINITIONS: `Run`, `Host`, `commits`, `endOfInput`, `CFlow`, `cmdIterate`, `cmdRepeat`,
 `repeatRounds`,
-`cmdBlock`, `Param`, `typedIn`, `wordData`, `readArg`, `boundary`, `runCommand`, `lift`, `undone`, `Event`,
+`cmdBlock`, `Param`, `wordData`, `readArg`, `boundary`, `runCommand`, `lift`, `undone`, `Event`,
 `Event.effect`, `World`, `worldHost`, `Block.effects`, `caught`,
 `caughtBy`. They are the meaning of §7.26, §7.27, §7.28.4, §7.32 and §7.60; review them like spec text.
 -/
@@ -282,13 +282,6 @@ structure Broken where
   invariant : String
   deriving Repr, DecidableEq, Inhabited
 
-/-- Whether a value of this type is one plain word, which can be typed after
-`entia run`. A command with another parameter runs only when another command
-calls it (SPEC §7.52.1). -/
-def typedIn : Entia.Core.Ty → Bool
-  | .int | .decimal | .string | .bool | .date | .instant => true
-  | _ => false
-
 /-- The word typed for an argument of type `t`, as the JSON a store keeps of
 it. -/
 def wordData : Entia.Core.Ty → String → Data
@@ -314,27 +307,25 @@ def boundary (G : Guards) (K : Kinds) (call : Nat → List Value → Except Fail
     return (v :: vs, broken ++ rest)
   | _, _ => .ok ([], [])
 
-/-- The word that says a value of a type that can be typed. -/
-def wordOf : Value → String
-  | .bool b => if b then "true" else "false"
-  | .int n => String.mk (Entia.Text.decimal n)
-  | .text s | .dec s => s
-  | _ => ""
+/-- The word that says a value of a type that can be typed: what a text with
+that value inside shows of it (`partText`). -/
+def wordOf (v : Value) : String := String.mk ((partText v).getD [])
 
 /-- **Every value of a type that can be typed has a word**, which is read back
 as that value (SPEC §7.26.6): what a store can keep of it can be typed. -/
 theorem boundary_word (K : Kinds) (t : Entia.Core.Ty) (v : Value) (path : String)
-    (ht : typedIn t = true) (hv : Told K t v)
+    (ht : oneWord t = true) (hv : Told K t v)
     (hr : ∀ n, v = .int n → Entia.Text.inRange n = true) :
     read K t path (wordData t (wordOf v)) = .ok v := by
   have h : wordData t (wordOf v) = write K v := by
-    cases t <;> simp only [typedIn, Bool.false_eq_true] at ht <;> cases v <;>
-      simp only [Told] at hv <;> simp only [wordOf, wordData, write]
+    cases t <;> simp only [oneWord, Bool.false_eq_true] at ht <;> cases v <;>
+      simp only [Told] at hv <;> simp only [wordOf, partText, Option.getD_some, wordData, write]
     case bool b => cases b <;> rfl
     case int n =>
       have h := hr n rfl
       simp only [Entia.Text.inRange, decide_eq_true_eq] at h
       simp [Entia.Text.readInt_decimal n h.1 h.2]
+    all_goals rfl
   rw [h]
   exact read_write K v t path hv
 

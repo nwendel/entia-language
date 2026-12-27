@@ -1,0 +1,11 @@
+function kept(shower: Shower, a: Decimal, b: Decimal): String {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        same: result = shower.show(b)
+    }
+
+    return shower.show(a)
+}

@@ -27,6 +27,7 @@ pub mod certify;
 mod changes;
 pub mod constants;
 mod contradict;
+mod digits;
 mod failing;
 mod joins;
 mod owners;
@@ -426,6 +427,10 @@ struct Unit<'p> {
     lists_compared: bool,
     /// The tags of the functions kept in fields that are not known.
     kept_tag_terms: HashSet<String>,
+    /// The sums of `Decimal`s that loops left, each with what was added as the
+    /// loop wrote it, which its digits follow from (`Unit::summed`); none where
+    /// two loops left one term.
+    sums_added: HashMap<String, Option<String>>,
     /// Of the functions that are not known and were read as another type, by
     /// their tag: the function that calls one, and what it was.
     read_functions: HashMap<String, (usize, Sym)>,
@@ -1351,6 +1356,7 @@ impl<'p> Unit<'p> {
             kept_called: false,
             lists_compared: false,
             kept_tag_terms: HashSet::new(),
+            sums_added: HashMap::new(),
             read_functions: HashMap::new(),
             calls_read: (program.functions.iter())
                 .filter_map(|f| match f.role {
@@ -1550,6 +1556,7 @@ impl<'p> Unit<'p> {
             kept_funs: after.kept_funs,
             kept_lists: after.kept_lists,
             kept_tag_terms: after.kept_tag_terms,
+            sums_added: after.sums_added,
             kept_tags: after.kept_tags,
             state_tags: after.state_tags,
             shown: after.shown,
@@ -2302,13 +2309,17 @@ impl<'p> Unit<'p> {
         }
     }
 
-    fn equal(&mut self, a: &Sym, b: &Sym) -> String {
+    /// `a = b`, of type `ty`. `digits`: a `Decimal` in them is equal to one with
+    /// the same digits only, as what a lambda read is compared (SPEC.md
+    /// §7.50.8).
+    fn equal(&mut self, ty: &Ty, a: &Sym, b: &Sym, digits: bool) -> String {
+        let types = self.part_types(ty, a);
         match (a, b) {
             (Sym::Bool(a), Sym::Bool(b))
             | (Sym::Int(a), Sym::Int(b))
-            | (Sym::Dec(a), Sym::Dec(b))
             | (Sym::Text(a), Sym::Text(b)) => format!("(= {a} {b})"),
-            (Sym::Record(_, a), Sym::Record(_, b)) => self.all_equal(a, b),
+            (Sym::Dec(a), Sym::Dec(b)) => self.equal_decimals(a, b, digits),
+            (Sym::Record(_, a), Sym::Record(_, b)) => self.all_equal(&types, a, b, digits),
             (
                 Sym::Entity {
                     fields: a, tags: x, ..
@@ -2317,15 +2328,17 @@ impl<'p> Unit<'p> {
                     fields: b, tags: y, ..
                 },
             ) => {
-                let mut parts = vec![self.all_equal(a, b)];
+                let mut parts = vec![self.all_equal(&types, a, b, digits)];
                 parts.extend(x.iter().zip(y).map(|(x, y)| format!("(= {x} {y})")));
                 format!("(and {})", parts.join(" "))
             }
             (Sym::Option { some: a, value: x }, Sym::Option { some: b, value: y }) => {
-                let inner = self.equal(x, y);
+                let inner = self.equal(&types[0], x, y, digits);
                 format!("(and (= {a} {b}) (=> {a} {inner}))")
             }
-            (Sym::List(a), Sym::List(b)) if a.len() == b.len() => self.all_equal(a, b),
+            (Sym::List(a), Sym::List(b)) if a.len() == b.len() => {
+                self.all_equal(&vec![types[0].clone(); a.len()], a, b, digits)
+            }
             (Sym::List(_), Sym::List(_)) => "false".to_string(),
             (Sym::Choice { cases: x, .. }, Sym::Choice { cases: y, .. }) if x.len() != y.len() => {
                 self.lists_compared = true;
@@ -2335,7 +2348,11 @@ impl<'p> Unit<'p> {
                 if self.kept_tag_terms.contains(a) || self.kept_tag_terms.contains(b) {
                     self.lists_compared = true;
                 }
-                let parts: Vec<String> = x.iter().zip(y).map(|(x, y)| self.equal(x, y)).collect();
+                let kept = matches!(ty.plain(), Ty::Choice(name) if name.starts_with("function("));
+                let digits = digits || kept;
+                let parts: Vec<String> = (types.iter().zip(x.iter().zip(y)))
+                    .map(|(ty, (x, y))| self.equal(ty, x, y, digits))
+                    .collect();
                 // A tag of no case is a function kept in a field that the
                 // program does not have yet (SPEC.md §7.50.6): such values
                 // are equal when every part is, as an unknown kept
@@ -2358,7 +2375,10 @@ impl<'p> Unit<'p> {
             (Sym::Items(a, Some(x)), Sym::Items(b, Some(y))) if x == y => format!("(= {a} {b})"),
             (Sym::List(_) | Sym::Items(..), Sym::List(_) | Sym::Items(..)) => {
                 let (mut x, mut y) = (Vec::new(), Vec::new());
-                if !self.flatten(a, &mut x) || !self.flatten(b, &mut y) {
+                // Lists whose decimals are written differently are equal, and
+                // not the same to a function (`digits`).
+                let numbers = !digits && self.has_decimal(&types[0], &mut Vec::new());
+                if !self.flatten(a, &mut x, numbers) || !self.flatten(b, &mut y, numbers) {
                     return self.unknown("Bool");
                 }
                 // What it says of lists of some items is not their items:
@@ -2373,10 +2393,9 @@ impl<'p> Unit<'p> {
                 }
                 x.extend(y);
                 let sorts: Vec<&str> = x.iter().map(|(s, _)| *s).collect();
-                let function = quoted(&format!("same lists of {}", sorts.join(" ")));
-                if !self.kept_funs.iter().any(|(f, _, _)| *f == function) {
-                    self.kept_funs.push((function.clone(), sorts, "Bool"));
-                }
+                let by = if digits { "digits" } else { "numbers" };
+                let function = quoted(&format!("same lists by {by} of {}", sorts.join(" ")));
+                self.declare_kept(&function, || sorts, "Bool");
                 let terms: Vec<&str> = x.iter().map(|(_, t)| t.as_str()).collect();
                 format!(
                     "(and {counts} (or {empty} ({function} {})))",
@@ -2387,8 +2406,10 @@ impl<'p> Unit<'p> {
         }
     }
 
-    fn all_equal(&mut self, a: &[Sym], b: &[Sym]) -> String {
-        let parts: Vec<String> = a.iter().zip(b).map(|(a, b)| self.equal(a, b)).collect();
+    fn all_equal(&mut self, types: &[Ty], a: &[Sym], b: &[Sym], digits: bool) -> String {
+        let parts: Vec<String> = (types.iter().zip(a.iter().zip(b)))
+            .map(|(ty, (a, b))| self.equal(ty, a, b, digits))
+            .collect();
         match parts.len() {
             0 => "true".to_string(),
             _ => format!("(and true {})", parts.join(" ")),
@@ -2417,8 +2438,7 @@ impl<'p> Unit<'p> {
                 let term = match digits.contains('.') {
                     true => digits.to_string(),
                     // It has no digit after the point (§12.8).
-                    false if self.failing.is_some() => format!("(to_real {digits})"),
-                    false => format!("{digits}.0"),
+                    false => format!("(to_real {digits})"),
                 };
                 Sym::Dec(match negative {
                     true => format!("(- {term})"),
@@ -2971,9 +2991,9 @@ impl<'p> Unit<'p> {
                     other => unreachable!("the order of {other:?}"),
                 }
             }
-            Expr::Equal { left, right, .. } => {
+            Expr::Equal { ty, left, right } => {
                 let (a, b) = (self.eval(env, left, path), self.eval(env, right, path));
-                Sym::Bool(self.equal(&a, &b))
+                Sym::Bool(self.equal(ty, &a, &b, false))
             }
             Expr::Not(inner) => Sym::Bool(format!("(not {})", self.boolean(env, inner, path))),
             // A text is an integer that stands for it, and `length` a
@@ -3014,6 +3034,11 @@ impl<'p> Unit<'p> {
                             .find(|(_, k)| k.to_string() == term)
                             .map(|(text, _)| text.clone()),
                         Sym::Int(term) => literal(&term).map(|n| n.to_string()),
+                        Sym::Dec(term) => failing::written(&term),
+                        Sym::Bool(term) => match term.as_str() {
+                            "true" | "false" => Some(term),
+                            _ => None,
+                        },
                         _ => None,
                     };
                     whole = whole.zip(part).map(|(whole, part)| whole + &part);
@@ -3698,7 +3723,9 @@ impl<'p> Unit<'p> {
                     }
                     when.push(before);
                 }
-                let equal = self.equal(x_id, y_id);
+                let owner = Owner::of(self.program, *of);
+                let id = owner.fields[owner.key].ty.clone();
+                let equal = self.equal(&id, x_id, y_id, false);
                 all.push(match binders.is_empty() {
                     true => format!("(not {equal})"),
                     false => format!(
@@ -3844,7 +3871,7 @@ impl<'p> Unit<'p> {
             .unwrap_or(&callee.result)
             .clone();
         let mut parts = Vec::new();
-        let flat = args.iter().all(|a| self.flatten(a, &mut parts));
+        let flat = args.iter().all(|a| self.flatten(a, &mut parts, false));
         let applied = match flat {
             true => {
                 // One function for each list of sorts the arguments have:
@@ -3873,7 +3900,7 @@ impl<'p> Unit<'p> {
     /// the same for the same function, whose calls are those of `call`.
     fn read_function(&mut self, callee: &'p Function, call: usize, was: &Sym) -> Sym {
         let mut parts = Vec::new();
-        let term = match self.flatten(was, &mut parts) {
+        let term = match self.flatten(was, &mut parts, false) {
             true => self.applied(&Ty::Int, &format!("the function {}", callee.name), &parts),
             false => None,
         };
@@ -3894,16 +3921,31 @@ impl<'p> Unit<'p> {
     /// terms (a list inside an item of a list or made in a reading "for
     /// every position", an aggregate, an entity). A known list gives its
     /// count and its items, a list of the unit its count and a term of its
-    /// own (SPEC.md §7.50.6).
-    fn flatten(&mut self, value: &Sym, out: &mut Vec<(&'static str, String)>) -> bool {
+    /// own (SPEC.md §7.50.6). A `Decimal` is its number and how many digits it is
+    /// written with (§7.30.5), but with `numbers` equal ones are the same, and so
+    /// are lists of them.
+    fn flatten(
+        &mut self,
+        value: &Sym,
+        out: &mut Vec<(&'static str, String)>,
+        numbers: bool,
+    ) -> bool {
         match value {
             Sym::Bool(t) => out.push(("Bool", t.clone())),
             Sym::Int(t) | Sym::Text(t) => out.push(("Int", t.clone())),
-            Sym::Dec(t) => out.push(("Real", t.clone())),
-            Sym::Record(_, parts) => return parts.iter().all(|p| self.flatten(p, out)),
+            Sym::Dec(t) => {
+                out.push(("Real", t.clone()));
+                if !numbers {
+                    let Some(digits) = self.digits_of(t) else {
+                        return false;
+                    };
+                    out.push(("Int", digits));
+                }
+            }
+            Sym::Record(_, parts) => return parts.iter().all(|p| self.flatten(p, out, numbers)),
             Sym::Option { some, value } => {
                 out.push(("Bool", some.clone()));
-                return self.flatten(value, out);
+                return self.flatten(value, out, numbers);
             }
             Sym::Choice { tag, cases } => {
                 out.push(("Int", tag.clone()));
@@ -3913,7 +3955,7 @@ impl<'p> Unit<'p> {
                 let n = cases.len();
                 for (k, case) in cases.iter().enumerate() {
                     let mut parts = Vec::new();
-                    if !self.flatten(case, &mut parts) {
+                    if !self.flatten(case, &mut parts, numbers) {
                         return false;
                     }
                     let counts = format!("(or (= {tag} {k}) (< {tag} 0) (>= {tag} {n}))");
@@ -3929,7 +3971,7 @@ impl<'p> Unit<'p> {
             }
             Sym::List(items) => {
                 out.push(("Int", items.len().to_string()));
-                return items.iter().all(|i| self.flatten(i, out));
+                return items.iter().all(|i| self.flatten(i, out, numbers));
             }
             Sym::Items(count, Some(list)) => {
                 if self.bound_lists.first().is_some_and(|first| list >= first) {
@@ -3946,12 +3988,18 @@ impl<'p> Unit<'p> {
                     if !self.funs.has(&function) {
                         self.funs.add(function.clone(), outer.len(), "Int");
                     }
-                    let term = format!("({function} {})", outer.join(" "));
+                    let mut term = format!("({function} {})", outer.join(" "));
+                    if numbers {
+                        term = self.numbers(&term);
+                    }
                     out.push(("Int", count.clone()));
                     out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
                     return true;
                 }
-                let term = self.list_term(*list);
+                let mut term = self.list_term(*list);
+                if numbers {
+                    term = self.numbers(&term);
+                }
                 // Lists of no items are one list: one term.
                 out.push(("Int", count.clone()));
                 out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
@@ -4042,7 +4090,7 @@ impl<'p> Unit<'p> {
             Sym::Choice { tag, cases } if cases.is_empty() => tag.clone(),
             _ => {
                 let mut parts = Vec::new();
-                if !self.flatten(function, &mut parts) {
+                if !self.flatten(function, &mut parts, false) {
                     return self.unknown("Int");
                 }
                 match self.applied(&Ty::Int, "the function", &parts) {
@@ -4206,7 +4254,7 @@ impl<'p> Unit<'p> {
             && let Some((k, earlier)) = (self.calls.iter().enumerate()).find(|(k, c)| {
                 c.shared
                     && c.function == function
-                    && Self::all_identical(&c.args, args)
+                    && self.all_identical(&c.args, args)
                     && self.is_remembered(*k)
             })
         {
@@ -4261,8 +4309,8 @@ impl<'p> Unit<'p> {
         result
     }
 
-    fn all_identical(a: &[Sym], b: &[Sym]) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Self::identical(a, b))
+    fn all_identical(&self, a: &[Sym], b: &[Sym]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| self.identical(a, b))
     }
 
     /// Whether every list in `sym` is one whose items are known by
@@ -4283,15 +4331,15 @@ impl<'p> Unit<'p> {
 
     /// Whether `a` and `b` are the same value as the proofs read it: a
     /// known list shared by both is the same without reading its items.
-    fn identical(a: &Sym, b: &Sym) -> bool {
+    fn identical(&self, a: &Sym, b: &Sym) -> bool {
         let all = |x: &[Sym], y: &[Sym]| {
-            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| Self::identical(x, y))
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| self.identical(x, y))
         };
         match (a, b) {
             (Sym::List(x), Sym::List(y)) => Rc::ptr_eq(x, y) || all(x, y),
             (Sym::Record(v, x), Sym::Record(w, y)) => v == w && all(x, y),
             (Sym::Option { some: s, value: x }, Sym::Option { some: t, value: y }) => {
-                s == t && Self::identical(x, y)
+                s == t && self.identical(x, y)
             }
             (Sym::Choice { tag: s, cases: x }, Sym::Choice { tag: t, cases: y }) => {
                 s == t && all(x, y)
@@ -4310,6 +4358,7 @@ impl<'p> Unit<'p> {
                     held: i,
                 },
             ) => e == f && s == t && all(x, y) && all(h, i),
+            (Sym::Dec(x), Sym::Dec(y)) => x == y && self.tells_digits(x),
             _ => a == b,
         }
     }
@@ -4332,7 +4381,7 @@ impl<'p> Unit<'p> {
         let earlier: Vec<Sym> = self
             .calls
             .iter()
-            .filter(|c| c.function == function && Self::all_identical(&c.args, &args))
+            .filter(|c| c.function == function && self.all_identical(&c.args, &args))
             .map(|c| c.result.clone())
             .collect();
         for before in earlier {
@@ -4343,7 +4392,7 @@ impl<'p> Unit<'p> {
         if !self
             .calls
             .iter()
-            .any(|c| c.function == function && Self::all_identical(&c.args, &args))
+            .any(|c| c.function == function && self.all_identical(&c.args, &args))
         {
             let shared = self.guards.is_empty() && self.rounds.is_empty();
             self.calls.push(Call {
@@ -4375,8 +4424,11 @@ impl<'p> Unit<'p> {
             (Ty::Refined { base, .. } | Ty::Identity { base, .. }, _, _) => self.same(base, a, b),
             (_, Sym::Bool(x), Sym::Bool(y))
             | (_, Sym::Int(x), Sym::Int(y))
-            | (_, Sym::Dec(x), Sym::Dec(y))
             | (_, Sym::Text(x), Sym::Text(y)) => format!("(= {x} {y})"),
+            (_, Sym::Dec(x), Sym::Dec(y)) => match (self.digits_of(x), self.digits_of(y)) {
+                (Some(_), Some(_)) => self.equal_decimals(x, y, true),
+                _ => format!("(= {x} {y})"),
+            },
             (Ty::ValueRef(_), Sym::Record(value, x), Sym::Record(_, y)) => {
                 let fields = self.program.values[*value].fields.clone();
                 let parts = fields
@@ -4776,7 +4828,10 @@ impl<'p> Unit<'p> {
                 markers[at].0,
                 match before[at].clone() {
                     Sym::Int(old) => Sym::Int(format!("(+ {old} {sum})")),
-                    Sym::Dec(old) => Sym::Dec(format!("(+ {old} {sum})")),
+                    Sym::Dec(old) => Sym::Dec({
+                        let each = each.replace(&round, "|round|");
+                        self.summed(&old, &sum, &[&first, &last, &each])
+                    }),
                     _ => return None,
                 },
             ));
@@ -5849,8 +5904,11 @@ impl<'p> Unit<'p> {
     /// `field` is `key`; -1 when there is none (SPEC.md §7.45.9).
     fn find(&mut self, list: Sym, element: &Ty, field: Option<usize>, key: &Sym) -> Sym {
         let key_of = |unit: &mut Self, item: Sym| match (field, item) {
-            (None, item) => unit.equal(&item, key),
-            (Some(field), Sym::Entity { fields, .. }) => unit.equal(&fields[field], key),
+            (None, item) => unit.equal(element, &item, key, false),
+            (Some(field), Sym::Entity { entity, fields, .. }) => {
+                let ty = unit.owner(entity).fields[field].ty.clone();
+                unit.equal(&ty, &fields[field], key, false)
+            }
             (Some(_), other) => unreachable!("an entity, not {other:?}"),
         };
         match list {

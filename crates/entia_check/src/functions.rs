@@ -6,7 +6,7 @@ use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
-    Role, Written,
+    Role, Written, is_one_word,
 };
 use crate::standard::Intrinsic;
 use crate::steps;
@@ -7527,8 +7527,8 @@ impl<'a> Checker<'a> {
             ValueExprKind::Integer(_) => self.check(cx, scope, e, &Ty::Int),
             ValueExprKind::Decimal(_) => self.check(cx, scope, e, &Ty::Decimal),
             ValueExprKind::String(text) => Typed::of(Ty::String, Some(Expr::Text(text.clone()))),
-            // A text with expressions inside (SPEC.md §7.30): each is an
-            // `Int`, a `String` or a `Bool`, or a refinement of one.
+            // A text with expressions inside (SPEC.md §7.30): each is of a
+            // type whose values are one word.
             ValueExprKind::Template { texts, values } => {
                 let mut joined = Some(Vec::new());
                 // What the text was made of, for a `StructuredString`
@@ -7562,14 +7562,13 @@ impl<'a> Checker<'a> {
                     // An identity is never a `String`: its `.value` is
                     // shown (SPEC.md §7.14.9).
                     if let Some(ty) = &typed.ty
-                        && !(identity_base(ty).is_none()
-                            && matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool))
+                        && !(identity_base(ty).is_none() && is_one_word(ty))
                     {
                         if !quiet {
                             self.type_mismatch(
                                 scope,
                                 value,
-                                "an `Int`, a `String` or a `Bool`",
+                                "an `Int`, a `Decimal`, a `String`, a `Bool`, a `Date` or an `Instant`",
                                 &match ty {
                                     Ty::Identity { .. } => format!(
                                         "`{}`; an identity is never a `String`: show its value, \

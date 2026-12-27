@@ -1,0 +1,11 @@
+function sameText(a: Decimal, b: Decimal): String {
+    requires {
+        same: show(a) = show(b)
+    }
+
+    ensures {
+        same: result = show(b)
+    }
+
+    return show(a)
+}

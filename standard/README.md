@@ -72,7 +72,7 @@ What is here:
   program has it as if it were one of its own files (SPEC.md §7.21.5);
 - `StructuredString` (`String and StructuredStringTemplate`), with
   `StructuredStringTemplate`, `StructuredStringPlaceholder` and the choice
-  `Primitive` (`String or Int or Bool`): what a text with `{names}` inside
+  `Primitive` (`String or Int or Decimal or Bool or Date or Instant`): what a text with `{names}` inside
   is (SPEC.md §7.31.7). Plain Entia, nothing intrinsic.
 
 Intrinsic for now: `length`, `trim` and `<` on `String`, `Date` and

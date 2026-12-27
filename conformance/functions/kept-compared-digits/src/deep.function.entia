@@ -1,0 +1,15 @@
+function deep(): List<Bool> {
+    let a := Limits {
+        limits := [1, 2.5]
+        note := 3
+    }
+    let b := Limits {
+        limits := [1, 2.50]
+        note := 3
+    }
+    let c := Limits {
+        limits := [1, 2.5]
+        note := 3.0
+    }
+    return [a = b, a = c, over(a) = over(a), over(a) = over(b), over(a) = over(c), [over(a)] = [over(a)], [over(a)] = [over(b)]]
+}

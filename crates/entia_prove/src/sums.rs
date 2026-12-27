@@ -296,6 +296,10 @@ fn norm_inner(s: &S, round: &str) -> Option<Poly> {
             }
             Some(out)
         }
+        // A `Decimal` without digits after the point.
+        ("to_real", 1) if matches!(&args[0], S::Atom(a) if numeral(a).is_some()) => {
+            norm(&args[0], round)
+        }
         // A division of reals by a number.
         ("/", 2) => match &args[1] {
             S::Atom(d) => match numeral(d) {

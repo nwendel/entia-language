@@ -1,0 +1,4 @@
+function dates(day: Option<Date>): String {
+    return "{day}"
+}
+

@@ -1,0 +1,8 @@
+command plain(day: Date, limit: Decimal, at: Instant, price: Price, id: Identity<Day>) {
+    uses {
+        Console
+    }
+
+    let half := limit * 0.5
+    Console.write("{day} {limit} {at} {price} {id.value} {half} {limit + price}")
+}

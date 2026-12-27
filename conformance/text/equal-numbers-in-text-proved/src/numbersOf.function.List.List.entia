@@ -1,0 +1,11 @@
+function numbersOf(a: List<Decimal>, b: List<Decimal>): Int {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        same: result = count(b)
+    }
+
+    return count(a)
+}

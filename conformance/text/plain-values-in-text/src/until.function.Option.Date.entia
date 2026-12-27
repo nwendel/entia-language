@@ -1,0 +1,6 @@
+function until(day: Option<Date>, else: Date): String {
+    if day is none {
+        return "until {else}"
+    }
+    return "until {"day {day}"}"
+}

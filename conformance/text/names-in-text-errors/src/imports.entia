@@ -9,3 +9,11 @@ import standard {
 import standard.collections {
     type List
 }
+
+import standard.entities {
+    type Identity
+}
+
+import standard.time {
+    value Date
+}

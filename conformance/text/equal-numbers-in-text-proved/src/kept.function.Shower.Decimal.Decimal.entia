@@ -1,0 +1,7 @@
+function kept(shower: Shower, a: Decimal, b: Decimal): String {
+    ensures {
+        same: result = shower.show(a + b)
+    }
+
+    return shower.show(a + b)
+}

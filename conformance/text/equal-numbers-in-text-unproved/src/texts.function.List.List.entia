@@ -1,0 +1,11 @@
+function texts(a: List<Decimal>, b: List<Decimal>): List<String> {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        same: result = b |> select(lambda x => "{x}")
+    }
+
+    return a |> select(lambda x => "{x}")
+}

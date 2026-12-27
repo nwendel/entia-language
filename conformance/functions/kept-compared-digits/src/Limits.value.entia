@@ -1,0 +1,4 @@
+value Limits {
+    limits: List<Decimal>
+    note: Option<Decimal>
+}

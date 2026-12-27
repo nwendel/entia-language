@@ -115,8 +115,8 @@ inductive Expr where
   /-- What the choice `e` holds, where a `when` told that it holds its case
   `index` (SPEC §7.29.5). -/
   | caseOf (index : Nat) (e : Expr)
-  /-- A text with names inside (SPEC §7.30.3): the parts, each a text, an
-  `Int` or a `Bool`, written one after the other (`joinTexts`). -/
+  /-- A text with expressions inside (SPEC §7.30.3): the parts, each a value
+  that is one word, written one after the other (`joinTexts`). -/
   | join (parts : List Expr)
   -- Only in the steps of the invariants that read data (SPEC §7.45.9),
   -- never in a function: what a change of an owned list makes, as
@@ -362,11 +362,13 @@ def decOrder (op : OrderOp) (a b : String) : Except Failure Bool := do
 
 /-! ## Evaluation (SPEC §12.8) -/
 
-/-- How a value is written inside a text (SPEC §7.30.3): a text as itself,
-an `Int` in decimal with `-` below zero (`Entia.Text.decimal`), a `Bool` as
-`true` or `false`. Any other value has no text here. -/
+/-- The word a value is (SPEC §7.30.3), as a text with expressions inside shows
+it: a text, a `Date` or an `Instant` as itself, a `Decimal` as its digits, an
+`Int` in decimal with `-` below zero (`Entia.Text.decimal`), a `Bool` as `true`
+or `false`. Any other value is no word. It is what a store keeps of the value,
+without the quotes, and what is typed for it (`Entia.Effects.boundary_word`). -/
 def partText : Value → Option (List Char)
-  | .text s => some s.toList
+  | .text s | .dec s => some s.toList
   | .int n => some (Entia.Text.decimal n)
   | .bool b => some (if b then ['t', 'r', 'u', 'e'] else ['f', 'a', 'l', 's', 'e'])
   | _ => none

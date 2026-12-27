@@ -9,7 +9,7 @@ nothing but each other and `Entia.Text`, so `entia check --certify` can
 hand them to `lean` as they are and run the reference evaluator on the
 constants of a program (SPEC.md §7.42.6.2).
 
-TRUSTED DEFINITIONS: `Holder`, `Value`, `Value.eq`, `Failure`, `REntity`, `entitiesIn`,
+TRUSTED DEFINITIONS: `Holder`, `Value`, `isLambda`, `Value.eqBy`, `Value.eq`, `Failure`, `REntity`, `entitiesIn`,
 `firstRepeat`, `clash`. Review them like spec text.
 -/
 
@@ -56,26 +56,36 @@ def decNorm (digits : String) : List Char × List Char :=
   ((parts.getD 0 "").toList.dropWhile (· == '0'),
    ((parts.getD 1 "").toList.reverse.dropWhile (· == '0')).reverse)
 
-mutual
-/-- Equality (SPEC §12.3.1). Entities are never compared as wholes: an entity
-is found by its key. -/
-def Value.eq : Value → Value → Bool
-  | .bool a, .bool b => a == b
-  | .int a, .int b => a == b
-  | .text a, .text b => a == b
-  | .dec a, .dec b => decNorm a == decNorm b
-  | .none, .none => true
-  | .some a, .some b => Value.eq a b
-  | .list as, .list bs => Value.eqAll as bs
-  | .record _ as, .record _ bs => Value.eqAll as bs
-  | .case _ i a, .case _ j b => i == j && Value.eq a b
-  | _, _ => false
+/-- Whether `name`, the case of a choice, is a lambda: the choice is a function
+type and its value what the lambda read where it was written (SPEC §7.50.5).
+`lambda` is a keyword, so no type or state has it in its name. -/
+def isLambda (name : Name) : Bool := (name.splitOn ".lambda").length > 1
 
-def Value.eqAll : List Value → List Value → Bool
-  | [], [] => true
-  | a :: as, b :: bs => Value.eq a b && Value.eqAll as bs
-  | _, _ => false
+mutual
+/-- Equality (SPEC §12.3.1); `digits`: a `Decimal` is equal to one with the same
+digits only, `12.50` not to `12.5`. That is how what a lambda read is compared
+(§7.50.8), since it may write them (§7.30.3): so equal functions give the same
+results. Entities are never compared as wholes: an entity is found by its key. -/
+def Value.eqBy : Bool → Value → Value → Bool
+  | _, .bool a, .bool b => a == b
+  | _, .int a, .int b => a == b
+  | _, .text a, .text b => a == b
+  | digits, .dec a, .dec b => if digits then a == b else decNorm a == decNorm b
+  | _, .none, .none => true
+  | digits, .some a, .some b => Value.eqBy digits a b
+  | digits, .list as, .list bs => Value.eqAll digits as bs
+  | digits, .record _ as, .record _ bs => Value.eqAll digits as bs
+  | digits, .case n i a, .case _ j b => i == j && Value.eqBy (digits || isLambda n) a b
+  | _, _, _ => false
+
+def Value.eqAll : Bool → List Value → List Value → Bool
+  | _, [], [] => true
+  | digits, a :: as, b :: bs => Value.eqBy digits a b && Value.eqAll digits as bs
+  | _, _, _ => false
 end
+
+/-- `=` (SPEC §12.3.1). -/
+def Value.eq (a b : Value) : Bool := Value.eqBy false a b
 
 def Value.items : Value → List Value
   | .list vs => vs

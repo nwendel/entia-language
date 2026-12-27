@@ -524,7 +524,7 @@ impl Gen<'_> {
                 Some((shape, k, ty)) => {
                     f.get(at);
                     f.ops([I::LocalGet(item), get(shape.ty, shape.field_slot(*k))]);
-                    self.put_identity(f, ty);
+                    self.put_word(f, ty);
                 }
                 None => {
                     f.get(at);
@@ -621,7 +621,7 @@ impl Gen<'_> {
                     this.put(f, at, "[");
                     f.get(at);
                     f.get(step.key);
-                    this.put_identity(f, &step.key_ty);
+                    this.put_word(f, &step.key_ty);
                     this.put(f, at, "]");
                 }
                 this.entry(f, operation, identity, at, &decl.name, "uniqueIdentity");
@@ -692,9 +692,11 @@ impl Gen<'_> {
         }
     }
 
-    /// Puts an identity of type `ty` in a path: on the stack are the path
-    /// and the identity.
-    fn put_identity(&mut self, f: &mut Fb, ty: &Ty) {
+    /// Puts a value of type `ty` as its word, without quotes (SPEC.md §7.30.3):
+    /// in a text with expressions inside, and an identity in a path. On the
+    /// stack are the buffer and the value. An identity of several fields is
+    /// written as JSON.
+    pub(super) fn put_word(&mut self, f: &mut Fb, ty: &Ty) {
         match ty {
             Ty::String | Ty::Date | Ty::Instant | Ty::Decimal => f.op(I::Call(rt::PUT_BYTES)),
             Ty::Int => f.op(I::Call(rt::PUT_I64)),

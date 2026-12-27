@@ -1,0 +1,5 @@
+aggregate Day {
+    identity id: Date
+    price: Decimal
+    status: DayStatus
+}

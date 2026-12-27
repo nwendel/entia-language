@@ -1,0 +1,7 @@
+constructor Day.create(day: Date, price: Price) {
+    return Day {
+        id := Identity<Day> { value := day }
+        price := price
+        label := "{day}: {price}"
+    }
+}

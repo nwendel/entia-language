@@ -1,0 +1,5 @@
+function over(limits: Limits): Shower {
+    return Shower {
+        show := lambda n => "{n} of {count(limits.limits)}"
+    }
+}

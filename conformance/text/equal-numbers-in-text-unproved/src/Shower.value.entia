@@ -1,0 +1,3 @@
+value Shower {
+    show: function(Decimal): String
+}

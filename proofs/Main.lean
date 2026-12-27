@@ -477,7 +477,7 @@ found a problem. -/
 def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
     (c : Entia.Effects.Command) (folder : String) (args : List String) (trace compact : Bool)
     (audit : Bool) : IO UInt32 := do
-  if let some p := c.params.find? (!Entia.Effects.typedIn ·.ty) then
+  if let some p := c.params.find? (!Entia.Core.oneWord ·.ty) then
     IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which cannot be typed after `entia run`; it runs when another command calls it"
     return 2
   if args.length != c.params.length then

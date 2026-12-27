@@ -1,0 +1,7 @@
+function literals(): String {
+    ensures {
+        same: result = show(1.0)
+    }
+
+    return show(1)
+}

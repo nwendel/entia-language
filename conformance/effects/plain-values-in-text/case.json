@@ -1,0 +1,59 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.30.3",
+    "7.26.6",
+    "12.4"
+  ],
+  "description": "What a text shows of a `Date`, a `Decimal`, an `Instant` and an identity's value is what was typed for it (an `Instant` in its one form), in a command, a constructor and an action, and the same after a store has kept it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "plain",
+      "arguments": [
+        "2026-12-25",
+        "99.50",
+        "2026-01-02T10:00:00.500Z",
+        "0.00",
+        "2026-01-02"
+      ],
+      "stdout": "2026-12-25 99.50 2026-01-02T10:00:00.5Z 0.00 2026-01-02 49.750 99.50\n"
+    },
+    {
+      "command": "plain",
+      "arguments": [
+        "2026-12-25",
+        "-0.50",
+        "2026-01-02T10:00:00.000Z",
+        "5",
+        "2026-01-02"
+      ],
+      "stdout": "2026-12-25 -0.50 2026-01-02T10:00:00Z 5 2026-01-02 -0.250 4.50\n"
+    },
+    {
+      "command": "save",
+      "arguments": [
+        "2026-12-25",
+        "99.50"
+      ],
+      "stdout": "2026-12-25: 100.00, 2026-12-25 100.00\n",
+      "db": {
+        "Day": [
+          {
+            "id": "2026-12-25",
+            "price": "100.00",
+            "label": "2026-12-25: 100.00"
+          }
+        ]
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "2026-12-25"
+      ],
+      "stdout": "2026-12-25: 100.00, 2026-12-25 100.00\n"
+    }
+  ]
+}

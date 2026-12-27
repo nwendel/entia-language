@@ -1,0 +1,7 @@
+function sum(prices: List<Decimal>): Decimal {
+    var total: Decimal := 0
+    for each price in prices {
+        total := total + price
+    }
+    return total
+}

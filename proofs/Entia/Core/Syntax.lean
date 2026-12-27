@@ -19,6 +19,13 @@ inductive Ty where
   | choice (name : Name)
   deriving Repr, DecidableEq, Inhabited
 
+/-- Whether every value of this type is one plain word, which a text with
+expressions inside shows (SPEC §7.30.2) and which can be typed after `entia run`
+(§7.52.1); a refinement is its base type in the run form. -/
+def oneWord : Ty → Bool
+  | .int | .decimal | .string | .bool | .date | .instant => true
+  | _ => false
+
 structure Field where
   name : Name
   ty : Ty

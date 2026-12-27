@@ -1,0 +1,5 @@
+function of(limit: Decimal): Adder {
+    return Adder {
+        show := lambda n => "{n} of {limit}"
+    }
+}
