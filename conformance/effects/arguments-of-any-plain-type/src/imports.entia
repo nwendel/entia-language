@@ -1,0 +1,23 @@
+import standard {
+    value Decimal
+    value Int
+    operator "="(Item, Item)
+    operator ">"(Item, Item)
+    operator ">"(Decimal, Decimal)
+    operator ">="(Decimal, Decimal)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.time {
+    value Date
+    value Instant
+    operator "<"(Date, Date)
+    operator "<"(Instant, Instant)
+}

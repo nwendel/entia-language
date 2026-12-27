@@ -5,6 +5,7 @@
 
 use crate::json::Json;
 use entia_check::dates::{is_date, is_decimal, is_instant, one_way};
+use entia_check::run::to_int;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -479,6 +480,42 @@ impl Stores {
         Ok(count)
     }
 
+    // ---- the arguments (SPEC.md §7.26.6) -----------------------------------
+
+    /// 1 and the cursor on the word typed for an argument, as the JSON a
+    /// store keeps of the type `ty`, or 0 when it is no value of that type.
+    pub fn argument(&mut self, word: &str, ty: &str) -> i32 {
+        let value = match ty {
+            "Int" => to_int(word).map(Json::Int),
+            "Bool" => match word {
+                "true" => Some(Json::Bool(true)),
+                "false" => Some(Json::Bool(false)),
+                _ => None,
+            },
+            _ => Some(Json::Text(word.to_string())),
+        };
+        let Some(value) = value else {
+            return 0;
+        };
+        self.cursor.push(Frame {
+            value,
+            path: "the argument".to_string(),
+            paths: None,
+        });
+        let read = match ty {
+            "Decimal" => self.decimal().is_ok(),
+            "Date" => self.date().is_ok(),
+            "Instant" => self.instant().is_ok(),
+            _ => true,
+        };
+        if !read {
+            // No store is broken.
+            self.broken = None;
+            self.leave();
+        }
+        i32::from(read)
+    }
+
     // ---- the cursor -------------------------------------------------------
 
     fn here(&self) -> &Frame {
@@ -756,6 +793,41 @@ mod tests {
         assert!(stores.cursor.is_empty());
         stores.commit("FileDb").unwrap();
         assert!(!dir.join("db.json").exists());
+    }
+
+    #[test]
+    fn an_argument_is_read_as_what_a_store_keeps() {
+        let mut stores = Stores::new(Path::new("."));
+        let mut read = |ty: &str, word: &str| {
+            let read = stores.argument(word, ty) == 1;
+            assert!(stores.broken.is_none());
+            let value = read.then(|| stores.here().value.clone());
+            stores.leave();
+            assert!(stores.cursor.is_empty());
+            value
+        };
+        let text = |word: &str| Some(Json::Text(word.to_string()));
+        assert_eq!(read("Int", " -7 "), Some(Json::Int(-7)));
+        assert_eq!(read("Bool", "true"), Some(Json::Bool(true)));
+        assert_eq!(read("String", " 7 "), text(" 7 "));
+        assert_eq!(read("Decimal", "99.50"), text("99.50"));
+        assert_eq!(read("Date", "2024-02-29"), text("2024-02-29"));
+        assert_eq!(
+            read("Instant", "2026-12-25T10:00:00Z"),
+            text("2026-12-25T10:00:00Z")
+        );
+        for (ty, word) in [
+            ("Int", "7.0"),
+            ("Int", "9223372036854775808"),
+            ("Bool", "True"),
+            ("Decimal", "099"),
+            ("Decimal", "1,5"),
+            ("Date", "2026-02-29"),
+            ("Date", "2026-12-25T10:00:00Z"),
+            ("Instant", "2026-12-25"),
+        ] {
+            assert_eq!(read(ty, word), None, "{ty} {word}");
+        }
     }
 
     #[test]

@@ -215,25 +215,14 @@ def input (j : Json) : Except String Input := do
 
 /-! ### Commands (SPEC.md §7.16, §7.26) -/
 
-def base (j : Json) : Except String Effects.Base := do
-  match ← str j with
-  | "int" => pure .int
-  | "string" => pure .string
-  | "bool" => pure .bool
-  | other => throw s!"not a parameter type of a command: {other}"
-
 /-- A command and the types of its let slots. -/
 def commandOf (inp : Input) (j : Json) : Except String (Effects.Command × List Ty) := do
   let params ← (← arr (← field j "params")).mapM fun p => do
-    let rules ← (← arr (← field p "rules")).mapM fun r => do
-      return (← str (← field r "name"), ← exprIn inp.names noHook (← field r "expr"))
-    return ({ name := ← str (← field p "name"), ty := ← ty (← field p "type"), typeName := ← str (← field p "typeName"),
-              base := ← (match field p "base" with
-                | .ok b => some <$> base b
-                | .error _ => pure none)
+    return ({ name := ← str (← field p "name"), ty := ← ty (← field p "type")
+              checked := ← guarded (← field p "checked"), typeName := ← str (← field p "typeName")
               unreadable := ← (match field p "unreadable" with
                 | .ok n => str n
-                | .error _ => pure ""), rules } : Effects.Param)
+                | .error _ => pure "") } : Effects.Param)
   return ({
     name := ← str (← field j "name")
     params
@@ -488,8 +477,8 @@ found a problem. -/
 def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
     (c : Entia.Effects.Command) (folder : String) (args : List String) (trace compact : Bool)
     (audit : Bool) : IO UInt32 := do
-  if let some p := c.params.find? (·.base.isNone) then
-    IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which no argument from outside can give; it runs when another command calls it"
+  if let some p := c.params.find? (!Entia.Effects.typedIn ·.ty) then
+    IO.eprintln s!"entia-ref: `{c.name}` takes `{p.name}`, which cannot be typed after `entia run`; it runs when another command calls it"
     return 2
   if args.length != c.params.length then
     IO.eprintln s!"entia-ref: `{c.name}` takes {c.params.length} argument(s), found {args.length}"
@@ -500,7 +489,8 @@ def runEffects (inp : Entia.Ref.Run.Input) (cmds : List Entia.Effects.Command)
   let record ← IO.mkRef ({} : Entia.Ref.Run.Record)
   let host := ioHost folder (record.modify ({ · with failedAt := none })) lineStart firstLine kept
     (← IO.mkRef {}) (← IO.mkRef none)
-  let (outcome, made) ← Entia.Effects.runResult host inp.program.fns
+  let (outcome, made) ← Entia.Effects.runResult host inp.aggregates.guards inp.aggregates.kinds
+    inp.program.fns
     (Entia.Effects.aggRun host inp.program.fns inp.aggregates
       (Entia.Ref.Run.recorded inp record audit)) cmds c args
   let done ← record.get

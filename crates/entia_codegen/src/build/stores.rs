@@ -44,7 +44,7 @@ impl Gen<'_> {
 
     /// Copies a constant text to memory from address 0 and leaves its
     /// length.
-    fn name_out(&mut self, f: &mut Fb, text: &str) {
+    pub(super) fn name_out(&mut self, f: &mut Fb, text: &str) {
         self.name(f, text);
         self.text_out(f);
     }

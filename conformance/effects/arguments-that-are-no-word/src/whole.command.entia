@@ -1,0 +1,8 @@
+command whole(shelf: Shelf) {
+    uses {
+        Console
+    }
+
+    let row := shelf.place.value.row
+    Console.write("{row}")
+}

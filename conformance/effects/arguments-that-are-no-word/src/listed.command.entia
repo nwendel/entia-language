@@ -1,0 +1,7 @@
+command listed(numbers: List<Int>) {
+    uses {
+        Console
+    }
+
+    Console.write("{count(numbers)}")
+}

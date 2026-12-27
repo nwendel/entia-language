@@ -1,0 +1,5 @@
+value Price refines Decimal {
+    invariants {
+        notNegative: value >= 0
+    }
+}

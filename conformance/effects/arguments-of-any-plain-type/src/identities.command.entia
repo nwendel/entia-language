@@ -1,0 +1,7 @@
+command identities(day: Identity<Day>, trip: Identity<Trip>, visit: Identity<Visit>) {
+    uses {
+        Console
+    }
+
+    Console.write("{day = "2026-12-25"} {trip = "2026-12-25"} {visit = "2026-01-02"}")
+}

@@ -1,7 +1,0 @@
-command pay(amount: Decimal) {
-    uses {
-        Console
-    }
-
-    Console.write("Paid.")
-}

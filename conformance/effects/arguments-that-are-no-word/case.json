@@ -1,0 +1,82 @@
+{
+  "milestone": "G14",
+  "spec": [
+    "7.26.4",
+    "7.52.1"
+  ],
+  "description": "A command may have a parameter of any type, called by another command or not. One that takes a value that is no plain word (a value with fields, a choice, a list, an option, an identity of several fields, an aggregate, a function) cannot be started from the terminal: a usage error (exit 2) that names the parameter, whatever is typed.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "all",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "7\ncard\n3\nAnn\n4\n"
+    },
+    {
+      "command": "period",
+      "arguments": [
+        "7"
+      ],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "command": "payment",
+      "arguments": [
+        "Cash"
+      ],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "command": "listed",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "command": "maybe",
+      "arguments": [
+        "Ann",
+        "none"
+      ],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "command": "shelf",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "command": "whole",
+      "arguments": [
+        "4"
+      ],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "command": "unused",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "command": "period",
+      "arguments": [],
+      "stdout": "",
+      "exit": 2
+    }
+  ]
+}

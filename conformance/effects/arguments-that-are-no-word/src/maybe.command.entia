@@ -1,0 +1,9 @@
+command maybe(name: String, note: Option<String>) {
+    uses {
+        Console
+    }
+
+    if note is none {
+        Console.write(name)
+    }
+}

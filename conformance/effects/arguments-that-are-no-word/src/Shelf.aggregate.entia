@@ -1,0 +1,3 @@
+aggregate Shelf {
+    identity place: Place
+}

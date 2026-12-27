@@ -1,0 +1,113 @@
+{
+  "milestone": "G14",
+  "spec": [
+    "7.26.4",
+    "7.26.6",
+    "7.28.7",
+    "7.37.1"
+  ],
+  "description": "A command started from the terminal takes every type whose value is one plain word: `Date`, `Decimal` and `Instant` as well as `Int`, `String` and `Bool`, their refinements at any depth, enumerations, and identities that hold one of them. They are read and checked as what a store gives: an `Instant` in its one form, a `Decimal` by its value. Every broken rule of every argument is listed with the type whose rule it is.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "plain",
+      "arguments": [
+        "2026-12-25",
+        "99.50",
+        "2026-01-02T10:00:00.500Z"
+      ],
+      "stdout": "true true true true true false\n"
+    },
+    {
+      "command": "plain",
+      "arguments": [
+        "2026-12-31",
+        "-0.5",
+        "2026-01-02T10:00:00.000Z"
+      ],
+      "stdout": "false false false false false true\n"
+    },
+    {
+      "command": "plain",
+      "arguments": [
+        "2026-02-30",
+        "1e3",
+        "2026-01-02T10:00:00"
+      ],
+      "stdout": "{\"command\":\"plain\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"day\",\"type\":\"Date\",\"invariant\":\"Date\"},{\"parameter\":\"limit\",\"type\":\"Decimal\",\"invariant\":\"Decimal\"},{\"parameter\":\"at\",\"type\":\"Instant\",\"invariant\":\"Instant\"}]}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "plain",
+      "arguments": [
+        "",
+        "",
+        ""
+      ],
+      "stdout": "{\"command\":\"plain\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"day\",\"type\":\"Date\",\"invariant\":\"Date\"},{\"parameter\":\"limit\",\"type\":\"Decimal\",\"invariant\":\"Decimal\"},{\"parameter\":\"at\",\"type\":\"Instant\",\"invariant\":\"Instant\"}]}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "plain",
+      "arguments": [
+        " 2026-12-25",
+        "1",
+        "tomorrow"
+      ],
+      "stdout": "{\"command\":\"plain\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"day\",\"type\":\"Date\",\"invariant\":\"Date\"},{\"parameter\":\"at\",\"type\":\"Instant\",\"invariant\":\"Instant\"}]}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "refined",
+      "arguments": [
+        "2026-12-25",
+        "1.10",
+        "2026-01-02T10:00:00.0Z",
+        "2"
+      ],
+      "stdout": "true true true true\n"
+    },
+    {
+      "command": "refined",
+      "arguments": [
+        "2025-01-01",
+        "-1",
+        "2025-01-01T00:00:00Z",
+        "3"
+      ],
+      "stdout": "{\"command\":\"refined\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"day\",\"type\":\"Future\",\"invariant\":\"afterStart\"},{\"parameter\":\"price\",\"type\":\"Price\",\"invariant\":\"notNegative\"},{\"parameter\":\"at\",\"type\":\"Moment\",\"invariant\":\"isNew\"},{\"parameter\":\"size\",\"type\":\"Size\",\"invariant\":\"isCase\"}]}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "refined",
+      "arguments": [
+        "2027-01-01",
+        "0",
+        "now",
+        "big"
+      ],
+      "stdout": "{\"command\":\"refined\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"day\",\"type\":\"Soon\",\"invariant\":\"beforeEnd\"},{\"parameter\":\"at\",\"type\":\"Moment\",\"invariant\":\"Instant\"},{\"parameter\":\"size\",\"type\":\"Size\",\"invariant\":\"Int\"}]}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "identities",
+      "arguments": [
+        "2026-12-25",
+        "2026-12-25",
+        "2026-01-02"
+      ],
+      "stdout": "true true true\n"
+    },
+    {
+      "command": "identities",
+      "arguments": [
+        "25 December",
+        "2025-12-25",
+        "x"
+      ],
+      "stdout": "{\"command\":\"identities\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"day\",\"type\":\"Identity<Day>\",\"invariant\":\"Identity\"},{\"parameter\":\"trip\",\"type\":\"Future\",\"invariant\":\"afterStart\"},{\"parameter\":\"visit\",\"type\":\"Identity<Visit>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

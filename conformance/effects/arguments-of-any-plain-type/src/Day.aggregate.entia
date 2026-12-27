@@ -1,0 +1,3 @@
+aggregate Day {
+    identity day: Date
+}
