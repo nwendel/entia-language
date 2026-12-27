@@ -632,9 +632,6 @@ impl<'p> Unit<'p> {
         sides: &[&Sym],
         term: String,
     ) -> String {
-        if self.failing.is_none() {
-            return term;
-        }
         let (Expr::Neg { dec, written, .. }
         | Expr::Arith { dec, written, .. }
         | Expr::Order { dec, written, .. }) = e
@@ -642,6 +639,8 @@ impl<'p> Unit<'p> {
             unreachable!("an operator of numbers");
         };
         let dec = *dec;
+        // Of known `Decimal`s the one it gives, with its digits (SPEC.md
+        // §7.30.5).
         let term = match dec {
             true => {
                 let sides: Option<Vec<Decimal>> = (sides.iter())
@@ -649,6 +648,13 @@ impl<'p> Unit<'p> {
                     .collect();
                 (sides.and_then(|sides| Decimal::computed(e, &sides))).unwrap_or(term)
             }
+            false => term,
+        };
+        if self.failing.is_none() {
+            return term;
+        }
+        let term = match dec {
+            true => term,
             false => simplified(&term).term(),
         };
         // What the compiler adds to a program has no place, and ends well.

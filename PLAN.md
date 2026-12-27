@@ -2167,14 +2167,12 @@ step since 2026-12-08; one milestone each:
       it took. 5 conformance cases. Open:
   - [x] `Join` in Lean (2026-12-11): `Expr.join` with `partText` and
         `joinTexts` (an `Int` by `Entia.Text.decimal`), the reader in
-        `Main.lean`, the typing rule `ExprTy.join` (each part `Printable`:
-        `String`, `Int` or `Bool`) with `partsTy` in the checker;
+        `Main.lean`, the typing rule `ExprTy.join` (each part of a type
+        that is one word, `oneWord` since G15) with `partsTy` in the checker;
         `type_soundness` and `checkProgram_sound` cover it, no `sorry`.
         The run cases of U3 pass on the Lean side with `--audit`.
-  - [ ] Expressions and fields between the braces, other types
-        (`Decimal`, `Date`, options, values), formatting; names inside the
-        texts of actions, constructors and commands without effects
-        (reserved, `E0900`).
+  - [x] Expressions and fields between the braces, in every body; `Decimal`, `Date` and `Instant` (G15, 2026-12-27).
+        Formatting, and a choice or a state in a text: "To review with Niklas" in "Now and next".
 - [x] S1 First databases: FileDb and MemoryDb (decided and built
       2026-12-10; SPEC §7.28, CONTEXT "First databases"): two intrinsic
       effects with `insert`, `get`, `exists` and `all`, no shared `Db`;

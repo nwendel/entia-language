@@ -8,6 +8,7 @@ import standard {
     operator ">="(Decimal, Decimal)
     operator "<="(Int, Int)
     operator "="(Item, Item)
+    operator "-"(Decimal)
     operator "-"(Decimal, Decimal)
     operator "+"(Decimal, Decimal)
     operator "*"(Decimal, Decimal)

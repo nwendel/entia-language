@@ -5279,11 +5279,13 @@ that. In them a `Decimal` is its number, and equal numbers say nothing of the di
 - Two equal lists with `Decimal`s in them have equal numbers, and are not the same list to a function.
 - What a loop adds up is put together as numbers are, so the sums of two loops that are the same number are
   not taken to have the same digits, but where the loops add the same.
-- A `Decimal` that is known is written into the text as a run does it: a `let price: Decimal := 99.50` makes
-  `length("{price}") = 5` proved.
+- A `Decimal` that is known, or worked out of known ones, is written into the text as a run does it: a
+  `let price: Decimal := 99.50` makes `length("{price}") = 5` and `length("{price * 2}") = 6` proved.
 - Where a rule rests on the digits of a number that is not known, a run that breaks it is not shown: it is `E0311`, not `E0310`.
 
 What a lambda read is compared by its digits (§7.50.8), so two equal functions still give the same results.
+**[Lean: `Entia.Types.eqBy_digits_same` proves that two values of one type that are equal by their digits are the same
+value, and `equal_lambdas_same` that two equal functions are of one lambda and read the same values.]**
 
 7.30.6 **Not yet.** An option, a list, a value, a choice or a state as text; a way to say
 how a value is written (width, digits, the form of a date).
@@ -8603,7 +8605,8 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   have as many items, two lists of no items are equal, two lists the
   proof tells apart only by which lists they are are equal when they are
   the same as a kept function's calls read them (§7.50.6: so equal
-  values give their kept functions the same arguments), and a list of
+  values give their kept functions the same arguments, but for lists with `Decimal`s in them, which are
+  equal by their numbers and the same only with the same digits, §7.30.5), and a list of
   known items is equal to another or not as a function of their counts,
   items and which list the other is. That two lists are equal item by
   item (`allPaired`) is not read as their `=`. A run found through such a
