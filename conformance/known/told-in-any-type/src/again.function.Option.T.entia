@@ -1,0 +1,6 @@
+function again<T: Value>(n: Option<T>, d: T): T {
+    if same(n) is none {
+        return d
+    }
+    return same(n)
+}

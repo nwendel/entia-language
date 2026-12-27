@@ -41,6 +41,7 @@ mod seen;
 pub(crate) use seen::Seen;
 mod shapes;
 mod stores;
+mod unmade;
 mod written;
 
 use known::Known;
@@ -605,10 +606,17 @@ impl Scope<'_> {
 
     /// Without what places were set to; `None` when that is the same.
     fn asked(&self) -> Option<Self> {
-        let known = self.known.asked()?;
         Some(Scope {
-            known,
-            ..self.clone()
+            known: self.known.asked()?,
+            path: self.path,
+            names: self.names,
+            params: self.params.clone(),
+            lets: self.lets.clone(),
+            vars: self.vars.clone(),
+            tried: self.tried.clone(),
+            fields: self.fields,
+            acting: self.acting.clone(),
+            functions: self.functions.clone(),
         })
     }
 
@@ -5923,6 +5931,9 @@ impl<'a> Checker<'a> {
     /// `of` as a `target`, made as `way` says; without its run form where the
     /// body is only read for every type.
     fn taken(&mut self, path: &str, span: Span, of: Option<Expr>, way: &Way, target: &Ty) -> Typed {
+        if self.witnessing.is_some() && self.item_by_item(way) {
+            self.no_place(path, span);
+        }
         let expr = of
             .filter(|_| self.witnessing.is_none() || !self.remakes(way))
             .map(|of| {
@@ -6043,7 +6054,12 @@ impl<'a> Checker<'a> {
     /// An expression where its place says its type.
     fn check(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, expected: &Ty) -> Typed {
         self.asked_first(scope, e.span, Typed::known, |c, scope| {
-            c.in_scope(scope, |c| c.checked(cx, scope, e, expected))
+            let reported = c.out.len();
+            let typed = c.in_scope(scope, |c| c.checked(cx, scope, e, expected));
+            match c.out.len() == reported {
+                true => c.unmade(cx, scope, e, typed),
+                false => typed,
+            }
         })
     }
 
@@ -7384,8 +7400,12 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         quiet: bool,
     ) -> Typed {
+        let reported = self.out.len();
         let typed = self.in_scope(scope, |c| c.inferred(cx, scope, e, quiet));
-        let typed = self.as_limit_gives(scope, e, typed);
+        let mut typed = self.as_limit_gives(scope, e, typed);
+        if self.out.len() == reported {
+            typed = self.unmade(cx, scope, e, typed);
+        }
         self.as_known(scope, typed)
     }
 

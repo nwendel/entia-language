@@ -1,0 +1,5 @@
+function copied<T: Value>(a: T): T {
+    var n: Option<T> := none
+    n := same(a)
+    return same(n)
+}

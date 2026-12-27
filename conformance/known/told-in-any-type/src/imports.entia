@@ -1,0 +1,19 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    shape Ordered
+    shape Value
+    operator "+"(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    function any(List, function)
+    function where(List, function)
+}
+
+import standard.console {
+    effect Console
+}

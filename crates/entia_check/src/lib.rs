@@ -91,6 +91,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         held_in_values: HashSet::new(),
         type_parameters: HashMap::new(),
         witnessing: None,
+        unmade: Vec::new(),
+        no_places: BTreeMap::new(),
         agreements: Vec::new(),
         shape_limits: HashMap::new(),
         unusable: HashSet::new(),
@@ -568,6 +570,12 @@ struct Checker<'a> {
     /// The generic function whose body is being checked for
     /// every type.
     witnessing: Option<String>,
+    /// What has no run form there, each as the one that stands for it knows
+    /// it (`functions/unmade.rs`).
+    unmade: Vec<String>,
+    /// Where something is made for each item of a list there, which is no
+    /// place that something can be known of.
+    no_places: BTreeMap<(String, Span), ()>,
     /// The operators of the program that are proved to agree with what
     /// the standard library writes once for a shape (SPEC.md §7.24.4).
     agreements: Vec<run::Agreement>,

@@ -1171,6 +1171,52 @@ fn many_branches_stay_within_budget() {
     );
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.61.3): a body that sets very
+/// many places, each to a value of several parts, is read about as fast as one
+/// that tells nothing.
+#[test]
+fn many_set_places_stay_within_budget() {
+    let dir = scratch("many-set-places");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    type Option\n    value Int\n}\n".to_string(),
+    );
+    write("Cash.value.entia", "value Cash\n".to_string());
+    write(
+        "Card.value.entia",
+        "value Card {\n    number: Int\n    exp: Option<Int>\n}\n".to_string(),
+    );
+    write(
+        "Payment.value.entia",
+        "value Payment is Cash or Card\n".to_string(),
+    );
+    write(
+        "Box.value.entia",
+        "value Box {\n    of: Option<Int>\n    pay: Payment\n}\n".to_string(),
+    );
+    let places: String = (0..300)
+        .map(|k| {
+            format!(
+                "    let v{k} := Box {{ of := {k}, pay := Card {{ number := 3, exp := 4 }} }}\n    \
+                 s := v{k}.of else 2\n"
+            )
+        })
+        .collect();
+    write(
+        "f.function.entia",
+        format!("function f(): Int {{\n    var s := 0\n{places}    return s\n}}\n"),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
 /// leaves grows with its length, not with the ways through it, also where
 /// every line reads what the one above it left.

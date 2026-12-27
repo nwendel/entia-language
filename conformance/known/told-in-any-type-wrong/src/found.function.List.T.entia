@@ -1,0 +1,6 @@
+function found<T: Value>(xs: List<T>, d: T): T {
+    if find(xs, lambda x => x = d) is none {
+        return d
+    }
+    return find(xs, lambda x => x = d)
+}

@@ -1,0 +1,3 @@
+function same<T: Value>(a: T): T {
+    return a
+}

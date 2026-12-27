@@ -1,0 +1,3 @@
+function chosen<T: Value>(kept: Bool, a: T): T {
+    return a
+}

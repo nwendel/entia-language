@@ -1,0 +1,3 @@
+function beside<T: Value>(all: List<Payment>, a: Option<T>): Option<T> {
+    return a
+}

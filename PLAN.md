@@ -71,12 +71,13 @@ merged only after an independent review.
 
 Running:
 
-- "Remember what a name was set to" (Niklas 2026-12-25: "yes"; G12, "Left by G12" below, SPEC §7.61.3), in two pull requests.
+- "Remember what a name was set to" (Niklas 2026-12-25: "yes"; G12 below, SPEC §7.61.3), in two pull requests.
   1. Done: what a name or a field is set to is known
   of it as what a test tells is, with every part of the value (`note := 3` and then `note + 1`; `pay := Card { ... }` and then `pay.number`), until something may
   have changed it. It takes nothing away: `note is none`, a `when` and `else` are still right after it. With it a fix: `x else 4` where an option is asked for gave `x` and never `4`.
-  2. Next: in a function for any type, values and tests with a call of another such function in them tell as much as in any other function; and a body
-  that sets very many places is checked faster (300 set to a value with a choice in it: 3.1 s, 0.8 s before G12).
+  2. Done: in a function for any type, values and tests with a call of another such function in them tell as much as in any other function (`if same(n) is none
+  { return d }` and then `return same(n)`), and a mistake there is reported in the terms of that function (`T`, not `String`), also where nothing uses it; and a body
+  that sets very many places is checked about as fast as before G12 (300 of them: 0.4 s, was 1.5 s; a budget test).
 - Last done before it: "Catch rules that contradict each other" (Niklas 2026-12-27: "Yes"; G11, SPEC §7.64), in two pull requests:
   1. Done: rules of one declaration that can never all be true are a build error (`E0306`), wherever rules are written that something else has to keep: the
      `invariants` of values, refinements, combinations, entities and aggregates, and the `requires` of functions, operators, constructors, actions and deletions,
@@ -2498,9 +2499,8 @@ step since 2026-12-08; one milestone each:
 - [x] G12 Setting a place tells what it is (2026-12-27; SPEC.md §7.61.3; CONTEXT "Setting a place tells what it is"): names, fields, the state a move
       goes to and new aggregates, with every part of the value that is seen where it is written, through the memory of what tests tell. Cases `known/set-*`
       and `text/else-for-an-option`; tried on random bodies against an interpreter of its own, main's compiler and the Lean reference.
-      Left by G12: in the body of a function for any type, a value or a condition with a call of another such function in it, or of what a shape asks
-      for, tells nothing (`m := same(w)` and then `same(m)` where a `T` is asked for; also a test, as before G12): the second pull request of this
-      step. Rules, the same as after a test (SPEC §7.61.3): what a round of a loop may set is not known after the loop, also where every round sets it to a
+      In a function for any type too, whatever it calls (cases `known/told-in-any-type{,-wrong}`): random bodies written once for `Int` and once for any type are accepted alike.
+      Nothing left. Rules, the same as after a test (SPEC §7.61.3): what a round of a loop may set is not known after the loop, also where every round sets it to a
       number (a choice for simplicity, not a limit there must be); what a function, a command or a store gives is known by its type only.
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given

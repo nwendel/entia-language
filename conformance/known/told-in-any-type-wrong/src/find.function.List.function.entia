@@ -1,0 +1,8 @@
+function find<T: Value>(xs: List<T>, test: function(T): Bool): Option<T> {
+    for each x in xs {
+        if test(x) {
+            return x
+        }
+    }
+    return none
+}

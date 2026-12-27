@@ -9694,6 +9694,9 @@ it was told, until something the expression reads is changed.
     after `note := 3` both `note + 1` and `note is none` are right, `var n := note` starts an
     `Option<Int>`, and of two functions `f(Option<Int>)` and `f(Int)`, `f(note)` calls the
     first. After a test, `note` is an `Int` and nothing else.
+  - *In a function for any type* (§7.22.3) all this holds as in any other, also of a value or a
+    condition with a call of another such function in it, or with what a shape asks for: after
+    `if same(n) is none { return d }`, `same(n)` is a `T`.
   - Where a test says that a place is not what it was set to, no run comes, and the place is
     read there as the test says.
 - **A copy** (`let o := order`) is known to be what the other is known to be when

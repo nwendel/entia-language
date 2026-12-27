@@ -1,0 +1,6 @@
+function least<T: Ordered>(n: Option<T>, a: T): T {
+    if n is none or a < n {
+        return a
+    }
+    return n
+}

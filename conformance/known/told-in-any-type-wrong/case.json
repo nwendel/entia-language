@@ -1,0 +1,39 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3",
+    "7.22.3"
+  ],
+  "description": "In a function for any type, a place set to what another such function gives is no more what was known of it, also where nothing uses the function (`lost`). A test of such a call says what it is (`asked`), but not of one with a `lambda` in it (`found`), or with a list made again item by item (`widened`), as in any other function. Each is reported once, in the terms of the function that is written.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "asked.function.Option.T.entia",
+      "line": 6,
+      "column": 10,
+      "found": "none"
+    },
+    {
+      "code": "E0226",
+      "file": "found.function.List.T.entia",
+      "line": 5,
+      "column": 12,
+      "found": "Option<T>"
+    },
+    {
+      "code": "E0226",
+      "file": "lost.function.Option.Option.T.entia",
+      "line": 7,
+      "column": 12,
+      "found": "Option<T>"
+    },
+    {
+      "code": "E0226",
+      "file": "widened.function.Option.T.entia",
+      "line": 10,
+      "column": 12,
+      "found": "Option<T>"
+    }
+  ]
+}

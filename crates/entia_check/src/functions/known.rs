@@ -179,6 +179,11 @@ pub(super) fn is_place(e: &Expr) -> bool {
     ) && e.children().into_iter().all(is_place)
 }
 
+/// Whether `part` is in `e`.
+pub(super) fn has(e: &Expr, part: &Expr) -> bool {
+    e == part || e.children().into_iter().any(|e| has(e, part))
+}
+
 /// Whether `e` only reads a name or a part of one, so that to read it twice
 /// is no more work.
 pub(super) fn is_read(e: &Expr) -> bool {
@@ -403,6 +408,10 @@ impl Known {
     /// What is known of `from`, as facts of a copy of it in `to`, less what
     /// also reads something that `changed` when it was put there.
     pub(super) fn copied(&self, from: &Expr, to: &Expr, changed: &dyn Fn(&Expr) -> bool) -> Facts {
+        // Nothing is kept of what reads no name.
+        if carried(from, &|_| None).is_some() {
+            return Vec::new();
+        }
         let within = |e: &Expr, to: &Expr| {
             carried(e, &|e| match e {
                 e if e == from => Some(to.clone()),
@@ -411,6 +420,7 @@ impl Known {
             })
         };
         (self.here.facts.iter())
+            .filter(|fact| has(&fact.of, from))
             .filter_map(|fact| {
                 let rest = within(&fact.of, &Expr::Bool(true))?;
                 (rest != fact.of && !changed(&rest)).then_some(())?;
