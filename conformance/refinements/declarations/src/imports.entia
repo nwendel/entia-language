@@ -3,6 +3,7 @@ import standard {
     operator ">"(Decimal, Decimal)
     operator ">"(Int, Int)
     operator ">"(Item, Item)
+    operator "="(Item, Item)
     value Int
     value String
 }
@@ -13,4 +14,8 @@ import standard.collections {
 
 import standard.text {
     function length(String)
+}
+
+import standard.entities {
+    type Identity
 }

@@ -1,0 +1,3 @@
+enumeration DayId refines Identity<Day> {
+    first := "x"
+}

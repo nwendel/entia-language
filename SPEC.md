@@ -3598,7 +3598,8 @@ built-in one (`Bool`, `Int`, `Decimal`, `String`, `Date`, `Instant`), a
 value of the program, a function type (§7.50; `value KeepsZero refines
 function(Int): Int { invariants { zero: value(0) = 0 } }`), or another
 refinement. A `List`, an `Option`, a
-shape, an entity or an aggregate as the base is `E0260
+shape, an entity, an aggregate, an identity (its rules are those of the type it holds, §7.35.1), an
+`Unidentified<...>` or a `Deleted<...>` as the base is `E0260
 invalid-refinement`, at the base; a field in a refinement is `E0260` at
 the field: a refinement has no fields of its own. Refinements that refine
 each other in a cycle, also through the fields of a value or where the base
@@ -8900,8 +8901,7 @@ base, which must be written (`enumeration Hint { ... }` is `E0100`,
 expecting `refines`); `refines A and B` is `E0100` too. The base is
 a type whose values are one plain word (§7.30.2: `Int`, `Decimal`, `String`, `Bool`, `Date` or
 `Instant`; only `Int` and `String` before 2026-12-27, G15), or a refinement of one, at any
-depth (`DefinitionKey refines String`). A base that is a `List`, an
-`Option`, a shape, an entity or an aggregate is `E0260
+depth (`DefinitionKey refines String`). A base that is no value (a `List`, an identity and the others of §7.23.1) is `E0260
 invalid-refinement`, as for a refinement; any other value (a value with fields, a choice, a combination)
 is reserved (`E0900`, construct `enumeration of T`, at the base). An
 unknown base is `E0201`.

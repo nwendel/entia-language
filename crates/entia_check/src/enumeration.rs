@@ -6,9 +6,10 @@
 use crate::Checker;
 use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
-use crate::run::{Expr, is_one_word};
+use crate::functions::is_own_word;
+use crate::run::Expr;
 use entia_diagnostics::{Code, Diagnostic};
-use entia_syntax::ast::{Decl, DeclKind, UnaryOp, ValueExpr, ValueExprKind, enumeration_literal};
+use entia_syntax::ast::{Decl, UnaryOp, ValueExpr, ValueExprKind, enumeration_literal};
 
 /// The value of a case, whose literal is `value`, of an enumeration of `base`
 /// (SPEC.md §7.53.1); `None` for a literal that is not of that type, which is
@@ -62,18 +63,12 @@ impl<'a> Checker<'a> {
         };
         // A base whose values are not one plain word is reserved; one
         // that is no value is `E0260`, reported with the refinement.
-        let kind = self.declared.get(base.name.text.as_str()).map(|d| d.kind);
-        let invalid_base = matches!(base.name.text.as_str(), "List" | "Option")
-            || matches!(
-                kind,
-                Some(DeclKind::Shape | DeclKind::Entity | DeclKind::Aggregate)
-            );
-        let ty = match invalid_base {
-            true => return,
-            false => self.resolve(base),
-        };
+        if self.refines_no_value(base).is_some() {
+            return;
+        }
+        let ty = self.resolve(base);
         if let Some(ty) = &ty
-            && !is_one_word(&ty.erased())
+            && !is_own_word(ty)
         {
             self.report(
                 Diagnostic::new(
@@ -118,8 +113,8 @@ impl<'a> Checker<'a> {
                         path,
                         case.value.span,
                         format!(
-                            "the value of the case `{}` must be a literal for now, a text or a \
-                             number",
+                            "the value of the case `{}` must be a literal for now: a text, a \
+                             number, `true` or `false`",
                             case.name.text
                         ),
                     )
