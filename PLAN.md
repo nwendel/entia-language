@@ -77,8 +77,8 @@ Running:
      with what the types they read say. Where the prover cannot tell, the program is accepted.
   2. Done: a line of an action, a constructor or a deletion that never has what it needs, whoever calls it, is `E0310` there (SPEC §7.64.6): `requires`
      a closed order and then moves it from open, or `n > 5` where the action it calls requires `n < 3`.
-- After it, in the same thread: a small fix. An aggregate without a constructor whose start state has a field (`state S { start Open { n: Int } }`)
-  stops `entia check` with "cannot work out the constants: failed to compile"; and whatever else stops it in the same way.
+- After it, in the same thread: a small fix, done: an aggregate or an entity without a constructor may have a start state with fields (`state S { start Open { n: Int } }`),
+  which stopped `entia check` with "cannot work out the constants: failed to compile". No other kind of field in a state, an aggregate, an entity or a value stops it so.
 - Last done before it: "Stop recompiling Z3 in the checks" (Niklas 2026-12-27: "move that small fix up?"), in two pull requests:
   1. Done: every job on GitHub that builds Rust links the library of the Z3 release (`scripts/z3.sh`: the version `Cargo.lock` names, its download
      checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs when a changed

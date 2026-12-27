@@ -1,0 +1,9 @@
+entity Line {
+    identity id: Int
+    status: S
+
+    invariants {
+        held: status is Held implies status.n > 0
+        open: status is Open implies status.n > 0
+    }
+}

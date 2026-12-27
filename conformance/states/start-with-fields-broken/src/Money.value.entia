@@ -1,0 +1,5 @@
+value Money refines Int {
+    invariants {
+        positive: value > 0
+    }
+}

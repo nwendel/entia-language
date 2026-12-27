@@ -4075,6 +4075,8 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   `requires` is proved at the call too (§7.15.1).
 - The state checker's initial states are the start states the
   constructors return, in constructor file order.
+  Without a constructor they are every combination of the `start` states of
+  the dimensions, whatever values their fields have.
 - A constructor is called in any expression (§7.25.4); it only makes the
   aggregate, and a command gives it to a store (`FileDb.insert`, §7.28.3).
 

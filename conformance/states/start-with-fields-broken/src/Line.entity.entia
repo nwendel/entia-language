@@ -1,0 +1,8 @@
+entity Line {
+    identity id: Int
+    status: S
+
+    invariants {
+        held: status is Held implies status.n > 0
+    }
+}
