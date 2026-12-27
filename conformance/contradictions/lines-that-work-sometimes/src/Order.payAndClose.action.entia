@@ -1,0 +1,10 @@
+action Order.payAndClose(n: Int) {
+    requires {
+        unpaid: self.pay is Unpaid
+    }
+
+    self.status: Open to Closed {
+        by := n
+    }
+    self.payAfter()
+}

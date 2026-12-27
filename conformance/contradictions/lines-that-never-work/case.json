@@ -1,0 +1,83 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.6",
+    "7.15.1"
+  ],
+  "description": "A line of an action or a constructor that no caller can give what it needs: a move, a rule of an action, a deletion or a constructor it calls, an identity it looks up or appends, by the `requires`, an `if`, a loop, the lines before it and the invariants, also where what is called fails in both ways it can take. Said once: neither `around`, which calls `outer`, nor the command has an error.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Line.negative.constructor.entia",
+      "line": 6,
+      "column": 17
+    },
+    {
+      "code": "E0310",
+      "file": "Order.addNegative.action.entia",
+      "line": 6,
+      "column": 28
+    },
+    {
+      "code": "E0310",
+      "file": "Order.always.action.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.closeAgain.action.entia",
+      "line": 6,
+      "column": 10
+    },
+    {
+      "code": "E0310",
+      "file": "Order.eitherWay.action.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.gone.action.entia",
+      "line": 3,
+      "column": 16
+    },
+    {
+      "code": "E0310",
+      "file": "Order.inBranch.action.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "Order.inRounds.action.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "Order.outer.action.entia",
+      "line": 6,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "Order.payOpen.action.entia",
+      "line": 6,
+      "column": 10
+    },
+    {
+      "code": "E0310",
+      "file": "Order.twice.action.entia",
+      "line": 6,
+      "column": 23
+    },
+    {
+      "code": "W0301",
+      "file": "St.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ]
+}

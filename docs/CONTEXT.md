@@ -5832,3 +5832,7 @@ Dafny's, which warns. SPEC §7.64, `E0306`. The rest here is mine (mechanics).
   is asked: with `String`, which values now have too, used or not, and with functions nobody knows, each parameter its own. For a type parameter limited by a
   shape there is none yet: that is a build of its own (PLAN, "Prove generic functions for every type"). The first version asked every use; the reviewer found it.
 - Tried on random rules against every combination of small values: no rule that something keeps was refused.
+- **A line that never has what it needs is an error too** (second part, SPEC §7.64.6, `E0310`): what an action needs and does not settle is left to its
+  callers, and nobody noticed when no caller could ever give it. Now that is asked with the needs that are left open, as the opposite of each.
+- **Of a call the whole call is asked, not each need in it**: `toggle(n)` may move only `if n > 0`, and a caller where that move never works may
+  still call it with `0`. A first version refused that; random actions, run on every small value, found it.

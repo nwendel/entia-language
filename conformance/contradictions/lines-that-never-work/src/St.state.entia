@@ -1,0 +1,12 @@
+state St {
+    start Open {
+    }
+    Closed {
+        by: Int
+    }
+
+    transitions {
+        Open to Closed
+        Closed to Open
+    }
+}

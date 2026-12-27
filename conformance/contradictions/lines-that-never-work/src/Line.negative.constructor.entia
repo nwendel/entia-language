@@ -1,0 +1,7 @@
+constructor Line.negative(id: Identity<Line>, q: Int) {
+    requires {
+        neg: q < 0
+    }
+
+    return Line.make(id, q)
+}

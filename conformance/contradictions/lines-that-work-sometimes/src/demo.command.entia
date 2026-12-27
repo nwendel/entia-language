@@ -1,0 +1,5 @@
+command demo() {
+    let order := Order.create("A")
+    order.open(1)
+    order.payAndClose(4)
+}

@@ -1,0 +1,5 @@
+action Order.inBranch(n: Int) {
+    if n > 5 {
+        self.inner(n)
+    }
+}

@@ -1,0 +1,5 @@
+deletion Line.drop() {
+    requires {
+        some: self.qty > 0
+    }
+}

@@ -1,0 +1,3 @@
+action Order.always() {
+    self.inner(7)
+}

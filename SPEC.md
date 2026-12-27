@@ -1112,7 +1112,8 @@ at the action's name after the dot, in the action's file). An action that
 another one calls runs where that one does, whatever it could do on its
 own: it has a `W0302` only when none of its callers ever runs either.
 One whose own rules can never all be true is an error instead (`E0306`,
-§7.64). Constructors have no `W0302`.
+§7.64), and so is one with a line that never has what it needs (`E0310`,
+§7.64.6). Constructors have no `W0302`.
 
 What can always be said, for any number of states (Niklas, 2026-12-25: "if there is no
 action to move to a state or a constructor which sets it then the state is
@@ -2331,7 +2332,8 @@ action Order.pickIfOpen(line: Identity<OrderLine>) {
 }
 ```
 
-What does not follow there is no error yet: it is proved at every call in
+What does not follow there is no error yet, unless it is false on every run
+that comes there (`E0310`, §7.64.6): it is proved at every call in
 a command, with everything known at the call (§7.16.4). An action's own
 `requires` is always proved at the call. A need holds for the lines after
 it, as a test there would say; what a round of a loop needs is known after
@@ -10030,6 +10032,37 @@ error of its own: where the rules of one of them contradict each other, that is 
 
 7.64.5 **Proofs and Lean.** No proof rests on this: it only refuses programs. A proof
 about a value that cannot exist was right before, and said nothing. So it has no counterpart in Lean.
+
+7.64.6 **A line that never has what it needs.** What an action, a constructor or a deletion needs and does not
+settle itself is left to its callers (§7.15.1). Where no caller can give it, because it is false on every run
+that comes to the line, that is `E0310` in the body, at the line. So the rules of a body contradict what
+its own lines need no more than each other:
+
+```
+action Order.close(by: Int) {
+    requires {
+        closed: self.status is Closed
+    }
+
+    self.status: Open to Closed {       // E0310: does not start from its state
+        by := by
+    }
+}
+```
+
+- Asked of all needs of §7.15.1: a rule of an action, a deletion or a constructor that it calls, a move, an identity that is
+  looked up or appended, and the entities in what is made. What is known at the line is all that is known there in any proof: the
+  `requires`, the `if`s and the loop around it, what the lines before it did, and the invariants, which do not count where
+  the body may be called in the middle of a change (§7.64.3).
+- **Of a call**, it is the call that never works: whatever way what it calls takes, something it needs is
+  false. A call that works on some runs is accepted, also when it never gets through one of the `if`s in what it calls; what
+  those runs need is left to the callers as before.
+- It is said once, where the line is, without values, as they would show one run of many, and with the place of the need as a
+  related place. A body that calls this one, and a command that does, has no error for it. Nor is the action a `W0302`.
+- A function, a command and a rule leave nothing to their callers, so there it was `E0310` already.
+- Where it is only so because of an invariant or a promise that is reported not to hold, nothing is said: that comes first.
+- Where it is not proved to be false on every run the program is accepted, as in §7.64.2, and the
+  need is proved at each call.
 
 ## 8. Formatting
 

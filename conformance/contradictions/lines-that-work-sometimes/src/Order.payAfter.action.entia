@@ -1,0 +1,7 @@
+action Order.payAfter() {
+    requires {
+        closed: self.status is Closed
+    }
+
+    self.pay: Unpaid to Paid
+}

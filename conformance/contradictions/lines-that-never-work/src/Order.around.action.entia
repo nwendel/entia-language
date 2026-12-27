@@ -1,0 +1,7 @@
+action Order.around(n: Int) {
+    requires {
+        more: n > 7
+    }
+
+    self.outer(n)
+}

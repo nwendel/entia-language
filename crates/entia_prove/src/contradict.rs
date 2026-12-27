@@ -27,8 +27,8 @@ pub(super) struct Rules {
     pub(super) left_out: BTreeSet<RuleId>,
     /// Those that were stated of something.
     pub(super) stated: BTreeSet<RuleId>,
-    /// The functions whose promises (SPEC.md §7.43) were taken to be kept.
-    pub(super) promised: BTreeSet<String>,
+    /// The promises of functions (SPEC.md §7.43) that were taken to be kept.
+    pub(super) promised: Vec<Rule>,
     /// The functions given to the one that is asked about: nothing is known of
     /// them, as its rules are for whatever it is given.
     given: Vec<usize>,
@@ -99,7 +99,7 @@ enum Answered<'p> {
     Contradicts {
         own: Vec<Named<'p>>,
         others: Vec<Named<'p>>,
-        promised: BTreeSet<String>,
+        promised: Vec<Rule>,
     },
 }
 
@@ -108,7 +108,7 @@ enum Answered<'p> {
 /// its invariants then (SPEC.md §7.13.5).
 struct AmidChanges<'p> {
     functions: HashSet<usize>,
-    /// Actions and deletions, by their dotted names.
+    /// Actions and deletions, by their files.
     bodies: HashSet<&'p str>,
 }
 
@@ -129,8 +129,7 @@ impl<'p> AmidChanges<'p> {
         for b in &program.bodies {
             for function in b.actions.iter().chain(&b.deletions) {
                 read.extend(owners::calls(&function.body));
-                let via = function.pasted.iter().flat_map(|p| &p.via);
-                bodies.extend(via.map(String::as_str));
+                bodies.extend(function.pasted.iter().map(|p| p.path.as_str()));
             }
         }
         while let Some(k) = read.pop() {
@@ -144,13 +143,17 @@ impl<'p> AmidChanges<'p> {
     fn has(&self, program: &Program, of: Of<'_>) -> bool {
         match of {
             Of::Function(k) => self.functions.contains(&k),
-            Of::Body(function, owner) => match function.makes() {
-                Some(_) => {
-                    (self.functions.iter()).any(|k| std::ptr::eq(&program.functions[*k], function))
-                }
-                None => (self.bodies).contains(format!("{owner}.{}", function.name).as_str()),
-            },
+            Of::Body(function, _) => self.has_body(program, function),
             Of::Value(_) | Of::Refinement(_) | Of::Owner(_) => false,
+        }
+    }
+
+    fn has_body(&self, program: &Program, function: &Function) -> bool {
+        match function.makes() {
+            Some(_) => {
+                (self.functions.iter()).any(|k| std::ptr::eq(&program.functions[*k], function))
+            }
+            None => self.bodies.contains(function.path.as_str()),
         }
     }
 }
@@ -165,8 +168,6 @@ struct Contradiction {
     diagnostic: Diagnostic,
     /// The rules that contradict each other.
     rules: Vec<Rule>,
-    /// The functions whose promises this rests on.
-    promised: BTreeSet<String>,
 }
 
 impl Contradictions {
@@ -176,31 +177,36 @@ impl Contradictions {
 
     /// `all` with these, and without what follows from them: that one of the
     /// rules does not hold somewhere is no mistake of its own, as they never all
-    /// do, nor is that an action or a deletion with such rules never runs. One
-    /// that rests on a promise which `all` says is not kept is no contradiction.
+    /// do, nor is that an action or a deletion with such rules never runs, or one with
+    /// a line that never has what it needs. What rests on a rule that is
+    /// reported not to hold is no mistake either (`Diagnostic::rests_on`).
     pub fn with(self, mut all: Vec<Diagnostic>) -> Vec<Diagnostic> {
-        let unkept: BTreeSet<String> = (all.iter().filter_map(|d| d.rule.as_ref()))
-            .filter(|rule| rule.kind == "ensures")
-            .map(|rule| declared_name(&rule.of).to_string())
-            .collect();
-        let kept = |f: &String| !unkept.contains(declared_name(f));
-        let found: Vec<Contradiction> = (self.found.into_iter())
-            .filter(|c| c.promised.iter().all(kept))
+        let broken: Vec<Rule> = all.iter().filter_map(|d| d.rule.clone()).collect();
+        let stands =
+            |d: &Diagnostic| !(d.rests_on.iter()).any(|rule| broken.iter().any(|b| same(b, rule)));
+        all.retain(stands);
+        let mut found = self.found;
+        found.retain(|c| stands(&c.diagnostic));
+        let never: BTreeSet<String> = (all.iter())
+            .filter(|d| d.code == Code::RuleBroken.id() && d.example.is_empty())
+            .chain(found.iter().map(|c| &c.diagnostic))
+            .map(|d| d.file.clone())
             .collect();
         all.retain(|d| {
-            let is_dead = d.code == Code::DeadAction.id()
-                && found.iter().any(|own| own.diagnostic.file == d.file);
+            let is_dead = d.code == Code::DeadAction.id() && never.contains(&d.file);
             !is_dead
                 && !(d.rule.as_ref()).is_some_and(|rule| {
-                    (found.iter().flat_map(|c| &c.rules)).any(|r| {
-                        (r.kind, &r.name) == (rule.kind, &rule.name)
-                            && declared_name(&r.of) == declared_name(&rule.of)
-                    })
+                    (found.iter().flat_map(|c| &c.rules)).any(|r| same(r, rule))
                 })
         });
         all.extend(found.into_iter().map(|c| c.diagnostic));
         all
     }
+}
+
+/// Whether `a` and `b` are one rule, whatever types it was read for.
+fn same(a: &Rule, b: &Rule) -> bool {
+    (a.kind, &a.name) == (b.kind, &b.name) && declared_name(&a.of) == declared_name(&b.of)
 }
 
 /// The rules of `program` that contradict each other (SPEC.md §7.64).
@@ -271,9 +277,10 @@ pub fn contradictions(program: &Program) -> Contradictions {
             }
         }
         if let (Some((own, others, promised)), false) = (contradicts, fine) {
+            let mut diagnostic = diagnostic(uses[0], &own, &others);
+            diagnostic.rests_on = promised;
             found.found.push(Contradiction {
-                diagnostic: diagnostic(uses[0], &own, &others),
-                promised,
+                diagnostic,
                 rules: own.into_iter().map(|named| named.rule).collect(),
             });
         }
@@ -562,6 +569,245 @@ fn contradict(program: &Program, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Opt
         _ => false,
     };
     proved.then_some(unit.rules)
+}
+
+/// A line of a body that never does what it says: what it needs is false on
+/// every run that comes to it.
+pub(super) struct Never {
+    pub(super) diagnostic: Diagnostic,
+    /// All that the line needs that was not proved, by its `need_id`.
+    pub(super) needs: Vec<usize>,
+    /// The place among the obligations of the need that is reported.
+    at: usize,
+    /// The invariants that hold after the calls before it.
+    kept: Vec<Rule>,
+}
+
+/// What is asked where a line of a body is reached, in the order it is asked.
+#[derive(Default)]
+struct Reached {
+    /// What is known where it is reached.
+    path: Vec<String>,
+    /// The needs, by their places among the obligations.
+    needs: Vec<usize>,
+}
+
+/// A line that needs something: a need of the body itself, by its `need_id`, or a
+/// call of an action or a deletion, by its place among `Function::pasted`, with
+/// all that what it calls needs.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Line {
+    Need(usize),
+    Call(usize),
+}
+
+/// The lines of a body that never have what they need, whoever calls it: by
+/// what the body itself says before them (SPEC.md §7.64.6). `open`: the needs
+/// that did not follow there. The lines from the obligation `reported` on rest on
+/// one that is an error of its own, so nothing is said of them.
+pub(super) fn never_given(
+    program: &Program,
+    subject: &Subject<'_>,
+    settled: &Settled,
+    open: &BTreeSet<usize>,
+    reported: usize,
+) -> Vec<Never> {
+    let Body::Action(function) = subject.body else {
+        return Vec::new();
+    };
+    if open.is_empty() {
+        return Vec::new();
+    }
+    let (mut never, stated) = false_lines(program, subject, settled, open, None);
+    never.retain(|_, line| line.at < reported);
+    if never.is_empty() {
+        return Vec::new();
+    }
+    let left_out: BTreeSet<RuleId> = (stated.into_iter())
+        .filter(|id| matches!(id, RuleId::Owner(..)))
+        .collect();
+    let amid = AmidChanges::of(program).has_body(program, function);
+    // Those that are so whatever is known of the invariants, or where the body
+    // may be called in the middle of a change, whether they hold there or not.
+    let only = Only {
+        lines: never.keys().copied().collect(),
+        kept: left_out.iter().map(|id| named(program, *id).rule).collect(),
+        left_out,
+        without_kept: !amid,
+    };
+    let still = false_lines(program, subject, settled, open, Some(&only)).0;
+    if amid {
+        return still.into_values().collect();
+    }
+    for (line, never) in &mut never {
+        if !still.contains_key(line) {
+            (never.diagnostic.rests_on).extend(only.kept.iter().cloned().chain(never.kept.clone()));
+        }
+    }
+    never.into_values().collect()
+}
+
+/// What to ask again, with less known.
+struct Only {
+    lines: BTreeSet<Line>,
+    /// The invariants that are taken not to be written, and how reports
+    /// name them.
+    left_out: BTreeSet<RuleId>,
+    kept: Vec<Rule>,
+    /// Also nothing of what holds after a call because they do.
+    without_kept: bool,
+}
+
+/// The lines of `never_given`, and the rules that were stated to find them.
+fn false_lines(
+    program: &Program,
+    subject: &Subject<'_>,
+    settled: &Settled,
+    open: &BTreeSet<usize>,
+    only: Option<&Only>,
+) -> (BTreeMap<Line, Never>, BTreeSet<RuleId>) {
+    let rules = Rules {
+        left_out: only.map_or(BTreeSet::new(), |only| only.left_out.clone()),
+        ..Rules::default()
+    };
+    let (mut unit, mut env, assumed) = begun_with(rules, program, subject, settled);
+    let assumed = unit.requires(&env, subject, assumed);
+    unit.unkept = only.is_some_and(|only| only.without_kept);
+    unit.body(&mut env, subject);
+    if let (false, Some(span)) = (unit.merges.is_empty(), subject.sites.first()) {
+        unit.settle_merges(assumed.of_parameters(), subject.path, *span);
+    }
+    let asked = reached(&unit, subject, settled);
+    let mut never = BTreeMap::new();
+    for (line, all) in asked {
+        let ids: Vec<usize> = (all.iter().flat_map(|r| &r.needs))
+            .filter_map(|&index| tried(&unit.obligations[index]).map(|(id, _)| id))
+            .filter(|id| open.contains(id))
+            .collect();
+        if ids.is_empty() || only.is_some_and(|only| !only.lines.contains(&line)) {
+            continue;
+        }
+        // The first need that is false after those before it, each time the
+        // line is reached.
+        let first: Option<Vec<usize>> = (all.iter())
+            .map(|r| {
+                let is_false = |n: &usize| cannot_be(&unit, &assumed, &r.path, &r.needs[..=*n]);
+                let last = r.needs.len().checked_sub(1).filter(is_false)?;
+                (0..=last).find(is_false).map(|n| r.needs[n])
+            })
+            .collect();
+        if let Some(&index) = first.as_ref().and_then(|first| first.first()) {
+            let obligation = &unit.obligations[index];
+            let (_, need) = tried(obligation).expect("a need");
+            let mut diagnostic = never_true(subject, obligation.site, need);
+            diagnostic.rests_on = unit.rules.promised.clone();
+            let kept = (unit.obligations[..index].iter()).filter_map(|o| match &o.goal {
+                Goal::Needs(need) if need.tried.is_none() => Some(need.rule.clone()),
+                _ => None,
+            });
+            never.insert(
+                line,
+                Never {
+                    diagnostic,
+                    needs: ids,
+                    at: index,
+                    kept: kept.collect(),
+                },
+            );
+        }
+    }
+    (never, unit.rules.stated)
+}
+
+/// The need that `obligation` asks in the body it is written in.
+fn tried(obligation: &Obligation) -> Option<(usize, &Needs)> {
+    match &obligation.goal {
+        Goal::Needs(need) => need.tried.map(|id| (id, need)),
+        _ => None,
+    }
+}
+
+/// What each line of the body of `subject` needs, each time it is reached.
+/// What a called action never has is reported there (`never_there`), and is
+/// not one of them.
+fn reached(
+    unit: &Unit<'_>,
+    subject: &Subject<'_>,
+    settled: &Settled,
+) -> BTreeMap<Line, Vec<Reached>> {
+    let Body::Action(function) = subject.body else {
+        return BTreeMap::new();
+    };
+    let mut all: BTreeMap<Line, Vec<Reached>> = BTreeMap::new();
+    for (index, obligation) in unit.obligations.iter().enumerate() {
+        if let Goal::Begins(call) = &obligation.goal {
+            let called = function.pasted.iter().rposition(|p| p.call == Some(*call));
+            // One that is called by another one is part of the call around it.
+            if let Some(k) = called
+                && function.pasted[k].via.len() == 1
+            {
+                all.entry(Line::Call(k)).or_default().push(Reached {
+                    path: obligation.path.clone(),
+                    needs: Vec::new(),
+                });
+            }
+            continue;
+        }
+        let Some((id, _)) = tried(obligation) else {
+            continue;
+        };
+        if never_there(function, id, settled) {
+            continue;
+        }
+        // An inner one ends before the one around it does.
+        let around = (function.pasted.iter()).rposition(|p| p.sites.contains(&obligation.site));
+        let times = all
+            .entry(around.map_or(Line::Need(id), Line::Call))
+            .or_default();
+        let again = times.last().is_none_or(|last| {
+            (last.needs.iter())
+                .any(|&n| tried(&unit.obligations[n]).is_some_and(|(other, _)| other == id))
+        });
+        if again {
+            times.push(Reached {
+                path: obligation.path.clone(),
+                needs: Vec::new(),
+            });
+        }
+        times.last_mut().expect("one").needs.push(index);
+    }
+    all
+}
+
+/// Whether it is proved that `needs`, by their places among the obligations of
+/// `unit`, are not all true where `path` is.
+fn cannot_be(unit: &Unit<'_>, assumed: &Assumed, path: &[String], needs: &[usize]) -> bool {
+    let last = *needs.last().expect("a need");
+    let mut facts = assumed.at(last).to_vec();
+    facts.extend(needs.iter().map(|&n| {
+        let Obligation { path, term, .. } = &unit.obligations[n];
+        format!("(=> (and true {}) {term})", path.join(" "))
+    }));
+    let nothing = Obligation {
+        path: path.to_vec(),
+        term: "false".to_string(),
+        ..unit.obligations[last].clone()
+    };
+    let script = unit.script(last, &facts, &nothing);
+    matches!(solve_lemma(&script, &unit.sums), Answer::Proved(..))
+}
+
+/// The report of `need`, false on every run that comes to `site`.
+fn never_true(subject: &Subject<'_>, site: usize, need: &Needs) -> Diagnostic {
+    let (file, span) = (subject.file(site), subject.sites[site]);
+    let message = format!("{} {} here", need.what, need.fails);
+    let diagnostic = match subject.called(site) {
+        // What an action it calls needs is needed where it is called.
+        Some((_, (path, at))) => Diagnostic::new(Code::RuleBroken, path, *at, message)
+            .with_related(file, span, need.written.2),
+        None => Diagnostic::new(Code::RuleBroken, file, span, message),
+    };
+    diagnostic.with_rule(need.rule.clone(), Vec::new())
 }
 
 /// The functions that `function`, a use of one that takes functions, was made

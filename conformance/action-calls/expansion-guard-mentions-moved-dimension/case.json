@@ -4,14 +4,14 @@
     "7.13.3",
     "7.12.3"
   ],
-  "description": "A rule can test a dimension the action moves. The rules of a called action are read where it is called: `ifPlaced` comes after the move to `Cancelled`, so `cancel` is never enabled (W0302), and `hold` tests the state before its own move.",
-  "verdict": "accepted",
+  "description": "A rule can test a dimension the action moves. The rules of a called action are read where it is called: `ifPlaced` comes after the move to `Cancelled`, so that call in `cancel` never works (`E0310`), and `hold` tests the state before its own move.",
+  "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "W0302",
+      "code": "E0310",
       "file": "Order.cancel.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 4,
+      "column": 5
     },
     {
       "code": "W0301",

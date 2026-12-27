@@ -1,0 +1,7 @@
+action Order.outer(n: Int) {
+    requires {
+        big: n > 5
+    }
+
+    self.inner(n)
+}

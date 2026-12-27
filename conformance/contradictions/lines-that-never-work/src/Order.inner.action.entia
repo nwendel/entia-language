@@ -1,0 +1,7 @@
+action Order.inner(n: Int) {
+    requires {
+        small: n < 3
+    }
+
+    self.note := self.note
+}

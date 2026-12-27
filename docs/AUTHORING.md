@@ -307,6 +307,9 @@ deletion Order.purge() {
 - Rules that can never all be true are an error where they are written (`E0306`, SPEC.md §7.64), in `invariants` and in `requires`:
   it names the rules that contradict each other, those of the types they read too. Correct or remove one of them;
   a call or a `Name { ... }` that breaks them is not reported besides.
+- A line of an action, a constructor or a deletion that never has what it needs is `E0310` there, also when nothing calls it (SPEC.md §7.64.6):
+  `requires` a closed order and then `self.status: Open to Closed`, or `n > 5` and then a call that needs `n < 3`. Correct the rule, or put the line
+  in an `if` that some run gets through.
 
 ### `self`: what an action is of
 

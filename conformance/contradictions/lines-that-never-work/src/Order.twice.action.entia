@@ -1,0 +1,7 @@
+action Order.twice(line: Line) {
+    requires {
+        there: self.lines |> any(lambda l => l.id = line.id)
+    }
+
+    self.lines.append(line)
+}

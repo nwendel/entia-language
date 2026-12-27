@@ -1,0 +1,7 @@
+action Order.sometimes(n: Int) {
+    requires {
+        opened: self.status is Open
+    }
+
+    self.toggle(n)
+}

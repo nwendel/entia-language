@@ -1,0 +1,8 @@
+action Order.cubes(x: Int, y: Int, z: Int) {
+    requires {
+        positive: x > 0 and y > 0 and z > 0
+        less: x * x * x + y * y * y <= z * z * z
+    }
+
+    self.inner(z * z * z + 2 - x * x * x - y * y * y)
+}

@@ -1,0 +1,4 @@
+action Order.gone() {
+    self.lines[7].drop()
+    self.lines[7].drop()
+}
