@@ -1052,11 +1052,6 @@ pub fn typed_in(ty: &Ty) -> bool {
     )
 }
 
-/// The name of a type as the program writes it.
-pub fn type_name(ty: &Ty) -> String {
-    ty.text()
-}
-
 /// What a word that is no value of the type under this one's refinements
 /// breaks: the name of that type, and `Identity` when an identity is asked for
 /// (SPEC.md §7.26.6, §7.28.7).
@@ -2060,7 +2055,7 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
                     name: param.name.clone(),
                     ty: param.ty.clone(),
                     checked: ty.clone(),
-                    type_name: type_name(ty),
+                    type_name: ty.text(),
                     unreadable: typed_in(ty).then(|| unreadable(ty)),
                 })
                 .collect(),

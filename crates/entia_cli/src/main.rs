@@ -20,7 +20,7 @@ mod json;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
-use entia_check::run::{export_name, type_name, typed_in};
+use entia_check::run::{export_name, typed_in};
 use entia_diagnostics::{CanFail, Diagnostic, OTHER, Report, Verdict, unmarked};
 use entia_syntax::ast::called_name;
 use entia_syntax::{ParsedFile, parse_source};
@@ -313,7 +313,7 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
                  an `Instant`, a refinement of one, or an identity that holds one; `{command}` \
                  runs when another command calls it",
                 param.name,
-                unmarked(&type_name(ty))
+                unmarked(&ty.text())
             ));
         }
     }

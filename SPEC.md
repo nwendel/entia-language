@@ -8799,7 +8799,7 @@ command is a function of the module; it is exported (§12.5) only when all
 its parameters can be read from outside. The run form (§11.3) has the
 statement `{ "command": { "slot": k, "command": "askOption", "args": [ ...
 ] } }` (no `slot` for a call as a statement), and a parameter that cannot be
-read from outside has no `base`. The Lean executor runs it as
+read from outside has no `unreadable`. The Lean executor runs it as
 `Entia.Effects.cmdBlock` says (`Block.command`, `cmdAt`; `return` with a
 value ends a command that gives one): the depth of nested calls is bounded
 by the number of commands, which no run reaches since circles are `E0248`.

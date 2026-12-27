@@ -7,7 +7,7 @@ use super::{BUF, BYTES, Fb, Gen, Helper, Shape, get, heap, nullable, rf};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
 use entia_check::run::{
-    FnStmt, Function as RunFunction, Members, OwnRule, Role, type_name, unreadable,
+    FnStmt, Function as RunFunction, Members, OwnRule, Role, unreadable,
 };
 use entia_check::standard::{BROKEN_INVARIANT, BROKEN_RULE};
 use std::collections::HashMap;
@@ -104,7 +104,7 @@ impl Gen<'_> {
     pub(super) fn argument(&mut self, f: &mut Fb, p: usize, name: &str, ty: &Ty, value: u32) {
         let plain = ty.plain();
         f.op(I::I32Const(p as i32));
-        self.name_out(f, &type_name(plain));
+        self.name_out(f, &plain.text());
         f.ops([
             self.import(super::ARGUMENT),
             I::If(BlockType::Empty),
@@ -121,7 +121,7 @@ impl Gen<'_> {
         self.name(f, name);
         f.set(from);
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(path)]);
-        self.entry(f, from, nothing, path, &type_name(ty), &unreadable(ty));
+        self.entry(f, from, nothing, path, &ty.text(), &unreadable(ty));
         f.op(I::End);
     }
 

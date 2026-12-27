@@ -4,7 +4,7 @@
     "§7.28.9",
     "§7.28.3"
   ],
-  "description": "Where `Unidentified<...>` and `Deleted<...>` may be written: not in a field, and only of an aggregate",
+  "description": "Where `Unidentified<...>` and `Deleted<...>` may be written: not in a field, and only of an aggregate; a parameter of a command may be one (`go`)",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -30,12 +30,6 @@
       "file": "g.function.Unidentified.entia",
       "line": 1,
       "column": 28
-    },
-    {
-      "code": "E0900",
-      "file": "go.command.entia",
-      "line": 1,
-      "column": 19
     }
   ]
 }

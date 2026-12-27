@@ -1250,6 +1250,9 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- Typing more than one word for an argument after `entia run`: a value with several fields, an identity of several fields, a
+  choice, a list or an option (Niklas 2026-12-25: "lets skip that support for now, the program level command don't need to support
+  it for now"; SPEC §7.26.4). Such a command runs when another command calls it.
 - Sorting by more than one thing (Niklas 2026-12-27, "skip thenby for now"): `thenBy` after `orderBy`, proved in order the
   same way. Open: `orderBy` gives a plain list, which does not remember what it was sorted by.
 - What a loop returns is known only to be valid where which round returns hangs on the rounds

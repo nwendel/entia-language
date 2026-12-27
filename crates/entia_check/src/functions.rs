@@ -4506,9 +4506,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Commands that call themselves, through others or not, are `E0248`
-    /// at the first call of each (SPEC.md §7.52.4); parameters that are
-    /// not read from outside are reported for commands no command calls
-    /// (§7.52.1).
+    /// at the first call of each (SPEC.md §7.52.4).
     fn command_cycles(&mut self) {
         let callees = |of: &str, calls: &[(String, String, String, Span)]| -> Vec<String> {
             calls
