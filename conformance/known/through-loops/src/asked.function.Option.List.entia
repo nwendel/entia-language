@@ -1,0 +1,14 @@
+function asked(first: Option<Int>, notes: List<Option<Int>>): Int {
+    var kept := first
+    if kept is none {
+        return 0
+    }
+    for each note in notes {
+        let before := kept + 1
+        kept := note
+        if kept is none {
+            return before
+        }
+    }
+    return kept
+}

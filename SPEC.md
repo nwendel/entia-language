@@ -9698,7 +9698,8 @@ it was told, until something the expression reads is changed.
     condition with a call of another such function in it, or with what a shape asks for: after
     `if same(n) is none { return d }`, `same(n)` is a `T`.
   - Where a test says that a place is not what it was set to, no run comes, and the place is
-    read there as the test says.
+    read there as the test says. What is known after such a block is what the other ways leave: after `note := 3` and
+    `if note is none { ... }`, `note` is still a number.
 - **A copy** (`let o := order`) is known to be what the other is known to be when
   it is made, as asked where that was asked; what is learned of the one after that is
   not known of the other. What a part of a new value is a copy of (`box with { ... }`) is told by
@@ -9713,12 +9714,33 @@ it was told, until something the expression reads is changed.
   types.
 - **Until it is changed**: by an assignment to the place, to what it is a
   part of or to a part of it, by a move, or by an action, a deletion or an
-  action called that may change it; in a loop, and in the loop's `invariants`,
-  by any round. A change of another part changes nothing here: `self.total :=
+  action called that may change it. A change of another part changes nothing here: `self.total :=
   1` leaves the state of a line. Nor is anything known after a move of an entity whose key
   reads what the move changes: after it, the key finds another one. An action on
   what an `Option` holds leaves it holding something. What is
   known around a `lambda` is known in it, of the names it reads.
+
+- **Through a loop (2026-12-27, G12).** Of what a round of a loop (`for each`, `repeat`) may change it is known at the
+  start of every round, in the loop's `invariants` and after the loop, what is true both before the loop and at the end
+  of every round that goes on to the next: no round may run, and one starts with what the one before it left. So where `note` is a
+  number before the loop and every round leaves it one, it is one in every round and after the
+  loop, whether that was asked or set, and of a choice or a state those are left that it can be before the loop or after a round. A
+  round that ends with `return` or `fail` leaves nothing to the next.
+  - *What a round leaves may hang on what it started with* (`note := note + 1`, `note := other` and later `other := 3`): it is
+    what is left when each round starts with that itself. This holds of loops in loops, at any depth, and of what the
+    actions called in them change.
+  - *It takes nothing away*, as what a place is set to does not: what a round may change is known there as by
+    setting it, also where a test told it, so `if note is none { ... }` in a round is right, and `note + 1` too.
+
+```entia
+function last(notes: List<Option<Int>>): Int {
+    var last: Option<Int> := 0
+    for each note in notes {
+        last := note else last
+    }
+    return last
+}
+```
 
 7.61.4 **Running, proofs and Lean.** `is` runs as a test: of the reference for
 an option (§12.5), of the index for a choice, a dimension and a `try`, of the

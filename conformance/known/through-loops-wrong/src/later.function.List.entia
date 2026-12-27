@@ -1,0 +1,11 @@
+function later(notes: List<Option<Int>>): Int {
+    var a: Option<Int> := 1
+    var b: Option<Int> := 1
+    var c: Option<Int> := 1
+    for each note in notes {
+        a := b
+        b := c
+        c := note
+    }
+    return a
+}

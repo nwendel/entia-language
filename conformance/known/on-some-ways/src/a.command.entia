@@ -1,0 +1,11 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let one := Order.create(1)
+    one.go([1, 2])
+    let two := Order.create(2)
+    two.go([1, 4])
+    Console.write("{asked([1, none])} {which()} {one.size} {two.size}")
+}

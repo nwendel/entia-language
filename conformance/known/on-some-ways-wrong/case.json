@@ -1,0 +1,34 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "The side of an `if` that runs may leave a place empty (`sides`), a test of a place that was not set says nothing after it (`given`), a called action may empty the field on one of its ways (`Order.go`), and what is known around a call is not known in the called action (`Order.reads`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "Order.go.action.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "Order.reads.action.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "given.function.Option.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "sides.function.Option.entia",
+      "line": 8,
+      "column": 12
+    }
+  ]
+}

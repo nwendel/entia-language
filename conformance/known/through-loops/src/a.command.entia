@@ -1,0 +1,19 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let o := Order.create(1)
+    o.go([1, 2])
+    var told: Option<Int> := 0
+    repeat {
+        told := told + 1
+        let line := Console.ask("more")
+        if line = "no" {
+            Console.write(
+                "{last([1, none])} {asked(1, [4, none])} {turns(2)} {some([none, 5])} {pays(2)} {lastOf(["a", none], "b")} {o.size} {told}"
+            )
+            return
+        }
+    }
+}

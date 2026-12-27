@@ -1,0 +1,16 @@
+function pays(n: Int): Int {
+    var pay: Payment := Card {
+        number := 1
+        exp := 2
+    }
+    for each i in 1 to n {
+        invariants {
+            some: pay.exp >= 2 and pay.number >= 0
+        }
+
+        pay := pay with {
+            exp := pay.exp + pay.number
+        }
+    }
+    return pay.exp
+}

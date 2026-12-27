@@ -1,0 +1,9 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let o := Order.create(1)
+    o.go([1])
+    Console.write("{first([])} {later([])} {inner([])} {starts([])} {test([])}")
+}

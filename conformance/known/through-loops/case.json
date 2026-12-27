@@ -1,0 +1,16 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "What is known before a loop and at the end of every round is known in every round and after the loop: of a `var` that every round sets (`last`) or tests (`asked`, where a round may return), in loops in loops where one name hangs on another (`turns`), of a kept test and through a `when` (`some`), of a part of a choice, in the `invariants` too (`pays`), for any type (`lastOf`), of the fields, the state and the lines of an aggregate and through an action called in a round (`Order.go`), and in a `repeat` (`a`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "stdin": "yes\nno\n",
+      "stdout": "more more 1 5 162 5 4 b 18 2\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"note\":10,\"pay\":{\"Cash\":{}},\"size\":18,\"open\":false,\"box\":{\"of\":null,\"pay\":{\"Cash\":{}}},\"lines\":[{\"id\":1,\"qty\":2,\"extra\":8}],\"status\":{\"state\":\"Closed\",\"by\":8,\"how\":{\"Cash\":{}}}}]}\n"
+    }
+  ]
+}

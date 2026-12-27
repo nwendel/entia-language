@@ -1217,6 +1217,61 @@ fn many_set_places_stay_within_budget() {
     );
 }
 
+/// Performance budget (PLAN.md rule 5): what the rounds of a loop leave known
+/// is found by reading them again, which adds up over loops in loops and does
+/// not multiply (SPEC.md §7.61.3): twelve deep, where each loop loses
+/// something, and forty names that each pass on what the next one lost. Both are
+/// refused, as the last line reads what is lost, so the proofs are not timed.
+#[test]
+fn loops_that_forget_stay_within_budget() {
+    let dir = scratch("loops-that-forget");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    type Option\n    value Int\n}\n".to_string(),
+    );
+    let names = |n: usize| -> String {
+        (0..n)
+            .map(|k| format!("    var v{k}: Option<Int> := 1\n"))
+            .collect()
+    };
+    let mut deep = String::new();
+    for k in 0..12 {
+        deep += &format!("for each i{k} in 1 to 2 {{\n");
+    }
+    for k in 0..12 {
+        let lost = if k == 11 { "v12 := none\n" } else { "" };
+        deep += &format!("v{k} := v{}\n{lost}}}\n", k + 1);
+    }
+    write(
+        "deep.function.entia",
+        format!(
+            "function deep(): Int {{\n{}{deep}    return v0\n}}\n",
+            names(13)
+        ),
+    );
+    let passed: String = (0..39)
+        .map(|k| format!("        v{k} := v{}\n", k + 1))
+        .collect();
+    write(
+        "passed.function.entia",
+        format!(
+            "function passed(): Int {{\n{}    for each i in 1 to 9 {{\n{passed}        \
+             v39 := none\n    }}\n    return v0\n}}\n",
+            names(40)
+        ),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(out.matches("E0226").count(), 2, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
 /// leaves grows with its length, not with the ways through it, also where
 /// every line reads what the one above it left.

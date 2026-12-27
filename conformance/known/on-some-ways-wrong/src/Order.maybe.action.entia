@@ -1,0 +1,5 @@
+action Order.maybe(set: Bool) {
+    if set {
+        self.note := none
+    }
+}

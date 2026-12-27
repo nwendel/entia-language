@@ -1,0 +1,5 @@
+action Order.go(numbers: List<Int>) {
+    self.note := 1
+    self.until(numbers)
+    self.size := self.note
+}

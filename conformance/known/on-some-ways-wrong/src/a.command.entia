@@ -1,0 +1,9 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let o := Order.create(1)
+    o.go()
+    Console.write("{sides(1)} {given(2)}")
+}

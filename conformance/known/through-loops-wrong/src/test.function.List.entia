@@ -1,0 +1,11 @@
+function test(notes: List<Option<Int>>): Int {
+    var a: Option<Int> := 1
+    var known := a is Int
+    for each note in notes {
+        a := note
+    }
+    if known {
+        return a
+    }
+    return 0
+}

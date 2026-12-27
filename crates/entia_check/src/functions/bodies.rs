@@ -5,7 +5,7 @@
 
 use super::few::Told;
 use super::known::{Fact, Known, Step, finds_by, reads};
-use super::{ArithOp, Checker, Cx, Expect, Expr, Here, Place as Slot, RunFunction, Scope, Stmt};
+use super::{ArithOp, Checker, Cx, Expect, Expr, Place as Slot, RunFunction, Scope, Stmt, returns};
 use crate::actions::{directory, in_directory};
 use crate::commands::action_stem;
 use crate::core::{Field, Ty};
@@ -2264,19 +2264,22 @@ impl<'a> Checker<'a> {
             path: inner.clone(),
         });
         let read = self.at_path(&acting.own, &inner);
-        let mut before = self.before_rounds(scope, body);
-        if let Some(acting) = &mut before.acting {
+        let names = (first, let_types);
+        let from = name.span.start;
+        let (kept, block) = self.rounds(scope, names, from, body, |c, scope, names| {
+            // They read what is in scope at the loop, not the entity, which
+            // the first round names (SPEC.md §7.19.7).
+            scope.lets[slot].0 = "";
+            let kept = c.loop_invariants(cx, scope, invariants);
+            scope.lets[slot].0 = name.text.as_str();
+            let block = c.block(cx, scope, names.0, names.1, None, body);
+            names.0.remove(name.text.as_str());
+            scope.lets[slot].0 = "";
+            (kept, block)
+        });
+        if let Some(acting) = &mut scope.acting {
             acting.loops.pop();
         }
-        // They read what is in scope at the loop, not the entity, which the
-        // first round names (SPEC.md §7.19.7).
-        scope.lets[slot].0 = "";
-        let kept = self.loop_invariants(cx, scope, invariants);
-        scope.lets[slot].0 = name.text.as_str();
-        let block = self.block(cx, scope, first, let_types, None, body);
-        first.remove(name.text.as_str());
-        scope.lets[slot].0 = "";
-        scope.go_on(before);
         Some(block.zip(kept).map(|(block, kept)| {
             let mut rounds = vec![Stmt::Let { slot, value: read }];
             rounds.extend(block);
@@ -2327,10 +2330,74 @@ impl<'a> Checker<'a> {
         own && free
     }
 
-    /// At the start of the rounds of a loop, what the rounds before may have
-    /// changed is not known.
-    /// Gives what is known after the loop.
-    pub(super) fn before_rounds(&self, scope: &mut Scope<'_>, body: &'a [Statement]) -> Here {
+    /// Checks a loop: `work` its invariants and its `body`, from `from` on in
+    /// the file. What its rounds may change is known at the start of each and
+    /// after them where it is known before the loop and at the end of
+    /// every round (SPEC.md §7.61.3). Whether it is, the rounds say: they are
+    /// read with all that is known before the loop, and where one leaves less,
+    /// again with that, until what they start with is what they leave.
+    pub(super) fn rounds<T>(
+        &mut self,
+        scope: &mut Scope<'a>,
+        (first, let_types): (&mut HashMap<&'a str, Span>, &mut LetTypes),
+        from: Position,
+        body: &'a [Statement],
+        mut work: impl FnMut(
+            &mut Self,
+            &mut Scope<'a>,
+            (&mut HashMap<&'a str, Span>, &mut LetTypes),
+        ) -> T,
+    ) -> T {
+        let mut start = scope.known.clone();
+        self.before_rounds(scope, body);
+        let sure = scope.here();
+        // Read again with a loop around it, it leaves no more than it did.
+        let this = (
+            self.run_name.clone(),
+            body.as_ptr() as usize,
+            scope.lets.len(),
+        );
+        if let Some(left) = self.left_by_rounds.get(&this) {
+            start.or(left);
+        }
+        start = sure.known.and_set(start);
+        self.loops_around += 1;
+        let made = loop {
+            let again = (start != sure.known).then(|| {
+                let (line, column) = (u32::MAX, u32::MAX);
+                let end = Position { line, column };
+                let tried = self.try_out(scope.path, Span { start: from, end });
+                (tried, scope.clone(), first.clone(), let_types.len())
+            });
+            scope.known = start.clone();
+            let made = work(self, scope, (first, let_types));
+            let Some((tried, at, names, lets)) = again.filter(|_| !returns(body)) else {
+                break made;
+            };
+            let mut left = start.clone();
+            left.or(&scope.known);
+            left = sure.known.and_set(left);
+            if left == start {
+                break made;
+            }
+            start = left;
+            self.take_back(tried);
+            *scope = at;
+            *first = names;
+            let_types.truncate(lets);
+        };
+        self.loops_around -= 1;
+        match self.loops_around {
+            0 => self.left_by_rounds.clear(),
+            _ => drop(self.left_by_rounds.insert(this, start.clone())),
+        }
+        scope.go_on(sure);
+        scope.known = start;
+        made
+    }
+
+    /// Forgets what a round of a loop may change.
+    fn before_rounds(&self, scope: &mut Scope<'_>, body: &'a [Statement]) {
         let mut lists: HashMap<&str, &ValueExpr> = HashMap::new();
         let mut changes: Vec<Change> = Vec::new();
         let mut called = false;
@@ -2381,7 +2448,6 @@ impl<'a> Checker<'a> {
                 acting.found.clear();
             }
         }
-        scope.here()
     }
 
     /// What a line that changes `place` changes: where `place` is of the

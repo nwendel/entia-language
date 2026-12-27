@@ -1,0 +1,46 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "What is not known before the loop, as no round may run (`first`), or not at the end of a round, also where that shows only some rounds later (`later`) or through a loop in it (`inner`), is not known after the loop, nor at the start of a round (`starts`); a test kept before the loop says nothing of what a round sets (`test`), and an action called in a round that empties the field ends it (`Order.go`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "Order.go.action.entia",
+      "line": 4,
+      "column": 22
+    },
+    {
+      "code": "E0226",
+      "file": "first.function.List.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "inner.function.List.entia",
+      "line": 10,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "later.function.List.entia",
+      "line": 10,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "starts.function.List.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "test.function.List.entia",
+      "line": 8,
+      "column": 16
+    }
+  ]
+}

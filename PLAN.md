@@ -71,13 +71,17 @@ merged only after an independent review.
 
 Running:
 
-- "Remember what a name was set to" (Niklas 2026-12-25: "yes"; G12 below, SPEC §7.61.3), in two pull requests.
+- "Remember what a name was set to" (Niklas 2026-12-25: "yes"; G12 below, SPEC §7.61.3), in three pull requests.
   1. Done: what a name or a field is set to is known
   of it as what a test tells is, with every part of the value (`note := 3` and then `note + 1`; `pay := Card { ... }` and then `pay.number`), until something may
   have changed it. It takes nothing away: `note is none`, a `when` and `else` are still right after it. With it a fix: `x else 4` where an option is asked for gave `x` and never `4`.
   2. Done: in a function for any type, values and tests with a call of another such function in them tell as much as in any other function (`if same(n) is none
   { return d }` and then `return same(n)`), and a mistake there is reported in the terms of that function (`T`, not `String`), also where nothing uses it; and a body
   that sets very many places is checked about as fast as before G12 (300 of them: 0.4 s, was 1.5 s; a budget test).
+  3. Done: through loops. What is known before a loop and at the end of every round is known in every round and after the loop, both what was asked
+  and what was set, with loops in loops, a `return` in a round and actions called in it.
+  With it: a test that says that a place is not what it was set to takes nothing away from the lines after its block, and a called action that sets a field on
+  some of its ways only leaves it known where both the old and the new say so.
 - Last done before it: "Catch rules that contradict each other" (Niklas 2026-12-27: "Yes"; G11, SPEC §7.64), in two pull requests:
   1. Done: rules of one declaration that can never all be true are a build error (`E0306`), wherever rules are written that something else has to keep: the
      `invariants` of values, refinements, combinations, entities and aggregates, and the `requires` of functions, operators, constructors, actions and deletions,
@@ -105,7 +109,7 @@ Running:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 4, 5 and 14 to 17 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+Steps 4, 5 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
 time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 4 and 5,
 before saving and changing states. In a trial these two had most of what is refused today accepted (step 4 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
@@ -124,36 +128,43 @@ intrinsic.
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
+    Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
+    deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
     And (left by G11) a move in a loop that never starts from its state, as the line before the loop left it, is found: closed before the loop, closed again in every round.
-6. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+6. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
+    `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
+    a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
+    only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
+    so "`pay.exp` is a number" on its own would accept wrong programs.
+7. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-7. "Change states with an assignment": `order.status := before`.
-8. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+8. "Change states with an assignment": `order.status := before`.
+9. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-9. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-10. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-11. "Allow type parameters on every value".
-12. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
+12. "Allow type parameters on every value".
+13. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
     proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
     stands for all that fit the shape, with its fields and with operators and functions nobody knows, and each parameter that takes a function has its own.
     With it: a declaration that can never be made or called because of one use of another in it (`Triple<Bool>` of three different items) is an error there.
-13. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-14. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
     `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 5 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-15. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
     one that builds a list, and so on). Those that steps 4 and 5 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-16. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-17. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
@@ -2500,8 +2511,11 @@ step since 2026-12-08; one milestone each:
       goes to and new aggregates, with every part of the value that is seen where it is written, through the memory of what tests tell. Cases `known/set-*`
       and `text/else-for-an-option`; tried on random bodies against an interpreter of its own, main's compiler and the Lean reference.
       In a function for any type too, whatever it calls (cases `known/told-in-any-type{,-wrong}`): random bodies written once for `Int` and once for any type are accepted alike.
-      Nothing left. Rules, the same as after a test (SPEC §7.61.3): what a round of a loop may set is not known after the loop, also where every round sets it to a
-      number (a choice for simplicity, not a limit there must be); what a function, a command or a store gives is known by its type only.
+      Through loops too, for tests and for what is set (cases `known/through-loops{,-wrong}`, `known/on-some-ways{,-wrong}`): a body whose loops
+      change what is known is read again until its rounds leave what they start with, once in nearly every body, and no more than one more time for each thing that is
+      found to be lost.
+      Left, a build of its own: what is known in one case only is lost where the place may be another ("Remember what holds in one case", queued).
+      A rule, not a gap (SPEC §7.61.3): what a function, a command or a store gives is known by its type only.
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=

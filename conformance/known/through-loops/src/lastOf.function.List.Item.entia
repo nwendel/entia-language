@@ -1,0 +1,7 @@
+function lastOf<Item: Type>(items: List<Option<Item>>, first: Item): Item {
+    var last: Option<Item> := first
+    for each item in items {
+        last := item else first
+    }
+    return last
+}

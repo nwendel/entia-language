@@ -1,0 +1,16 @@
+function which(): Int {
+    let pay: Payment := Card {
+        number := 3
+        exp := 4
+    }
+    var kind := 0
+    when pay {
+        is Card {
+            kind := 1
+        }
+        is Bill or Cash {
+            kind := 2
+        }
+    }
+    return kind + pay.number
+}

@@ -1,0 +1,13 @@
+function asked(notes: List<Option<Int>>): Int {
+    var last: Option<Int> := 0
+    var empty := 0
+    for each note in notes {
+        if last is none {
+            empty := empty + 1
+            last := none
+        }
+        empty := empty + last
+        last := note else last
+    }
+    return last + empty
+}
