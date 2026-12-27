@@ -1,0 +1,8 @@
+command shelf(shelf: Identity<Shelf>) {
+    uses {
+        Console
+    }
+
+    let row := shelf.value.row
+    Console.write("{row}")
+}

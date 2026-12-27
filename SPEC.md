@@ -4387,12 +4387,26 @@ a command, in what is only computed: the function a `lambda` writes, the
 which call it as often as they like, or never.
 
 **Parameters.** A command may have parameters (`command play(seed:
-Int)`), with or without a `uses` block. Each parameter's type is `Int`, `String`, `Bool`, a
-refinement of one of them (§7.23), the identity of an entity (§7.14.9) or
-of an aggregate (§7.28.2); another type is reserved (`E0900`,
-construct `command parameter of type T`, at the type), unless another
-command calls the command (§7.52.1). Their values come
-from outside the program (§7.26.6) and are checked there.
+Int)`), with or without a `uses` block, of any type, as a function may
+(§7.52.1). One whose parameters all have a type that is **typed in one word**
+can be started from the terminal, where their values are typed and checked
+(§7.26.6). These types are `Int`, `Decimal`, `String`, `Bool`, `Date` and
+`Instant`, every refinement or enumeration of one (§7.23, §7.53), at any
+depth, and the `Identity<...>` of an aggregate or an entity that holds one of
+these:
+
+```entia
+command report(day: Date, limit: Decimal, order: Identity<Order>) {
+```
+
+`entia run report 2026-12-25 99.50 A-1001`. Every other type (a value with
+fields, a choice, a state, a `List`, an `Option`, an identity of several fields, an
+aggregate, an entity, a function) is not typed in one word: how such a value is typed is
+left out for now (Niklas 2026-12-25: "lets skip that support for now"). A
+command with such a parameter runs when another command calls it, and
+starting it from the terminal is an error (§7.52.1). Until 2026-12-27 only
+`Int`, `String` and `Bool` could be typed, and any other type was `E0900` in a
+command that no command called.
 
 **Answers.** The result of `Console.ask` is a `String` (§7.27.1, U2; in U1
 the place of the call said a type the answer was read as). The `let`,
@@ -4421,20 +4435,31 @@ obligations of §7.19.3 arise in the body as in a function's.
 [<argument>...]` runs it with a console host: what the command writes goes
 to standard output, and what it reads comes from standard input. There is
 one argument per parameter, in order (another count is a usage error, exit
-code 2). Each argument is read as its parameter's type: for `String` the
-text as it is; for `Int` the text without spaces around it must be an
-optional `-` and decimal digits within the range of `Int`; for `Bool`,
-`true` or `false`; for a refinement, first its base and then every rule of
-the refinement and of the refinements it refines (§7.23.2), and so for
-an identity, by the type it holds (§7.35.1). When one or
-more are not, the run does not start and fails with
-`BrokenInvariant` (CONTEXT "Outside input is checked at the boundary"),
-listing every broken invariant of every argument that was not read, in the
-order of the parameters and, for one argument, in the order declared (the
+code 2). An argument is one word, read as a value of its parameter's type and
+checked **as what a store gives is** (§7.28.7, §7.37.1), by the same code: a
+word is what a store's file would have for the value, without the quotes.
+
+- For a `String` it is the text as it is.
+- For an `Int`, the word without spaces around it is an optional `-` and
+  decimal digits, within the range of `Int`.
+- For a `Bool` it is `true` or `false`.
+- For a `Decimal`, a `Date` or an `Instant` it is a text that a store reads
+  as one (§7.16.3, §12.8): `99.50`, `2026-12-25`, `2026-12-25T10:00:00Z`; an
+  instant is read in its one form (§7.17.7).
+- For a refinement, an enumeration or an identity it is a word of the type
+  under it, which must then keep every rule on the way (§7.23.2, §7.53.2,
+  §7.35.1).
+
+When one or more arguments are not such a word or break a rule, the run does
+not start and fails with `BrokenInvariant` (CONTEXT "Outside input is checked
+at the boundary"), listing every broken rule of every argument, in the
+order of the parameters and, for one argument, in the order of §7.37.1 (the
 rules of the refinement it refines first): `{ "name": "BrokenInvariant",
-"fields": { "broken": [ { "parameter": "seed", "type": "Int", "invariant":
-"Int" } ] } }`, where `invariant` is the name of a broken rule, or the base type's
-name when the text is not one of that type.
+"fields": { "broken": [ { "parameter": "day", "type": "Future", "invariant":
+"afterStart" } ] } }`. `type` and `invariant` are the type whose rule it is and the
+rule's name, as in §7.37.2. For a word that is no value of the type under the
+refinements, `type` is the parameter's type and `invariant` the name of the type
+under them (`"Date"`), or `"Identity"` for an identity.
 
 When the command ends, by a `return` or at the end of its body, the exit
 code is 0; when it fails (a call's failure, `Overflow`, `TooDeep`,
@@ -4461,7 +4486,7 @@ memory from address 0, as UTF-8:
 | `Console.write` | `(length: i32)` | write the text, then a line break |
 | `Console.prompt` | `(length: i32)` | write the text, then a space |
 | `Console.read` | `() -> i32` | read a line into memory, its length, or -1 at the end |
-| `entia.argument` | `(index: i32) -> i32` | copy argument `index` into memory, its length |
+| `entia.argument` | `(index: i32, length: i32) -> i32` | 1 and the cursor (§7.28.7) on argument `index`, when it is a word of the type named in memory (`Date`), or 0 |
 
 The host makes sure memory is large enough before it writes into it.
 
@@ -4476,8 +4501,8 @@ Division stays out until rounding is decided (CONTEXT, X1).
 
 7.26.8 **The run form, Lean and the external executor** (2026-12-10).
 Commands are in the run form as `commands` (§11.3),
-with what reading their arguments needs (each parameter's base, its
-type's name and the rules of its refinements, base-most first), their
+with what reading their arguments needs (each parameter's type, with its
+refinements, whose rules are those a store's values are checked against), their
 `uses` block and their body; `remainder` is the expression `Remainder`.
 Every command is there, with all it does (aggregates and stores: §7.28.8). Their meaning is `proofs/Entia/Core/Effects.lean`
 (`Entia.Effects.runCommand`, written once for any host of the operations)
@@ -5091,8 +5116,8 @@ or `var`, of an element of a `List` or of an `Option`, and of a generic's
 type argument limited to `Type` or `Value`. An aggregate, an entity and a
 state may have it as a field too, and a store keeps it as it is written
 (`"pay":{"Card":{"digits":9}}`, §7.29.6); a file whose object names a case the
-choice does not have is `BrokenDatabase` (§7.28.6). As a parameter of a command
-that runs from outside it is `E0900` (`command parameter of type T`, §7.26.4).
+choice does not have is `BrokenDatabase` (§7.28.6). A command with a parameter
+of a choice runs only when another command calls it (§7.52.1).
 
 7.29.4 **A case where its choice is expected.** An expression whose type
 is a case of a choice may be given where that choice is expected: a
@@ -5860,8 +5885,9 @@ value declares its fields: numbers by size, texts by their bytes.
 fields. The host is asked with the object after the field's name
 (`Order/number/{"year":2026,"serial":1}`).
 
-7.35.4 **Not yet.** A command does not take such an identity as a
-parameter (`E0900`): it takes the fields and makes it. A command without
+7.35.4 **Not yet.** An identity of several fields cannot be typed as an
+argument (§7.26.4): a command started from the terminal takes the fields and
+makes it. A command without
 effects has no way to write one, so it does not create such an aggregate
 or entity.
 
@@ -8410,9 +8436,8 @@ other (§7.38): `value |> next()`, `value |> rule.score()`,
 the program: data from outside holds none. So what keeps a function
 somewhere in it (in a field, the items of a list, a case of a choice, a state) is
 not a field of an aggregate or an entity, nor of a state one is in (`E0900`,
-construct `value keeping a function as ...`, at the type), a command that is run
-from outside takes only the parameters of §7.26.6 (one that another command calls
-takes any), a command does not fail with it, and it is not written in a text
+construct `value keeping a function as ...`, at the type), a command
+that takes one runs only when another command calls it (§7.52.1), a command does not fail with it, and it is not written in a text
 (`E0226`). Such a value is compared as §7.50.8 says, and so stands for a type
 parameter limited to `Value` (`contains`, `Counted<...>`; §7.22.3, §7.49).
 
@@ -8705,10 +8730,9 @@ command survey() {
 }
 ```
 
-7.52.1 **Parameters of a called command.** A command that
-another command calls may take a parameter of any type whose values can be
-handed over: any type but a function, or a list or `Option` of one (`E0900`,
-at the type), an aggregate, an `Unidentified<...>` and an entity among them. A
+7.52.1 **Parameters of a called command.** A command may take a parameter of
+any type, as a function may (§7.26.4): an aggregate, an `Unidentified<...>`, an
+entity and a function among them. A
 command that changes, stores or deletes the aggregate it is given does so for
 its caller: what the caller holds by any name is then as after that change
 (`E0303`, `E0244`, `E0289`, §7.28.2), and what the command gives back is the
@@ -8719,14 +8743,13 @@ What a command does with its parameters is worked out from its body; nothing is
 written for it. So a command that only calls an action on the order it is given
 has no store in its `uses` block, and yet a store that holds the order has the
 change afterwards: `uses` names the effects whose operations a body calls
-(§7.26.3), and the store is the caller's. A parameter of a
-type that an argument from outside cannot be read as (§7.26.4) is allowed
-only when some command of the program calls the command; when none does it
-is `E0900` as §7.26.4 says. Such a command is not run from outside: the
-compiled module does not export it, and `entia run` of it is a usage error
-(exit 2, "`askOption` takes `question`, which no argument from outside can
-give; it runs when another command calls it"). A command whose parameters
-can all be read runs from outside as before, and may be called too.
+(§7.26.3), and the store is the caller's. A command
+with a parameter of a type that is not typed in one word (§7.26.4) is not run
+from outside, whether some command calls it or not: the compiled module does
+not export it, the list of what can be run leaves it out, and `entia run` of it is a usage error
+(exit 2, "`askOption` takes `question: Question`, which cannot be typed after
+`entia run`", with the types that can). A command whose parameters can all be
+typed runs from outside, and may be called too.
 
 7.52.2 **Giving a value.** `command name(params): Type { ... }` gives a
 value of `Type` (a type of §7.52.1): its body ends with `return value` (the
@@ -10380,7 +10403,7 @@ limited to an entity`, since 2026-12-26 on a value only (§7.49.1). B1 reserves
 `deployable kind server`, `deployable kind client` and `deployable kind
 migration` (§13.2). U1 reserves `effect declared by a program`
 (§7.26.1), `aggregates in a command with
-effects` and `command parameter of type T` (§7.26.4); `command parameters`
+effects` and, until 2026-12-27, `command parameter of type T` (§7.26.4); `command parameters`
 now means parameters of a command without a `uses` block. U2 reserved
 `is none on a var` and `is none on an expression` (§7.27.3), C1 `when on a
 var` and `when on an expression` (§7.29.5); all four are allowed since
@@ -10767,9 +10790,10 @@ Function  ::= (name, params : [Field], result : Type, requires : [(name, expr : 
                standard? : Path,                        -- the file, for a function of the standard library
                letTypes : [Type], body : [FnStmt], commits : [Name])   -- commits: §7.32.2, only for a command
 Command   ::= (name, params : [BoundaryParam], uses : [Name], letTypes : [Type], body : [FnStmt])   -- §7.26
-BoundaryParam ::= (name, typeName, type : Type, base? : int | string | bool, unreadable? : Name, rules : [(name, expr : Expr)])
-                                                        -- unreadable: what an argument that is no text of the base breaks
-                                                        -- §7.26.6; no base: only another command can give it (§7.52.1)
+BoundaryParam ::= (name, type, checked : Type, typeName : Name, unreadable? : Name)
+                                                        -- checked: with its refinements, whose rules it must keep (§7.37.1);
+                                                        -- unreadable: what a word that is no value of the type breaks
+                                                        -- §7.26.6; without it only another command can give it (§7.52.1)
 
 FnStmt    ::= Let (slot : LetIndex, value : Expr)       -- a `let`, a `var`, an assignment, a change
             | For (slot : LetIndex, from, to : Expr, invariants : [(name, expr : Expr)], body : [FnStmt])

@@ -4,7 +4,7 @@ use crate::runtime::{self as rt, count_loop};
 use entia_check::core::{Dimension, Field, Ty};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function as RunFunction, OrderOp, Program, Role, export_name,
-    readable_type_name, state_of_case, unreadable,
+    state_of_case,
 };
 use entia_diagnostics::unmarked;
 use std::collections::{HashMap, HashSet};
@@ -100,7 +100,12 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 32] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
-    ("entia", "argument", &[ValType::I32], &[ValType::I32]),
+    (
+        "entia",
+        "argument",
+        &[ValType::I32, ValType::I32],
+        &[ValType::I32],
+    ),
     // The stores, in the order of `STORES`: insert, save, get, all, delete.
     ("FileDb", "insert", &[ValType::I32], &[ValType::I64]),
     ("FileDb", "save", &[ValType::I32], &[]),
@@ -3140,53 +3145,6 @@ impl Gen<'_> {
         index
     }
 
-    /// Reads the text in local `line`, an argument of a command, as a
-    /// value of the plain type of `ty` (SPEC.md §7.26.6): leaves the value
-    /// and whether it was one.
-    fn parse(&mut self, f: &mut Fb, line: u32, ty: &Ty) {
-        match ty.plain() {
-            Ty::String => {
-                f.get(line);
-                f.op(I::I32Const(1));
-            }
-            Ty::Int => {
-                f.get(line);
-                f.op(I::Call(rt::TEXT_TRIM));
-                f.op(I::Call(self.parse_int_fn()));
-            }
-            Ty::Bool => {
-                let yes = f.local(ValType::I32);
-                f.get(line);
-                self.text(f, b"true");
-                f.ops([I::Call(rt::BYTES_EQ), I::LocalTee(yes)]);
-                f.get(line);
-                self.text(f, b"false");
-                f.ops([I::Call(rt::BYTES_EQ), I::LocalGet(yes), I::I32Or]);
-            }
-            other => unreachable!("a readable type, not {other:?}"),
-        }
-    }
-
-    /// Checks the rules of `ty` on the value in local `value`: for each
-    /// broken one, `broken` runs with its name. A failure in a rule
-    /// stays recorded.
-    fn check_rules(
-        &mut self,
-        f: &mut Fb,
-        value: u32,
-        ty: &Ty,
-        broken: &mut dyn FnMut(&mut Self, &mut Fb, &str),
-    ) {
-        for (name, rule) in self.program.rule_chain(ty) {
-            let held = f.local(ValType::I32);
-            f.get(value);
-            f.ops([I::Call(self.rule_fn(rule)), I::LocalSet(held)]);
-            f.ops([I::LocalGet(held), I::I32Eqz, I::If(BlockType::Empty)]);
-            broken(self, f, &name);
-            f.op(I::End);
-        }
-    }
-
     /// `slot := Console.ask(question)` (SPEC.md §7.27.1): writes the
     /// question, reads one line and gives it as the text it is, or fails
     /// with `EndOfInput` when no line is left.
@@ -3251,7 +3209,7 @@ impl Gen<'_> {
             .refined
             .params
             .iter()
-            .all(entia_check::run::readable)
+            .all(entia_check::run::typed_in)
         {
             return None;
         }
@@ -3261,13 +3219,10 @@ impl Gen<'_> {
         // result, when there is one to print, is left in memory (SPEC.md
         // §12.4).
         let mut f = Fb::new(1);
-        let line = f.local(rf(BYTES));
-        let ok = f.local(ValType::I32);
-        let any = f.local(ValType::I32);
-        let broken = f.local(rf(BUF));
         let out = f.local(rf(BUF));
         let values: Vec<u32> = params.iter().map(|rep| f.local(*rep)).collect();
         f.ops([I::RefNull(heap(BUF)), I::GlobalSet(FAIL)]);
+        f.ops([I::RefNull(ANY), I::GlobalSet(self.broken_global())]);
         f.ops([I::I32Const(0), I::GlobalSet(self.overflow())]);
         f.ops([I::I32Const(1), I::GlobalSet(self.depth())]);
         f.ops([I::I32Const(0), I::GlobalSet(self.step_global())]);
@@ -3287,7 +3242,6 @@ impl Gen<'_> {
                 I::GlobalSet(self.deferred_global()),
             ]);
         }
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(broken)]);
         // The head of a failure: where the run failed, when a call failed.
         let opening = |g: &mut Self, f: &mut Fb| {
             f.ops([I::Call(rt::BUF_NEW), I::LocalSet(out)]);
@@ -3337,33 +3291,7 @@ impl Gen<'_> {
             .zip(&command.refined.params)
             .enumerate()
         {
-            let entry = |g: &mut Self, f: &mut Fb, invariant: &str| {
-                f.ops([I::LocalGet(any), I::If(BlockType::Empty)]);
-                g.put(f, broken, ",");
-                f.op(I::End);
-                g.put(
-                    f,
-                    broken,
-                    &format!(
-                        "{{\"parameter\":\"{}\",\"type\":\"{}\",\"invariant\":\"{invariant}\"}}",
-                        param.name,
-                        readable_type_name(ty)
-                    ),
-                );
-                f.ops([I::I32Const(1), I::LocalSet(any)]);
-            };
-            f.op(I::I32Const(p as i32));
-            f.op(self.import(ARGUMENT));
-            f.op(I::Call(self.mem_in_fn()));
-            f.set(line);
-            self.parse(&mut f, line, ty);
-            f.op(I::LocalSet(ok));
-            f.set(values[p]);
-            f.ops([I::LocalGet(ok), I::I32Eqz, I::If(BlockType::Empty)]);
-            entry(self, &mut f, &unreadable(ty));
-            f.op(I::Else);
-            self.check_rules(&mut f, values[p], ty, &mut |g, f, name| entry(g, f, name));
-            f.op(I::End);
+            self.argument(&mut f, p, &param.name, ty, values[p]);
         }
         // A rule that failed while the arguments were checked (`Overflow`,
         // `TooDeep`) fails the run like a failure of the body.
@@ -3371,7 +3299,9 @@ impl Gen<'_> {
             I::GlobalGet(self.overflow()),
             I::I32Eqz,
             I::If(BlockType::Empty),
-            I::LocalGet(any),
+            I::GlobalGet(self.broken_global()),
+            I::RefIsNull,
+            I::I32Eqz,
             I::If(BlockType::Empty),
         ]);
         failure(
@@ -3379,9 +3309,7 @@ impl Gen<'_> {
             &mut f,
             "\"BrokenInvariant\",\"fields\":{\"broken\":[".to_string(),
         );
-        f.get(out);
-        f.get(broken);
-        f.op(I::Call(rt::PUT_BUF));
+        self.put_broken_arguments(&mut f, out);
         self.put(&mut f, out, "]}");
         closing(self, &mut f);
         self.put(&mut f, out, ",\"aggregates\":[]}");

@@ -1,0 +1,4 @@
+value Place {
+    row: Int
+    column: Int
+}

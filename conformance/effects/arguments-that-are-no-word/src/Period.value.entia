@@ -1,0 +1,4 @@
+value Period {
+    from: Int
+    to: Int
+}

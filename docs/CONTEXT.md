@@ -2854,7 +2854,7 @@ Decided by Niklas:
 Claude's proposals, not confirmed by Niklas:
 - An identity may be a value of several fields (`value OrderNumber { year:
   Int  sequence: Int }`), for entities and aggregates (I6). A store only
-  compares identities; a command argument of such a type is reserved.
+  compares identities; such an identity cannot be typed as a command's argument.
 - Entities whose identity a store gives (I7): the appended entity gets it when
   the store writes the aggregate, so actions and invariants do not read
   such an identity; `lines[line]` still works.
@@ -5897,3 +5897,16 @@ not syntax I want", "If the store accepts an unidentified and returns something 
 - **Standing rule from this** (Niklas: "you made too specific decisions again to solve problems", "Be really careful about simplifying things like this", "Even when you tell
   me it is hard to see due to all the text"): a new word, a special case or something the compiler knows by name is shown to him before it is
   built, as a message of its own with one small example.
+
+## A command's arguments are read as a store's values are (decided 2026-12-25, built 2026-12-27)
+
+A command could be started with an `Int`, a `String` or a `Bool` only, though `FileDb` had long read dates, decimals and instants from
+outside and checked them. Niklas: "queue it". SPEC §7.26.4, §7.26.6.
+
+- **What can be typed is what is one word.** Asked how a value with several fields should be typed (as in Entia or as JSON), Niklas: "lets skip that support
+  for now, the program level command don't need to support it for now". So choices, lists and options wait too: an `Option<String>` of the word
+  `none` could be either.
+- **One reader and one check**: an argument goes through the code that reads and checks what a store gives, in the module and in Lean. So a
+  broken rule is reported with the type whose rule it is (`OrderNo`), as from a store; it was the parameter's type (`Identity<Order>`).
+- **Any type may be a parameter of any command.** Whether a command could have a `Question` as a parameter used to depend on whether another command
+  called it (`E0900` if not), so taking a call away broke the declaration. Now starting it from the terminal is what is refused.

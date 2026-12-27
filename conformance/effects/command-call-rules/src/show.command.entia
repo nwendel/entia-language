@@ -1,8 +1,0 @@
-command show(point: Point) {
-    uses {
-        Console
-    }
-
-    let x := point.x
-    Console.write("x is {x}")
-}

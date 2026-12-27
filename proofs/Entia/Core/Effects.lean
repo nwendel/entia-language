@@ -1,3 +1,4 @@
+import Entia.Core.Results
 import Entia.Core.Stores
 
 /-!
@@ -33,7 +34,8 @@ What is proved:
   does (`Entia.Run.evalBlock`) and touches nothing outside: no event;
 - `functions_pure`: functions have no effects (by construction: `eval` and
   `evalBlock` get no `Host`; the theorem states it for the record);
-- `boundary_*`: what reading the arguments gives;
+- `boundary_word`: every value of a type that can be typed is read back from
+  its word;
 - `later_keeps`, `finish_writes`, `run_deferred`: `defer Console.write`
   (SPEC §7.32.3, K1) writes nothing at the `defer`, keeps its text, and the
   kept texts are written after the body only when it ended well, in order;
@@ -49,13 +51,14 @@ What is proved:
 
 TRUSTED DEFINITIONS: `Run`, `Host`, `commits`, `endOfInput`, `CFlow`, `cmdIterate`, `cmdRepeat`,
 `repeatRounds`,
-`cmdBlock`, `Param`, `readArg`, `boundary`, `runCommand`, `lift`, `undone`, `Event`,
+`cmdBlock`, `Param`, `typedIn`, `wordData`, `readArg`, `boundary`, `runCommand`, `lift`, `undone`, `Event`,
 `Event.effect`, `World`, `worldHost`, `Block.effects`, `caught`,
 `caughtBy`. They are the meaning of §7.26, §7.27, §7.28.4, §7.32 and §7.60; review them like spec text.
 -/
 
 namespace Entia.Effects
 open Entia.Core Entia.Run
+open Entia.Results (CTy Guards check)
 
 /-! ## The operations -/
 
@@ -258,74 +261,82 @@ end
 
 /-! ## The arguments (SPEC §7.26.6) -/
 
-/-- The types a parameter of a command may have, at their base. -/
-inductive Base where
-  | int | string | bool
-  deriving Repr, DecidableEq, Inhabited
-
-/-- A parameter of a command: its name, the name of its type,
-its base, and the rules of its type, base-most refinement first, each in
-the order declared (`Param 0` in a rule is the value). A parameter with no
-base is not read from outside: its command runs only when another command
-calls it (SPEC §7.52.1). -/
+/-- A parameter of a command: its name and its type, once as a value has it
+and once with the refinements its value is checked against, as what a store
+gives is (SPEC §7.37). -/
 structure Param where
   name : String
-  typeName : String
-  /-- Its type: the audit (SPEC.md §12.7) reads it, no run does. -/
-  ty : Entia.Core.Ty := .bool
-  base : Option Base
-  /-- What an argument that is no text of its base breaks: the name of the base,
-  or `Identity` (SPEC §7.28.7). -/
+  ty : Entia.Core.Ty
+  checked : CTy
+  /-- The name of its type, and what a word that is no value of it breaks: the
+  type under its refinements, or `Identity` (SPEC §7.28.7). -/
+  typeName : String := ""
   unreadable : String := ""
-  rules : List (String × Expr)
   deriving Repr, Inhabited
 
-/-- One broken invariant of an argument: the parameter, its type's name,
-and the rule's name (or what a text that is no value of the base breaks). -/
+/-- One broken invariant of an argument: the parameter, the type whose rule it
+is, and the rule's name (or what a word that is no value of the type breaks). -/
 structure Broken where
   parameter : String
   typeName : String
   invariant : String
   deriving Repr, DecidableEq, Inhabited
 
-/-- The text of an argument as a value of the base type, if it is one. -/
-def Base.read : Base → String → Option Value
-  | .string, s => some (.text s)
-  | .int, s => (Entia.Text.readInt s.toList).map .int
-  | .bool, s => if s == "true" then some (.bool true)
-      else if s == "false" then some (.bool false) else none
+/-- Whether a value of this type is one plain word, which can be typed after
+`entia run`. A command with another parameter runs only when another command
+calls it (SPEC §7.52.1). -/
+def typedIn : Entia.Core.Ty → Bool
+  | .int | .decimal | .string | .bool | .date | .instant => true
+  | _ => false
 
-/-- The rules of a parameter that the value breaks, in order. A rule that
-fails to evaluate (`Overflow`, `TooDeep`) fails the run. -/
-def brokenRules (call : Nat → List Value → Except Failure Value) (p : Param) (v : Value) :
-    List (String × Expr) → Except Failure (List Broken)
-  | [] => .ok []
-  | (name, rule) :: rest => do
-    let later ← brokenRules call p v rest
-    match ← eval call [v] [] rule with
-    | .bool true => return later
-    | .bool false => return ⟨p.name, p.typeName, name⟩ :: later
-    | _ => .error stuck
+/-- The word typed for an argument of type `t`, as the JSON a store keeps of
+it. -/
+def wordData : Entia.Core.Ty → String → Data
+  | .int, s => ((Entia.Text.readInt s.toList).map Data.int).getD (.text s)
+  | .bool, s => if s == "true" then .bool true else if s == "false" then .bool false else .text s
+  | _, s => .text s
 
-/-- One argument: its value, or what it breaks. -/
-def readArg (call : Nat → List Value → Except Failure Value) (p : Param) (text : String) :
-    Except Failure (Value × List Broken) :=
-  match p.base with
-  | .none => .error stuck
-  | .some base =>
-    match base.read text with
-    | .none => .ok (.none, [⟨p.name, p.typeName, p.unreadable⟩])
-    | .some v => do return (v, ← brokenRules call p v p.rules)
+/-- One argument: its value, or what it breaks. It is read (`read`) and
+checked (`check`) as what a store gives. -/
+def readArg (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value) (p : Param)
+    (word : String) : Except Failure (Value × List Broken) :=
+  match read K p.ty p.name (wordData p.ty word) with
+  | .error _ => .ok (.none, [⟨p.name, p.typeName, p.unreadable⟩])
+  | .ok v => do return (v, (← check G K call p.checked v).map fun e => ⟨p.name, e.type, e.invariant⟩)
 
 /-- The arguments read at the boundary: their values when none breaks a
 rule, otherwise every broken invariant, in the order of the parameters. -/
-def boundary (call : Nat → List Value → Except Failure Value) :
+def boundary (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value) :
     List Param → List String → Except Failure (List Value × List Broken)
   | p :: ps, t :: ts => do
-    let (v, broken) ← readArg call p t
-    let (vs, rest) ← boundary call ps ts
+    let (v, broken) ← readArg G K call p t
+    let (vs, rest) ← boundary G K call ps ts
     return (v :: vs, broken ++ rest)
   | _, _ => .ok ([], [])
+
+/-- The word that says a value of a type that can be typed. -/
+def wordOf : Value → String
+  | .bool b => if b then "true" else "false"
+  | .int n => String.mk (Entia.Text.decimal n)
+  | .text s | .dec s => s
+  | _ => ""
+
+/-- **Every value of a type that can be typed has a word**, which is read back
+as that value (SPEC §7.26.6): what a store can keep of it can be typed. -/
+theorem boundary_word (K : Kinds) (t : Entia.Core.Ty) (v : Value) (path : String)
+    (ht : typedIn t = true) (hv : Told K t v)
+    (hr : ∀ n, v = .int n → Entia.Text.inRange n = true) :
+    read K t path (wordData t (wordOf v)) = .ok v := by
+  have h : wordData t (wordOf v) = write K v := by
+    cases t <;> simp only [typedIn, Bool.false_eq_true] at ht <;> cases v <;>
+      simp only [Told] at hv <;> simp only [wordOf, wordData, write]
+    case bool b => cases b <;> rfl
+    case int n =>
+      have h := hr n rfl
+      simp only [Entia.Text.inRange, decide_eq_true_eq] at h
+      simp [Entia.Text.readInt_decimal n h.1 h.2]
+  rw [h]
+  exact read_write K v t path hv
 
 /-- What a run of a command ends with. -/
 inductive Outcome where
@@ -382,13 +393,14 @@ rules run at depth 1: their calls have `callDepth - 1` levels left (as the
 compiled module, §12.8). `cmds` are the program's commands, which the body
 may call (SPEC §7.52); the value a command gives is not used when it runs
 from outside. `agg` runs the statements about aggregates, entities and stores
-(SPEC §7.28, §7.54; `Entia.Effects.aggRun`). What the rules of the arguments
+(SPEC §7.28, §7.54; `Entia.Effects.aggRun`). `G` and `K` say what is declared.
+What the rules of the arguments
 work out makes nothing (SPEC §12.4). -/
-def runCommand {m : Type → Type} [Monad m] (host : Host m) (fns : List RFunction)
-    (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
+def runCommand {m : Type → Type} [Monad m] (host : Host m) (G : Guards) (K : Kinds)
+    (fns : List RFunction) (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (cmds : List Command) (c : Command) (args : List String) : m Outcome := do
   let call := callFn fns (callDepth - 1)
-  match boundary (callFn fns (callDepth - 1)) c.params args with
+  match boundary G K (callFn fns (callDepth - 1)) c.params args with
   | .error f => pure (.failed f)
   | .ok (_, broken@(_ :: _)) => pure (.broken broken)
   | .ok (values, []) =>
@@ -1124,12 +1136,12 @@ theorem commits_stores : ∀ (uses : List Name) (w : World) (name : Name),
 body ended well its stores keep what it did (SPEC §7.32.2) and the kept texts
 are written after it, and when it failed nothing more happens: nothing is
 stored and no deferred write (SPEC §7.28.4, §7.32.3). -/
-theorem run_deferred (fns : List RFunction)
+theorem run_deferred (G : Guards) (K : Kinds) (fns : List RFunction)
     (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
     (cmds : List Command) (c : Command) (args : List String)
     (values : List Value) (w : World)
-    (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, [])) :
-    ((runCommand worldHost fns agg cmds c args).run w).2 =
+    (hb : boundary G K (callFn fns (callDepth - 1)) c.params args = .ok (values, [])) :
+    ((runCommand worldHost G K fns agg cmds c args).run w).2 =
       match runIn (cmdBlock worldHost (callFn fns (callDepth - 1))
         (cmdAt worldHost (callFn fns (callDepth - 1)) agg cmds cmds.length) agg values [] c.body) w with
       | (.ok _, w') => { w'.committed c.uses with
@@ -1165,13 +1177,13 @@ theorem body_extends (fns : List RFunction)
 
 /-- **All or nothing** (SPEC §7.28.4): a run that did not end well leaves what
 every store holds as it was, whatever the command did before it failed. -/
-theorem run_failed (fns : List RFunction)
+theorem run_failed (G : Guards) (K : Kinds) (fns : List RFunction)
     (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
     (hagg : ∀ s ps ls, Sound s.effects (agg s ps ls)) (cmds : List Command) (c : Command)
     (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w w' : World) (o : Outcome)
-    (h : (runCommand worldHost fns agg cmds c args).run w = (o, w')) (ho : o ≠ .ended) :
+    (h : (runCommand worldHost G K fns agg cmds c args).run w = (o, w')) (ho : o ≠ .ended) :
     w'.stored = w.stored := by
-  rcases hread : boundary (callFn fns (callDepth - 1)) c.params args with f | ⟨values, broken⟩
+  rcases hread : boundary G K (callFn fns (callDepth - 1)) c.params args with f | ⟨values, broken⟩
   · unfold runCommand at h
     simp only [hread] at h
     cases h; rfl
@@ -1197,13 +1209,13 @@ theorem run_failed (fns : List RFunction)
 a command calls is of an effect its `uses` block names (the checker's
 `E0276`), every event of the run is of such an effect, what its stores keep
 and the deferred writes included. The run starts with no text kept. -/
-theorem run_effects (fns : List RFunction)
+theorem run_effects (G : Guards) (K : Kinds) (fns : List RFunction)
     (agg : AggStmt → List Value → List Value → ExceptT Failure (StateM World) (List Value))
     (hagg : ∀ s ps ls, Sound s.effects (agg s ps ls)) (cmds : List Command) (c : Command)
     (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w : World) (hw : w.later = []) :
-    ∃ new, ((runCommand worldHost fns agg cmds c args).run w).2.events = w.events ++ new ∧
+    ∃ new, ((runCommand worldHost G K fns agg cmds c args).run w).2.events = w.events ++ new ∧
       ∀ e ∈ new, e.effect ∈ c.uses := by
-  rcases hread : boundary (callFn fns (callDepth - 1)) c.params args with f | ⟨values, broken⟩
+  rcases hread : boundary G K (callFn fns (callDepth - 1)) c.params args with f | ⟨values, broken⟩
   · refine ⟨[], ?_, by simp⟩
     unfold runCommand
     simp [hread, pure, StateT.pure, StateT.run]
@@ -1213,7 +1225,7 @@ theorem run_effects (fns : List RFunction)
     unfold runCommand
     simp [hread, pure, StateT.pure, StateT.run]
   | nil =>
-    rw [run_deferred fns agg cmds c args values w hread]
+    rw [run_deferred G K fns agg cmds c args values w hread]
     have hs := body_extends fns agg hagg cmds c hp hc values w
     rcases hx : runIn (cmdBlock worldHost (callFn fns (callDepth - 1))
         (cmdAt worldHost (callFn fns (callDepth - 1)) agg cmds cmds.length) agg values [] c.body) w

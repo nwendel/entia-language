@@ -1,0 +1,7 @@
+command unused(change: function(Int): Int) {
+    uses {
+        Console
+    }
+
+    Console.write("{change(1)}")
+}

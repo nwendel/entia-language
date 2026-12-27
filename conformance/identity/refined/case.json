@@ -95,7 +95,7 @@
         "WEB",
         "0"
       ],
-      "stdout": "{\"command\":\"place\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"isLong\"},{\"parameter\":\"slot\",\"type\":\"Identity<Line>\",\"invariant\":\"isPositive\"}]}},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"place\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"OrderNo\",\"invariant\":\"isLong\"},{\"parameter\":\"slot\",\"type\":\"Slot\",\"invariant\":\"isPositive\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [
@@ -134,7 +134,7 @@
         "WEB-12345",
         "x"
       ],
-      "stdout": "{\"command\":\"place\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"isShort\"},{\"parameter\":\"slot\",\"type\":\"Identity<Line>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"place\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"WebNo\",\"invariant\":\"isShort\"},{\"parameter\":\"slot\",\"type\":\"Identity<Line>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

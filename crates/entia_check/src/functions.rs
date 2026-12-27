@@ -6,7 +6,7 @@ use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
-    Role, Written, readable,
+    Role, Written,
 };
 use crate::standard::Intrinsic;
 use crate::steps;
@@ -501,9 +501,6 @@ pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
         _ => None,
     }
 }
-
-const READABLE: &str =
-    "`Int`, `String`, `Bool`, a refinement of one of them, or an `Identity` of an aggregate";
 
 /// What the place of an expression says about its type (SPEC.md §7.17.5).
 #[derive(Clone, Copy)]
@@ -4033,43 +4030,6 @@ impl<'a> Checker<'a> {
             }
             self.type_ref(path, &param.ty);
             let ty = self.resolve(&param.ty);
-            // Their values come from outside the program (SPEC.md §7.26.6).
-            // A command that another command calls may also take values
-            // that are not read from outside (SPEC.md §7.52.1).
-            if let Some(ty) = &ty
-                && !readable(ty)
-            {
-                let construct = format!("command parameter of type {}", ty_text(ty));
-                let diagnostic = Diagnostic::new(
-                    Code::NotYetSupported,
-                    path,
-                    param.ty.name.span,
-                    match ty {
-                        // SPEC.md §7.35.4.
-                        Ty::Identity { base, .. } if *base.plain() == Ty::Date => format!(
-                            "`{}` is a `Date`, which a command does not take as a parameter yet",
-                            ty_text(ty)
-                        ),
-                        Ty::Identity { .. } => format!(
-                            "`{}` is a value of several fields, which a command does \
-                                 not take as a parameter yet; take the fields and make it: \
-                                 `{} {{ value := ... }}`",
-                            ty_text(ty),
-                            ty_text(ty)
-                        ),
-                        _ => format!(
-                            "a parameter of a command that runs from outside is \
-                                 {READABLE}; `{}` is not (a command that another command \
-                                 calls may take it)",
-                            ty_text(ty)
-                        ),
-                    },
-                )
-                .with_expected(READABLE)
-                .with_found(construct);
-                self.unreadable_params
-                    .push((command.name.text.clone(), diagnostic));
-            }
             params.push((param.name.text.as_str(), ty));
         }
         // The `uses` block (SPEC.md §7.26.3).
@@ -4590,12 +4550,6 @@ impl<'a> Checker<'a> {
                     )
                     .with_found(format!("command {callee}")),
                 );
-            }
-        }
-        let called: HashSet<&String> = calls.iter().map(|(_, callee, ..)| callee).collect();
-        for (command, diagnostic) in std::mem::take(&mut self.unreadable_params) {
-            if !called.contains(&command) {
-                self.report(diagnostic);
             }
         }
     }

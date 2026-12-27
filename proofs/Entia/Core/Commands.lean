@@ -357,11 +357,11 @@ holds none) and no deferred write happens; the world is as the body left
 it. -/
 theorem fail_unchanged (fns : List RFunction) (p : AggProgram) (cmds : List Command)
     (c : Command) (args : List String) (values : List Value) (w w' : World) (f : Failure)
-    (hb : boundary (callFn fns (callDepth - 1)) c.params args = .ok (values, []))
+    (hb : boundary p.guards p.kinds (callFn fns (callDepth - 1)) c.params args = .ok (values, []))
     (hf : (cmdBlock worldHost (callFn fns (callDepth - 1))
         (cmdAt worldHost (callFn fns (callDepth - 1)) (aggWorld fns p) cmds cmds.length)
         (aggWorld fns p) values [] c.body).run.run w = (.error f, w')) :
-    (runCommand worldHost fns (aggWorld fns p) cmds c args).run w = (.failed f, w') := by
+    (runCommand worldHost p.guards p.kinds fns (aggWorld fns p) cmds c args).run w = (.failed f, w') := by
   unfold runCommand
   simp only [hb, bind, StateT.bind, StateT.run] at hf ⊢
   rw [hf]
@@ -373,17 +373,17 @@ with aggregates and entities: every event of a run is of an effect its
 theorem run_effects_commands (fns : List RFunction) (p : AggProgram) (cmds : List Command)
     (c : Command) (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w : World)
     (hw : w.later = []) :
-    ∃ new, ((runCommand worldHost fns (aggWorld fns p) cmds c args).run w).2.events =
+    ∃ new, ((runCommand worldHost p.guards p.kinds fns (aggWorld fns p) cmds c args).run w).2.events =
         w.events ++ new ∧ ∀ e ∈ new, e.effect ∈ c.uses :=
-  run_effects fns (aggWorld fns p) (aggWorld_sound fns p) cmds c args hp hc w hw
+  run_effects p.guards p.kinds fns (aggWorld fns p) (aggWorld_sound fns p) cmds c args hp hc w hw
 
 /-- **All or nothing** (SPEC §7.28.4): a run of a command that did not end
 well leaves what every store holds as it was. -/
 theorem run_failed_commands (fns : List RFunction) (p : AggProgram) (cmds : List Command)
     (c : Command) (args : List String) (hp : WellUsed cmds) (hc : c ∈ cmds) (w w' : World)
-    (o : Outcome) (h : (runCommand worldHost fns (aggWorld fns p) cmds c args).run w = (o, w'))
+    (o : Outcome) (h : (runCommand worldHost p.guards p.kinds fns (aggWorld fns p) cmds c args).run w = (o, w'))
     (ho : o ≠ .ended) : w'.stored = w.stored :=
-  run_failed fns (aggWorld fns p) (aggWorld_sound fns p) cmds c args hp hc w w' o h ho
+  run_failed p.guards p.kinds fns (aggWorld fns p) (aggWorld_sound fns p) cmds c args hp hc w w' o h ho
 
 /-! ## The result of a run (SPEC.md §12.4)
 
@@ -400,23 +400,24 @@ def resultOf : Outcome → Held → List Value
   | _, _ => []
 
 /-- A run of a command and its result's aggregates (§12.4). -/
-def runResult {m : Type → Type} [Monad m] (host : Host m) (fns : List RFunction)
+def runResult {m : Type → Type} [Monad m] (host : Host m) (G : Entia.Results.Guards)
+    (K : Kinds) (fns : List RFunction)
     (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (cmds : List Command) (c : Command) (args : List String) : m (Outcome × List Value) := do
   host.set {}
-  let outcome ← runCommand host fns agg cmds c args
+  let outcome ← runCommand host G K fns agg cmds c args
   return (outcome, resultOf outcome (← host.now).held)
 
 /-- **A run that does not end well keeps no aggregate** (§12.2, §12.4):
 whatever the command made before it failed, the result names none. -/
 theorem result_unchanged {m : Type → Type} [Monad m] [LawfulMonad m] (host : Host m)
-    (fns : List RFunction)
+    (G : Entia.Results.Guards) (K : Kinds) (fns : List RFunction)
     (agg : AggStmt → List Value → List Value → ExceptT Failure m (List Value))
     (cmds : List Command) (c : Command) (args : List String) :
     (fun r : Outcome × List Value =>
       match r.1 with | .ended => True | _ => r.2 = []) <$>
-        runResult host fns agg cmds c args =
-      (fun _ => True) <$> runResult host fns agg cmds c args := by
+        runResult host G K fns agg cmds c args =
+      (fun _ => True) <$> runResult host G K fns agg cmds c args := by
   simp only [runResult, map_bind, map_pure]
   congr 1
   funext _

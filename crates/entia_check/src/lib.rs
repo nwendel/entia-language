@@ -118,7 +118,6 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         commands: HashMap::new(),
         command_calls: Vec::new(),
         compared: Vec::new(),
-        unreadable_params: Vec::new(),
         calling: None,
         misplaced: HashSet::new(),
         constructors: Vec::new(),
@@ -649,10 +648,6 @@ struct Checker<'a> {
     /// The literals that are given only to be compared, while their operands
     /// are checked (`Checker::operands`).
     compared: Vec<(String, Span)>,
-    /// Parameters of commands that cannot be read from outside, each with
-    /// its diagnostic: reported unless another command calls the command
-    /// (SPEC.md §7.52.1).
-    unreadable_params: Vec<(String, entia_diagnostics::Diagnostic)>,
     /// The command whose body is being checked, and its file.
     calling: Option<(String, String)>,
     /// The lets of the command being checked that hold every aggregate of a

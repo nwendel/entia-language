@@ -20,7 +20,7 @@ mod json;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
-use entia_check::run::export_name;
+use entia_check::run::{export_name, type_name, typed_in};
 use entia_diagnostics::{CanFail, Diagnostic, OTHER, Report, Verdict, unmarked};
 use entia_syntax::ast::called_name;
 use entia_syntax::{ParsedFile, parse_source};
@@ -274,7 +274,9 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
     // one, by the same name.
     let runnable = || -> Vec<String> {
         let functions = (program.functions.iter()).filter(|f| f.params.is_empty());
-        let mut names: Vec<String> = (program.commands.iter().map(|c| c.name.clone()))
+        let mut names: Vec<String> = (program.commands.iter())
+            .filter(|c| c.refined.params.iter().all(typed_in))
+            .map(|c| c.name.clone())
             .chain(functions.filter_map(|f| Some(unmarked(&export_name(&f.name)?).into_owned())))
             .collect();
         let mut seen = std::collections::HashSet::new();
@@ -298,6 +300,23 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
             )
         });
     };
+    if let Some(effects) = program.commands.iter().find(|c| c.name == command) {
+        // A command that takes a value that is no plain word runs only when
+        // another command calls it (SPEC.md §7.52.1).
+        if let Some((param, ty)) = (effects.params.iter())
+            .zip(&effects.refined.params)
+            .find(|(_, ty)| !typed_in(ty))
+        {
+            return Err(format!(
+                "`{command}` takes `{}: {}`, which cannot be typed after `entia run`: an \
+                 argument is one word, an `Int`, a `Decimal`, a `String`, a `Bool`, a `Date` or \
+                 an `Instant`, a refinement of one, or an identity that holds one; `{command}` \
+                 runs when another command calls it",
+                param.name,
+                unmarked(&type_name(ty))
+            ));
+        }
+    }
     if !runnable().iter().any(|name| name == command) {
         if let Some(function) = (program.functions.iter()).find(|f| called_name(&f.name) == command)
             && function.role == entia_check::run::Role::Plain
@@ -319,20 +338,6 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
         });
     }
     if let Some(effects) = program.commands.iter().find(|c| c.name == command) {
-        // A command that takes a value nothing outside can type runs only
-        // when another command calls it (SPEC.md §7.52.1).
-        if let Some((param, _)) = effects
-            .params
-            .iter()
-            .zip(&effects.refined.params)
-            .find(|(_, ty)| !entia_check::run::readable(ty))
-        {
-            return Err(format!(
-                "`{command}` takes `{}`, which no argument from outside can give; it runs \
-                 when another command calls it",
-                param.name
-            ));
-        }
         if arguments.len() != effects.params.len() {
             let names: Vec<&str> = effects.params.iter().map(|p| p.name.as_str()).collect();
             return Err(format!(
@@ -579,14 +584,11 @@ fn console(
     linker.func_wrap(
         "entia",
         "argument",
-        |mut caller: Caller<'_, Console>, index: i32| -> wasmtime::Result<i32> {
-            let argument = caller
-                .data()
-                .arguments
-                .get(usize::try_from(index)?)
-                .cloned()
-                .unwrap_or_default();
-            write_memory(&mut caller, argument.as_bytes())
+        |mut caller: Caller<'_, Console>, index: i32, length: i32| -> wasmtime::Result<i32> {
+            let ty = String::from_utf8_lossy(&read_memory(&mut caller, length)?).into_owned();
+            let console = caller.data_mut();
+            let word = &console.arguments[usize::try_from(index)?];
+            Ok(console.stores.argument(word, &ty))
         },
     )?;
     link_stores(&mut linker)?;

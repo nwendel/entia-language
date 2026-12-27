@@ -473,9 +473,11 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
 ```
 
 - One command per file, named after it (`shipOrder.command.entia`), in any folder.
-- Parameters (`Int`, `String`, `Bool`, `Identity<...>` or refinements) are
-  the command's arguments: `entia run sales shipOrder A-1 3`. They are
-  checked before the command starts; a bad one fails the run with
+- Parameters are the command's arguments: `entia run sales shipOrder A-1 3`.
+  What is one word can be typed: `Int`, `Decimal`, `String`, `Bool`, `Date`
+  (`2026-12-25`), `Instant`, a refinement or an enumeration of one, or an `Identity<...>` that
+  holds one. A command with a parameter of another type (a value with fields, a
+  list, an option, ...) runs only when another command calls it. Arguments are checked before the command starts; a bad one fails the run with
   `BrokenInvariant`.
 - The body is a function body (lets, typed lets, `var`, `for each`, `if`,
   calls of functions, state tests such as `if order.status is Placed`)

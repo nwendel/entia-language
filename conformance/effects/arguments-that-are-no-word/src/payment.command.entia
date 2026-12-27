@@ -1,0 +1,9 @@
+command payment(payment: Payment) {
+    uses {
+        Console
+    }
+
+    if payment is Card {
+        Console.write("card")
+    }
+}

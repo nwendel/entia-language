@@ -1,0 +1,5 @@
+value Soon refines Future {
+    invariants {
+        beforeEnd: value < "2027-01-01"
+    }
+}

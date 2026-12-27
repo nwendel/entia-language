@@ -5,7 +5,7 @@
     "7.52.3",
     "7.52.4"
   ],
-  "description": "What a call of a command must meet: the caller's `uses` block names every effect of the command it calls (`quiet`, `E0276`; its unused `MemoryDb` is `E0280`); a command is called in any expression (`inline`; `effects/calls-in-expressions`); a command that gives no value gives nothing to a `let` (`noValue`, `E0226`), and the value of one that gives a value is named, never dropped (`dropped`, `E0226`); a function calls no command (`twice`, `E0277`); commands that call each other in a circle are `E0248` (`ping`, `pong`); a command that gives a value ends with `return value` (`unfinished`, `E0100`); a parameter no argument from outside can give is `E0900` when no command calls its command (`show`).",
+  "description": "What a call of a command must meet: the caller's `uses` block names every effect of the command it calls (`quiet`, `E0276`; its unused `MemoryDb` is `E0280`); a command is called in any expression (`inline`; `effects/calls-in-expressions`); a command that gives no value gives nothing to a `let` (`noValue`, `E0226`), and the value of one that gives a value is named, never dropped (`dropped`, `E0226`); a function calls no command (`twice`, `E0277`); commands that call each other in a circle are `E0248` (`ping`, `pong`); a command that gives a value ends with `return value` (`unfinished`, `E0100`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -43,12 +43,6 @@
       "file": "quiet.command.entia",
       "line": 6,
       "column": 17
-    },
-    {
-      "code": "E0900",
-      "file": "show.command.entia",
-      "line": 1,
-      "column": 21
     },
     {
       "code": "E0277",

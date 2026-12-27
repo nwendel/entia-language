@@ -1043,48 +1043,28 @@ impl Program {
     }
 }
 
-/// Whether an argument from outside can be read as a value of this type
-/// (SPEC.md §7.26.4, §7.52.1).
-pub fn readable(ty: &Ty) -> bool {
-    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
+/// Whether a value of this type is one plain word, which can be typed after
+/// `entia run` (SPEC.md §7.26.4, §7.52.1).
+pub fn typed_in(ty: &Ty) -> bool {
+    matches!(
+        ty.plain(),
+        Ty::Int | Ty::Decimal | Ty::String | Ty::Bool | Ty::Date | Ty::Instant
+    )
 }
 
-/// What an argument that is no text of this type breaks: the name of its base,
-/// and `Identity` when an identity is asked for (SPEC.md §7.26.6, §7.28.7).
+/// The name of a type as the program writes it.
+pub fn type_name(ty: &Ty) -> String {
+    ty.text()
+}
+
+/// What a word that is no value of the type under this one's refinements
+/// breaks: the name of that type, and `Identity` when an identity is asked for
+/// (SPEC.md §7.26.6, §7.28.7).
 pub fn unreadable(ty: &Ty) -> String {
     match ty {
         Ty::Identity { .. } => "Identity".to_string(),
-        _ => readable_type_name(ty.plain()),
+        _ => ty.plain().text(),
     }
-}
-
-/// The name of a type a parameter of a command may have
-/// (SPEC.md §7.26.4).
-pub fn readable_type_name(ty: &Ty) -> String {
-    match ty {
-        Ty::Refined { name, .. } => name.clone(),
-        Ty::Identity { entity, .. } => format!("Identity<{entity}>"),
-        Ty::Int => "Int".to_string(),
-        Ty::String => "String".to_string(),
-        Ty::Bool => "Bool".to_string(),
-        other => unreachable!("a readable type, not {other:?}"),
-    }
-}
-
-/// The base of a parameter of a command (SPEC.md §7.26.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Base {
-    Int,
-    String,
-    Bool,
-}
-
-/// A rule of a parameter's type: `Param 0` in `expr` is the value.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Rule {
-    pub name: String,
-    pub expr: Expr,
 }
 
 /// A parameter of a command as the run form gives it: what
@@ -1093,20 +1073,18 @@ pub struct Rule {
 #[serde(rename_all = "camelCase")]
 pub struct BoundaryParam {
     pub name: String,
-    /// The name of its type, as a broken invariant names it.
-    pub type_name: String,
     #[serde(rename = "type")]
     pub ty: Ty,
-    /// `None` for a parameter that is not read from outside: the command
-    /// runs only when another command calls it (SPEC.md §7.52.1).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub base: Option<Base>,
-    /// With a base, what an argument that is no text of it breaks
-    /// ([`unreadable`]).
+    /// Its type with its refinements, whose rules the value is checked
+    /// against as what a store gives is (SPEC.md §7.37.1).
+    pub checked: Ty,
+    /// The name of its type, as a broken invariant names it.
+    pub type_name: String,
+    /// What a word that is no value of its type breaks ([`unreadable`]);
+    /// `None` when none can be typed: the command runs only when another
+    /// command calls it (SPEC.md §7.52.1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<String>,
-    /// The rules of its type, base-most refinement first.
-    pub rules: Vec<Rule>,
 }
 
 /// A command in the run form (SPEC.md §7.26, §11.3).
@@ -2080,26 +2058,10 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
                 .zip(&command.refined.params)
                 .map(|(param, ty)| BoundaryParam {
                     name: param.name.clone(),
-                    type_name: match ty.plain() {
-                        Ty::Int | Ty::String | Ty::Bool => readable_type_name(ty),
-                        _ => crate::functions::ty_text(ty),
-                    },
                     ty: param.ty.clone(),
-                    base: match ty.plain() {
-                        Ty::Int => Some(Base::Int),
-                        Ty::String => Some(Base::String),
-                        Ty::Bool => Some(Base::Bool),
-                        _ => None,
-                    },
-                    unreadable: readable(ty).then(|| unreadable(ty)),
-                    rules: program
-                        .rule_chain(ty)
-                        .into_iter()
-                        .map(|(name, k)| Rule {
-                            name,
-                            expr: program.invariants[k].expr.clone(),
-                        })
-                        .collect(),
+                    checked: ty.clone(),
+                    type_name: type_name(ty),
+                    unreadable: typed_in(ty).then(|| unreadable(ty)),
                 })
                 .collect(),
             uses: uses.get(command.name.as_str()).cloned().unwrap_or_default(),

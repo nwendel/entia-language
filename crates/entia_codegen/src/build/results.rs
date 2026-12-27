@@ -6,7 +6,9 @@
 use super::{BUF, BYTES, Fb, Gen, Helper, Shape, get, heap, nullable, rf};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
-use entia_check::run::{FnStmt, Function as RunFunction, Members, OwnRule, Role};
+use entia_check::run::{
+    FnStmt, Function as RunFunction, Members, OwnRule, Role, type_name, unreadable,
+};
 use entia_check::standard::{BROKEN_INVARIANT, BROKEN_RULE};
 use std::collections::HashMap;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
@@ -60,16 +62,8 @@ impl Gen<'_> {
         if !self.needs_check(ty) {
             return;
         }
-        let path = f.local(rf(BUF));
         f.ops([I::RefNull(super::ANY), I::GlobalSet(self.broken_global())]);
-        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(path)]);
-        self.making_nothing(f, |g, f| {
-            f.get(value);
-            g.name(f, operation);
-            f.op(I::RefNull(heap(BYTES)));
-            f.get(path);
-            f.op(I::Call(g.helper_fn(Helper::Check(ty.clone()))));
-        });
+        self.check_from(f, value, ty, operation);
         // A rule that failed to run (`Overflow`, `TooDeep`) fails the
         // command as it is.
         self.unless_failed(f, function, lets);
@@ -87,6 +81,86 @@ impl Gen<'_> {
         let failure = self.make_value(f, BROKEN_INVARIANT);
         self.fail(f, function, lets, BROKEN_INVARIANT, failure);
         f.op(I::End);
+    }
+
+    /// Adds to the broken rules what the value in local `value`, which `from`
+    /// gave, breaks of its type `ty`.
+    fn check_from(&mut self, f: &mut Fb, value: u32, ty: &Ty, from: &str) {
+        let path = f.local(rf(BUF));
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(path)]);
+        self.making_nothing(f, |g, f| {
+            f.get(value);
+            g.name(f, from);
+            f.op(I::RefNull(heap(BYTES)));
+            f.get(path);
+            f.op(I::Call(g.helper_fn(Helper::Check(ty.clone()))));
+        });
+    }
+
+    /// Reads argument `p` of a command, for its parameter `name` of type
+    /// `ty`, into local `value`, as what a store gives is read and checked
+    /// (SPEC.md §7.26.6). What is wrong with it is added to the broken
+    /// rules, with the parameter in the place of the operation.
+    pub(super) fn argument(&mut self, f: &mut Fb, p: usize, name: &str, ty: &Ty, value: u32) {
+        let plain = ty.plain();
+        f.op(I::I32Const(p as i32));
+        self.name_out(f, &type_name(plain));
+        f.ops([
+            self.import(super::ARGUMENT),
+            I::If(BlockType::Empty),
+            I::Call(self.helper_fn(Helper::Read(plain.clone()))),
+        ]);
+        f.set(value);
+        f.op(self.import(super::IMPORT_LEAVE));
+        if self.needs_check(ty) {
+            self.check_from(f, value, ty, name);
+        }
+        f.op(I::Else);
+        let (from, nothing) = (f.local(rf(BYTES)), f.local(nullable(rf(BYTES))));
+        let path = f.local(rf(BUF));
+        self.name(f, name);
+        f.set(from);
+        f.ops([I::Call(rt::BUF_NEW), I::LocalSet(path)]);
+        self.entry(f, from, nothing, path, &type_name(ty), &unreadable(ty));
+        f.op(I::End);
+    }
+
+    /// Writes the broken rules of the arguments, as the items of a JSON
+    /// list, to the buffer in local `out` (SPEC.md §7.26.6).
+    pub(super) fn put_broken_arguments(&mut self, f: &mut Fb, out: u32) {
+        let array = self.broken_list();
+        let rule = Ty::ValueRef(BROKEN_RULE.to_string());
+        let ty = self.values[self.value_index(BROKEN_RULE)];
+        let (list, item) = (f.local(rf(array)), f.local(self.rep(&rule)));
+        let (i, n) = (f.local(ValType::I32), f.local(ValType::I32));
+        f.ops([
+            I::GlobalGet(self.broken_global()),
+            I::RefCastNonNull(heap(array)),
+            I::LocalTee(list),
+            I::ArrayLen,
+            I::LocalSet(n),
+        ]);
+        rt::count_loop(f, i, n, |f| {
+            f.get(list);
+            f.op(I::LocalGet(i));
+            self.element(f, &rule);
+            f.set(item);
+            f.ops([I::LocalGet(i), I::If(BlockType::Empty)]);
+            self.put(f, out, ",");
+            f.op(I::End);
+            // The parameter is in the place of the operation.
+            for (before, field) in [
+                ("{\"parameter\":", 0),
+                (",\"type\":", 3),
+                (",\"invariant\":", 4),
+            ] {
+                self.put(f, out, before);
+                f.get(out);
+                f.get(item);
+                f.ops([get(ty, field), I::Call(rt::PUT_STR)]);
+            }
+            self.put(f, out, "}");
+        });
     }
 
     /// The type of a list of broken rules.
@@ -662,8 +736,8 @@ impl Gen<'_> {
     ) {
         let text = Ty::Option(Box::new(Ty::String));
         let field = self.rep(&text);
-        f.op(I::LocalGet(operation));
-        f.op(I::LocalGet(identity));
+        f.get(operation);
+        f.get(identity);
         f.get(path);
         f.ops([get(BUF, 1), I::If(BlockType::Result(field))]);
         f.get(path);

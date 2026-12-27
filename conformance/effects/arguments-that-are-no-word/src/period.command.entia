@@ -1,0 +1,8 @@
+command period(period: Period) {
+    uses {
+        Console
+    }
+
+    let from := period.from
+    Console.write("{from}")
+}

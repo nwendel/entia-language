@@ -28,7 +28,7 @@
         "3",
         "up"
       ],
-      "stdout": "{\"command\":\"give\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Num>\",\"invariant\":\"isFew\"},{\"parameter\":\"side\",\"type\":\"Identity<Seat>\",\"invariant\":\"isCase\"}]}},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"give\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Few\",\"invariant\":\"isFew\"},{\"parameter\":\"side\",\"type\":\"Side\",\"invariant\":\"isCase\"}]}},\"aggregates\":[]}\n",
       "exit": 1
     },
     {
@@ -64,7 +64,7 @@
       "arguments": [
         "x"
       ],
-      "stdout": "{\"command\":\"keep\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"isLong\"}]}},\"aggregates\":[]}\n",
+      "stdout": "{\"command\":\"keep\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"OrderNo\",\"invariant\":\"isLong\"}]}},\"aggregates\":[]}\n",
       "exit": 1,
       "db": {
         "Order": [

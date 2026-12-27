@@ -1,0 +1,21 @@
+command all(from: Int) {
+    uses {
+        Console
+    }
+
+    period(Period {
+        from := from
+        to := 9
+    })
+    payment(Card {
+        digits := 1
+    })
+    listed([1, 2, from])
+    maybe("Ann", none)
+    shelf(Identity<Shelf> {
+        value := Place {
+            row := 4
+            column := 2
+        }
+    })
+}
