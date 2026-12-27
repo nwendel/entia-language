@@ -1,0 +1,3 @@
+function twice(price: Decimal): Decimal {
+    return price * 2
+}

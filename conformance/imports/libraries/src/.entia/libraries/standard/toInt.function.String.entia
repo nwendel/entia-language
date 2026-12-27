@@ -1,7 +1,0 @@
-/// The whole number the text says. Test the text with `isInt` first: a call is only
-/// accepted where the text is known to say a number.
-intrinsic function toInt(text: String): Int {
-    requires {
-        isNumber: isInt(text)
-    }
-}

@@ -3,9 +3,10 @@
   "spec": [
     "7.30.2",
     "7.30.3",
-    "7.31.7"
+    "7.31.7",
+    "7.30.5"
   ],
-  "description": "Every value that is one plain word goes into a text: `Decimal` (with the digits it was written or worked out with), `Date` and `Instant` (its one form), a refinement and a combination of one, a parameter, a `let`, a sum, a constant, an option after a test, a text in a text, in a lambda, in a rule of a value and as a part of a `StructuredString`, whose `Primitive` has a case for each. The length of a text made of a known `Decimal` is proved.",
+  "description": "Every value that is one plain word goes into a text: `Decimal` (with the digits it was written or worked out with), `Date` and `Instant` (its one form), a refinement and a combination of one, a parameter, a `let`, a sum, a constant, an option after a test, a text in a text, in a lambda, in a rule of a value and as a part of a `StructuredString`, whose `Primitive` has a case for each. The length of a text made of a known `Decimal`, or of one worked out of known ones, is proved.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -114,6 +115,19 @@
           "String 2026-01-01",
           "Bool true",
           "Date 2026-01-01"
+        ]
+      }
+    },
+    {
+      "command": "worked",
+      "output": {
+        "function": "worked",
+        "result": "ok",
+        "value": [
+          "1.00",
+          "-0.50",
+          "100.50",
+          "25.00"
         ]
       }
     }
