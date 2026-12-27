@@ -5818,8 +5818,13 @@ An identity then holds a value of that type, and nothing else changes:
   expected has them too (`Order.create("A-1")` is `E0310`);
 - `id.value` is an `OrderNo`, whose rules are known wherever an identity
   is had (§7.23.5): in the body of a function, of the lines of an order;
-- an identity compared with a literal is read as the base, as a refinement
-  is (§7.23.4): `order.number = "A"` is `false`, and no obligation;
+- a literal that is only compared makes no identity, so it has no
+  obligation: `order.number = "A"` is `false`, as next to a refinement
+  (§7.23.4). It is only compared where the operand itself gives it: as the
+  operand, an item of it or after its `else` (`ids = [id, "A"]`,
+  `(found else "A") = id`). A literal inside a call or a lambda, or
+  next to an operator that the program has for identities (§7.20.4), makes
+  an identity there, and has the obligations;
 - a command's argument is read as the base and then checked against the
   rules (§7.26.6), and what a store gives is checked too (§7.37.1): a broken
   one is a `BrokenInvariant` with the rule's name;

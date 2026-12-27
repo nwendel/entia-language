@@ -1,0 +1,9 @@
+command show(level: Identity<Floor>) {
+    uses {
+        Console
+    }
+
+    Console.write("{look(3)} {look(-3)} {look("3")} {look([3, 4])}")
+    Console.write("{level < 0} {0 < level} {level < level}")
+    Console.write("{[2, 3] = [level, 3]} {[level, 3] = [2, 3]}")
+}

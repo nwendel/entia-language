@@ -1,6 +1,11 @@
 import standard {
+    shape Type
+    type Option
+    value Bool
     value Int
     value String
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
     operator "<="(Int, Int)
     operator "="(Item, Item)
     operator ">"(Int, Int)
@@ -10,6 +15,7 @@ import standard {
 
 import standard.collections {
     type List
+    function at(List, Int)
     function any(List, function)
 }
 

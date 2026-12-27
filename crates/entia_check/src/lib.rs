@@ -117,6 +117,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         typed_commands: Vec::new(),
         commands: HashMap::new(),
         command_calls: Vec::new(),
+        compared: Vec::new(),
         unreadable_params: Vec::new(),
         calling: None,
         misplaced: HashSet::new(),
@@ -645,6 +646,9 @@ struct Checker<'a> {
     /// The calls of commands met so far: caller, callee, file and place
     /// (SPEC.md §7.52.4).
     command_calls: Vec<(String, String, String, Span)>,
+    /// The literals that are given only to be compared, while their operands
+    /// are checked (`Checker::operands`).
+    compared: Vec<(String, Span)>,
     /// Parameters of commands that cannot be read from outside, each with
     /// its diagnostic: reported unless another command calls the command
     /// (SPEC.md §7.52.1).

@@ -1,0 +1,7 @@
+command chosen(id: Identity<Order>, line: Identity<Line>, short: Bool) {
+    let first := id = pick(lambda o => "A", lambda x => letter(x))
+    let third := line = pick(lambda o => -3, lambda x => slot(x))
+    let fourth := [id] = [pick(lambda o => "A", lambda x => letter(x))]
+    let ids := [id, "A"]
+    let fine := ids = [id]
+}

@@ -1,0 +1,5 @@
+function pick<Item: Type>(make: function(Option<Item>): Item, look: function(Item): Int): Item {
+    let made := make(none)
+    let seen := look(made)
+    return made
+}

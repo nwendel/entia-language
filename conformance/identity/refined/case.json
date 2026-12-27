@@ -8,7 +8,7 @@
     "7.35.1",
     "7.37.1"
   ],
-  "description": "An identity may be a refinement (`identity number: WebNo`, of a refinement of `String`), of an entity too, a refinement of a value of several fields whose fields are an enumeration and a refinement, or a combination with rules. Its rules are known where a program has the identity (`sizes`) and proved where it makes one, also from a literal and from a number below 0. Next to `=` a literal that breaks them is only not equal. An argument of a command is checked against them, with the rules named, and so is what `db.json` holds; `all` gives the order of the base.",
+  "description": "An identity may be a refinement (`identity number: WebNo`, of a refinement of `String`), of an entity too, a refinement of a value of several fields whose fields are an enumeration and a refinement, or a combination with rules. Its rules are known where a program has the identity (`sizes`) and proved where it makes one, also from a literal and from a number below 0. Next to `=` a literal that breaks them is only not equal, also in a list and after `else`, on both sides (`compare`). An argument of a command is checked against them, with the rules named, and so is what `db.json` holds; `all` gives the order of the base.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -473,6 +473,67 @@
     {
       "command": "made",
       "stdout": "{\"command\":\"made\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Floor\",\"level\":-3},{\"aggregate\":\"Floor\",\"level\":-3},{\"aggregate\":\"Bill\",\"number\":{\"year\":2026,\"serial\":1}}]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ],
+        "Shelf": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 11
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "left",
+              "slot": 12
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "right",
+              "slot": 10
+            },
+            "order": "WEB-1"
+          }
+        ]
+      }
+    },
+    {
+      "command": "compare",
+      "arguments": [
+        "WEB-1",
+        "3"
+      ],
+      "stdout": "false false true true\nfalse false false true\nfalse false false\n",
       "db": {
         "Order": [
           {

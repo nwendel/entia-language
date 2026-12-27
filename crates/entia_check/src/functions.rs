@@ -689,9 +689,7 @@ pub(crate) fn widens(found: &Ty, target: &Ty) -> bool {
     found == target
         || match (found, target) {
             // An identity fits only where an identity of its own entity
-            // does (SPEC.md §7.14.9): they hold the same, though one next to
-            // a comparison is read as over the base of that (`read_as`).
-            (Ty::Identity { entity: a, .. }, Ty::Identity { entity: b, .. }) => a == b,
+            // does (SPEC.md §7.14.9).
             (Ty::Refined { base, .. }, _) => widens(base, target),
             (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => widens(a, b),
             _ => false,
@@ -734,15 +732,11 @@ fn siblings(found: &Ty, expected: &Ty) -> Option<Siblings> {
 
 /// The type the other operand of an operator or a comparison is read as:
 /// the base (SPEC.md §7.23.4), except that an identity is compared only
-/// with itself or a literal, of the base of what it holds (SPEC.md §7.14.9), and a function type is its own
+/// with itself or a literal (SPEC.md §7.14.9), and a function type is its own
 /// (§7.50.8); also inside a list or an option.
 fn read_as(ty: &Ty) -> Ty {
     match ty {
-        Ty::Function { .. } => ty.clone(),
-        Ty::Identity { entity, base } => Ty::Identity {
-            entity: entity.clone(),
-            base: Box::new(read_as(base)),
-        },
+        Ty::Identity { .. } | Ty::Function { .. } => ty.clone(),
         Ty::Refined { base, .. } => read_as(base),
         Ty::List(of) => Ty::List(Box::new(read_as(of))),
         Ty::Option(of) => Ty::Option(Box::new(read_as(of))),
@@ -839,6 +833,23 @@ fn one_literal(e: &ValueExpr) -> bool {
             ..
         } => matches!(of.ungrouped().kind, ValueExprKind::Integer(_)),
         _ => false,
+    }
+}
+
+/// The literals that `e` itself may give, also as an item of a list or
+/// after `else`, and the groups around them.
+fn literals_given(e: &ValueExpr, out: &mut Vec<Span>) {
+    if one_literal(e) {
+        out.push(e.span);
+    }
+    match &e.kind {
+        ValueExprKind::Group(inner) => literals_given(inner, out),
+        ValueExprKind::List(items) => items.iter().for_each(|i| literals_given(i, out)),
+        ValueExprKind::Else { of, otherwise } => {
+            literals_given(of, out);
+            literals_given(otherwise, out);
+        }
+        _ => {}
     }
 }
 
@@ -1291,6 +1302,11 @@ impl<'a> Checker<'a> {
                                 .is_none_or(|ty| self.takes(cx, scope, value, &ty))
                         })
                 });
+            }
+            // A literal for an identity is one of what it holds (SPEC.md
+            // §7.14.9).
+            (_, Ty::Identity { base, .. }) if one_literal(e) => {
+                return self.identity_of_parameter(ty).is_none() && self.takes(cx, scope, e, base);
             }
             (ValueExprKind::String(text), _) => match ty.plain() {
                 Ty::Date => return is_date(text),
@@ -6262,7 +6278,11 @@ impl<'a> Checker<'a> {
                     self.identity_not_known(scope.path, e.span, name);
                     return Typed::failed();
                 }
-                let typed = self.check(cx, scope, e, base);
+                let held = match self.literal_compared(scope.path, e.span) {
+                    true => read_as(base),
+                    false => (**base).clone(),
+                };
+                let typed = self.check(cx, scope, e, &held);
                 Typed {
                     ty: typed.ty.map(|_| expected.clone()),
                     expr: typed.expr,
@@ -7183,10 +7203,35 @@ impl<'a> Checker<'a> {
         );
     }
 
-    /// The two operands of a comparison or of an arithmetic operator: the
+    /// The two operands of a comparison or of an arithmetic operator, as
+    /// [`Self::operands_read`] reads them. What they give is only compared,
+    /// so a literal that one gives makes no identity: its rules are not asked
+    /// for, as next to a refinement (SPEC.md §7.14.9, §7.23.4).
+    fn operands(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        left: &ValueExpr,
+        right: &ValueExpr,
+        whole: bool,
+        quiet: bool,
+    ) -> (Typed, Typed) {
+        let mut literals = Vec::new();
+        literals_given(left, &mut literals);
+        literals_given(right, &mut literals);
+        let before = self.compared.len();
+        let here = literals.into_iter();
+        self.compared
+            .extend(here.map(|span| (scope.path.to_string(), span)));
+        let typed = self.operands_read(cx, scope, left, right, whole, quiet);
+        self.compared.truncate(before);
+        typed
+    }
+
+    /// The two operands: the
     /// side that is not a literal says the type for the other
     /// (SPEC.md §7.17.5).
-    fn operands(
+    fn operands_read(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
@@ -7255,6 +7300,10 @@ impl<'a> Checker<'a> {
             }
             (left, right_typed)
         }
+    }
+
+    fn literal_compared(&self, path: &str, span: Span) -> bool {
+        (self.compared.iter()).any(|(p, s)| p == path && *s == span)
     }
 
     /// A call of the function or the operator `key`, one of those named

@@ -1,0 +1,4 @@
+command order(id: Identity<Order>) {
+    let first := id < "A"
+    let second := "A-1" < id
+}

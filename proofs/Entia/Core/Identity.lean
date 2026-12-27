@@ -131,12 +131,21 @@ theorem identities_apart_held {e e' : Name} {b b' : STy} (hne : e ≠ e')
   simp [ids, hb] at this
   exact hne this.symm
 
+/-- Two identities of one entity fit only where they hold the same type, rules
+and all: that they are of one entity is not enough. -/
+theorem identity_held {e : Name} {b b' : STy}
+    (h : Fits (.identity e b) (.identity e b')) : b = b' := by
+  cases h
+  rfl
+
 /-- How the other side of a comparison is read (§7.23.4, §7.35.1): without
-its refinements, also inside an identity, which stays one. -/
+its refinements. An identity is read as itself, with the type it holds: read
+as one over the base it would be another type of the same name, and
+`identity_held` says that no such one fits. -/
 def readAs : STy → STy
   | .core t => .core t
   | .refined _ b => readAs b
-  | .identity e b => .identity e (readAs b)
+  | .identity e b => .identity e b
   | .list e => .list (readAs e)
   | .option e => .option (readAs e)
 
@@ -145,7 +154,7 @@ theorem readAs_erase (t : STy) : erase (readAs t) = erase t := by
   induction t with
   | core => rfl
   | refined _ _ ih => exact ih
-  | identity _ _ ih => exact ih
+  | identity => rfl
   | list _ ih => simp only [readAs, erase, ih]
   | option _ ih => simp only [readAs, erase, ih]
 
@@ -153,7 +162,7 @@ theorem readAs_ids (t : STy) : ids (readAs t) = ids t := by
   induction t with
   | core => rfl
   | refined _ _ ih => exact ih
-  | identity _ _ ih => simp only [readAs, ids, ih]
+  | identity => rfl
   | list _ ih => exact ih
   | option _ ih => exact ih
 

@@ -5877,6 +5877,8 @@ rules was not. Niklas: "queue it". SPEC §7.35.1. The rest is mine (mechanics).
   `Identity<Order>` already held whatever type the field has, so only the check of the declaration had said no. A combination
   is a value with fields, so it counts by its fields.
 - **A literal has to keep the rules where it becomes an identity, not where it is compared**: `order.number = "A"` is `false`, as for any refinement.
+  It is the literal that is let off, not the type: an `Identity<Order>` read as one over the bare base was a second type of the same
+  name, and through a type parameter it reached a function that counts on the rules (found in review).
 - **The rules hold from outside too**: a command's argument for an `Identity<Order>` is checked by the type it holds.
 - **Numbers a store gives stay plain `Int`** (Niklas was not sure about stores that promise which numbers they give): `ensures` on operations
   is noted for later in PLAN.md.

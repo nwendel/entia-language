@@ -1,0 +1,3 @@
+function look(name: String): Int {
+    return 2
+}
