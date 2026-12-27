@@ -1,0 +1,6 @@
+function swapped(x: Option<Int>): Int {
+    var a: Option<Int> := 3
+    var b := x
+    a, b := b, a
+    return b + a
+}

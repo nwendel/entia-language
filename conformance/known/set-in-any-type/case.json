@@ -1,0 +1,16 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3",
+    "7.22.3"
+  ],
+  "description": "In a function for any type, as in any other: a call of another such function with a place that was set is read as if the place was not set, where that is right. So what starts with it may still be `none`, `[none]` or another case (`cleared`, `empties`, `paid`), and of several functions of a name the same is called (`picked`, `pickedPlain`). Where it is not right so, what the place was set to is known (`held`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "true 2 true 4 11 11\n"
+    }
+  ]
+}

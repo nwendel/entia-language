@@ -1,0 +1,9 @@
+function paid<T: Value>(a: T): Bool {
+    var p: Payment := Card {
+        number := 3
+        exp := 4
+    }
+    var m := same(p)
+    m := Cash
+    return m is Cash
+}

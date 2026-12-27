@@ -1,0 +1,3 @@
+action Order.set(n: Option<Int>) {
+    self.note := n
+}

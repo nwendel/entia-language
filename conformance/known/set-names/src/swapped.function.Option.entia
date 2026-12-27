@@ -1,0 +1,8 @@
+function swapped(x: Option<Int>): Int {
+    var a: Option<Int> := x else 4
+    var b: Payment := Cash
+    a, b := a + 1, Bill {
+        due := a
+    }
+    return a * 10 + b.due
+}

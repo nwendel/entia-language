@@ -4612,7 +4612,9 @@ otherwise. `b` is a `T` or an `Option<T>` (or `none`), so `Option<T> else T` is 
 `T` and `Option<T> else Option<T>` is an `Option<T>`. Where what `a` holds and `b`
 are of two types, the result is of what its place asks for, when both can be read
 as that, and otherwise of the one of the two that both can be read as, as for the items of a list
-(§7.17.5): `card else payment` is a `Payment`, whichever side has it. `else` binds tighter than a comparison and looser than
+(§7.17.5): `card else payment` is a `Payment`, whichever side has it. Where the place asks for an option
+and `b` is none, `a else b` is what that option holds: `let n: Option<Int> := x else 4` holds `4` where `x` is
+`none`. `else` binds tighter than a comparison and looser than
 `+` and `-` (`a else b >= c` is `(a else b) >= c`, `a else b + 1` is `a
 else (b + 1)`), and chains to the right: `a else b else c` is `a else (b
 else c)`, the first that holds something. `b` is worked out only when `a`
@@ -9676,8 +9678,28 @@ it was told, until something the expression reads is changed.
   Open`, then `if open { ... }`). So by a move: in its braces the dimension is in
   one of its sources, after it in its target. What both sides of an `if` tell is
   known after it.
+- **Told by setting it (2026-12-27, G12).** What a place is set to tells as much as a test
+  would: after `note := 3`, `note` holds something, and after `pay := Card { ... }` it is a `Card`.
+  - *What sets*: a `let` or a `var`, and an assignment to a name or a field, one or
+    several at once; the fields of the state a move goes to; and all that a new value, aggregate or
+    entity is made of.
+  - *What it tells*: which one the value is, as far as that is seen where it is written, and the
+    same of every part of it: what an option holds, a case, a field, an item of a list
+    (`[3, none]`), the state a new aggregate starts in. Of `x with { f := 3 }` it is what is known of `x`,
+    but for `f`. Of `a else b` it is what is true of both. A place given as the value is copied (below). What
+    a function, a command or a store gives tells its type only.
+  - *It takes nothing away*: an expression is read first by what was asked alone, and
+    only where it is not accepted so, also by what places were set to. So what may be written
+    after a place is set is what may be written without that, with the same meaning, and more:
+    after `note := 3` both `note + 1` and `note is none` are right, `var n := note` starts an
+    `Option<Int>`, and of two functions `f(Option<Int>)` and `f(Int)`, `f(note)` calls the
+    first. After a test, `note` is an `Int` and nothing else.
+  - Where a test says that a place is not what it was set to, no run comes, and the place is
+    read there as the test says.
 - **A copy** (`let o := order`) is known to be what the other is known to be when
-  it is made; what is learned of the one after that is not known of the other.
+  it is made, as asked where that was asked; what is learned of the one after that is
+  not known of the other. What a part of a new value is a copy of (`box with { ... }`) is told by
+  setting it.
 - **What it gives.** An option known not to be `none` reads as what it holds, a
   choice known to be of one case as the value of that case (a state stays of its
   `state`, §7.1.3), and the fields of the
@@ -9690,9 +9712,7 @@ it was told, until something the expression reads is changed.
   part of or to a part of it, by a move, or by an action, a deletion or an
   action called that may change it; in a loop, and in the loop's `invariants`,
   by any round. A change of another part changes nothing here: `self.total :=
-  1` leaves the state of a line. An assignment of a new value tells nothing
-  (`note := 3` leaves `note` an option) but which state it is, where that is written
-  (§7.1.3), and so does a move of an entity whose key
+  1` leaves the state of a line. Nor is anything known after a move of an entity whose key
   reads what the move changes: after it, the key finds another one. An action on
   what an `Option` holds leaves it holding something. What is
   known around a `lambda` is known in it, of the names it reads.

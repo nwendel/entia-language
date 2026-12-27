@@ -1,0 +1,7 @@
+command a() {
+    uses {
+        Console
+    }
+
+    Console.write("{cleared(3)} {empties("x")} {paid(3)} {held(4)} {picked(3)} {pickedPlain()}")
+}

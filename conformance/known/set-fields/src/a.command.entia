@@ -1,0 +1,15 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let tour := Tour.create(1)
+    Console.write("{tour.size}")
+    tour.fields()
+    Console.write("{tour.size}")
+    tour.asked(7)
+    Console.write("{tour.size}")
+    tour.line(Line.create(1, 1))
+    tour.leave(6)
+    Console.write("{tour.size}")
+}

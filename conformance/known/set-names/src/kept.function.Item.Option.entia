@@ -1,0 +1,5 @@
+function kept<Item: Value>(a: Item, b: Option<Item>): Item {
+    var x := b
+    x := a
+    return x
+}

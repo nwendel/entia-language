@@ -5297,8 +5297,8 @@ written"). SPEC §7.61.
   and `else` is `else`. So `else` is refused where every source has the field.
 - **A choice in an aggregate is stored** as it is printed, one member that names
   the case; the host tells the module which case the file holds.
-- **An assignment tells nothing.** `note := 3` could leave `note` an `Int`, but then
-  what a `var` may be given next would change with the line above it.
+- **An assignment tells nothing.** (Changed 2026-12-27, "Setting a place tells what it is".) `note := 3` could
+  leave `note` an `Int`, but then what a `var` may be given next would change with the line above it.
 - **Asking what is known already is refused** (`E0226`, `E0282`), as it was for an
   option: there the place has the type it holds, which is one of nothing.
 
@@ -5836,3 +5836,21 @@ Dafny's, which warns. SPEC §7.64, `E0306`. The rest here is mine (mechanics).
   callers, and nobody noticed when no caller could ever give it. Now that is asked with the needs that are left open, as the opposite of each.
 - **Of a call the whole call is asked, not each need in it**: `toggle(n)` may move only `if n > 0`, and a caller where that move never works may
   still call it with `0`. A first version refused that; random actions, run on every small value, found it.
+
+## Setting a place tells what it is (decided 2026-12-25, built 2026-12-27)
+
+Asked whether Entia should know that `note` is 3 right after `note := 3`, as it does after a test, Niklas said "yes": setting a value tells as
+much as testing it does, for options, choices and fields, until something may have changed it. SPEC §7.61.3. The rest is mine (mechanics).
+
+- **One memory**: it is the one of what tests tell (`functions/known.rs`), with the same rules for when it ends, so a round of a loop, a called
+  action and another identity end it as they end a test. A place is set in one function (`Checker::tells`), for names, fields, states and new aggregates.
+- **The whole value is read, not only its outside**: `box := Box { note := 3 }` tells `box.note`, and `[Card { ... }]` its item, at any depth.
+- **It only accepts more**, which is what Niklas was told. A test narrows the type of a place, so that asking again is refused (`E0226`); had an
+  assignment done the same, `let pay: Payment := Card { ... }` and then `when pay { ... }` would have stopped building, and `var n := note`
+  could no longer be set to `none`. So each fact keeps what tests alone say, an expression is read by that first, and by what
+  was set only where that fails. It is done for each expression, so one line can do both.
+- **Not from a function's body**: `note := half(4)` tells that `half` gives an `Int`, or an option if that is its type, and `result` of an `ensures` says no
+  more here. That is what a type is for; a test of the same call would tell no more.
+- **Tried** on random bodies with options, choices, loops and lines, compared with an interpreter written apart, with main's compiler
+  (nothing it accepts is refused) and with the Lean reference.
+- **Found on the way, fixed**: `let n: Option<Int> := x else 4` gave `x` and never `4`, as `x` was taken for the value of an `Option<Option<Int>>`.

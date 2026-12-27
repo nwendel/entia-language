@@ -1,0 +1,5 @@
+action Order.called() {
+    self.note := 3
+    self.set(none)
+    self.size := self.note + 1
+}

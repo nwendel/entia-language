@@ -1,0 +1,23 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3",
+    "7.12.12"
+  ],
+  "description": "What a field is set to is known of it: in the action, after an action it calls (`Tour.fields`), of the parts of a value, of a line by its identity and of a loop's line (`Tour.line`), of the fields of the state a move goes to (`Tour.leave`), of what a constructor makes, with the state it starts in, and of a field that keeps a test (`Tour.asked`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "St.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "10\n34\n8\n12\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Tour\",\"key\":1,\"note\":3,\"pay\":{\"Card\":{\"number\":4,\"exp\":null}},\"box\":{\"of\":3,\"pay\":{\"Card\":{\"number\":4,\"exp\":null}}},\"empty\":false,\"size\":12,\"lines\":[{\"id\":1,\"qty\":7,\"extra\":6}],\"trip\":{\"state\":\"Away\",\"by\":6,\"paid\":{\"Bill\":{\"due\":6}}}}]}\n"
+    }
+  ]
+}

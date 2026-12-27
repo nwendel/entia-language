@@ -1,0 +1,14 @@
+state Trip {
+    start Home {
+        since: Option<Int>
+    }
+    Away {
+        by: Option<Int>
+        paid: Payment
+    }
+
+    transitions {
+        Home to Away
+        Away to Away
+    }
+}

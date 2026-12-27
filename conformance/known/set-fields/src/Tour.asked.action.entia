@@ -1,0 +1,6 @@
+action Tour.asked(x: Option<Int>) {
+    self.empty := x is none
+    if not self.empty {
+        self.size := x + 1
+    }
+}

@@ -1,0 +1,10 @@
+action Order.other(a: Identity<Line>, b: Identity<Line>, n: Option<Int>) {
+    requires {
+        a: self.lines |> any(lambda l => l.id = a)
+        b: self.lines |> any(lambda l => l.id = b)
+    }
+
+    self.lines[a].extra := 5
+    self.lines[b].extra := n
+    self.lines[a].qty := self.lines[a].extra + 1
+}

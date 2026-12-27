@@ -1,0 +1,15 @@
+constructor Order.create(key: Identity<Order>) {
+    return Order {
+        key := key
+        note := none
+        pay := Cash
+        size := 0
+        open := false
+        box := Box {
+            of := none
+            pay := Cash
+        }
+        lines := []
+        status: Open
+    }
+}

@@ -1,0 +1,10 @@
+function part(b: Box): Int {
+    let a := Box {
+        of := 3
+        pay := Cash
+    }
+    let c := a with {
+        of := b.of
+    }
+    return c.of + 1
+}

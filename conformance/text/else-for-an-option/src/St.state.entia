@@ -1,0 +1,14 @@
+state St {
+    start Open {
+    }
+    Closed {
+        by: Option<Int>
+        how: Payment
+    }
+
+    transitions {
+        Open to Closed
+        Closed to Open
+        Closed to Closed
+    }
+}

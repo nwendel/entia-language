@@ -1,0 +1,12 @@
+action Tour.fields() {
+    self.set()
+    self.pay := Card {
+        number := self.note + 1
+        exp := none
+    }
+    self.box := Box {
+        of := self.note
+        pay := self.pay
+    }
+    self.size := self.box.of * 10 + self.box.pay.number
+}

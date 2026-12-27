@@ -1,0 +1,22 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    shape Value
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function at(List, Int)
+    function sum(List, function)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

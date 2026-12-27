@@ -1,0 +1,31 @@
+constructor Tour.create(key: Identity<Tour>) {
+    let draft := Tour {
+        key := key
+        note := 4
+        pay := Bill {
+            due := 3
+        }
+        box := Box {
+            of := 2
+            pay := Cash
+        }
+        empty := false
+        size := 0
+        lines := []
+        trip: Home {
+            since := 1
+        }
+    }
+    return Tour {
+        key := key
+        note := draft.note
+        pay := draft.pay
+        box := draft.box
+        empty := false
+        size := draft.note + draft.pay.due + draft.box.of + draft.since
+        lines := []
+        trip: Home {
+            since := none
+        }
+    }
+}

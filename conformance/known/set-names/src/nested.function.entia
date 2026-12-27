@@ -1,0 +1,8 @@
+function nested(): Int {
+    var pay: Option<Payment> := none
+    pay := Card {
+        number := 3
+        exp := 5
+    }
+    return pay.number + pay.exp
+}

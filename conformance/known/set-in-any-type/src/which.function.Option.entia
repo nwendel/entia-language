@@ -1,0 +1,3 @@
+function which<T: Value>(a: Option<T>): Int {
+    return 1
+}

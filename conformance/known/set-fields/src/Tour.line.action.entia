@@ -1,0 +1,13 @@
+action Tour.line(line: Line) {
+    requires {
+        new: self.lines |> all(lambda l => l.id /= line.id)
+    }
+
+    self.lines.append(line)
+    self.lines[line.id].extra := 5
+    self.lines[line.id].qty := self.lines[line.id].extra + 1
+    for each l in self.lines {
+        l.extra := l.qty
+        l.qty := l.extra + 1
+    }
+}

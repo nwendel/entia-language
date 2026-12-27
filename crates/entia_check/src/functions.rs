@@ -540,6 +540,12 @@ impl Typed {
     fn of(ty: Ty, expr: Option<Expr>) -> Typed {
         Typed { ty: Some(ty), expr }
     }
+
+    /// Its type is known. It may have no run form and nothing be wrong: what a
+    /// generic function calls has one only in each use (SPEC.md §7.22.3).
+    fn known(&self) -> bool {
+        self.ty.is_some()
+    }
 }
 
 /// The names an expression of one function can use.
@@ -595,6 +601,15 @@ impl Scope<'_> {
         }
         let k = self.params.iter().position(|(n, _)| *n == name)?;
         Some((Place::Param(k), self.params[k].1.clone()))
+    }
+
+    /// Without what places were set to; `None` when that is the same.
+    fn asked(&self) -> Option<Self> {
+        let known = self.known.asked()?;
+        Some(Scope {
+            known,
+            ..self.clone()
+        })
     }
 
     fn here(&self) -> Here {
@@ -881,6 +896,13 @@ fn describe(e: &ValueExpr) -> &'static str {
 /// The functions called in an expression, by name.
 /// The lengths and copies `Checker::save` keeps.
 struct Saved {
+    added: Added,
+    unusable: HashSet<String>,
+    choices: crate::Choices,
+}
+
+/// The lengths `Checker::save` keeps of what is only added to.
+struct Added {
     out: usize,
     instances: usize,
     lambdas: usize,
@@ -892,8 +914,7 @@ struct Saved {
     holding: usize,
     agreements: usize,
     invariants: usize,
-    unusable: HashSet<String>,
-    choices: crate::Choices,
+    given_as_limit: usize,
 }
 
 /// The constants without their type written (SPEC.md §7.42.1), by
@@ -1990,7 +2011,7 @@ impl<'a> Checker<'a> {
                         broken: &broken,
                     },
                 );
-                let clean = self.out.len() == saved.out;
+                let clean = self.out.len() == saved.added.out;
                 self.restore(saved);
                 if let Some(result) = typed.filter(|_| clean).and_then(|t| t.refined.result)
                     && let Some(signature) = signatures.get_mut(function.name.text.as_str())
@@ -2074,10 +2095,11 @@ impl<'a> Checker<'a> {
                         // a type that is not known yet are not in the program.
                         let reported = self.save();
                         self.restore(Saved {
-                            out: reported.out,
-                            unusable: reported.unusable,
-                            choices: reported.choices,
-                            ..saved
+                            added: Added {
+                                out: reported.added.out,
+                                ..saved.added
+                            },
+                            ..reported
                         });
                     }
                     continue;
@@ -3863,6 +3885,14 @@ impl<'a> Checker<'a> {
     /// constant's type can be undone (SPEC.md §7.42.1).
     fn save(&self) -> Saved {
         Saved {
+            added: self.added(),
+            unusable: self.unusable.clone(),
+            choices: self.choices.clone(),
+        }
+    }
+
+    fn added(&self) -> Added {
+        Added {
             out: self.out.len(),
             instances: self.instances.len(),
             lambdas: self.lambdas.len(),
@@ -3874,12 +3904,17 @@ impl<'a> Checker<'a> {
             holding: self.holding.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
-            unusable: self.unusable.clone(),
-            choices: self.choices.clone(),
+            given_as_limit: self.given_as_limit.len(),
         }
     }
 
     fn restore(&mut self, saved: Saved) {
+        self.without_added(saved.added);
+        self.unusable = saved.unusable;
+        self.choices = saved.choices;
+    }
+
+    fn without_added(&mut self, saved: Added) {
         self.out.truncate(saved.out);
         self.instances.truncate(saved.instances);
         self.lambdas.truncate(saved.lambdas);
@@ -3891,8 +3926,7 @@ impl<'a> Checker<'a> {
         self.holding.truncate(saved.holding);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);
-        self.unusable = saved.unusable;
-        self.choices = saved.choices;
+        self.given_as_limit.truncate(saved.given_as_limit);
     }
 
     /// The value of a constant without its type written: its type is what
@@ -5030,7 +5064,7 @@ impl<'a> Checker<'a> {
                 let value = Expr::Held(Box::new(Expr::Let(slot)));
                 scope.lets[slot].0 = "";
                 scope.lets.push((name, Some(inner.clone())));
-                let copied = scope.known.copied(&value, own);
+                let copied = scope.known.copied(&value, &Expr::Let(own), &|_| false);
                 scope.known.tell(&copied);
                 scope.known.forget_held(slot);
                 lent = Some((slot, own, self.stays(&inner, statement)));
@@ -5992,7 +6026,9 @@ impl<'a> Checker<'a> {
     ) -> Typed {
         match expect {
             Expect::Type(expected) => self.check(cx, scope, e, expected),
-            Expect::Free => self.infer(cx, scope, e, false),
+            Expect::Free => self.asked_first(scope, e.span, Typed::known, |c, scope| {
+                c.infer(cx, scope, e, false)
+            }),
             Expect::Unknown => self.infer(cx, scope, e, true),
         }
     }
@@ -6006,7 +6042,9 @@ impl<'a> Checker<'a> {
 
     /// An expression where its place says its type.
     fn check(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, expected: &Ty) -> Typed {
-        self.in_scope(scope, |c| c.checked(cx, scope, e, expected))
+        self.asked_first(scope, e.span, Typed::known, |c, scope| {
+            c.in_scope(scope, |c| c.checked(cx, scope, e, expected))
+        })
     }
 
     fn checked(
@@ -6079,6 +6117,15 @@ impl<'a> Checker<'a> {
                 if self.else_as(cx, scope, of, otherwise, expected) =>
             {
                 let keep = self.keeps_option(cx, scope, otherwise);
+                // Where the place asks for an option, this is what one holds.
+                if let Ty::Option(inner) = expected
+                    && !keep
+                    && !matches!(self.peek(cx, scope, of), Some(Ty::Option(held))
+                        if matches!(*held, Ty::Option(_)))
+                {
+                    let typed = self.check(cx, scope, e, inner);
+                    return self.coerce(scope, e, typed, expected);
+                }
                 let whole = match keep {
                     true => expected.clone(),
                     false => Ty::Option(Box::new(expected.clone())),
@@ -6556,7 +6603,7 @@ impl<'a> Checker<'a> {
             // It has the type of the right side (SPEC.md §7.27.8).
             ValueExprKind::Else { of, otherwise } => {
                 let Ty::Option(inner) = self.peek(cx, scope, of)? else {
-                    return None;
+                    return self.peek(cx, &scope.asked()?, e);
                 };
                 let keep = self.keeps_option(cx, scope, otherwise);
                 let ty = self.else_type(cx, scope, &inner, otherwise, keep);
@@ -7318,6 +7365,25 @@ impl<'a> Checker<'a> {
     /// would have said it, but that was reported already, so a literal that
     /// needs it is not reported.
     fn infer(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, quiet: bool) -> Typed {
+        // What these ask of may be known, from what it was set to.
+        if matches!(
+            e.kind,
+            ValueExprKind::Is { .. } | ValueExprKind::Else { .. }
+        ) {
+            return self.asked_first(scope, e.span, Typed::known, |c, scope| {
+                c.infer_here(cx, scope, e, quiet)
+            });
+        }
+        self.infer_here(cx, scope, e, quiet)
+    }
+
+    fn infer_here(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        quiet: bool,
+    ) -> Typed {
         let typed = self.in_scope(scope, |c| c.inferred(cx, scope, e, quiet));
         let typed = self.as_limit_gives(scope, e, typed);
         self.as_known(scope, typed)

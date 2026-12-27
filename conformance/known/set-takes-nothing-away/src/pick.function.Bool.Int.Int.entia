@@ -1,0 +1,6 @@
+function pick(a: Bool, b: Int, c: Int): Int {
+    if a {
+        return b
+    }
+    return b * 10 + c
+}

@@ -1,0 +1,4 @@
+action Order.go(n: Int) {
+    self.note := n
+    self.size := self.note + 1
+}

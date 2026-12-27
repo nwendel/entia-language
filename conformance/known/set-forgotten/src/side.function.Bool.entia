@@ -1,0 +1,12 @@
+function side(b: Bool): Int {
+    var pay: Payment := Bill {
+        due := 1
+    }
+    if b {
+        pay := Card {
+            number := 1
+            exp := none
+        }
+    }
+    return pay.due
+}

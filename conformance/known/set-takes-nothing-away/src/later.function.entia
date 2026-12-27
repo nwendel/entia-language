@@ -1,0 +1,12 @@
+function later(): Int {
+    var n: Option<Int> := 3
+    var m := n
+    m := none
+    var list := [n]
+    list := list |> append(none)
+    var s := 0
+    for each x in [n, n] {
+        s := s + (x else 0)
+    }
+    return (m else 1) + count(list) + s
+}

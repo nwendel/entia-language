@@ -1,0 +1,7 @@
+function cleared<T: Value>(a: T): Bool {
+    var n: Option<T> := none
+    n := a
+    var m := same(n)
+    m := none
+    return m is none
+}

@@ -1,6 +1,7 @@
 //! What is known of a place where a line is (SPEC.md §7.61.3): which of the
-//! few it can be are left. Tests and moves tell it; it holds until the
-//! place is changed. Every body and every rule reads its places through it.
+//! few it can be are left. Tests, moves and what a place is set to tell it; it
+//! holds until the place is changed. Every body and every rule reads its places
+//! through it.
 
 use super::Expr;
 
@@ -12,6 +13,32 @@ use super::Expr;
 pub(crate) struct Fact {
     pub(super) of: Expr,
     pub(super) left: Vec<usize>,
+    /// Those left by what was asked alone, without what the place was set to:
+    /// `None` when nothing was asked. An expression is read by these first
+    /// ([`Known::asked`]).
+    asked: Option<Vec<usize>>,
+}
+
+impl Fact {
+    /// A test or a move told it.
+    pub(super) fn told(of: Expr, left: Vec<usize>) -> Fact {
+        let asked = Some(left.clone());
+        Fact { of, left, asked }
+    }
+
+    /// It was set to number `one`.
+    pub(super) fn set(of: Expr, one: usize) -> Fact {
+        Fact {
+            of,
+            left: vec![one],
+            asked: None,
+        }
+    }
+
+    /// What it says is told by what the place was set to alone.
+    pub(super) fn set_only(&mut self) {
+        self.asked = None;
+    }
 }
 
 pub(super) type Facts = Vec<Fact>;
@@ -54,7 +81,21 @@ pub(super) enum Step {
 fn both(mut a: Facts, b: &[Fact]) -> Facts {
     for fact in b {
         match a.iter_mut().find(|f| f.of == fact.of) {
-            Some(known) => known.left.retain(|k| fact.left.contains(k)),
+            Some(known) => {
+                known.left.retain(|k| fact.left.contains(k));
+                match (&mut known.asked, &fact.asked) {
+                    (Some(a), Some(b)) => a.retain(|k| b.contains(k)),
+                    (a @ None, b) => a.clone_from(b),
+                    (Some(_), None) => {}
+                }
+                // No run comes to where a test says that it is not what it
+                // was set to: there it reads as the test says.
+                if known.left.is_empty()
+                    && let Some(asked) = &known.asked
+                {
+                    known.left.clone_from(asked);
+                }
+            }
             None => a.push(fact.clone()),
         }
     }
@@ -62,22 +103,53 @@ fn both(mut a: Facts, b: &[Fact]) -> Facts {
 }
 
 /// What is true where either is.
-fn either(a: &[Fact], b: &[Fact]) -> Facts {
+pub(super) fn either(a: &[Fact], b: &[Fact]) -> Facts {
     a.iter()
         .filter_map(|fact| {
             let other = b.iter().find(|f| f.of == fact.of)?;
-            let mut left = fact.left.clone();
-            left.extend(other.left.iter().filter(|k| !fact.left.contains(k)));
-            left.sort_unstable();
+            let or = |a: &[usize], b: &[usize]| {
+                let mut left = a.to_vec();
+                left.extend(b.iter().filter(|k| !a.contains(k)));
+                left.sort_unstable();
+                left
+            };
             Some(Fact {
                 of: fact.of.clone(),
-                left,
+                left: or(&fact.left, &other.left),
+                asked: (fact.asked.as_ref().zip(other.asked.as_ref())).map(|(a, b)| or(a, b)),
             })
         })
         .collect()
 }
 
+/// What was asked of these.
+fn asked(facts: &Facts) -> Facts {
+    (facts.iter())
+        .filter_map(|fact| Some(Fact::told(fact.of.clone(), fact.asked.clone()?)))
+        .collect()
+}
+
 impl Said {
+    /// What it says is told by what a place was set to.
+    pub(super) fn set(mut self) -> Said {
+        for fact in self.yes.iter_mut().chain(&mut self.no) {
+            fact.set_only();
+        }
+        self
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.yes.is_empty() && self.no.is_empty()
+    }
+
+    /// Without what `changed`.
+    pub(super) fn without(mut self, changed: &dyn Fn(&Expr) -> bool) -> Said {
+        for facts in [&mut self.yes, &mut self.no] {
+            facts.retain(|f| !changed(&f.of));
+        }
+        self
+    }
+
     fn not(self) -> Said {
         Said {
             yes: self.no,
@@ -125,7 +197,7 @@ pub(super) fn is_read(e: &Expr) -> bool {
 
 /// Whether what `e` reads changes when, of what is in `slot`, the part at
 /// `at` does.
-fn reads(e: &Expr, slot: usize, at: &[Step]) -> bool {
+pub(super) fn reads(e: &Expr, slot: usize, at: &[Step]) -> bool {
     let mut steps = Vec::new();
     let mut place = e;
     loop {
@@ -195,8 +267,7 @@ impl Here {
             keep(&mut said.yes);
             keep(&mut said.no);
         }
-        self.kept
-            .retain(|(_, said)| !(said.yes.is_empty() && said.no.is_empty()));
+        self.kept.retain(|(_, said)| !said.is_empty());
     }
 
     fn or(&mut self, other: &Here) {
@@ -235,13 +306,34 @@ impl Known {
         self.here.facts = both(std::mem::take(&mut self.here.facts), facts);
     }
 
-    /// The condition kept in the slot `slot` says `said`.
-    pub(super) fn keep(&mut self, slot: usize, mut said: Said) {
-        for facts in [&mut said.yes, &mut said.no] {
-            facts.retain(|f| !reads(&f.of, slot, &[]));
+    /// What is known without what places were set to; `None` when that is the
+    /// same.
+    pub(super) fn asked(&self) -> Option<Known> {
+        let set = |facts: &Facts| facts.iter().any(|f| f.asked.as_ref() != Some(&f.left));
+        let kept = &self.here.kept;
+        if !set(&self.here.facts) && !kept.iter().any(|(_, s)| set(&s.yes) || set(&s.no)) {
+            return None;
         }
-        if said != Said::default() {
-            self.here.kept.push((Expr::Let(slot), said));
+        let kept = kept.iter().map(|(of, said)| {
+            let said = Said {
+                yes: asked(&said.yes),
+                no: asked(&said.no),
+            };
+            (of.clone(), said)
+        });
+        Some(Known {
+            here: Here {
+                facts: asked(&self.here.facts),
+                kept: kept.filter(|(_, said)| !said.is_empty()).collect(),
+            },
+            around: self.around.clone(),
+        })
+    }
+
+    /// The condition kept in `place` says `said`.
+    pub(super) fn keep(&mut self, place: Expr, said: Said) {
+        if !said.is_empty() {
+            self.here.kept.push((place, said));
         }
     }
 
@@ -287,7 +379,7 @@ impl Known {
                 .filter_map(|fact| {
                     Some(Fact {
                         of: carried(&fact.of, f)?,
-                        left: fact.left.clone(),
+                        ..fact.clone()
                     })
                 })
                 .collect()
@@ -308,9 +400,9 @@ impl Known {
         }
     }
 
-    /// What is known of `from`, as facts of a copy of it in `slot`, which
-    /// held something else before.
-    pub(super) fn copied(&self, from: &Expr, slot: usize) -> Facts {
+    /// What is known of `from`, as facts of a copy of it in `to`, less what
+    /// also reads something that `changed` when it was put there.
+    pub(super) fn copied(&self, from: &Expr, to: &Expr, changed: &dyn Fn(&Expr) -> bool) -> Facts {
         let within = |e: &Expr, to: &Expr| {
             carried(e, &|e| match e {
                 e if e == from => Some(to.clone()),
@@ -321,11 +413,9 @@ impl Known {
         (self.here.facts.iter())
             .filter_map(|fact| {
                 let rest = within(&fact.of, &Expr::Bool(true))?;
-                (rest != fact.of && !reads(&rest, slot, &[])).then_some(())?;
-                Some(Fact {
-                    of: within(&fact.of, &Expr::Let(slot))?,
-                    left: fact.left.clone(),
-                })
+                (rest != fact.of && !changed(&rest)).then_some(())?;
+                let of = within(&fact.of, to)?;
+                Some(Fact { of, ..fact.clone() })
             })
             .collect()
     }
@@ -342,12 +432,7 @@ impl Known {
             let Some(of) = place(of) else {
                 return Said::default();
             };
-            let fact = |left: Vec<usize>| {
-                vec![Fact {
-                    of: of.clone(),
-                    left,
-                }]
-            };
+            let fact = |left: Vec<usize>| vec![Fact::told(of.clone(), left)];
             Said {
                 yes: fact(vec![k]),
                 no: fact((0..all).filter(|other| *other != k).collect()),
@@ -378,8 +463,11 @@ impl Known {
             },
             // One kept under a name.
             _ => {
-                let kept = self.here.kept.iter().find(|(of, _)| of == cond);
-                kept.map(|(_, said)| said.clone()).unwrap_or_default()
+                let kept = &self.here.kept;
+                (place(cond))
+                    .and_then(|cond| kept.iter().find(|(of, _)| *of == cond))
+                    .map(|(_, said)| said.clone())
+                    .unwrap_or_default()
             }
         }
     }

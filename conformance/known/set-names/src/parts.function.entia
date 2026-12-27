@@ -1,0 +1,13 @@
+function parts(): Int {
+    let box := Box {
+        of := 3
+        pay := Cash
+    }
+    let other := box with {
+        pay := Bill {
+            due := 2
+        }
+    }
+    let list: List<Payment> := [Cash, other.pay]
+    return other.of + other.pay.due + (list |> at(1)).due + box.of
+}

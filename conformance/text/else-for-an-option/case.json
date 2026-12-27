@@ -1,0 +1,22 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.27.8"
+  ],
+  "description": "`x else 4` where an option is asked for is what `x` holds or else `4`, and never `none` (`first`, and `pay` with two cases of a choice). It gave `x` as it is before.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "St.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "4 3 false 2\n"
+    }
+  ]
+}

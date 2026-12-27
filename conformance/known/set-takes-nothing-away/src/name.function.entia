@@ -1,0 +1,4 @@
+function name(): String {
+    let n: Option<Int> := 3
+    return seen(n)
+}

@@ -1,0 +1,4 @@
+function either(x: Option<Int>, y: Option<Int>): Int {
+    let n: Option<Int> := x else y
+    return n + 1
+}
