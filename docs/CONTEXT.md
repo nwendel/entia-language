@@ -5827,6 +5827,8 @@ Dafny's, which warns. SPEC §7.64, `E0306`. The rest here is mine (mechanics).
   invariants of entities and aggregates do not count. For what only commands call they do.
 - **One mistake is one error**: what follows from the contradiction (the rule that is broken at each call, the action that never
   runs) is left out. The rules named are a smallest set: with any of them gone it is not proved any more.
-- **A use is not the declaration**: a generic function with one use whose type cannot keep the rules, or one given a `lambda` that is never true, has
-  nothing wrong with its own rules. So all uses are asked, `String` among them, and a function that is given is one nobody knows.
+- **A use is not the declaration**: a value or a function with type parameters whose only use cannot keep the rules has
+  nothing wrong with them, also when nothing in the type has a rule (three different `Bool`s). So only a use that stands for every one
+  is asked: with `String`, which values now have too, used or not, and with functions nobody knows, each parameter its own. For a type parameter limited by a
+  shape there is none yet: that is a build of its own (PLAN, "Prove generic functions for every type"). The first version asked every use; the reviewer found it.
 - Tried on random rules against every combination of small values: no rule that something keeps was refused.

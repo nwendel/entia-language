@@ -1,3 +1,0 @@
-function lowInt(n: Int): Int {
-    return low(n, n)
-}

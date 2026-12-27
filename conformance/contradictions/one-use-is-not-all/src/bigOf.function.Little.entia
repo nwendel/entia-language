@@ -1,0 +1,6 @@
+function bigOf(s: Little): Int {
+    if s.size > 5 {
+        return big(s)
+    }
+    return 0
+}

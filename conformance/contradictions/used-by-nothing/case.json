@@ -1,0 +1,23 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.2",
+    "7.64.4"
+  ],
+  "description": "A value with type parameters that nothing uses is asked with `String`, as a function is. A rule that can never be true because of a promise that is not kept is no contradiction: the promise is the mistake.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0306",
+      "file": "Un.value.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "above.function.Int.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

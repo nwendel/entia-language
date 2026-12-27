@@ -27,6 +27,8 @@ pub(super) struct Rules {
     pub(super) left_out: BTreeSet<RuleId>,
     /// Those that were stated of something.
     pub(super) stated: BTreeSet<RuleId>,
+    /// The functions whose promises (SPEC.md §7.43) were taken to be kept.
+    pub(super) promised: BTreeSet<String>,
     /// The functions given to the one that is asked about: nothing is known of
     /// them, as its rules are for whatever it is given.
     given: Vec<usize>,
@@ -97,6 +99,7 @@ enum Answered<'p> {
     Contradicts {
         own: Vec<Named<'p>>,
         others: Vec<Named<'p>>,
+        promised: BTreeSet<String>,
     },
 }
 
@@ -155,27 +158,47 @@ impl<'p> AmidChanges<'p> {
 /// What is found of all rules of a program.
 #[derive(Default)]
 pub struct Contradictions {
-    pub diagnostics: Vec<Diagnostic>,
+    found: Vec<Contradiction>,
+}
+
+struct Contradiction {
+    diagnostic: Diagnostic,
     /// The rules that contradict each other.
     rules: Vec<Rule>,
+    /// The functions whose promises this rests on.
+    promised: BTreeSet<String>,
 }
 
 impl Contradictions {
-    /// `all` without what follows from these: that one of the rules does not
-    /// hold somewhere is no mistake of its own, as they never all do, nor is
-    /// that an action or a deletion with such rules never runs.
-    pub fn without_what_follows(&self, mut all: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    pub fn is_empty(&self) -> bool {
+        self.found.is_empty()
+    }
+
+    /// `all` with these, and without what follows from them: that one of the
+    /// rules does not hold somewhere is no mistake of its own, as they never all
+    /// do, nor is that an action or a deletion with such rules never runs. One
+    /// that rests on a promise which `all` says is not kept is no contradiction.
+    pub fn with(self, mut all: Vec<Diagnostic>) -> Vec<Diagnostic> {
+        let unkept: BTreeSet<String> = (all.iter().filter_map(|d| d.rule.as_ref()))
+            .filter(|rule| rule.kind == "ensures")
+            .map(|rule| declared_name(&rule.of).to_string())
+            .collect();
+        let kept = |f: &String| !unkept.contains(declared_name(f));
+        let found: Vec<Contradiction> = (self.found.into_iter())
+            .filter(|c| c.promised.iter().all(kept))
+            .collect();
         all.retain(|d| {
             let is_dead = d.code == Code::DeadAction.id()
-                && self.diagnostics.iter().any(|own| own.file == d.file);
+                && found.iter().any(|own| own.diagnostic.file == d.file);
             !is_dead
                 && !(d.rule.as_ref()).is_some_and(|rule| {
-                    (self.rules.iter()).any(|r| {
+                    (found.iter().flat_map(|c| &c.rules)).any(|r| {
                         (r.kind, &r.name) == (rule.kind, &rule.name)
                             && declared_name(&r.of) == declared_name(&rule.of)
                     })
                 })
         });
+        all.extend(found.into_iter().map(|c| c.diagnostic));
         all
     }
 }
@@ -196,8 +219,17 @@ pub fn contradictions(program: &Program) -> Contradictions {
         let changed = b.actions.iter().chain(&b.deletions);
         all.extend(changed.map(|function| Of::Body(function, &b.owner)));
     }
-    // A declaration with type parameters is there once for each list of types
-    // it is used with, all in one file, which declares one thing.
+    // Of a declaration with type parameters or with functions as parameters
+    // only what stands for every use of it says that nothing can keep its rules.
+    all.retain(|of| {
+        let name = match of {
+            Of::Value(k) => &program.values[*k].name,
+            Of::Function(k) => &program.functions[*k].name,
+            Of::Refinement(_) | Of::Owner(_) | Of::Body(..) => return true,
+        };
+        !program.one_use.contains(name)
+    });
+    // It may be there several times, all in one file, which declares one thing.
     let mut declared: BTreeMap<&str, Vec<Of<'_>>> = BTreeMap::new();
     for of in all {
         if let Some((_, rule)) = own_rules(program, of).first() {
@@ -229,14 +261,21 @@ pub fn contradictions(program: &Program) -> Contradictions {
             match answer {
                 Answered::Fine => fine = true,
                 Answered::Elsewhere => {}
-                Answered::Contradicts { own, others } => {
-                    contradicts.get_or_insert((own, others));
+                Answered::Contradicts {
+                    own,
+                    others,
+                    promised,
+                } => {
+                    contradicts.get_or_insert((own, others, promised));
                 }
             }
         }
-        if let (Some((own, others)), false) = (contradicts, fine) {
-            found.diagnostics.push(diagnostic(uses[0], &own, &others));
-            found.rules.extend(own.into_iter().map(|named| named.rule));
+        if let (Some((own, others, promised)), false) = (contradicts, fine) {
+            found.found.push(Contradiction {
+                diagnostic: diagnostic(uses[0], &own, &others),
+                promised,
+                rules: own.into_iter().map(|named| named.rule).collect(),
+            });
         }
     }
     found
@@ -402,14 +441,14 @@ fn own_rule(s: &FnStmt) -> Option<(&Expr, &Need)> {
 fn answered<'p>(program: &'p Program, of: Of<'p>, amid: &dyn Fn() -> bool) -> Answered<'p> {
     let own = own_rules(program, of);
     let mut left_out = BTreeSet::new();
-    let Some(mut stated) = contradict(program, of, &left_out) else {
+    let Some(mut found) = contradict(program, of, &left_out) else {
         return Answered::Fine;
     };
     let kept = |id: &RuleId| matches!(id, RuleId::Owner(..));
-    if stated.iter().any(kept) && amid() {
-        left_out.extend(stated.iter().copied().filter(kept));
-        stated = match contradict(program, of, &left_out) {
-            Some(stated) => stated,
+    if found.stated.iter().any(kept) && amid() {
+        left_out.extend(found.stated.iter().copied().filter(kept));
+        found = match contradict(program, of, &left_out) {
+            Some(found) => found,
             None => return Answered::Fine,
         };
     }
@@ -419,7 +458,7 @@ fn answered<'p>(program: &'p Program, of: Of<'p>, amid: &dyn Fn() -> bool) -> An
     }
     // Those that are left are needed for it, each of them: those of its types
     // are left out first, so that no more of them are named than need be.
-    let others: BTreeSet<RuleId> = stated.difference(&ids).copied().collect();
+    let others: BTreeSet<RuleId> = found.stated.difference(&ids).copied().collect();
     let each = |set: &BTreeSet<RuleId>| -> Vec<BTreeSet<RuleId>> {
         set.iter().map(|id| BTreeSet::from([*id])).collect()
     };
@@ -428,8 +467,10 @@ fn answered<'p>(program: &'p Program, of: Of<'p>, amid: &dyn Fn() -> bool) -> An
         .chain(each(&ids))
     {
         let more: BTreeSet<RuleId> = left_out.union(&some).copied().collect();
-        if more.len() > left_out.len() && contradict(program, of, &more).is_some() {
-            left_out = more;
+        if more.len() > left_out.len()
+            && let Some(rest) = contradict(program, of, &more)
+        {
+            (left_out, found) = (more, rest);
         }
     }
     let needed = |id: &RuleId| !left_out.contains(id);
@@ -440,16 +481,13 @@ fn answered<'p>(program: &'p Program, of: Of<'p>, amid: &dyn Fn() -> bool) -> An
         others: (others.iter().filter(|id| needed(id)))
             .map(|id| named(program, *id))
             .collect(),
+        promised: found.promised,
     }
 }
 
-/// The rules that were stated, where it is proved that nothing keeps those of
+/// The rules and promises that were stated, where it is proved that nothing keeps those of
 /// `of` and of what it reads, without those `left_out`.
-fn contradict(
-    program: &Program,
-    of: Of<'_>,
-    left_out: &BTreeSet<RuleId>,
-) -> Option<BTreeSet<RuleId>> {
+fn contradict(program: &Program, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Option<Rules> {
     let whole;
     let subject = match of {
         Of::Value(_) | Of::Refinement(_) => {
@@ -466,11 +504,11 @@ fn contradict(
     };
     let rules = Rules {
         left_out: left_out.clone(),
-        stated: BTreeSet::new(),
         given: match of {
             Of::Function(k) => given_to(program, &program.functions[k]),
             _ => Vec::new(),
         },
+        ..Rules::default()
     };
     let settled = Settled::default();
     let (mut unit, mut env, mut assumed) = begun_with(rules, program, &subject, &settled);
@@ -523,7 +561,7 @@ fn contradict(
         }
         _ => false,
     };
-    proved.then_some(unit.rules.stated)
+    proved.then_some(unit.rules)
 }
 
 /// The functions that `function`, a use of one that takes functions, was made

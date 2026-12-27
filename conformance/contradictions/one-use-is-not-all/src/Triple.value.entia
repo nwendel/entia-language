@@ -1,0 +1,11 @@
+value Triple<Item: Value> {
+    a: Item
+    b: Item
+    c: Item
+
+    invariants {
+        x: a /= b
+        y: b /= c
+        z: a /= c
+    }
+}

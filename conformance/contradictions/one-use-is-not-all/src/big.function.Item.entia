@@ -1,0 +1,7 @@
+function big<Item: HasSize>(x: Item): Int {
+    requires {
+        b: x.size > 5
+    }
+
+    return x.size
+}

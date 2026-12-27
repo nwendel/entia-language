@@ -27,12 +27,6 @@
     },
     {
       "code": "E0306",
-      "file": "low.function.Item.Item.entia",
-      "line": 4,
-      "column": 9
-    },
-    {
-      "code": "E0306",
       "file": "past.function.Int.entia",
       "line": 3,
       "column": 9

@@ -1,0 +1,5 @@
+function triples(n: Int): Triples {
+    return Triples {
+        p := none
+    }
+}

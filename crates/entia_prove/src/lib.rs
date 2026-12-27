@@ -4437,6 +4437,7 @@ impl<'p> Unit<'p> {
         if callee.refined.ensures.is_empty() || self.bound > 0 {
             return;
         }
+        self.rules.promised.insert(callee.name.clone());
         // A promise is kept for arguments that keep `requires`: only
         // then was it proved.
         let mut reached = vec!["true".to_string()];

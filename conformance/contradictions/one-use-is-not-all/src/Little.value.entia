@@ -1,0 +1,7 @@
+value Little {
+    size: Int
+
+    invariants {
+        s: size < 3
+    }
+}

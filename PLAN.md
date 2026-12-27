@@ -78,6 +78,8 @@ Running:
   2. Next: an action, a constructor or a deletion whose rules contradict what its own lines need: `requires` a closed order and then moves it from
      open, or `n > 5` where the action it calls requires `n < 3`. Accepted today without a word when no command calls it; a function
      that does the same is refused in its body.
+- After it, in the same thread: a small fix. An aggregate without a constructor whose start state has a field (`state S { start Open { n: Int } }`)
+  stops `entia check` with "cannot work out the constants: failed to compile"; and whatever else stops it in the same way.
 - Last done before it: "Stop recompiling Z3 in the checks" (Niklas 2026-12-27: "move that small fix up?"), in two pull requests:
   1. Done: every job on GitHub that builds Rust links the library of the Z3 release (`scripts/z3.sh`: the version `Cargo.lock` names, its download
      checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs when a changed
@@ -95,7 +97,7 @@ Running:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 5, 6 and 14 to 17 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+Steps 5, 6 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
 time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 5 and 6,
 before saving and changing states. In a trial these two had most of what is refused today accepted (step 5 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
@@ -125,21 +127,24 @@ intrinsic.
 11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
 12. "Allow type parameters on every value".
-13. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+13. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
+    proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
+    stands for all that fit the shape, with its fields and with operators and functions nobody knows, and each parameter that takes a function has its own.
+14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-14. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
     `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 6 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-15. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
     one that builds a list, and so on). Those that steps 5 and 6 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-16. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-17. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
@@ -2480,9 +2485,9 @@ step since 2026-12-08; one milestone each:
 - [ ] G11 Rules that contradict each other (2026-12-27; SPEC.md §7.64; CONTEXT "Rules that contradict each other"): `E0306`. Part 1 done: the
       rules of one declaration, with those of the types they read. Cases `contradictions/*`; tried on random rules against every
       combination of small values. Part 2 open: what the lines of an action, a constructor or a deletion need ("Now and next").
-      Left, limits there will always be: rules the solver finds no answer for are accepted (`a * a * a + b * b * b = c * c * c`), and so are those of a
-      declaration there is no proof of, as nothing uses it: a value with type parameters, a function with a type parameter limited by
-      a shape, and one that takes a function (SPEC §7.22.6, §7.39.6, §7.49.6).
+      Left: rules the solver finds no answer for are accepted (`a * a * a + b * b * b = c * c * c`), a limit there will always be; and a
+      build of its own, queued as step 13: what has a type parameter limited by a shape is not asked, and what takes a function only where
+      something uses it.
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=

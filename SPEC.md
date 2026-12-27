@@ -8256,7 +8256,9 @@ with type parameters with, it has one value, named with them
 as if it had been declared with that name in the same file. Those values
 follow the value they are made from in the order of §7.17 (path order),
 in the order first needed; the value with type parameters itself is not a
-value of the run form. The code generator, the proofs
+value of the run form. When only `Value` or `Type` limits its type parameters it is also
+there with `String` for each of them, used or not, as a function is (§7.22.6): its
+rules are proved for every type. The code generator, the proofs
 and the reference executor see only those values. **[Lean: nothing new
 reaches the run form]** A program that makes more than 1000 values this way, or one for a
 type with more than 32 types inside one another, is `E0900`, construct
@@ -9995,10 +9997,14 @@ those of the base and of the sides, and the invariants of the aggregate an actio
 one a run can have, so `n > 9223372036854775807` is never true. What a function in a rule gives is
 known as in any proof (§7.19.3).
 
-- **With type parameters**, the rules contradict each other only when they do for every list of types the declaration
-  is proved for (§7.22.6; for a value, those it is used with, §7.49.6): `same` with `a = b` and
-  `a /= b`. That one use of it cannot keep them is the mistake of that use.
-- **With a function as a parameter**, only when they do whatever the function gives: `test(n)` and `not test(n)`.
+- **With type parameters**, the rules contradict each other only when they do for every list of types: `same` with `a = b` and
+  `a /= b`. That is asked of the use with `String`, which a function (§7.22.6) and a value (§7.49.6) with type parameters has whether
+  the program uses it or not. That the one use of it cannot keep them says nothing: a `Pair<Bool>` of three different items cannot
+  exist, and an `Option` of it is `none`. With a type parameter that a shape limits nothing is asked yet, as no
+  type stands for all that fit the shape.
+- **With a function as a parameter**, only when they do whatever the function gives: `test(n)` and `not test(n)`. Two
+  parameters may be given two functions, so a use that gives both the same one is not asked.
+- **A promise that is not kept** (§7.43) makes no contradiction: where the rules rest on one, only that is reported.
 - **Where the solver finds no answer, the rules are accepted.** That is no error and no warning: as with §7.62, an error is never a
   guess, and a value that nobody can make is still refused where it is made.
 

@@ -1,0 +1,9 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.2"
+  ],
+  "description": "Rules that the only use of a declaration cannot keep, and another one could: a value with type parameters for a type with too few values, a function limited by a shape for a type with a rule of its own, and one function given to two parameters. Accepted, and so is `low`, as nothing is asked for every type of a shape yet.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

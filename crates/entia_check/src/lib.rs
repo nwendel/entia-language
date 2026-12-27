@@ -133,6 +133,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         unlisted: HashMap::new(),
         read_names: HashMap::new(),
         requests: std::cell::RefCell::new(BTreeMap::new()),
+        one_use: HashSet::new(),
         seen: std::cell::RefCell::default(),
         asked: None,
         stand_in_names: HashSet::new(),
@@ -241,6 +242,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         agreements: std::mem::take(&mut checker.agreements),
         refinements,
         value_fields,
+        one_use: std::mem::take(&mut checker.one_use),
         choice_cases,
         kept: checker.kept_run(),
     }
@@ -255,6 +257,7 @@ pub(crate) struct TypedProgram {
     pub(crate) agreements: Vec<run::Agreement>,
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
+    pub(crate) one_use: HashSet<String>,
     /// Per declared choice its cases, with their refinements.
     pub(crate) choice_cases: Vec<Vec<core::Ty>>,
     /// The functions kept in fields of values (SPEC.md §7.50.5).
@@ -644,6 +647,8 @@ struct Checker<'a> {
     /// The values made from values with type parameters that the checker
     /// asked for and did not find, by name (SPEC.md §7.49.6).
     requests: std::cell::RefCell<BTreeMap<String, generics::Request>>,
+    /// What goes to `run::Program::one_use`.
+    one_use: HashSet<String>,
     /// What was found of the expressions around the one being checked.
     seen: std::cell::RefCell<functions::Seen>,
     /// The type that the place of an expression asks for, and where that

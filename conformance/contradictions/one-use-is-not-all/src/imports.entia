@@ -1,0 +1,12 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    shape Ordered
+    shape Value
+    operator "+"(Int, Int)
+    operator "/="(Item, Item)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}

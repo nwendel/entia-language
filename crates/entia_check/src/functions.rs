@@ -2063,6 +2063,9 @@ impl<'a> Checker<'a> {
                 // (SPEC.md §7.49.2).
                 if !decl.type_parameters.is_empty() {
                     if self.value_type_parameters(file.path, decl, false) {
+                        // Also there with `String`, used or not, as a
+                        // function is.
+                        self.value_for_every_type(decl);
                         let saved = self.save();
                         self.enter_value_type_parameters(file.path, decl);
                         self.value_invariants(file.path, decl, &cx);
@@ -2080,6 +2083,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 self.value_invariants(file.path, decl, &cx);
+                self.note_one_use(decl);
             }
         }
         // What a call of each command needs and gives (SPEC.md §7.52),
@@ -2212,6 +2216,12 @@ impl<'a> Checker<'a> {
             self.type_parameters.clear();
             if let Some(mut typed) = typed {
                 typed.name = instance.name;
+                let every_type = (function.type_parameters.iter().zip(&instance.types))
+                    .all(|(p, ty)| self.stands_for_every(&p.limit.text, ty));
+                let mut given = HashSet::new();
+                if !every_type || !instance.given.iter().all(|g| given.insert(&g.name)) {
+                    self.one_use.insert(typed.name.clone());
+                }
                 self.agreement_of(&cx, path, function, &typed.name, parameters);
                 out.push(typed);
             }

@@ -1,0 +1,8 @@
+value Pair<Item: Value> {
+    first: Item
+    second: Item
+
+    invariants {
+        d: first /= second
+    }
+}

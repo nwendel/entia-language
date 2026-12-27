@@ -1116,7 +1116,7 @@ fn check_program(
                 errors = errors_of(&more);
                 front.diagnostics.extend(more);
             }
-            if !errors && contradictions.diagnostics.is_empty() {
+            if !errors && contradictions.is_empty() {
                 return Err(message.clone());
             }
             front.diagnostics.extend(found);
@@ -1139,8 +1139,7 @@ fn check_program(
         } else {
             front.diagnostics.extend(failed);
         }
-        front.diagnostics = contradictions.without_what_follows(front.diagnostics);
-        front.diagnostics.extend(contradictions.diagnostics);
+        front.diagnostics = contradictions.with(front.diagnostics);
         // What the proofs rest on that no Lean proof checked (SPEC.md
         // §7.59), before the proofs go to Lean.
         // Only the proofs the program relies on: of its own declarations
@@ -1326,19 +1325,19 @@ use entia_prove::contradictions;
 /// A tool without the prover accepts only programs without rules.
 #[cfg(not(feature = "prover"))]
 fn contradictions(_: &entia_check::run::Program) -> Contradictions {
-    Contradictions {
-        diagnostics: Vec::new(),
-    }
+    Contradictions
 }
 
 #[cfg(not(feature = "prover"))]
-struct Contradictions {
-    diagnostics: Vec<Diagnostic>,
-}
+struct Contradictions;
 
 #[cfg(not(feature = "prover"))]
 impl Contradictions {
-    fn without_what_follows(&self, all: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    fn is_empty(&self) -> bool {
+        true
+    }
+
+    fn with(self, all: Vec<Diagnostic>) -> Vec<Diagnostic> {
         all
     }
 }

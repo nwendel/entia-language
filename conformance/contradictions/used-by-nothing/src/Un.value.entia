@@ -1,0 +1,9 @@
+value Un<Item: Value> {
+    item: Item
+    n: Int
+
+    invariants {
+        many: n > 5
+        few: n < 3
+    }
+}

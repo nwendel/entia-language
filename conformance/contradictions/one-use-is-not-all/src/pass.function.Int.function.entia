@@ -1,0 +1,6 @@
+function pass(n: Int, t: function(Int): Int): Int {
+    if t(n) < t(n) {
+        return twoOf(n, t, t)
+    }
+    return 0
+}
