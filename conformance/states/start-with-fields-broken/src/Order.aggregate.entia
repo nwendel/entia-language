@@ -1,0 +1,13 @@
+aggregate Order {
+    identity key: String
+    n: Int
+    pay: P
+    status: S
+    lines: List<Line>
+
+    invariants {
+        held: status is Held implies status.n > 0
+        paid: pay is A implies pay.n >= n
+        apart: not (pay is B and status is Held)
+    }
+}

@@ -1,0 +1,14 @@
+state S {
+    start Open {
+        n: Int
+    }
+    start Held {
+        n: Money
+    }
+    Done {
+    }
+
+    transitions {
+        Open to Done
+    }
+}

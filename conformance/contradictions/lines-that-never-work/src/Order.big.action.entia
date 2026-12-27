@@ -1,0 +1,7 @@
+action Order.big(n: Int) {
+    requires {
+        big: n > 5
+    }
+
+    self.note := self.note
+}

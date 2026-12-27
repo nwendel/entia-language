@@ -1,0 +1,10 @@
+action Order.closeThenPay() {
+    requires {
+        unpaid: self.pay is Unpaid
+    }
+
+    self.status: Open to Closed {
+        by := 1
+    }
+    self.payAfterRounds(0)
+}

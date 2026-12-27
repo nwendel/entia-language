@@ -1,0 +1,10 @@
+action Order.payAfterNoRounds() {
+    requires {
+        closed: self.status is Closed
+    }
+
+    for each k in 2 to 1 {
+        self.inner(k)
+    }
+    self.pay: Unpaid to Paid
+}

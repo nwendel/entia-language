@@ -1,0 +1,11 @@
+import standard {
+    value Int
+    type Option
+    value String
+    operator ">="(Int, Int)
+    operator ">"(Int, Int)
+    operator "implies"(Bool, Bool)
+}
+import standard.collections {
+    type List
+}

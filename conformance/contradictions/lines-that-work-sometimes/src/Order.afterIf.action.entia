@@ -1,0 +1,9 @@
+action Order.afterIf(n: Int, m: Int) {
+    if m > 0 {
+        self.inner(n)
+    }
+    for each k in 1 to m {
+        self.inner(n)
+    }
+    self.big(n)
+}

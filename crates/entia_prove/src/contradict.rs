@@ -25,6 +25,8 @@ pub(super) enum RuleId {
 pub(super) struct Rules {
     /// Those that are taken not to be written.
     pub(super) left_out: BTreeSet<RuleId>,
+    /// The invariants need not hold as the body begins.
+    pub(super) not_begun: bool,
     /// Those that were stated of something.
     pub(super) stated: BTreeSet<RuleId>,
     /// The promises of functions (SPEC.md §7.43) that were taken to be kept.
@@ -668,6 +670,7 @@ fn false_lines(
 ) -> (BTreeMap<Line, Never>, BTreeSet<RuleId>) {
     let rules = Rules {
         left_out: only.map_or(BTreeSet::new(), |only| only.left_out.clone()),
+        not_begun: only.is_some(),
         ..Rules::default()
     };
     let (mut unit, mut env, assumed) = begun_with(rules, program, subject, settled);
@@ -800,7 +803,7 @@ fn cannot_be(unit: &Unit<'_>, assumed: &Assumed, path: &[String], needs: &[usize
 /// The report of `need`, false on every run that comes to `site`.
 fn never_true(subject: &Subject<'_>, site: usize, need: &Needs) -> Diagnostic {
     let (file, span) = (subject.file(site), subject.sites[site]);
-    let message = format!("{} {} here", need.what, need.fails);
+    let message = format!("{} {} here", need.what, need.never);
     let diagnostic = match subject.called(site) {
         // What an action it calls needs is needed where it is called.
         Some((_, (path, at))) => Diagnostic::new(Code::RuleBroken, path, *at, message)

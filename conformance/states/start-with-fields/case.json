@@ -1,0 +1,24 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.8",
+    "7.9",
+    "7.25"
+  ],
+  "description": "An aggregate without a constructor whose start states have fields is checked in each of them, whatever values the fields have: two states with a field of the same name and different types, a second dimension, and an entity of a list.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "S.state.entia",
+      "line": 8,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "S.state.entia",
+      "line": 8,
+      "column": 5
+    }
+  ]
+}

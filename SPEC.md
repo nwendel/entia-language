@@ -2336,7 +2336,8 @@ What does not follow there is no error yet, unless it is false on every run
 that comes there (`E0310`, §7.64.6): it is proved at every call in
 a command, with everything known at the call (§7.16.4). An action's own
 `requires` is always proved at the call. A need holds for the lines after
-it, as a test there would say; what a round of a loop needs is known after
+it, as a test there would say: after an `if` or a `when`, that it held if
+its branch ran; what a round of a loop needs is known after
 the loop, never in it. The rule of a *function* that an action calls is no
 need of the action: that call is written in the action and proved there. What a
 *constructor* needs that an action, a deletion or another constructor calls is
@@ -4075,6 +4076,8 @@ constructor Order.create(number: String, customer: Identity<Customer>) {
   `requires` is proved at the call too (§7.15.1).
 - The state checker's initial states are the start states the
   constructors return, in constructor file order.
+  Without a constructor they are every combination of the `start` states of
+  the dimensions, whatever values their fields have.
 - A constructor is called in any expression (§7.25.4); it only makes the
   aggregate, and a command gives it to a store (`FileDb.insert`, §7.28.3).
 
@@ -10053,11 +10056,11 @@ action Order.close(by: Int) {
 - Asked of all needs of §7.15.1: a rule of an action, a deletion or a constructor that it calls, a move, an identity that is
   looked up or appended, and the entities in what is made. What is known at the line is all that is known there in any proof: the
   `requires`, the `if`s and the loop around it, what the lines before it did, and the invariants, which do not count where
-  the body may be called in the middle of a change (§7.64.3).
+  the body may be called in the middle of a change (§7.64.3); nor does what a loop's rounds keep of them (§7.13.5).
 - **Of a call**, it is the call that never works: whatever way what it calls takes, something it needs is
   false. A call that works on some runs is accepted, also when it never gets through one of the `if`s in what it calls; what
   those runs need is left to the callers as before.
-- It is said once, where the line is, without values, as they would show one run of many, and with the place of the need as a
+- It is said once, where the line is ("the rule `small` of `Order.pay` never holds here"), without values, as they would show one run of many, and with the place of the need as a
   related place. A body that calls this one, and a command that does, has no error for it. Nor is the action a `W0302`.
 - A function, a command and a rule leave nothing to their callers, so there it was `E0310` already.
 - Where it is only so because of an invariant or a promise that is reported not to hold, nothing is said: that comes first.

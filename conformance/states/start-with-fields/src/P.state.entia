@@ -1,0 +1,13 @@
+state P {
+    start A {
+        n: Int
+        why: Option<String>
+    }
+    start B {
+    }
+
+    transitions {
+        A to B
+        B to A
+    }
+}

@@ -3281,43 +3281,47 @@ impl<'a> Checker<'a> {
     }
 
     /// For an aggregate or an entity without a constructor: one for every
-    /// state it may start in, given every field.
+    /// state it may start in, given every field, those of the state too.
     fn starts(&self, owner: &str, decl: &Decl, path: &str) -> Vec<RunFunction> {
         let whole = self.whole(owner);
-        let Some(types) = (decl.fields.iter())
-            .map(|f| self.resolve(&f.ty))
-            .collect::<Option<Vec<_>>>()
-        else {
-            return Vec::new();
-        };
-        let params: Vec<Field> = (decl.fields.iter().zip(&types))
-            .map(|(f, ty)| Field {
-                name: f.name.text.clone(),
-                ty: ty.erased(),
-            })
-            .collect();
-        let mut starts: Vec<Vec<(usize, Vec<Expr>)>> = vec![Vec::new()];
+        // Every way to start: the state of each dimension, and its fields.
+        let mut starts: Vec<Vec<(usize, &[Declared])>> = vec![Vec::new()];
         for d in &decl.dimensions {
-            let states = d
-                .states
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.start.is_some());
+            let states = (d.states.iter().enumerate()).filter(|(_, s)| s.start.is_some());
             starts = states
-                .flat_map(|(at, _)| {
+                .flat_map(|(at, state)| {
                     starts.iter().map(move |before| {
                         let mut next = before.clone();
-                        next.push((at, Vec::new()));
+                        next.push((at, state.fields.as_slice()));
                         next
                     })
                 })
                 .collect();
         }
-        let fields: Vec<Expr> = (0..decl.fields.len()).map(Expr::Param).collect();
-        (starts.into_iter())
-            .map(|start| RunFunction {
+        let made = |start: Vec<(usize, &[Declared])>| {
+            // A field of a state is named with its dimension: two may have one
+            // of the same name.
+            let mut given: Vec<(String, &TypeRef)> = (decl.fields.iter())
+                .map(|f| (f.name.text.clone(), &f.ty))
+                .collect();
+            for (d, (_, fields)) in decl.dimensions.iter().zip(&start) {
+                let named = fields
+                    .iter()
+                    .map(|f| (format!("{}.{}", d.name.text, f.name.text), &f.ty));
+                given.extend(named);
+            }
+            let types =
+                (given.iter().map(|(_, ty)| self.resolve(ty))).collect::<Option<Vec<_>>>()?;
+            let params: Vec<Field> = (given.into_iter().zip(&types))
+                .map(|((name, _), ty)| Field {
+                    name,
+                    ty: ty.erased(),
+                })
+                .collect();
+            let mut each = (0..params.len()).map(Expr::Param);
+            Some(RunFunction {
                 name: String::new(),
-                params: params.clone(),
+                params,
                 result: whole.erased(),
                 requires: Vec::new(),
                 path: path.to_string(),
@@ -3325,8 +3329,10 @@ impl<'a> Checker<'a> {
                 let_types: Vec::new(),
                 body: vec![Stmt::Return(Expr::Entity {
                     entity: owner.to_string(),
-                    fields: fields.clone(),
-                    start,
+                    fields: each.by_ref().take(decl.fields.len()).collect(),
+                    start: (start.iter())
+                        .map(|(at, fields)| (*at, each.by_ref().take(fields.len()).collect()))
+                        .collect(),
                 })],
                 commits: Vec::new(),
                 fails: Vec::new(),
@@ -3334,12 +3340,13 @@ impl<'a> Checker<'a> {
                 read_names: Default::default(),
                 role: Role::Makes(owner.to_string()),
                 refined: Refined {
-                    params: types.clone(),
+                    params: types,
                     result: Some(whole.clone()),
                     ..Refined::default()
                 },
             })
-            .collect()
+        };
+        starts.into_iter().filter_map(made).collect()
     }
 
     /// The invariants of the aggregate or entity `owner`.

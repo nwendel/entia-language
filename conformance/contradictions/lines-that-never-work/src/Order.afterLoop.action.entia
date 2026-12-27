@@ -1,0 +1,6 @@
+action Order.afterLoop(n: Int) {
+    for each k in 1 to 2 {
+        self.inner(n)
+    }
+    self.big(n)
+}
