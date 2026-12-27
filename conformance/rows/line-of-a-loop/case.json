@@ -1,0 +1,15 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "A row of `if`s in each round of a loop over the lines, that change the line the round is at and the total, and read what the ones before them made of that line, where the loop's `invariants` tie the two together.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "stdout": "{\"command\":\"demo\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":\"A\",\"total\":145,\"lines\":[{\"id\":1,\"qty\":20},{\"id\":2,\"qty\":125}]}]}\n"
+    }
+  ]
+}

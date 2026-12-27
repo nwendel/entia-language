@@ -22,7 +22,7 @@ mod instances;
 
 use entia_diagnostics::{Code, Diagnostic, Rule, Span};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 /// The Lean release the theorems are written for; `proofs/lean-toolchain`
@@ -34,8 +34,9 @@ pub const LEAN_VERSION: &str = "4.24.0";
 /// Lean checks what the program relies on. A proof rests on such a fact when
 /// the assertion that says it is among those the solver needs
 /// ([`core`]); one whose assertion cannot be told in the script is taken to
-/// be needed.
-pub fn relied_on(proved: Vec<Proved>) -> Vec<Proved> {
+/// be needed. The others are taken out of its script: Lean is given no fact
+/// that it does not check too.
+pub fn relied_on(mut proved: Vec<Proved>) -> Vec<Proved> {
     let mut gives: HashMap<(u64, usize), usize> = HashMap::new();
     for (i, p) in proved.iter().enumerate() {
         if let Some(s) = &p.settling
@@ -65,17 +66,22 @@ pub fn relied_on(proved: Vec<Proved>) -> Vec<Proved> {
                         next.get(at.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                     {
                         let on = rests_on(&proved[i]);
-                        found.lock().expect("no reader panicked").extend(on);
+                        found.lock().expect("no reader panicked").push((i, on));
                     }
                 });
             }
         });
         next.clear();
-        for fact in found.into_inner().expect("no reader panicked") {
-            if let Some(&i) = gives.get(&fact)
-                && !std::mem::replace(&mut needed[i], true)
-            {
-                next.push(i);
+        for (at, on) in found.into_inner().expect("no reader panicked") {
+            for fact in on.facts {
+                if let Some(&i) = gives.get(&fact)
+                    && !std::mem::replace(&mut needed[i], true)
+                {
+                    next.push(i);
+                }
+            }
+            if let Some(script) = on.script {
+                proved[at].script = script;
             }
         }
     }
@@ -84,36 +90,82 @@ pub fn relied_on(proved: Vec<Proved>) -> Vec<Proved> {
         .collect()
 }
 
-/// The facts where an `if` ended that the proof `p` needs, each by its
-/// reading and which it is there.
-fn rests_on(p: &Proved) -> Vec<(u64, usize)> {
+/// What a proof needs of what was proved where `if`s end.
+#[derive(Default)]
+struct RestsOn {
+    /// The facts, each by its reading and which it is there.
+    facts: Vec<(u64, usize)>,
+    /// Its script without the others, where it said some.
+    script: Option<String>,
+}
+
+fn rests_on(p: &Proved) -> RestsOn {
     let Some(settling) = p.settling.as_ref().filter(|s| !s.rests_on.is_empty()) else {
-        return Vec::new();
+        return RestsOn::default();
     };
     let asserted = |script: &str| -> Option<Vec<String>> {
         let commands = parse(script).ok()?;
-        let of = commands.iter().filter_map(|c| match c {
-            S::List(items) if matches!(items.first(), Some(S::Atom(h)) if h == "assert") => {
-                Some(text(c))
-            }
-            _ => None,
-        });
+        let of = commands.iter().filter(|c| is_assertion(c)).map(text);
         Some(of.collect())
     };
     let read = asserted(&p.script).zip(core(&p.script));
-    let needs = |line: &str| {
-        let (Some((all, core)), Some(line)) = (&read, asserted(line)) else {
-            return true;
+    let mut out = RestsOn::default();
+    // The assertions that say a fact which is not needed.
+    let mut without: HashSet<usize> = HashSet::new();
+    for (line, fact) in &settling.rests_on {
+        let said: Vec<usize> = match (&read, asserted(line)) {
+            (Some((all, _)), Some(line)) => {
+                (0..all.len()).filter(|&k| line.contains(&all[k])).collect()
+            }
+            _ => Vec::new(),
         };
-        let mut said = (0..all.len())
-            .filter(|&k| line.contains(&all[k]))
-            .peekable();
-        said.peek().is_none() || said.any(|k| core.contains(&k))
-    };
-    (settling.rests_on.iter())
-        .filter(|(line, _)| needs(line))
-        .map(|(_, fact)| (settling.reading, *fact))
-        .collect()
+        let needs = |k: &usize| (read.as_ref()).is_none_or(|(_, core)| core.contains(k));
+        match said.is_empty() || said.iter().any(needs) {
+            true => out.facts.push((settling.reading, *fact)),
+            false => without.extend(said),
+        }
+    }
+    if !without.is_empty()
+        && let Ok(commands) = parse(&p.script)
+    {
+        let mut script = String::new();
+        let mut k = 0;
+        for command in &commands {
+            let assertion = is_assertion(command);
+            if !(assertion && without.contains(&k)) {
+                let _ = writeln!(script, "{}", text(command));
+            }
+            k += usize::from(assertion);
+        }
+        out.script = Some(script);
+    }
+    out
+}
+
+/// How many conditions are tested in what the solver needs of `script`
+/// ([`core`]): Lean may go through both sides of each.
+pub(crate) fn tested(script: &str) -> Option<usize> {
+    fn tests(e: &S, out: &mut HashSet<String>) {
+        let S::List(items) = e else { return };
+        if let [S::Atom(head), cond, _, _] = items.as_slice()
+            && head == "ite"
+        {
+            out.insert(text(cond));
+        }
+        items.iter().for_each(|e| tests(e, out));
+    }
+    let core = core(script)?;
+    let commands = parse(script).ok()?;
+    let mut out = HashSet::new();
+    (commands.iter().filter(|c| is_assertion(c)).enumerate())
+        .filter(|(k, _)| core.contains(k))
+        .for_each(|(_, c)| tests(c, &mut out));
+    Some(out.len())
+}
+
+/// Whether the command `c` of a script asserts something.
+fn is_assertion(c: &S) -> bool {
+    matches!(c, S::List(items) if matches!(items.first(), Some(S::Atom(h)) if h == "assert"))
 }
 
 /// The budget of one proof, in Lean's heartbeats (thousands): like the
@@ -3251,10 +3303,15 @@ mod tests {
         };
         let all = vec![first, unused, second, last];
         assert_eq!(left(all.clone()), ["first", "second", "last"]);
+        // Nor is Lean given what it is not to check.
+        let given = relied_on(all.clone());
+        assert!(!given[2].script.contains("90"), "{}", given[2].script);
+        assert!(given[2].script.contains("(> x 4)"), "{}", given[2].script);
         // A fact the script says in other words is taken to be needed.
         let mut told = all;
         told[3].settling.as_mut().expect("settled").rests_on[1].0 = "(assert (> 90 x))".into();
-        assert_eq!(left(told), ["first", "unused", "second", "last"]);
+        assert_eq!(left(told.clone()), ["first", "unused", "second", "last"]);
+        assert!(relied_on(told)[3].script.contains("90"));
     }
 
     #[test]

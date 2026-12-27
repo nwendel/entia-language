@@ -554,13 +554,14 @@ const LONG_CHANGES: usize = 4;
 /// The names written `|name|` in `text`, each once, in order.
 fn names_in(text: &str) -> Vec<&str> {
     let mut out: Vec<&str> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     let mut rest = text;
     while let Some(i) = rest.find('|') {
         let Some(j) = rest[i + 1..].find('|') else {
             break;
         };
         let name = &rest[i..i + j + 2];
-        if !out.contains(&name) {
+        if seen.insert(name) {
             out.push(name);
         }
         rest = &rest[i + j + 2..];

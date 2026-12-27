@@ -31,7 +31,7 @@
 //! TRUSTED, as the rest of the translation (SPEC.md §7.19.4): that this
 //! normal form is equal to the term, and the text it writes.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// An s-expression of SMT-LIB text.
 #[derive(Debug, Clone, PartialEq)]
@@ -236,13 +236,22 @@ impl Poly {
     }
 }
 
-/// How many monomials a normal form may have before the sum is not
-/// worked out (a product of many `if`s grows fast).
+/// How many monomials a normal form may have before the term is summed as it
+/// is (a product of many `if`s grows fast).
 const MAX_TERMS: usize = 64;
 
+/// How many monomials a comparison may be that reads what `if`s left: one that
+/// is more is a condition as it is, so that a row of `if`s that each read what
+/// those before them left is as many conditions.
+const MAX_LIFTED: usize = 16;
+
+/// `s` as a polynomial in what reads the round and what does not. A sum may
+/// have as many parts as were added, each of [`MAX_TERMS`] at most.
 fn norm(s: &S, round: &str) -> Option<Poly> {
     let p = norm_inner(s, round)?;
-    (p.0.len() <= MAX_TERMS).then_some(p)
+    let added = matches!(s, S::List(items)
+        if matches!(items.first(), Some(S::Atom(h)) if h == "+" || h == "-"));
+    (added || p.0.len() <= MAX_TERMS).then_some(p)
 }
 
 fn norm_inner(s: &S, round: &str) -> Option<Poly> {
@@ -370,7 +379,8 @@ fn indicator(c: &S, round: &str) -> Option<Poly> {
     let args = &items[1..];
     let logic = matches!(head, "not" | "and" | "or" | "=>" | "ite");
     if !logic && let Some(lifted) = lift(c, round) {
-        return indicator(&lifted, round);
+        let read = indicator(&lifted, round).filter(|p| p.0.len() <= MAX_LIFTED);
+        return Some(read.unwrap_or_else(|| Poly::atom(Atom::Ind(print(c)))));
     }
     match head {
         // [ite(c, a, b)] = [b] + [c] * ([a] - [b])
@@ -1281,22 +1291,26 @@ impl Sums {
     /// leaving out what holds of them assumes less.
     pub fn script(&self, text: &str, out: &mut String) {
         use std::fmt::Write as _;
+        let named: HashMap<&str, usize> = (self.prefixes.iter().enumerate())
+            .map(|(k, p)| (p.name.as_str(), k))
+            .collect();
         let names = |t: &str| -> Vec<usize> {
-            (0..self.prefixes.len())
-                .filter(|&k| t.contains(self.prefixes[k].name.as_str()))
-                .collect()
+            let mut names: Vec<usize> = (crate::names_in(t).into_iter())
+                .filter_map(|name| named.get(name).copied())
+                .collect();
+            names.sort_unstable();
+            names.dedup();
+            names
         };
+        let read: Vec<Vec<usize>> = self.facts.iter().map(|fact| names(fact)).collect();
         let mut used = vec![false; self.prefixes.len()];
         let mut todo = names(text);
         while let Some(k) = todo.pop() {
             if std::mem::replace(&mut used[k], true) {
                 continue;
             }
-            for fact in &self.facts {
-                let read = names(fact);
-                if read.contains(&k) {
-                    todo.extend(read.into_iter().filter(|&j| !used[j]));
-                }
+            for read in read.iter().filter(|read| read.contains(&k)) {
+                todo.extend(read.iter().filter(|&&j| !used[j]));
             }
         }
         for (_, p) in self.prefixes.iter().enumerate().filter(|(k, _)| used[*k]) {
@@ -1307,8 +1321,8 @@ impl Sums {
             let ints = vec!["Int"; p.arity + 1].join(" ");
             let _ = writeln!(out, "(declare-fun {} ({ints}) {sort})", p.name);
         }
-        for fact in &self.facts {
-            if names(fact).iter().any(|&k| used[k]) {
+        for (fact, read) in self.facts.iter().zip(&read) {
+            if read.iter().any(|&k| used[k]) {
                 let _ = writeln!(out, "(assert {fact})");
             }
         }
@@ -1750,7 +1764,10 @@ impl Sums {
                 "(+ {before_last} (ite (<= {lo} {hi}) {at_last} {zero}))"
             ));
         }
-        let poly = norm(&parse(term)?, round)?;
+        // What has too many parts is one: the sum of the same term is the same
+        // however often it is read.
+        let read = parse(term)?;
+        let poly = norm(&read, round).unwrap_or_else(|| Poly::atom(Atom::Term(print(&read))));
         let mut parts = Vec::new();
         for (mono, coef) in &poly.0 {
             let (free, bound): (Vec<Atom>, Vec<Atom>) = mono.iter().cloned().partition(|a| {
@@ -1759,19 +1776,36 @@ impl Sums {
                 };
                 !text.contains(round)
             });
-            let summed = self.monomial(lo.to_string(), hi.to_string(), round, bound, sort)?;
+            let (within, summed) =
+                self.monomial(lo.to_string(), hi.to_string(), round, bound, sort)?;
+            if within == "false" {
+                continue;
+            }
+            let zero = rat_text(Rat::int(0), sort).expect("0");
             let mut factors = Vec::new();
             if *coef != Rat::int(1) {
                 factors.push(rat_text(*coef, sort)?);
             }
-            // A condition on the position of an outer reading "for every
-            // position" is an `if` around the sum, not a product: so what
-            // is linear for each position stays so.
-            let (conds, free): (Vec<Atom>, Vec<Atom>) = free
+            // A condition is an `if` around the sum, not a product, where it
+            // is on the position of an outer reading "for every position", or
+            // would be multiplied by something that is not a number: so what
+            // is linear in each case stays so.
+            let one = rat_text(Rat::int(1), sort).expect("1");
+            let apart = free.iter().any(|a| matches!(a, Atom::Term(_)))
+                && (summed == one || free.iter().any(|a| matches!(a, Atom::Ind(_))));
+            let (mut conds, free): (Vec<Atom>, Vec<Atom>) = free
                 .into_iter()
-                .partition(|a| matches!(a, Atom::Ind(c) if !outer(c).is_empty()));
+                .partition(|a| matches!(a, Atom::Ind(c) if apart || !outer(c).is_empty()));
             factors.extend(free.iter().map(|a| atom_text(a, sort)));
-            factors.push(summed);
+            match apart {
+                true => {
+                    conds.push(Atom::Ind(within));
+                    if summed != one {
+                        factors.push(summed);
+                    }
+                }
+                false => factors.push(format!("(ite {within} {summed} {zero})")),
+            }
             let product = match factors.len() {
                 1 => factors.pop().expect("one"),
                 _ => format!("(* {})", factors.join(" ")),
@@ -1782,7 +1816,6 @@ impl Sums {
                     Atom::Ind(c) | Atom::Term(c) => c.as_str(),
                 })
                 .collect();
-            let zero = rat_text(Rat::int(0), sort).expect("0");
             parts.push(match conds.as_slice() {
                 [] => product,
                 [c] => format!("(ite {c} {product} {zero})"),
@@ -1824,7 +1857,7 @@ impl Sums {
     }
 
     /// The sum, for `round` from `lo` to `hi`, of a product of atoms that
-    /// read the round.
+    /// read the round: when it is not 0, and what it is then.
     fn monomial(
         &mut self,
         mut lo: String,
@@ -1832,14 +1865,14 @@ impl Sums {
         round: &str,
         mut atoms: Vec<Atom>,
         sort: Sort,
-    ) -> Option<String> {
+    ) -> Option<(String, String)> {
         let zero = rat_text(Rat::int(0), sort).expect("0");
         // [round = k] keeps the round k.
         if let Some(i) = atoms.iter().position(|a| point(a, round).is_some()) {
             let k = point(&atoms[i], round).expect("a point");
             // A point past the range where the sum is read: no round.
             if below(&hi, &k, &self.known) || below(&k, &lo, &self.known) {
-                return Some(zero);
+                return Some(("false".to_string(), zero));
             }
             atoms.remove(i);
             let rest: Vec<Atom> = atoms
@@ -1849,10 +1882,8 @@ impl Sums {
                     Atom::Ind(c) => Atom::Ind(replace_token(c, round, &k)),
                 })
                 .collect();
-            return Some(format!(
-                "(ite (and (<= {lo} {k}) (<= {k} {hi})) {} {zero})",
-                product(&rest, sort)
-            ));
+            let within = format!("(and (<= {lo} {k}) (<= {k} {hi}))");
+            return Some((within, product(&rest, sort)));
         }
         // [round < k] and the like narrow the range.
         let mut i = 0;
@@ -1894,7 +1925,7 @@ impl Sums {
                 Sort::Int => rounds,
                 Sort::Real => format!("(to_real {rounds})"),
             };
-            return Some(format!("(ite (<= {lo} {hi}) {count} {zero})"));
+            return Some((format!("(<= {lo} {hi})"), count));
         }
         let indicators = atoms.iter().all(|a| matches!(a, Atom::Ind(_)));
         // What the monomial reads apart from the round (a position of an
@@ -1907,7 +1938,8 @@ impl Sums {
         let k = self.prefix(template, sort, args.len());
         let top = self.at(k, &args, &hi);
         let bottom = self.at(k, &args, &before(&lo));
-        let sum = format!("(ite (<= {lo} {hi}) (- {top} {bottom}) {zero})");
+        let within = format!("(<= {lo} {hi})");
+        let sum = format!("(ite {within} (- {top} {bottom}) {zero})");
         // Of 0s and 1s (proved for the integers): between 0 and the
         // number of rounds; and 0 unless some round's is 1. The second
         // only where it reads no outer position: its round would be a
@@ -2030,7 +2062,7 @@ impl Sums {
                 }
             }
         }
-        Some(sum)
+        Some((within, format!("(- {top} {bottom})")))
     }
 }
 
@@ -2260,7 +2292,7 @@ mod tests {
             )
             .unwrap();
         assert!(s.contains("(ite (and (<= 1 k) (<= k n)) (|p| k) 0)"), "{s}");
-        assert!(s.contains("(* x (ite (and (<= 1 k) (<= k n)) 1 0))"), "{s}");
+        assert!(s.contains("(ite (and (<= 1 k) (<= k n)) x 0)"), "{s}");
     }
 
     /// Proves `left = right` with the sums' facts.

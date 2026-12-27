@@ -148,7 +148,7 @@ fn parts_changed(new: &Expr, root: usize, path: &[Step], out: &mut Vec<Cell>) ->
 
 /// The values a block gives slot `slot`; `None` for one given it otherwise
 /// than by a `let`.
-fn given<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<Option<&'a Expr>>) {
+pub(super) fn given<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<Option<&'a Expr>>) {
     for statement in block {
         match statement {
             FnStmt::Let { slot: s, value } if *s == slot => out.push(Some(value)),

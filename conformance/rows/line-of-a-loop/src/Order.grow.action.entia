@@ -1,0 +1,59 @@
+action Order.grow(
+    a0: Int,
+    a1: Int,
+    a2: Int,
+    a3: Int,
+    a4: Int,
+    a5: Int,
+    a6: Int,
+    a7: Int,
+    a8: Int,
+    a9: Int
+) {
+    for each z in self.lines {
+        invariants {
+            t: self.total = (self.lines |> sum(lambda l => l.qty))
+        }
+
+        if a0 > 0 {
+            z.qty := z.qty + a0
+            self.total := self.total + a0
+        }
+        if z.qty > a1 {
+            z.qty := z.qty + a1
+            self.total := self.total + a1
+        }
+        if a2 > 0 {
+            z.qty := z.qty + a2
+            self.total := self.total + a2
+        }
+        if z.qty > a3 {
+            z.qty := z.qty + a3
+            self.total := self.total + a3
+        }
+        if a4 > 0 {
+            z.qty := z.qty + a4
+            self.total := self.total + a4
+        }
+        if z.qty > a5 {
+            z.qty := z.qty + a5
+            self.total := self.total + a5
+        }
+        if a6 > 0 {
+            z.qty := z.qty + a6
+            self.total := self.total + a6
+        }
+        if z.qty > a7 {
+            z.qty := z.qty + a7
+            self.total := self.total + a7
+        }
+        if a8 > 0 {
+            z.qty := z.qty + a8
+            self.total := self.total + a8
+        }
+        if z.qty > a9 {
+            z.qty := z.qty + a9
+            self.total := self.total + a9
+        }
+    }
+}

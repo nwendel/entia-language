@@ -87,13 +87,16 @@ pub(super) const WAYS: [Option<Way>; 4] = [
     }),
 ];
 
-/// The budget of a proof of `body` read whole before its `if`s are settled. The
-/// ways through more than [`FEW`] take the solver little too, but Lean minutes:
-/// there only what hardly reads them is proved so.
-fn at_once(body: &[FnStmt]) -> u32 {
+/// Whether `script`, of `body` read whole before its `if`s are settled, is
+/// proved. The ways through more than [`FEW`] `if`s take the solver little too,
+/// but Lean minutes: there only what hardly reads them is proved so.
+fn at_once(body: &[FnStmt], script: &str) -> bool {
     match rows(body) <= FEW {
-        true => BUDGET / 50,
-        false => BUDGET / 250,
+        true => proved_within(script, BUDGET / 50),
+        false => {
+            proved_within(script, BUDGET / 250)
+                && certify::tested(script).is_some_and(|tests| tests <= FEW)
+        }
     }
 }
 
@@ -118,6 +121,9 @@ pub(super) struct Joins<'p> {
     /// The types of what the lines of the body itself made so far, which every
     /// run that comes further has done.
     made: Vec<Ty>,
+    /// What was asked where an `if` ended and is not proved there, by
+    /// `goal_key` or, where that is empty, its place among what is asked.
+    open: HashSet<String>,
     /// What was proved where `if`s end.
     proved: Vec<Proof>,
     /// Tells the proofs of this reading from those of others.
@@ -177,6 +183,14 @@ impl Proof {
     }
 }
 
+/// How many steps the solver may take to find that something holds where an
+/// `if` ended.
+#[derive(Clone, Copy)]
+enum Steps {
+    Few,
+    All,
+}
+
 /// What `obligation` is about, the same however its body is read.
 pub(super) fn goal_key(obligation: &Obligation) -> String {
     format!("{} {:?}", obligation.site, obligation.goal)
@@ -195,6 +209,19 @@ fn rows(body: &[FnStmt]) -> usize {
             + s.blocks().into_iter().map(rows).sum::<usize>()
     };
     body.iter().map(of).sum()
+}
+
+/// What `slot` is each time `body` puts something in it, at any depth, when
+/// that is always the same: the line a loop is at, read again after each change
+/// of it. `None` where it is made from what was in it.
+fn always_read(body: &[FnStmt], slot: usize) -> Option<&Expr> {
+    fn reads(e: &Expr, slot: usize) -> bool {
+        *e == Expr::Let(slot) || e.children().into_iter().any(|e| reads(e, slot))
+    }
+    let mut all = Vec::new();
+    changes::given(body, slot, &mut all);
+    let first = (*all.first()?)?;
+    (all.iter().all(|e| *e == Some(first)) && !reads(first, slot)).then_some(first)
 }
 
 /// What is proved of a body by settling each `if` in it before the next.
@@ -231,6 +258,9 @@ pub(super) fn proved_in_rows<'p>(
         unit.body(&mut env, subject);
         // Each only where it is proved wherever it is asked.
         let mut open = HashSet::new();
+        // Whether one that has to be proved is not. Where the invariants do
+        // not hold as a call begins, what is in it is asked here.
+        let mut missing = false;
         let mut scripts = Vec::new();
         // The calls that begin with the invariants kept: what is in them is
         // proved of the called action on its own.
@@ -243,6 +273,7 @@ pub(super) fn proved_in_rows<'p>(
             if !proved.contains(&key) {
                 let Some(proof) = unit.row_proof(function, index, assumed.at(index), obligation)
                 else {
+                    missing |= !matches!(obligation.goal, Goal::Begins(_));
                     open.insert(key);
                     continue;
                 };
@@ -253,7 +284,7 @@ pub(super) fn proved_in_rows<'p>(
             }
         }
         // That a function which calls itself ends is asked of it whole.
-        let all = (open.is_empty() && unit.self_calls.is_empty()).then(|| {
+        let all = (!missing && unit.self_calls.is_empty()).then(|| {
             let tried = |o: &Obligation| match &o.goal {
                 Goal::Needs(need) => need.tried,
                 _ => None,
@@ -269,7 +300,7 @@ pub(super) fn proved_in_rows<'p>(
             }
         }
         // Once more, with what is asked further on looked for on the way.
-        if open.is_empty() {
+        if !missing {
             return InRows { proved, all };
         }
     }
@@ -442,7 +473,7 @@ impl<'p> Unit<'p> {
         let was = there.wanted(&held, changed, at);
         (was.iter().map(|(key, ..)| key)).eq(wanted.iter().map(|(key, _)| key))
             && (was.into_iter().zip(wanted)).any(|((_, index, term), (_, holds))| {
-                !holds && there.holds_here(index, term).is_some()
+                !holds && there.holds_here(index, term, Steps::All).is_some()
             })
     }
 
@@ -474,8 +505,31 @@ impl<'p> Unit<'p> {
         let mut open = usize::MAX;
         let mut holds = Vec::new();
         let keys: Vec<String> = wanted.iter().map(|(key, ..)| key.clone()).collect();
-        for (_, index, term) in wanted {
-            let proved = here.holds_here(index.min(open), term);
+        // What is asked twice (an invariant, and the same one of a loop) is
+        // proved once.
+        let mut said: HashMap<(String, usize), Option<usize>> = HashMap::new();
+        for (k, (key, index, term)) in wanted.into_iter().enumerate() {
+            let asked = (term, index.min(open));
+            // What an `if` before it broke holds again only where it is made
+            // so: that takes few steps.
+            let key = match key.is_empty() {
+                true => k.to_string(),
+                false => key,
+            };
+            let steps = match self.joins.as_ref().is_some_and(|j| j.open.contains(&key)) {
+                true => Steps::Few,
+                false => Steps::All,
+            };
+            let proved = match said.get(&asked) {
+                Some(proved) => *proved,
+                None => here.holds_here(asked.1, asked.0.clone(), steps),
+            };
+            said.insert(asked, proved);
+            let left = &mut self.joins.as_mut().expect("a reading that settles").open;
+            match proved {
+                Some(_) => left.remove(&key),
+                None => left.insert(key),
+            };
             if proved.is_none() && index < here.obligations.len() {
                 open = open.min(index);
             }
@@ -516,20 +570,21 @@ impl<'p> Unit<'p> {
         self.unknown_entities = outer;
         let (stated, round_stated) = (self.extra.len(), self.round_facts.len());
         let known = self.wanted(&after, &changed, at);
+        // What is known of the one is asked of the other only where both ask
+        // for the same: else nothing is known of what goes on.
+        let same = known.iter().map(|(key, ..)| key).eq(&keys);
         // What is said there of what calls give may rest on what was not
         // proved before them.
         for facts in [
             &mut self.extra.split_off(stated),
             &mut self.round_facts.split_off(round_stated),
         ] {
-            facts.retain(|fact| fact.from <= open || !fact.learned);
+            facts.retain(|fact| (same && fact.from <= open) || !fact.learned);
             facts.iter_mut().for_each(|fact| fact.from = first);
             self.extra.append(facts);
         }
         self.obligations.truncate(first);
-        // What is known of the one is asked of the other only where both ask
-        // for the same.
-        if !known.iter().map(|(key, ..)| key).eq(&keys) {
+        if !same {
             holds.clear();
         }
         for ((_, _, known), proved) in known.into_iter().zip(holds) {
@@ -594,6 +649,30 @@ impl<'p> Unit<'p> {
             ));
         }
         self.joins = Some(joins);
+        // What is read again of what the `if` changed is still that, whatever
+        // of the rest holds.
+        for &s in changed {
+            if let Some(read) = always_read(&function.body, s) {
+                let ty = &function.refined.lets[s];
+                let now = env.lets[s].clone().expect("a value");
+                let mut terms = Vec::new();
+                if let Expr::ListAt { of, position, .. } = read {
+                    let (of, position) = self
+                        .quietly(|unit| (unit.eval(env, of, None), unit.eval(env, position, None)));
+                    if let Sym::Int(at) = position {
+                        let count = Self::count(&of);
+                        terms.push(format!("(and (>= {at} 0) (< {at} {count}))"));
+                    }
+                }
+                let read = self.quietly(|unit| unit.eval(env, read, None));
+                terms.push(self.same(ty, &now, &read));
+                out.extend(
+                    terms
+                        .into_iter()
+                        .map(|t| (format!("read {s}"), usize::MAX, t)),
+                );
+            }
+        }
         out
     }
 
@@ -619,8 +698,18 @@ impl<'p> Unit<'p> {
                     FnStmt::If { .. } | FnStmt::Match { .. } | FnStmt::For { .. } => {
                         if joins.way.inside && is_straight(next) {
                             let one = std::slice::from_ref(next);
-                            self.block(&mut env.copy(), one, Some(&path));
+                            let returned = self.block(&mut env.copy(), one, Some(&path));
                             self.passed.truncate(passed + path.len());
+                            // What the body gives in it, and then what
+                            // follows is reached where it gave nothing.
+                            if let Some(returned) = returned {
+                                let cond = returned.cond.clone();
+                                self.promises(&env, returned, &path, true);
+                                if cond == "true" {
+                                    return;
+                                }
+                                self.passed.push(format!("(not {cond})"));
+                            }
                         }
                     }
                     next if is_straight(next) => {
@@ -732,7 +821,7 @@ impl<'p> Unit<'p> {
 
     /// The proof in `Joins::proved` that `term`, asked where obligation `index`
     /// is, holds in every run that comes here, when there is one.
-    fn holds_here(&mut self, index: usize, term: String) -> Option<usize> {
+    fn holds_here(&mut self, index: usize, term: String, steps: Steps) -> Option<usize> {
         // What it changed may be nothing that this reads.
         let joins = self.joins.as_ref().expect("a reading that settles");
         if let Some(proof) = joins.holds.get(&(self.guards.clone(), term.clone())) {
@@ -748,7 +837,7 @@ impl<'p> Unit<'p> {
             approximate: true,
         };
         let joins = self.joins.as_ref().expect("a reading that settles");
-        let proof = self.settled_proof(index, &joins.assumed, &obligation)?;
+        let proof = self.settled_proof(index, &joins.assumed, &obligation, steps)?;
         let joins = self.joins.as_mut().expect("a reading that settles");
         joins.proved.push(proof);
         Some(joins.proved.len() - 1)
@@ -793,10 +882,10 @@ impl<'p> Unit<'p> {
         obligation: &Obligation,
     ) -> Option<Proof> {
         if self.joins.is_some() {
-            return self.settled_proof(index, assumed, obligation);
+            return self.settled_proof(index, assumed, obligation, Steps::All);
         }
         let script = self.script(index, assumed, obligation);
-        let proved = script.len() < MAX_TERM && proved_within(&script, at_once(&function.body));
+        let proved = script.len() < MAX_TERM && at_once(&function.body, &script);
         proved.then(|| Proof::new("", script, &[]))
     }
 
@@ -807,10 +896,15 @@ impl<'p> Unit<'p> {
         index: usize,
         assumed: &[String],
         obligation: &Obligation,
+        steps: Steps,
     ) -> Option<Proof> {
         let script = &self.script(index, assumed, obligation);
         let lately = self.lately(script);
         let short = lately.as_deref().unwrap_or(script);
+        if let Steps::Few = steps {
+            let proof = || Proof::new(short, short.to_string(), &self.settled_facts(index));
+            return proved_within(short, BUDGET / 50).then(proof);
+        }
         // The signs of the sums only when it is not proved without them.
         let signs = self.sums.with_signs(short, false);
         let whole = lately.as_ref().map(|_| script.as_str());

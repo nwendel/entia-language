@@ -1,0 +1,9 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "What a function gives inside an `if`, at any depth, or inside a loop, that comes after a row of `if`s.",
+  "verdict": "accepted",
+  "diagnostics": []
+}
