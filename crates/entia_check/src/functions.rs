@@ -44,7 +44,7 @@ mod stores;
 mod unmade;
 mod written;
 
-use known::Known;
+pub(crate) use known::Known;
 use limits::{Limited, Owner};
 use meant::Meant;
 
@@ -5191,14 +5191,17 @@ impl<'a> Checker<'a> {
                     // The invariants read what is in scope at the loop, not
                     // the item, which the first round names (SPEC.md
                     // §7.19.7).
-                    let around = self.before_rounds(scope, body);
-                    let kept = self.loop_invariants(cx, scope, invariants);
-                    self.fresh_name(scope, first, name);
                     let slot = scope.lets.len();
-                    scope.lets.push((name.text.as_str(), element.clone()));
-                    let_types.push(element.clone());
-                    let body = self.block(cx, scope, first, let_types, result, body);
-                    scope.go_on(around);
+                    let names = (&mut *first, &mut *let_types);
+                    let start = name.span.start;
+                    let (kept, body) = self.rounds(scope, names, start, body, |c, scope, names| {
+                        let kept = c.loop_invariants(cx, scope, invariants);
+                        c.fresh_name(scope, names.0, name);
+                        scope.lets.push((name.text.as_str(), element.clone()));
+                        names.1.push(element.clone());
+                        let body = c.block(cx, scope, names.0, names.1, result, body);
+                        (kept, body)
+                    });
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";
                     let read = (|| {
@@ -5250,9 +5253,10 @@ impl<'a> Checker<'a> {
                             .with_found("repeat"),
                         );
                     }
-                    let around = self.before_rounds(scope, body);
-                    let body = self.block(cx, scope, first, let_types, result, body);
-                    scope.go_on(around);
+                    let names = (&mut *first, &mut *let_types);
+                    let body = self.rounds(scope, names, span.start, body, |c, scope, names| {
+                        c.block(cx, scope, names.0, names.1, result, body)
+                    });
                     if self.effects.is_some()
                         && let Some(body) = &body
                         && !self.round_waits(body)
@@ -5342,10 +5346,13 @@ impl<'a> Checker<'a> {
                     let_types.push(Some(Ty::Int));
                     // The invariants read what is in scope at the loop, and
                     // the loop's name (SPEC.md §7.19.7).
-                    let around = self.before_rounds(scope, body);
-                    let kept = self.loop_invariants(cx, scope, invariants);
-                    let body = self.block(cx, scope, first, let_types, result, body);
-                    scope.go_on(around);
+                    let names = (&mut *first, &mut *let_types);
+                    let start = name.span.start;
+                    let (kept, body) = self.rounds(scope, names, start, body, |c, scope, names| {
+                        let kept = c.loop_invariants(cx, scope, invariants);
+                        let body = c.block(cx, scope, names.0, names.1, result, body);
+                        (kept, body)
+                    });
                     // The loop's name is out of scope after it.
                     first.remove(name.text.as_str());
                     scope.lets[slot].0 = "";

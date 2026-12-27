@@ -1,0 +1,21 @@
+action Order.go(numbers: List<Int>) {
+    self.lines.append(Line.create(1, 2))
+    self.note := 3
+    self.status: Open to Closed {
+        by := 1
+        how := Cash
+    }
+    for each n in numbers {
+        self.bump(self.note + n)
+        self.status: Closed to Open
+        self.status: Open to Closed {
+            by := self.note
+            how := Cash
+        }
+        for each line in self.lines {
+            line.extra := self.note
+            self.note := line.extra + line.qty
+        }
+    }
+    self.size := self.note + self.by
+}

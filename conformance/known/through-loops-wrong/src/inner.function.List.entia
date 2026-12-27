@@ -1,0 +1,11 @@
+function inner(notes: List<Option<Int>>): Int {
+    var a: Option<Int> := 1
+    var b: Option<Int> := 1
+    for each note in notes {
+        for each k in 1 to 2 {
+            a := b
+        }
+        b := note
+    }
+    return a
+}

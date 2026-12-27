@@ -50,14 +50,14 @@ pub(super) struct Said {
     pub(super) no: Facts,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct Here {
     facts: Facts,
     /// The conditions kept in a `let`, and what each says.
     kept: Vec<(Expr, Said)>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Known {
     here: Here,
     /// In a called action: what is known around each call of it, less what
@@ -120,6 +120,19 @@ pub(super) fn either(a: &[Fact], b: &[Fact]) -> Facts {
             })
         })
         .collect()
+}
+
+/// `sure`, and what `more` says of other places, as told by what they were
+/// set to.
+fn and_set(sure: &Facts, more: Facts) -> Facts {
+    let mut out = sure.clone();
+    for mut fact in more {
+        if !sure.iter().any(|f| f.of == fact.of) {
+            fact.set_only();
+            out.push(fact);
+        }
+    }
+    out
 }
 
 /// What was asked of these.
@@ -275,6 +288,21 @@ impl Here {
         self.kept.retain(|(_, said)| !said.is_empty());
     }
 
+    fn and_set(&self, more: Here) -> Here {
+        let none = Said::default();
+        let sure = |of: &Expr| self.kept.iter().find(|(o, _)| o == of);
+        let kept = more.kept.into_iter().map(|(of, said)| {
+            let sure = sure(&of).map_or(&none, |(_, said)| said);
+            let yes = and_set(&sure.yes, said.yes);
+            let no = and_set(&sure.no, said.no);
+            (of, Said { yes, no })
+        });
+        Here {
+            facts: and_set(&self.facts, more.facts),
+            kept: kept.filter(|(_, said)| !said.is_empty()).collect(),
+        }
+    }
+
     fn or(&mut self, other: &Here) {
         self.facts = either(&self.facts, &other.facts);
         self.kept.retain_mut(|(of, said)| {
@@ -362,6 +390,17 @@ impl Known {
         self.here.or(&other.here);
         for (a, b) in self.around.iter_mut().zip(&other.around) {
             a.or(b);
+        }
+    }
+
+    /// This, which no round of a loop changes, and of the rest what `more`
+    /// says, which every round leaves so (SPEC.md §7.61.3). That takes nothing
+    /// away from the lines of a round, as what a place is set to does not.
+    pub(super) fn and_set(&self, more: Known) -> Known {
+        let around = self.around.iter().zip(more.around);
+        Known {
+            around: around.map(|(sure, more)| sure.and_set(more)).collect(),
+            here: self.here.and_set(more.here),
         }
     }
 

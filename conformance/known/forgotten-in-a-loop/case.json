@@ -3,14 +3,14 @@
   "spec": [
     "7.61.3"
   ],
-  "description": "What is known before a loop is not known in its `invariants` when a round may change it: of a `var` (`counted`) and of a state (`Order.each`). A copy says nothing of the other after it was made (`later`), and a `var` that gets another value forgets the test it kept and what was known of it (`swapped`, `asked`). A move of the entity that a call finds, where the call finds another one after it, tells nothing of that (`Order.next`).",
+  "description": "What is known before a loop is not known in its `invariants` when a round may change it: of a `var` (`counted`) and of a state (`Order.each`, where a round may leave it open, so that `by` is an option). A copy says nothing of the other after it was made (`later`), and a `var` that gets another value forgets the test it kept and what was known of it (`swapped`, `asked`). A move of the entity that a call finds, where the call finds another one after it, tells nothing of that (`Order.next`).",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0224",
+      "code": "E0226",
       "file": "Order.each.action.entia",
       "line": 5,
-      "column": 27
+      "column": 22
     },
     {
       "code": "E0224",

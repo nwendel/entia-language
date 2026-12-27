@@ -5,7 +5,8 @@
 
 use super::known::{Fact, Facts, Said, either, has, is_place, is_read, reads};
 use super::{
-    Checker, Cx, Expr, IDENTITY_VALUE, Scope, Signature, Stmt, Typed, by_identity, returns, ty_text,
+    Added, Checker, Cx, Expr, IDENTITY_VALUE, Scope, Signature, Stmt, Typed, by_identity, returns,
+    ty_text,
 };
 use crate::core::Ty;
 use crate::generics::type_text;
@@ -682,23 +683,44 @@ impl<'a> Checker<'a> {
         let Some(asked) = scope.asked() else {
             return work(self, scope);
         };
-        let added = self.added();
-        let sites = (self.sites.len(), self.refine_sites.len());
-        let calls = self.command_calls.len();
-        let place = self.asked.clone();
-        let noted = self.noted(scope.path, span);
+        let tried = self.try_out(scope.path, span);
+        let before = self.out.len();
         let result = work(self, &asked);
-        if self.out.len() == added.out && whole(&result) {
+        if self.out.len() == before && whole(&result) {
             return result;
         }
-        self.without_added(added);
-        self.sites.truncate(sites.0);
-        self.refine_sites.truncate(sites.1);
-        self.read_names.retain(|site, _| *site < sites.0);
-        self.command_calls.truncate(calls);
-        self.asked = place;
-        self.note_again(scope.path, span, noted);
+        self.take_back(tried);
         work(self, scope)
+    }
+
+    /// What checking what is at `span` may add to the checker, to take it back.
+    pub(super) fn try_out(&self, path: &str, span: Span) -> Tried<'a> {
+        Tried {
+            at: (path.to_string(), span),
+            added: self.added(),
+            sites: (self.sites.len(), self.refine_sites.len()),
+            calls: self.command_calls.len(),
+            pasted: self.pasted.len(),
+            stopped: self.stopped.len(),
+            returned: self.returned.clone(),
+            unlisted: self.unlisted.clone(),
+            asked: self.asked.clone(),
+            noted: self.noted(path, span),
+        }
+    }
+
+    pub(super) fn take_back(&mut self, tried: Tried<'a>) {
+        self.without_added(tried.added);
+        self.sites.truncate(tried.sites.0);
+        self.refine_sites.truncate(tried.sites.1);
+        self.read_names.retain(|site, _| *site < tried.sites.0);
+        self.command_calls.truncate(tried.calls);
+        self.pasted.truncate(tried.pasted);
+        self.stopped.truncate(tried.stopped);
+        self.returned = tried.returned;
+        self.unlisted = tried.unlisted;
+        self.asked = tried.asked;
+        self.note_again(&tried.at.0, tried.at.1, tried.noted);
     }
 
     /// What is noted of the places in `span`: what each use there means.
@@ -1320,6 +1342,20 @@ type At = (String, Span);
 type UsedAt = (String, Span, String);
 
 /// What the checker notes of places in a file, by the place.
+pub(super) struct Tried<'a> {
+    at: (String, Span),
+    added: Added,
+    /// How many `sites` and `refine_sites` there were.
+    sites: (usize, usize),
+    calls: usize,
+    pasted: usize,
+    stopped: usize,
+    returned: Option<Ty>,
+    unlisted: HashMap<usize, Option<String>>,
+    asked: Option<(Span, Ty)>,
+    noted: Noted<'a>,
+}
+
 pub(super) struct Noted<'a> {
     pub(super) choices: Vec<(At, Vec<(String, String)>)>,
     limit_gives: Vec<(At, Ty)>,

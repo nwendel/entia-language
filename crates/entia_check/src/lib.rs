@@ -125,6 +125,8 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         unsound: HashSet::new(),
         called_at: None,
         stopped: Vec::new(),
+        loops_around: 0,
+        left_by_rounds: HashMap::new(),
         making: None,
         gives: Vec::new(),
         gives_known: false,
@@ -538,6 +540,12 @@ struct Checker<'a> {
     /// What each `return` of the action being written into the body of
     /// another leaves known (SPEC.md §7.12.12).
     stopped: Vec<functions::Here>,
+    /// How many loops are around the line being checked.
+    loops_around: usize,
+    /// What the rounds of the loops inside a loop leave known, as they were last
+    /// read with it: each by the function being typed, its block and its first
+    /// slot.
+    left_by_rounds: HashMap<(Option<String>, usize, usize), functions::Known>,
     /// The constructor being checked.
     making: Option<&'a entia_syntax::ast::Action>,
     /// What each of `constructors` gives (SPEC.md §7.25.1): `None` while

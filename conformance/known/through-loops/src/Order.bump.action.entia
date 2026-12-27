@@ -1,0 +1,3 @@
+action Order.bump(n: Int) {
+    self.note := n
+}

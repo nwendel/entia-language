@@ -5842,7 +5842,7 @@ Dafny's, which warns. SPEC §7.64, `E0306`. The rest here is mine (mechanics).
 Asked whether Entia should know that `note` is 3 right after `note := 3`, as it does after a test, Niklas said "yes": setting a value tells as
 much as testing it does, for options, choices and fields, until something may have changed it. SPEC §7.61.3. The rest is mine (mechanics).
 
-- **One memory**: it is the one of what tests tell (`functions/known.rs`), with the same rules for when it ends, so a round of a loop, a called
+- **One memory**: it is the one of what tests tell (`functions/known.rs`), with the same rules for when it ends, so a called
   action and another identity end it as they end a test. A place is set in one function (`Checker::tells`), for names, fields, states and new aggregates.
 - **The whole value is read, not only its outside**: `box := Box { note := 3 }` tells `box.note`, and `[Card { ... }]` its item, at any depth.
 - **It only accepts more**, which is what Niklas was told. A test narrows the type of a place, so that asking again is refused (`E0226`); had an
@@ -5857,4 +5857,9 @@ much as testing it does, for options, choices and fields, until something may ha
   place that something is known of (a `lambda` in it, a list made again item by item), it is like no other. Nothing runs it.
 - **Tried** on random bodies with options, choices, loops and lines, compared with an interpreter written apart, with main's compiler
   (nothing it accepts is refused) and with the Lean reference.
+- **Through loops** (2026-12-27): what a round may change was forgotten at the loop, also where every round leaves it a
+  number, which refused right programs. Now a loop is read with all that is known before it, and again with less where a round leaves less, until the
+  rounds leave what they start with (`Checker::rounds`): the most that is true of every round. What the readings before the last one
+  added is taken back. A loop in a loop starts from what it left the last time, so the readings add up over the depth and do not
+  multiply. All of it counts as set, not as asked, so a test in a round that was right stays right.
 - **Found on the way, fixed**: `let n: Option<Int> := x else 4` gave `x` and never `4`, as `x` was taken for the value of an `Option<Option<Int>>`.

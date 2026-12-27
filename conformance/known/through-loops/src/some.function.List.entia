@@ -1,0 +1,22 @@
+function some(notes: List<Option<Int>>): Int {
+    var best: Option<Int> := 3
+    var known := best is Int
+    for each note in notes {
+        when note {
+            is none {
+                known := best is Int
+            }
+            is Int {
+                if best is none {
+                    best := 1
+                } else {
+                    best := note
+                }
+            }
+        }
+    }
+    if known {
+        return best
+    }
+    return 0
+}

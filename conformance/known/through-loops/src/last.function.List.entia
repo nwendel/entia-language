@@ -1,0 +1,7 @@
+function last(notes: List<Option<Int>>): Int {
+    var last: Option<Int> := 0
+    for each note in notes {
+        last := note else last
+    }
+    return last
+}

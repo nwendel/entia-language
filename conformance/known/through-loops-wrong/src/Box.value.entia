@@ -1,0 +1,4 @@
+value Box {
+    of: Option<Int>
+    pay: Payment
+}

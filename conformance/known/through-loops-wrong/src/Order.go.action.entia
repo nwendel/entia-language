@@ -1,0 +1,7 @@
+action Order.go(numbers: List<Int>) {
+    self.note := 3
+    for each n in numbers {
+        self.size := self.note
+        self.clear()
+    }
+}
