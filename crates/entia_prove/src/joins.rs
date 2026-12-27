@@ -55,6 +55,9 @@ pub(super) const EACH: &str = "what holds after each `if`";
 /// number of the obligation it is, or that comes after it, and what it says.
 type Wanted = (String, usize, String);
 
+/// What the key of what is asked as if nothing changed any more begins with.
+const STILL: &str = "still ";
+
 /// How a body is read that settles each `if`.
 #[derive(Default, Clone, Copy)]
 pub(super) struct Way {
@@ -243,6 +246,9 @@ fn always_read(body: &[FnStmt], slot: usize) -> Option<&Expr> {
 pub(super) struct InRows {
     /// By `goal_key`: what is not here is proved of the body read whole.
     pub(super) proved: HashSet<String>,
+    /// What is proved so from the `invariants` of a loop that are not: the body
+    /// read whole may have an example that breaks it, and is asked for one.
+    pub(super) resting: HashSet<String>,
     /// The needs among them that are tried in the body (`Needs::tried`),
     /// where nothing is left to prove of it.
     pub(super) all: Option<Vec<usize>>,
@@ -261,7 +267,7 @@ pub(super) fn proved_in_rows<'p>(
         Body::Action(function) => function,
         _ => return InRows::default(),
     };
-    let mut proved = HashSet::new();
+    let (mut proved, mut resting) = (HashSet::new(), HashSet::new());
     if !has_rows(&function.body) {
         return InRows::default();
     }
@@ -276,6 +282,9 @@ pub(super) fn proved_in_rows<'p>(
         // Whether one that has to be proved is not. Where the invariants do
         // not hold as a call begins, what is in it is asked here.
         let mut missing = false;
+        // Whether an `invariants` of a loop is not proved: what comes after
+        // may rest on it.
+        let mut broken = false;
         let mut scripts = Vec::new();
         // The calls that begin with the invariants kept: what is in them is
         // proved of the called action on its own.
@@ -288,10 +297,15 @@ pub(super) fn proved_in_rows<'p>(
             if !proved.contains(&key) {
                 let Some(proof) = unit.row_proof(function, index, assumed.at(index), obligation)
                 else {
+                    broken |= matches!(obligation.goal, Goal::Loop { .. });
                     missing |= !matches!(obligation.goal, Goal::Begins(_));
                     open.insert(key);
                     continue;
                 };
+                if broken {
+                    resting.insert(key);
+                    continue;
+                }
                 scripts.push((key, obligation.site, proof));
             }
             if let Goal::Begins(call) = &obligation.goal {
@@ -307,6 +321,7 @@ pub(super) fn proved_in_rows<'p>(
             unit.obligations.iter().filter_map(tried).collect()
         });
         scripts.retain(|(key, ..)| !open.contains(key));
+        resting.retain(|key| !open.contains(key));
         if !scripts.is_empty() {
             unit.record_settled(subject.file(0), subject.sites[0]);
             for (key, site, proof) in scripts {
@@ -316,10 +331,18 @@ pub(super) fn proved_in_rows<'p>(
         }
         // Once more, with what is asked further on looked for on the way.
         if !missing {
-            return InRows { proved, all };
+            return InRows {
+                proved,
+                resting,
+                all,
+            };
         }
     }
-    InRows { proved, all: None }
+    InRows {
+        proved,
+        resting,
+        all: None,
+    }
 }
 
 /// What follows a statement up to the end of the body, or of the round of the
@@ -351,6 +374,24 @@ impl<'p> Rest<'p> {
             }
             Some(rest)
         })
+    }
+}
+
+impl Rest<'_> {
+    /// Whether a line of it, on the way to the end, may change what is in
+    /// `env`.
+    fn changes(&self, env: &Env<'_>) -> bool {
+        let lines = self.blocks.iter().copied().flatten();
+        let mut slots = Vec::new();
+        for line in lines.filter(|s| {
+            !matches!(
+                s,
+                FnStmt::If { .. } | FnStmt::Match { .. } | FnStmt::For { .. }
+            )
+        }) {
+            assigned(std::slice::from_ref(line), &mut slots);
+        }
+        slots.into_iter().any(|s| env.lets[s].is_some())
     }
 }
 
@@ -487,8 +528,10 @@ impl<'p> Unit<'p> {
         }
         let was = there.wanted(&held, changed, at);
         (was.iter().map(|(key, ..)| key)).eq(wanted.iter().map(|(key, _)| key))
-            && (was.into_iter().zip(wanted)).any(|((_, index, term), (_, holds))| {
-                !holds && there.holds_here(index, term, Steps::All).is_some()
+            && (was.into_iter().zip(wanted)).any(|((key, index, term), (_, holds))| {
+                !holds
+                    && !key.starts_with(STILL)
+                    && there.holds_here(index, term, Steps::All).is_some()
             })
     }
 
@@ -646,6 +689,8 @@ impl<'p> Unit<'p> {
         let joins = self.joins.take().expect("a reading that settles");
         let mut out = Vec::new();
         let first = self.obligations.len();
+        // Where what is asked as if nothing changed any more begins.
+        let mut still = usize::MAX;
         let (passed, known, ended) = (self.passed.len(), self.known.len(), self.ended.len());
         let called = (self.called_command, self.self_calls.len());
         for &s in changed {
@@ -660,7 +705,12 @@ impl<'p> Unit<'p> {
         if let Some(rest) = Rest::after(&function.body, at) {
             let changes = std::mem::replace(&mut self.changes_owner, function.makes().is_none());
             self.foresees = true;
-            self.alone(|unit| unit.ahead(env.copy(), &rest, &joins));
+            self.alone(|unit| unit.ahead(env.copy(), &rest, &joins, false));
+            still = self.obligations.len();
+            if rest.changes(env) {
+                self.passed.truncate(passed);
+                self.alone(|unit| unit.ahead(env.copy(), &rest, &joins, true));
+            }
             self.foresees = false;
             self.changes_owner = changes;
         }
@@ -670,8 +720,12 @@ impl<'p> Unit<'p> {
         self.called_command = called.0;
         self.self_calls.truncate(called.1);
         for (index, obligation) in self.obligations.iter().enumerate().skip(first) {
+            let key = goal_key(obligation);
             out.push((
-                goal_key(obligation),
+                match index < still {
+                    true => key,
+                    false => format!("{STILL}{key}"),
+                },
                 index,
                 match obligation.path.is_empty() {
                     true => obligation.term.clone(),
@@ -713,15 +767,19 @@ impl<'p> Unit<'p> {
     /// Reads what follows an `if` as if every `if` and loop on the way left
     /// everything as it is: what it needs, and what the body promises at its
     /// end, are obligations then. What they need themselves only with
-    /// `Joins::inside`.
+    /// `Joins::inside`. With `still`, as if the lines between them did too:
+    /// they make what is not there yet, and leave the rest. What the body
+    /// promises of a value may hold of what is there now, and not follow
+    /// from what is known of it after all that is done to it later.
     ///
     /// No run need do what is read here. So it is read only as far as there
     /// is such a value for each that it speaks of: what is said of one that
     /// there is not would prove anything. A function gives one for all it is
     /// allowed to be given, which is an obligation before anything is said
     /// of what it gives.
-    fn ahead(&mut self, mut env: Env<'p>, rest: &Rest<'p>, joins: &Joins<'p>) {
+    fn ahead(&mut self, mut env: Env<'p>, rest: &Rest<'p>, joins: &Joins<'p>, still: bool) {
         let function = env.function.expect("a body");
+        let there = env.lets.clone();
         let made = [&function.refined.params[..], &joins.made].concat();
         let passed = self.passed.len();
         for block in &rest.blocks {
@@ -763,6 +821,13 @@ impl<'p> Unit<'p> {
                                 return;
                             }
                             env.lets[s] = Some(self.opaque(ty, "later"));
+                        }
+                    }
+                }
+                if still {
+                    for (now, was) in env.lets.iter_mut().zip(&there) {
+                        if was.is_some() {
+                            now.clone_from(was);
                         }
                     }
                 }

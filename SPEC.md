@@ -3060,6 +3060,8 @@ What is looked for where an `if` ends:
   as leaving things as they are: the `requires` and the checks of the calls, the rules of the values made, and what
   the body promises where it gives its value: the `ensures` (§7.43, §7.52.2) and, of a constructor, the invariants of what it makes;
 - where it is in a round of a loop, the loop's `invariants` at the end of that round;
+- the same as if the plain lines after it changed nothing either: with `x := x + a` before each `if`, that `x >= 0` at the end is asked of
+  what is added up at the end, and of what `x` is already, which is what the next `if` needs;
 - that what the body reads again after each change of it is still what is there: the line that a loop over `self.lines` is at;
 - what is needed inside a later `if` or loop, what the body gives in it included, where that was not proved without it.
 
@@ -3093,7 +3095,8 @@ was last measured (2026-12-27, when `--certify` went on hold).
 
 Nothing is refused for this. What is not proved so is proved of the body read whole, as
 if this section were not there, and the errors and their examples (`E0310`,
-`E0311`) come from that. Where a rule stays broken over many `if`s, as when a body appends all its lines
+`E0311`) come from that. What rests on the `invariants` of a loop that are not proved is asked of the whole body
+too, for an example that breaks it; without one only the invariant is reported. Where a rule stays broken over many `if`s, as when a body appends all its lines
 first and counts them after, the ways through these do count, and a
 long enough row is `E0311`. No program writes anything for the proofs: there is no
 syntax for what holds after an `if`.

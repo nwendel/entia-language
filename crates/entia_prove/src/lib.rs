@@ -6952,9 +6952,10 @@ impl<'p> Unit<'p> {
         }
         self.again(env, &changes);
         // Where some of what they read is known and some is not, they are
-        // what ties the one to the other. What always fails is found
-        // without what is proved.
-        if some && !all && self.failing.is_none() {
+        // what ties the one to the other. In a long row what is known of all
+        // is long too, and they say what matters of it. What always fails is
+        // found without what is proved.
+        if some && (!all || self.joins.is_some()) && self.failing.is_none() {
             for invariant in invariants {
                 let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
                 self.learn(format!("(=> {reached} {term})"));
@@ -8707,7 +8708,11 @@ fn prove_subject(
     settled: &Settled,
     out: &mut Vec<Diagnostic>,
 ) {
-    let joins::InRows { proved, all } = joins::proved_in_rows(program, subject, settled);
+    let joins::InRows {
+        proved,
+        resting,
+        all,
+    } = joins::proved_in_rows(program, subject, settled);
     if let Some(needs) = all {
         follow(program, subject, settled, needs);
         return;
@@ -9015,6 +9020,8 @@ fn prove_subject(
                 }
                 out.push(diagnostic.with_rule(rule, values));
             }
+            // It holds where the `invariants` do that are reported.
+            _ if resting.contains(&joins::goal_key(obligation)) => {}
             Answer::Broken(_) | Answer::Unknown if agrees => out.push(
                 Diagnostic::new(
                     Code::CannotProve,

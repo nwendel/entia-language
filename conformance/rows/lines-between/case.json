@@ -1,0 +1,15 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "§7.19.8"
+  ],
+  "description": "A plain line before each `if` of a row, that adds what is never below 0, and an `if` that then takes 5 away where more than 5 was added: that nothing is ever below 0 holds where each `if` ends and is known to the next, in an action, a constructor, a command, a function and the rounds of a loop.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "stdout": "252\n"
+    }
+  ]
+}
