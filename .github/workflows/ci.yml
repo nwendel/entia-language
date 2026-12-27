@@ -1,12 +1,14 @@
 name: ci
 
 # Each job runs steps of scripts/check.sh, so CI and a local
-# `scripts/check.sh` check the same things. Four jobs run in parallel:
-# format (seconds), clippy (its own check-mode build), `reference` (the Lean
-# build, the tests with the differential comparison against Lean, and the
-# audited conformance run) and `conformance` (the conformance suite on the
-# Rust implementation). The two long jobs each build the Rust workspace; the
-# test and conformance runners run a few cases at a time, one per processor.
+# `scripts/check.sh` check the same things. The jobs run in parallel:
+# format (seconds), clippy (its own check-mode build), `reference` (what
+# compares with Lean, a job for each of its parts: the tests, the test of
+# programs with states, the audited conformance run) and `conformance` (the
+# conformance suite on the Rust implementation). Each long job builds the
+# Rust workspace and keeps every processor of its machine busy, so the checks
+# get shorter only by giving a part a job of its own: do that when one takes
+# more than about ten minutes.
 # Every job that builds Rust first runs `scripts/z3.sh`, so none compiles Z3,
 # also when a changed `Cargo.toml` or `Cargo.lock` empties the Rust cache.
 # Lean re-checking every proof (`scripts/check.sh certify`) is on hold
@@ -21,7 +23,10 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a pull request stops the run before it. A run on main ends:
+  # it saves the caches that every pull request starts from. (Of the runs that
+  # wait for it GitHub keeps only the newest.)
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -55,8 +60,14 @@ jobs:
         run: scripts/check.sh clippy
 
   reference:
-    name: Lean, tests and audited conformance
+    name: Compared with Lean (${{ matrix.part }})
     runs-on: ubuntu-latest
+    strategy:
+      # What one part finds wrong does not hide what another does.
+      fail-fast: false
+      matrix:
+        # The parts of `reference` in scripts/check.sh.
+        part: [reference-tests, reference-states, reference-conformance]
     steps:
       - uses: actions/checkout@v7
       # The test binaries and the Lean build can fill the runner's disk (the
@@ -71,6 +82,9 @@ jobs:
       - name: Z3 (the release's library, not compiled)
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
+        with:
+          # The parts share one cache; the tests need the most crates.
+          save-if: ${{ matrix.part == 'reference-tests' }}
       - name: Lean toolchain (from proofs/lean-toolchain)
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
@@ -87,8 +101,8 @@ jobs:
         run: scripts/check.sh lean
       - name: Build Rust workspace
         run: cargo build --workspace
-      - name: Tests, differential against Lean, audited conformance
-        run: scripts/check.sh reference
+      - name: ${{ matrix.part }}
+        run: scripts/check.sh ${{ matrix.part }}
       - name: Disk use
         if: always()
         run: df -h /
