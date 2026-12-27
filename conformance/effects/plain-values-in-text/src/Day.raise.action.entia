@@ -1,0 +1,4 @@
+action Day.raise(by: Price) {
+    self.price := self.price + by
+    self.label := "{self.id.value}: {self.price}"
+}

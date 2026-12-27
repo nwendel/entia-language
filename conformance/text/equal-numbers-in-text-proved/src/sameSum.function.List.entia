@@ -1,0 +1,7 @@
+function sameSum(prices: List<Decimal>): String {
+    ensures {
+        same: result = show(sum(prices))
+    }
+
+    return show(sum(prices))
+}

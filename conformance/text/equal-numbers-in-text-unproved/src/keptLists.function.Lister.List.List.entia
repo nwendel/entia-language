@@ -1,0 +1,11 @@
+function keptLists(lister: Lister, a: List<Decimal>, b: List<Decimal>): String {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        same: result = lister.show(b)
+    }
+
+    return lister.show(a)
+}

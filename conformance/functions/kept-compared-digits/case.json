@@ -1,0 +1,42 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.50.8",
+    "12.3.1"
+  ],
+  "description": "Two functions that a lambda made are equal where the `Decimal`s they read have the same digits, in a value, an option or a list too, so equal functions give the same texts; the values themselves are equal where the numbers are.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "compared",
+      "output": {
+        "function": "compared",
+        "result": "ok",
+        "value": [
+          false,
+          true,
+          false,
+          true,
+          false
+        ]
+      }
+    },
+    {
+      "command": "deep",
+      "output": {
+        "function": "deep",
+        "result": "ok",
+        "value": [
+          true,
+          true,
+          true,
+          false,
+          false,
+          true,
+          false
+        ]
+      }
+    }
+  ]
+}

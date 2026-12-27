@@ -132,6 +132,25 @@ impl Decimal {
     }
 }
 
+/// The `Decimal` literal `term` as a run writes it (SPEC.md §7.30.3); none where
+/// it is no literal.
+pub(super) fn written(term: &str) -> Option<String> {
+    let Decimal { units, scale } = Decimal::read(term)?;
+    let sign = if units < 0 { "-" } else { "" };
+    let units = format!("{:0>1$}", units.unsigned_abs(), scale + 1);
+    let (whole, digits) = units.split_at(units.len() - scale);
+    Some(match scale {
+        0 => format!("{sign}{whole}"),
+        _ => format!("{sign}{whole}.{digits}"),
+    })
+}
+
+/// How many digits after the point the `Decimal` literal `term` has; none where
+/// it is no literal.
+pub(super) fn digits(term: &str) -> Option<usize> {
+    Decimal::read(term).map(|d| d.scale)
+}
+
 /// How a run ends.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Fault {
@@ -613,9 +632,6 @@ impl<'p> Unit<'p> {
         sides: &[&Sym],
         term: String,
     ) -> String {
-        if self.failing.is_none() {
-            return term;
-        }
         let (Expr::Neg { dec, written, .. }
         | Expr::Arith { dec, written, .. }
         | Expr::Order { dec, written, .. }) = e
@@ -623,6 +639,8 @@ impl<'p> Unit<'p> {
             unreachable!("an operator of numbers");
         };
         let dec = *dec;
+        // Of known `Decimal`s the one it gives, with its digits (SPEC.md
+        // §7.30.5).
         let term = match dec {
             true => {
                 let sides: Option<Vec<Decimal>> = (sides.iter())
@@ -630,6 +648,13 @@ impl<'p> Unit<'p> {
                     .collect();
                 (sides.and_then(|sides| Decimal::computed(e, &sides))).unwrap_or(term)
             }
+            false => term,
+        };
+        if self.failing.is_none() {
+            return term;
+        }
+        let term = match dec {
+            true => term,
             false => simplified(&term).term(),
         };
         // What the compiler adds to a program has no place, and ends well.

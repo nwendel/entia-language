@@ -1,13 +1,17 @@
 {
-  "milestone": "U3",
+  "milestone": "G15",
   "spec": ["7.30.2", "7.30.3"],
-  "description": "A name inside a text is a name of the function: an unknown one is `E0240` at the name, the other names of the text are still read. Its type is an `Int`, a `String` or a `Bool`: a `Decimal`, a list and an option are `E0226` at the name. The text is a `String`, so it is `E0226` where an `Int` is returned.",
+  "description": "A name inside a text is a name of the function: an unknown one is `E0240` at the name, the other names of the text are still read. The type of what a text shows is one whose values are one plain word: a list, an option, a value with fields, a choice, a state and an identity (its `value` is shown) are `E0226` at the name. The text is a `String`, so it is `E0226` where an `Int` is returned.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0226", "file": "decimal.function.Decimal.entia", "line": 2, "column": 23 },
+    { "code": "E0226", "file": "card.function.Card.entia", "line": 2, "column": 14 },
+    { "code": "E0226", "file": "dates.function.Option.entia", "line": 2, "column": 14 },
+    { "code": "E0226", "file": "identity.function.Identity.entia", "line": 2, "column": 14 },
     { "code": "E0226", "file": "list.function.List.entia", "line": 2, "column": 21 },
     { "code": "E0226", "file": "number.function.Int.entia", "line": 2, "column": 12 },
     { "code": "E0226", "file": "option.function.Option.entia", "line": 2, "column": 21 },
+    { "code": "E0226", "file": "pay.function.Pay.entia", "line": 2, "column": 14 },
+    { "code": "E0226", "file": "status.function.Day.entia", "line": 2, "column": 14 },
     { "code": "E0240", "file": "unknown.function.Int.entia", "line": 2, "column": 22 }
   ]
 }

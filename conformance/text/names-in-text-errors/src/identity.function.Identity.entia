@@ -1,0 +1,3 @@
+function identity(day: Identity<Day>): String {
+    return "{day}"
+}

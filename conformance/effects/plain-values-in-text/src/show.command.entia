@@ -1,0 +1,9 @@
+command show(day: Date) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let got := FileDb.get(Identity<Day> { value := day })
+    Console.write("{got.label}, {got.id.value} {got.price}")
+}

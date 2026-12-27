@@ -1,0 +1,55 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.30.5",
+    "7.43.5",
+    "7.50.6",
+    "7.50.8"
+  ],
+  "description": "Equal numbers may be written with different digits (`12.5` and `12.50`), so the same call with them is not known to give the same text: for parameters, sums, kept functions, lists of `Decimal`s, and a function that a lambda made. For literals it is known to be another text (`1` and `1.0`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "kept.function.Shower.Decimal.Decimal.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "keptLists.function.Lister.List.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "lambdas.function.Decimal.Decimal.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "literals.function.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "parameters.function.Decimal.Decimal.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "sums.function.Decimal.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "texts.function.List.List.entia",
+      "line": 7,
+      "column": 9
+    }
+  ]
+}

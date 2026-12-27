@@ -1,0 +1,3 @@
+value Lister {
+    show: function(List<Decimal>): String
+}

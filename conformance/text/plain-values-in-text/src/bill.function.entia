@@ -1,0 +1,6 @@
+function bill(): Bill {
+    return Bill {
+        text := "1.50"
+        price := 1.50
+    }
+}

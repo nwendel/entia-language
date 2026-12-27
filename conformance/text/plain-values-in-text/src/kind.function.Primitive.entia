@@ -1,0 +1,22 @@
+function kind(of: Primitive): String {
+    when of {
+        is String {
+            return "String {of}"
+        }
+        is Int {
+            return "Int {of}"
+        }
+        is Bool {
+            return "Bool {of}"
+        }
+        is Decimal {
+            return "Decimal {of}"
+        }
+        is Date {
+            return "Date {of}"
+        }
+        is Instant {
+            return "Instant {of}"
+        }
+    }
+}

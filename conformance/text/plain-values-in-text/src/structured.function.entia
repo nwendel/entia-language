@@ -1,0 +1,6 @@
+function structured(): StructuredString {
+    let price: Decimal := 99.50
+    let day: Date := "2026-12-25"
+    let at: Instant := "2026-01-02T10:00:00Z"
+    return "Total: {price}, due {day}, {at}"
+}

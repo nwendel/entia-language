@@ -1043,9 +1043,10 @@ impl Program {
     }
 }
 
-/// Whether a value of this type is one plain word, which can be typed after
-/// `entia run` (SPEC.md §7.26.4, §7.52.1).
-pub fn typed_in(ty: &Ty) -> bool {
+/// Whether a value of this type is one plain word: what a store keeps of it
+/// without the quotes, what a text with expressions inside shows (SPEC.md
+/// §7.30.2) and what can be typed after `entia run` (§7.26.6, §7.52.1).
+pub fn is_one_word(ty: &Ty) -> bool {
     matches!(
         ty.plain(),
         Ty::Int | Ty::Decimal | Ty::String | Ty::Bool | Ty::Date | Ty::Instant
@@ -2056,7 +2057,7 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
                     ty: param.ty.clone(),
                     checked: ty.clone(),
                     type_name: ty.text(),
-                    unreadable: typed_in(ty).then(|| unreadable(ty)),
+                    unreadable: is_one_word(ty).then(|| unreadable(ty)),
                 })
                 .collect(),
             uses: uses.get(command.name.as_str()).cloned().unwrap_or_default(),

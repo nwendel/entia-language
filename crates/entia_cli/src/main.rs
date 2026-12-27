@@ -20,7 +20,7 @@ mod json;
 mod progress;
 mod stores;
 use entia_check::imports::StandardState;
-use entia_check::run::{export_name, typed_in};
+use entia_check::run::{export_name, is_one_word};
 use entia_diagnostics::{CanFail, Diagnostic, OTHER, Report, Verdict, unmarked};
 use entia_syntax::ast::called_name;
 use entia_syntax::{ParsedFile, parse_source};
@@ -275,7 +275,7 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
     let runnable = || -> Vec<String> {
         let functions = (program.functions.iter()).filter(|f| f.params.is_empty());
         let mut names: Vec<String> = (program.commands.iter())
-            .filter(|c| c.refined.params.iter().all(typed_in))
+            .filter(|c| c.refined.params.iter().all(is_one_word))
             .map(|c| c.name.clone())
             .chain(functions.filter_map(|f| Some(unmarked(&export_name(&f.name)?).into_owned())))
             .collect();
@@ -305,7 +305,7 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
         // another command calls it (SPEC.md §7.52.1).
         if let Some((param, ty)) = (effects.params.iter())
             .zip(&effects.refined.params)
-            .find(|(_, ty)| !typed_in(ty))
+            .find(|(_, ty)| !is_one_word(ty))
         {
             return Err(format!(
                 "`{command}` takes `{}: {}`, which cannot be typed after `entia run`: an \

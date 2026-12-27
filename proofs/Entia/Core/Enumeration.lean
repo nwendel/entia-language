@@ -53,7 +53,7 @@ theorem CaseValue.eval_expr (call : Nat → List Value → Except Failure Value)
 
 /-- Two literals are equal values exactly when they are the same literal. -/
 theorem CaseValue.eq_value (a b : CaseValue) : Value.eq a.value b.value = decide (a = b) := by
-  cases a <;> cases b <;> simp [CaseValue.value, Value.eq] <;>
+  cases a <;> cases b <;> simp [CaseValue.value, Value.eq, Value.eqBy] <;>
     exact Bool.eq_iff_iff.mpr (by simp)
 
 /-- A block followed by nothing runs as the block. -/

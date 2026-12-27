@@ -24,7 +24,7 @@ has the type) in one theorem, for every expression (`eval_sound`), block
 (`block_sound`), call (`call_sound`) and whole run (`run_sound`).
 
 TRUSTED DEFINITIONS: `Env`, `HasTy`, `Ctx`, `Picks`, `ExprTy`, `BlockTy`,
-`Returns`, `FnTy`, `ProgramTy`, `Allowed`, `Printable`. They are the typing rules of
+`Returns`, `FnTy`, `ProgramTy`, `Allowed`. They are the typing rules of
 §7.17.5 and the guarantee; review them like spec text. Everything else here
 is proof.
 -/
@@ -127,10 +127,6 @@ inductive Picks (fields : List Ty) : List Nat → List Ty → Prop
   | nil : Picks fields [] []
   | cons {i : Nat} {is : List Nat} {t : Ty} {ts : List Ty} :
       fields[i]? = some t → Picks fields is ts → Picks fields (i :: is) (t :: ts)
-
-/-- The types a name inside a text may have (SPEC §7.30.2): `String`,
-`Int` and `Bool`; a refinement is its base type in the run form. -/
-def Printable (t : Ty) : Prop := t = .string ∨ t = .int ∨ t = .bool
 
 /-- `D` with slot `k` added. -/
 def ext (D : Nat → Prop) (k : Nat) : Nat → Prop := fun j => D j ∨ j = k
@@ -285,10 +281,10 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
   | caseOf {Γ : Ctx} {D : Nat → Prop} {c : Name} {i : Nat} {e : Expr} {cts : List Ty} {t : Ty} :
       ExprTy env Γ D e (.choice c) → env.cases c = some cts → cts[i]? = some t →
       ExprTy env Γ D (.caseOf i e) t
-  /-- A text with names inside (SPEC §7.30.3): every part is a `String`,
-  an `Int` or a `Bool`; the whole is a `String`. -/
+  /-- A text with expressions inside (SPEC §7.30.3): every part is one word;
+  the whole is a `String`. -/
   | join {Γ : Ctx} {D : Nat → Prop} {parts : List Expr} {ts : List Ty} :
-      ExprsTy env Γ D parts ts → (∀ t ∈ ts, Printable t) →
+      ExprsTy env Γ D parts ts → (∀ t ∈ ts, oneWord t = true) →
       ExprTy env Γ D (.join parts) .string
 
 /-- Every expression of a list literal has the type. -/
@@ -586,15 +582,15 @@ theorem param_ty (hp : HasTys env params Γ.params) {p : Nat} {t : Ty}
     (h : Γ.params[p]? = some t) : ∃ v, params[p]? = some v ∧ HasTy env v t :=
   hp.get h
 
-/-- The parts of a text with names inside, of printable types, always
+/-- The parts of a text with expressions inside, each one word, always
 have a text (`joinTexts` never answers `none` on them). -/
 theorem joinTexts_some {env : Env} : ∀ {vs : List Value} {ts : List Ty}, HasTys env vs ts →
-    (∀ t ∈ ts, Printable t) → ∃ cs, joinTexts vs = some cs
+    (∀ t ∈ ts, oneWord t = true) → ∃ cs, joinTexts vs = some cs
   | _, _, .nil, _ => ⟨[], rfl⟩
   | _, _, .cons (t := t) hv hs, hp => by
     obtain ⟨b, hb⟩ := joinTexts_some hs fun u hu => hp u (List.mem_cons_of_mem _ hu)
-    have ht : Printable t := hp t List.mem_cons_self
-    rcases ht with rfl | rfl | rfl <;> cases hv <;> simp only [joinTexts, partText, hb] <;>
+    have ht : oneWord t = true := hp t List.mem_cons_self
+    cases t <;> simp only [oneWord, Bool.false_eq_true] at ht <;> cases hv <;> simp only [joinTexts, partText, hb] <;>
       exact ⟨_, rfl⟩
 
 mutual
@@ -1449,14 +1445,13 @@ def infer (Γ : Ctx) : Expr → Option Ty → Option Ty
       if infer Γ c (some .bool) = some .bool ∧ infer Γ els (some t) = some t then some t else none
     | none => none
 
-/-- The types of the parts of a text with names inside, each a `String`,
-an `Int` or a `Bool`. -/
+/-- The types of the parts of a text with expressions inside, each one word. -/
 def partsTy (Γ : Ctx) : List Expr → Option (List Ty)
   | [] => some []
   | e :: es =>
     match infer Γ e none, partsTy Γ es with
     | some t, some ts =>
-      if t = .string ∨ t = .int ∨ t = .bool then some (t :: ts) else none
+      if oneWord t then some (t :: ts) else none
     | _, _ => none
 
 /-- The type every expression of a list has, said by the first that says it
@@ -1927,7 +1922,7 @@ theorem infer_sound : ∀ (e : Expr) (exp : Option Ty) (t : Ty),
 
 theorem partsTy_sound : ∀ (es : List Expr) (ts : List Ty),
     partsTy env d Γ es = some ts →
-      ExprsTy env Γ (fun k => d k = true) es ts ∧ ∀ t ∈ ts, Printable t
+      ExprsTy env Γ (fun k => d k = true) es ts ∧ ∀ t ∈ ts, oneWord t = true
   | [], ts, h => by simp [partsTy] at h; subst h; exact ⟨.nil, by simp⟩
   | e :: es, ts, h => by
     simp only [partsTy] at h

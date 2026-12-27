@@ -1,0 +1,3 @@
+value Counter {
+    show: function(List<Int>): String
+}

@@ -2203,8 +2203,8 @@ what should be a concept; the library uses the language, only true
 primitives are intrinsic). The parts are a list of name/value pairs (he
 picked that over two lists side by side and over a `Dictionary`, which
 waits for the design of collections, as do tuples like `List<(name:
-String, value: Primitive)>`). Names are his: `Primitive` (`String or Int
-or Bool`), `StructuredStringPlaceholder { name, content }`,
+String, value: Primitive)>`). Names are his: `Primitive` (then `String or Int
+or Bool`; every type that is one word since G15, 2026-12-27), `StructuredStringPlaceholder { name, content }`,
 `StructuredStringTemplate { pattern, placeholders }`, and `value
 StructuredString is String and StructuredStringTemplate`. The one
 language rule: a text with `{names}` is a `StructuredString`. Mechanics
@@ -5910,3 +5910,17 @@ outside and checked them. Niklas: "queue it". SPEC §7.26.4, §7.26.6.
   broken rule is reported with the type whose rule it is (`OrderNo`), as from a store; it was the parameter's type (`Identity<Order>`).
 - **Any type may be a parameter of any command.** Whether a command could have a `Question` as a parameter used to depend on whether another command
   called it (`E0900` if not), so taking a call away broke the declaration. Now starting it from the terminal is what is refused.
+
+## Dates and decimals in texts (decided 2026-12-25, built 2026-12-27)
+
+`"Total: {price}, due {day}"` was `E0226` for a `Decimal`, a `Date` and an `Instant`. Niklas: "queue it, but we need to revisit it later together with
+formatting". SPEC §7.30.
+
+- **What goes into a text is what is one word**: the types a command takes from the terminal, by one rule in the compiler (`is_one_word`) and one in Lean
+  (`oneWord`), written as a store keeps them. A state or a choice is still refused (Niklas, the same day).
+- **A text tells equal numbers apart.** `12.50 = 12.5` is true and their texts differ, so "the same call gives the same result" does not hold of
+  numbers that are only equal. In the proofs a `Decimal` stays its number, and what must be the same, not equal, also has the same digits after the point (SPEC §7.30.5).
+  Keeping one form of each number (`12.5` for `12.50`) would have avoided it, and would have taken `99.50` out of what is saved and shown.
+- **What a lambda read is compared by its digits** (SPEC §7.50.8; Claude): "equal functions give the same results" was promised already, and
+  without it `of(12.5) = of(12.50)` would be true of two functions that write different texts. The other way, `=` on functions that says nothing of their results,
+  gives up a promise that programs use. Values, lists and choices are compared by number as before.

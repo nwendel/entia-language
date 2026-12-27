@@ -1,0 +1,11 @@
+function numbers(a: Decimal, b: Decimal): Decimal {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        same: result = b * 2
+    }
+
+    return a + a
+}

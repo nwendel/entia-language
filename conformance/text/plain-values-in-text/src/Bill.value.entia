@@ -1,0 +1,7 @@
+value Bill {
+    text: String
+    price: Decimal
+    invariants {
+        says: text = "{price}"
+    }
+}

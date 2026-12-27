@@ -1,0 +1,3 @@
+function instants(ats: List<Instant>): List<String> {
+    return ats |> select(lambda at => "<{at}>")
+}

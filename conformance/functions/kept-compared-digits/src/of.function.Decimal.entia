@@ -1,0 +1,5 @@
+function of(limit: Decimal): Shower {
+    return Shower {
+        show := lambda n => "{n} of {limit}"
+    }
+}

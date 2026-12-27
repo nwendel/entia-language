@@ -1,0 +1,11 @@
+function lambdas(a: Decimal, b: Decimal): Bool {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        same: result
+    }
+
+    return of(a) = of(b)
+}

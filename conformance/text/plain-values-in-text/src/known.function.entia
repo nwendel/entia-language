@@ -1,0 +1,4 @@
+function known(): Short {
+    let price: Decimal := 99.50
+    return "{price}"
+}

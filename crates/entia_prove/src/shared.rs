@@ -79,7 +79,9 @@ pub(super) fn either(cond: &str, a: &str, b: &str, sort: &str) -> String {
     }
     let zero = match sort {
         "Int" => "0",
-        "Real" => "0.0",
+        // As `0`, with no digits after the point: a number has as many digits
+        // with it as without (`digits`).
+        "Real" => "(to_real 0)",
         _ => return format!("(ite {cond} {a} {b})"),
     };
     // What both add.

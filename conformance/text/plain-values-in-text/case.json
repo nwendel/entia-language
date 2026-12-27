@@ -1,0 +1,135 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.30.2",
+    "7.30.3",
+    "7.31.7",
+    "7.30.5"
+  ],
+  "description": "Every value that is one plain word goes into a text: `Decimal` (with the digits it was written or worked out with), `Date` and `Instant` (its one form), a refinement and a combination of one, a parameter, a `let`, a sum, a constant, an option after a test, a text in a text, in a lambda, in a rule of a value and as a part of a `StructuredString`, whose `Primitive` has a case for each. The length of a text made of a known `Decimal`, or of one worked out of known ones, is proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "shown",
+      "output": {
+        "function": "shown",
+        "result": "ok",
+        "value": [
+          "99.50 on 2026-12-25 at 2026-01-02T10:00:00.5Z",
+          "2.50 kg",
+          "until 2026-12-31",
+          "until 2026-02-28",
+          "until day 2024-02-29"
+        ]
+      }
+    },
+    {
+      "command": "digits",
+      "output": {
+        "function": "digits",
+        "result": "ok",
+        "value": [
+          "12.50",
+          "13.50",
+          "25.000",
+          "0.00",
+          "-12.50",
+          "0",
+          "0.0",
+          "100.0",
+          "-0.05"
+        ]
+      }
+    },
+    {
+      "command": "times",
+      "output": {
+        "function": "times",
+        "result": "ok",
+        "value": [
+          "<2026-01-02T10:00:00Z>",
+          "<2026-01-02T10:00:00Z>",
+          "<2026-01-02T10:00:00.12Z>"
+        ]
+      }
+    },
+    {
+      "command": "known",
+      "output": {
+        "function": "known",
+        "result": "ok",
+        "value": "99.50"
+      }
+    },
+    {
+      "command": "bill",
+      "output": {
+        "function": "bill",
+        "result": "ok",
+        "value": {
+          "text": "1.50",
+          "price": "1.50"
+        }
+      }
+    },
+    {
+      "command": "structured",
+      "output": {
+        "function": "structured",
+        "result": "ok",
+        "value": {
+          "value": "Total: 99.50, due 2026-12-25, 2026-01-02T10:00:00Z",
+          "pattern": "Total: {price}, due {day}, {at}",
+          "placeholders": [
+            {
+              "name": "price",
+              "content": {
+                "Decimal": "99.50"
+              }
+            },
+            {
+              "name": "day",
+              "content": {
+                "Date": "2026-12-25"
+              }
+            },
+            {
+              "name": "at",
+              "content": {
+                "Instant": "2026-01-02T10:00:00Z"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "command": "kinds",
+      "output": {
+        "function": "kinds",
+        "result": "ok",
+        "value": [
+          "Int 1",
+          "Decimal 1.0",
+          "String 2026-01-01",
+          "Bool true",
+          "Date 2026-01-01"
+        ]
+      }
+    },
+    {
+      "command": "worked",
+      "output": {
+        "function": "worked",
+        "result": "ok",
+        "value": [
+          "1.00",
+          "-0.50",
+          "10.50",
+          "25.00"
+        ]
+      }
+    }
+  ]
+}

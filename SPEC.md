@@ -5225,17 +5225,29 @@ invalid-text-value` at the `{`.
 
 7.30.2 **The expressions.** An expression in a text is read as it is
 anywhere else in that place: with what the path tells (§7.61.3), with calls of
-a command in the order of §7.26.4, and with the same reports. Its type is
-`Int`, `String` or `Bool`, or a refinement of one of them; an identity, of an
-entity or an aggregate, is not shown this way (§7.14.9); another type is
-`E0226 type-mismatch` at the expression.
+a command in the order of §7.26.4, and with the same reports. Its type is one
+whose values are **one plain word**, the types a command takes from the
+terminal (§7.26.6): `Int`, `Decimal`, `String`, `Bool`, `Date` or `Instant`
+(`Decimal`, `Date` and `Instant` since 2026-12-27, G15; `"Total: {price}, due {day}"`), a
+refinement or an enumeration of one of them, or a combination with such a side (§7.31.4). An identity, of an
+entity or an aggregate, is not shown this way, its `value` is (§7.14.9). Another type is
+`E0226 type-mismatch` at the expression: an option, a list, a value with fields, a choice, a
+state (Niklas 2026-12-25: refused for now).
 
 7.30.3 **The value.** A string with expressions inside is an expression of type
 `StructuredString` (§7.31.7), whose sentence is its texts and the values of
 its expressions, as text, one after the
-other. An `Int` is written in decimal, with `-` before a negative one and
-nothing else (`-7`, `9223372036854775807`); a `Bool` is `true` or `false`;
-a `String` is itself, and is not read again for expressions. It is a `String`
+other. A value is written as a store keeps it (§12.4), without the quotes, by the same code:
+
+- an `Int` in decimal, with `-` before a negative one and
+  nothing else (`-7`, `9223372036854775807`);
+- a `Decimal` as its digits (§12.8), with as many after the point as it was
+  written or worked out with: `99.50`, `7`, `-0.5`, and `13.50` for `12.50 + 1`;
+- a `Bool` as `true` or `false`;
+- a `Date` as `2026-12-25`, an `Instant` in its one form (§7.17.7): `2026-01-02T10:00:00.5Z`;
+- a `String` as itself; it is not read again for expressions.
+
+So what a text shows of a value that is not a `String` can be typed for it after `entia run` (§7.26.6). The whole is a `String`
 wherever one is expected; it is not a literal, so it is not a `Date` or an
 `Instant`. Each expression is worked out once, also where the value is kept
 with what it was made of (`let message := "{total(order)} left"`): the run
@@ -5245,18 +5257,38 @@ form then gives the values to a function made for the text (`go.text1`).
 such a text but that it is a text: where a refinement of `String` is
 expected, its rules are proved from what the path tests (`if length(text)
 <= 10`), or stay unproved. In the run form (§11.3) it is the expression
-`Join (parts)`, each part an expression of type `String`, `Int` or `Bool`
-(a text between names is a `Text`). The WASM writes the parts into a
+`Join (parts)`, each part an expression whose value is one word
+(a text between expressions is a `Text`). The WASM writes the parts into a
 buffer and takes the text of it. In Lean (`proofs/Entia/Core/Expr.lean`)
 `Join` is `Expr.join`, its parts written by `partText` (an `Int` by
 `Entia.Text.decimal`, so `toInt` reads it back, `readInt_decimal`) and put
 together by `joinTexts`; its typing rule is `ExprTy.join`
-(`proofs/Entia/Core/Types.lean`): each part `String`, `Int` or `Bool`
-(`Printable`), the whole a `String`. Type soundness covers it, so the
+(`proofs/Entia/Core/Types.lean`): each part of a type with `oneWord`, the
+same that says what can be typed, the whole a `String`. `boundary_word` states that what `partText`
+writes is read back as the value. Type soundness covers it, so the
 audit (`--audit`) accepts it and the external executor runs it.
 
-7.30.5 **Not yet.** A `Decimal`, a `Date`, an `Instant`, an option, a list, a value or a choice as text; a way to say
-how a value is written (width, digits).
+7.30.5 **Equal numbers, different texts.** `12.50 = 12.5` is true (§12.3.1), and the texts
+`12.50` and `12.5` are not equal: a function given equal `Decimal`s may give different results, as it may write them. The proofs count on
+that. In them a `Decimal` is its number, and equal numbers say nothing of the digits after the point:
+
+- The same call gives the same result (§7.43.5, and of a kept function that is not known §7.50.6) where a
+  `Decimal` in what is given has the same digits too: the same parameter, field or `let`, the same computation of such.
+  From `a = b` alone it does not follow that `show(a) = show(b)`: a function that needs it says so,
+  as in `requires { same: show(a) = show(b) }`.
+- Two equal lists with `Decimal`s in them have equal numbers, and are not the same list to a function.
+- What a loop adds up is put together as numbers are, so the sums of two loops that are the same number are
+  not taken to have the same digits, but where the loops add the same.
+- A `Decimal` that is known, or worked out of known ones, is written into the text as a run does it: a
+  `let price: Decimal := 99.50` makes `length("{price}") = 5` and `length("{price * 2}") = 6` proved.
+- Where a rule rests on the digits of a number that is not known, a run that breaks it is not shown: it is `E0311`, not `E0310`.
+
+What a lambda read is compared by its digits (§7.50.8), so two equal functions still give the same results.
+**[Lean: `Entia.Types.eqBy_digits_same` proves that two values of one type that are equal by their digits are the same
+value, and `equal_lambdas_same` that two equal functions are of one lambda and read the same values.]**
+
+7.30.6 **Not yet.** An option, a list, a value, a choice or a state as text; a way to say
+how a value is written (width, digits, the form of a date).
 
 ### 7.31 Combinations: `is A and B` (decided 2026-12-11, X18)
 
@@ -5369,7 +5401,7 @@ combinations that are equal have equal sides.
 Entia (none of it is `intrinsic`; decided by Niklas 2026-12-11, names his):
 
 ```entia
-value Primitive is String or Int or Bool
+value Primitive is String or Int or Decimal or Bool or Date or Instant
 
 value StructuredStringPlaceholder {
     name: String
@@ -6901,7 +6933,8 @@ by its name.
   same list at every depth. Calls whose bodies the proofs read exactly need
   nothing more, and at most 64 calls are compared in one proof, so the
   proofs stay fast. Arguments count as the same where the proofs read
-  them as the same terms (the same parameter, field or `let`).
+  them as the same terms (the same parameter, field or `let`), a `Decimal` with
+  the same digits (§7.30.5).
   Where the earlier call was read under no condition (outside every
   `if` branch and every round of a loop the proofs read round by round,
   §7.46.9), what its reading says holds wherever the proof goes on: a
@@ -8532,7 +8565,8 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
 - Two kept functions are the same function when they are the same
   function of the program (given by its name, §7.50.2), or the same
   lambda, written once, **and** what it read where it was written
-  (§7.50.2) was equal then. `lambda answer => answer > limit` made by
+  (§7.50.2) was equal then, a `Decimal` by its digits: `lambda n => "{n} of {limit}"` with the
+  `limit` `12.50` is not the one with `12.5`, as it gives another text (§7.30.5). `lambda answer => answer > limit` made by
   `above(3)` and by `above(5)` is one written lambda that keeps
   different limits, so they are not equal: they may give different
   results. Made by `above(3)` twice, they are equal. A lambda written
@@ -8551,7 +8585,8 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   own, so it is never equal to another").
 - **In the run form** a kept function is a case of a choice with the
   values its function read (§7.50.5), so `=` there is the `=` of
-  choices, unchanged: the same case, and equal values.
+  choices: the same case, and equal values, where a `Decimal` at any depth is equal to one with the same
+  digits only (`Value.eqBy` in `proofs/Entia/Core/Value.lean`).
 - **Proofs.** Where a kept function is known (a constant, a value made
   where the proof sees it), `=` reads it exactly. Where it is not (a
   parameter, an item of a list; §7.50.6), equal kept functions are one
@@ -8570,7 +8605,8 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   have as many items, two lists of no items are equal, two lists the
   proof tells apart only by which lists they are are equal when they are
   the same as a kept function's calls read them (§7.50.6: so equal
-  values give their kept functions the same arguments), and a list of
+  values give their kept functions the same arguments, but for lists with `Decimal`s in them, which are
+  equal by their numbers and the same only with the same digits, §7.30.5), and a list of
   known items is equal to another or not as a function of their counts,
   items and which list the other is. That two lists are equal item by
   item (`allPaired`) is not read as their `=`. A run found through such a
@@ -10992,7 +11028,7 @@ executor of its own. What is proved of it, all without `sorry`:
 
 12.3.1 **Equality.** `Bool` and `Int` are equal by value; `String`, `Date`
 and `Instant` by their text; `Decimal` by numeric value (`12.50` equals
-`12.5`); a value when all its fields are equal; lists element by element;
+`12.5`, though a text shows each as it is written, §7.30.5); a value when all its fields are equal; lists element by element;
 options when both are `none` or both hold equal values; references and
 identities when their bases are equal. Keys are compared the same way.
 

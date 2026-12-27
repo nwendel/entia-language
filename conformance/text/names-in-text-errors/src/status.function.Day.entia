@@ -1,0 +1,3 @@
+function status(day: Day): String {
+    return "{day.status}"
+}

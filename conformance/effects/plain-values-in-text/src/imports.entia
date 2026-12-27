@@ -1,0 +1,20 @@
+import standard {
+    value Decimal
+    value String
+    operator ">="(Decimal, Decimal)
+    operator "+"(Decimal, Decimal)
+    operator "*"(Decimal, Decimal)
+}
+import standard.entities {
+    type Identity
+}
+import standard.time {
+    value Date
+    value Instant
+}
+import standard.storage {
+    effect FileDb
+}
+import standard.console {
+    effect Console
+}

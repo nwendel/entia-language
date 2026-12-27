@@ -71,14 +71,20 @@ merged only after an independent review.
 
 Running:
 
-- "Let commands take any argument type" (Niklas 2026-12-25: "queue it"; G14, SPEC §7.26.4, §7.26.6), in one pull request, done: a command started from the terminal takes
+- "Allow dates and decimals in texts" (Niklas 2026-12-25: "queue it"; G15, SPEC §7.30), in two pull requests:
+  1. Done: a `Date`, a `Decimal` and an `Instant`, and their refinements, go into a text as an `Int` does (`"Total: {price}, due {day}"`), wherever a text can be
+     written, as a store keeps them: `99.50`, `2026-12-25`. What goes into a text and what can be typed after `entia run` is one rule. `Primitive` in `standard` has a case for each.
+     With it: the proofs no longer take two equal numbers for the same number written alike (`12.5` and `12.50` are equal and their texts are not), and two
+     functions made by a `lambda` are equal only where the decimals they read have the same digits (SPEC §7.30.5, §7.50.8).
+  2. Next: an `enumeration` may refine a `Decimal`, a `Date` or an `Instant` (`E0900` today, SPEC §7.53.8), so that its cases go into texts too.
+- Last done before it: "Let commands take any argument type" (Niklas 2026-12-25: "queue it"; G14, SPEC §7.26.4, §7.26.6), in one pull request, done: a command started from the terminal takes
   everything that is one word there: `Date`, `Decimal` and `Instant` as well as `Int`, `String` and `Bool`, their refinements and enumerations, and an
   identity that holds one of them (`entia run report 2026-12-25 99.50`). An argument is read and checked by the code that reads and checks what a store
   gives, in Lean too; the reader of its own is gone, and a broken rule is reported with the type whose rule it is. Any type may be a parameter of any command,
   called by another one or not.
   Left out for now by Niklas ("lets skip that support for now, the program level command don't need to support it for now"): typing a value with several fields, an
   identity of several fields, a choice, a list or an option. Starting a command that needs one is an error that names the parameter.
-- Last done before it: "Allow identities with their own rules" (Niklas 2026-12-25: "queue it"; G13, SPEC §7.35.1), in two pull requests:
+- Before that: "Allow identities with their own rules" (Niklas 2026-12-25: "queue it"; G13, SPEC §7.35.1), in two pull requests:
   1. Done: an identity, and each field of one of several fields, may be a refinement or an enumeration, through as many refinements as there are
      (`identity number: OrderNo` with `value OrderNo refines String { ... }`), for aggregates and entities, and so may a combination of such fields. The rules are
      proved where the program makes the identity (`Order.place("A-1")` is `E0310`), known where it has one, and checked on a command's
@@ -124,63 +130,65 @@ Running:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 2, 3 and 13 to 16 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
-time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 2 and 3,
-before saving and changing states. In a trial these two had most of what is refused today accepted (step 2 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
+Steps 1, 2 and 12 to 15 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 1 and 2,
+before saving and changing states. In a trial these two had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
-1. "Allow dates and decimals in texts".
-2. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
+1. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
     the list it was made from: the same ones, some of them, or the same and one more (Niklas's "unchanged" and "subset").
     Counts, sums and "every item is ..." follow from that, so an order's `total` still matches after its lines are sorted. Two lists are
     compared item by item. Also in this step: that some of a list of positive numbers never add up to more than all of them,
     and a true promise that is not proved is `E0311`, where two in the trial were told that they do not hold. The facts are given only to the proofs that need them: two commands took 60 seconds, not 5, when
     every proof got all of them.
-3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
+2. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
     Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
     deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
     And (left by G11) a move in a loop that never starts from its state, as the line before the loop left it, is found: closed before the loop, closed again in every round.
-4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
+3. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-5. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-6. "Change states with an assignment": `order.status := before`.
-7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+5. "Change states with an assignment": `order.status := before`.
+6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+7. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+8. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-10. "Allow type parameters on every value".
-11. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
+9. "Allow type parameters on every value".
+10. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
     proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
     stands for all that fit the shape, with its fields and with operators and functions nobody knows, and each parameter that takes a function has its own.
     With it: a declaration that can never be made or called because of one use of another in it (`Triple<Bool>` of three different items) is an error there.
-12. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+11. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-13. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
-    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 3 for calls). With it what is said of
+12. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-14. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
-    one that builds a list, and so on). Those that steps 2 and 3 cover are taken out, and proof times are measured again. One stays for
+13. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+    one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-15. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+14. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-16. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+15. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
 
+- Texts, together with formatting (Niklas 2026-12-25: "we need to revisit it later together with formatting"): how a value is
+  written in a text (width, digits after the point, the form of a date), whether a state or a choice may be written, and how two texts with `{ }` compare:
+  `"{a}" = "{b}"` is false also where `a` and `b` are equal, as the names in the braces are part of what is compared (SPEC §7.31.5).
 - What can call what (actions, constructors, deletions, commands), and whether anything is
   private (Niklas 2026-12-26: "all this what can call what needs a bigger think anyways").
   Today: an action is called by commands and by the actions of its aggregate, a deletion of an
@@ -2158,14 +2166,12 @@ step since 2026-12-08; one milestone each:
       it took. 5 conformance cases. Open:
   - [x] `Join` in Lean (2026-12-11): `Expr.join` with `partText` and
         `joinTexts` (an `Int` by `Entia.Text.decimal`), the reader in
-        `Main.lean`, the typing rule `ExprTy.join` (each part `Printable`:
-        `String`, `Int` or `Bool`) with `partsTy` in the checker;
+        `Main.lean`, the typing rule `ExprTy.join` (each part of a type
+        that is one word, `oneWord` since G15) with `partsTy` in the checker;
         `type_soundness` and `checkProgram_sound` cover it, no `sorry`.
         The run cases of U3 pass on the Lean side with `--audit`.
-  - [ ] Expressions and fields between the braces, other types
-        (`Decimal`, `Date`, options, values), formatting; names inside the
-        texts of actions, constructors and commands without effects
-        (reserved, `E0900`).
+  - [x] Expressions and fields between the braces, in every body; `Decimal`, `Date` and `Instant` (G15, 2026-12-27).
+        Formatting, and a choice or a state in a text: "To review with Niklas" in "Now and next".
 - [x] S1 First databases: FileDb and MemoryDb (decided and built
       2026-12-10; SPEC §7.28, CONTEXT "First databases"): two intrinsic
       effects with `insert`, `get`, `exists` and `all`, no shared `Db`;

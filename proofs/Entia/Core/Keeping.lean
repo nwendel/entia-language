@@ -70,29 +70,31 @@ theorem plainDims_map : ∀ ds : List DimVal, Value.plainDims ds = ds.map plainD
 /-! ## What evaluation reads of a value has no numbers in it -/
 
 mutual
-theorem eq_plain : ∀ a b : Value, a.plain.eq b.plain = a.eq b
-  | .some a, b => by
-    cases b <;> simp only [Value.plain, Value.eq]
-    exact eq_plain a _
-  | .list as, b => by
-    cases b <;> simp only [Value.plain, Value.eq]
-    exact eqAll_plain as _
-  | .record _ as, b => by
-    cases b <;> simp only [Value.plain, Value.eq]
-    exact eqAll_plain as _
-  | .case _ _ a, b => by
-    cases b <;> simp only [Value.plain, Value.eq]
-    rw [eq_plain a]
-  | .bool _, b | .int _, b | .text _, b | .dec _, b | .none, b | .entity .., b => by
-    cases b <;> simp only [Value.plain, Value.eq]
+theorem eqBy_plain : ∀ (d : Bool) (a b : Value), a.plain.eqBy d b.plain = a.eqBy d b
+  | _, .some a, b => by
+    cases b <;> simp only [Value.plain, Value.eqBy]
+    exact eqBy_plain _ a _
+  | _, .list as, b => by
+    cases b <;> simp only [Value.plain, Value.eqBy]
+    exact eqAll_plain _ as _
+  | _, .record _ as, b => by
+    cases b <;> simp only [Value.plain, Value.eqBy]
+    exact eqAll_plain _ as _
+  | _, .case _ _ a, b => by
+    cases b <;> simp only [Value.plain, Value.eqBy]
+    rw [eqBy_plain _ a]
+  | _, .bool _, b | _, .int _, b | _, .text _, b | _, .dec _, b | _, .none, b | _, .entity .., b => by
+    cases b <;> simp only [Value.plain, Value.eqBy]
 
-theorem eqAll_plain : ∀ as bs : List Value,
-    Value.eqAll (Value.plainAll as) (Value.plainAll bs) = Value.eqAll as bs
-  | [], [] | [], _ :: _ | _ :: _, [] => rfl
-  | a :: as, b :: bs => by
+theorem eqAll_plain : ∀ (d : Bool) (as bs : List Value),
+    Value.eqAll d (Value.plainAll as) (Value.plainAll bs) = Value.eqAll d as bs
+  | _, [], [] | _, [], _ :: _ | _, _ :: _, [] => rfl
+  | d, a :: as, b :: bs => by
     simp only [Value.plainAll, Value.eqAll]
-    rw [eq_plain a, eqAll_plain as]
+    rw [eqBy_plain d a, eqAll_plain d as]
 end
+
+theorem eq_plain (a b : Value) : a.plain.eq b.plain = a.eq b := eqBy_plain false a b
 
 theorem items_plain (v : Value) : v.plain.items = v.items.map Value.plain := by
   cases v <;> simp [Value.items]

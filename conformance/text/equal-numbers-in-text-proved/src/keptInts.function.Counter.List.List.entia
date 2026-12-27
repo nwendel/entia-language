@@ -1,0 +1,11 @@
+function keptInts(counter: Counter, a: List<Int>, b: List<Int>): String {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        same: result = counter.show(b)
+    }
+
+    return counter.show(a)
+}
