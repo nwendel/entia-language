@@ -1,0 +1,8 @@
+action Order.until(numbers: List<Int>) {
+    for each n in numbers {
+        self.maybe(n > 2)
+        if n > 3 {
+            return
+        }
+    }
+}

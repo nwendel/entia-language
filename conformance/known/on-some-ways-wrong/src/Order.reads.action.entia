@@ -1,0 +1,6 @@
+action Order.reads(set: Bool) {
+    if set {
+        self.note := 7
+    }
+    self.size := self.note
+}

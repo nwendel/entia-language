@@ -9698,7 +9698,8 @@ it was told, until something the expression reads is changed.
     condition with a call of another such function in it, or with what a shape asks for: after
     `if same(n) is none { return d }`, `same(n)` is a `T`.
   - Where a test says that a place is not what it was set to, no run comes, and the place is
-    read there as the test says.
+    read there as the test says. What is known after such a block is what the other ways leave: after `note := 3` and
+    `if note is none { ... }`, `note` is still a number.
 - **A copy** (`let o := order`) is known to be what the other is known to be when
   it is made, as asked where that was asked; what is learned of the one after that is
   not known of the other. What a part of a new value is a copy of (`box with { ... }`) is told by

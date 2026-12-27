@@ -63,6 +63,8 @@ pub(crate) struct Known {
     /// In a called action: what is known around each call of it, less what
     /// it changed. It is not known in it.
     around: Vec<Here>,
+    /// No run comes here: a test says that a place is not what it was set to.
+    never: bool,
 }
 
 /// A step from an aggregate or entity to a part of it.
@@ -120,6 +122,25 @@ pub(super) fn either(a: &[Fact], b: &[Fact]) -> Facts {
             })
         })
         .collect()
+}
+
+/// `facts`, which are true where a run comes, beside `never`, where none does:
+/// what was asked is what was asked in both.
+fn beside(facts: &mut Facts, never: &[Fact]) {
+    for fact in facts {
+        let other = never.iter().find(|f| f.of == fact.of);
+        let other = other.and_then(|f| f.asked.as_ref());
+        fact.asked = (fact.asked.take().zip(other)).map(|(mut a, b)| {
+            a.extend(
+                b.iter()
+                    .filter(|k| !a.contains(k))
+                    .copied()
+                    .collect::<Vec<_>>(),
+            );
+            a.sort_unstable();
+            a
+        });
+    }
 }
 
 /// `sure`, and what `more` says of other places, as told by what they were
@@ -303,6 +324,18 @@ impl Here {
         }
     }
 
+    /// As [`beside`].
+    fn beside(&mut self, never: &Here) {
+        beside(&mut self.facts, &never.facts);
+        for (of, said) in &mut self.kept {
+            let other = never.kept.iter().find(|(o, _)| o == of);
+            let none = Said::default();
+            let other = other.map_or(&none, |(_, said)| said);
+            beside(&mut said.yes, &other.yes);
+            beside(&mut said.no, &other.no);
+        }
+    }
+
     fn or(&mut self, other: &Here) {
         self.facts = either(&self.facts, &other.facts);
         self.kept.retain_mut(|(of, said)| {
@@ -336,6 +369,10 @@ impl Known {
     }
 
     pub(super) fn tell(&mut self, facts: &[Fact]) {
+        self.never |= facts.iter().any(|fact| {
+            let known = self.here.facts.iter().find(|f| f.of == fact.of);
+            known.is_some_and(|f| f.left.iter().all(|k| !fact.left.contains(k)))
+        });
         self.here.facts = both(std::mem::take(&mut self.here.facts), facts);
     }
 
@@ -360,6 +397,7 @@ impl Known {
                 kept: kept.filter(|(_, said)| !said.is_empty()).collect(),
             },
             around: self.around.clone(),
+            never: self.never,
         })
     }
 
@@ -385,12 +423,51 @@ impl Known {
         }
     }
 
-    /// What is known after either of two ways here.
+    /// What the calls inside the one around which `around[k]` is known know of
+    /// places that `other` knows there and this does not: as by setting them.
+    fn set_since(&self, k: usize, other: &Known) -> Facts {
+        let lost = |f: &&Fact| self.around[k].facts.iter().all(|mine| mine.of != f.of);
+        let inner = || {
+            [&self.here]
+                .into_iter()
+                .chain(self.around[k + 1..].iter().rev())
+        };
+        (other.around[k].facts.iter())
+            .filter(lost)
+            .filter_map(|f| {
+                let mut known = inner().flat_map(|here| &here.facts);
+                let mut fact = known.find(|mine| mine.of == f.of)?.clone();
+                fact.set_only();
+                Some(fact)
+            })
+            .collect()
+    }
+
+    /// What is known after either of two ways here. One that no run takes
+    /// says nothing of what is known, but what was asked is not known to be so
+    /// by asking alone.
     pub(super) fn or(&mut self, other: &Known) {
-        self.here.or(&other.here);
-        for (a, b) in self.around.iter_mut().zip(&other.around) {
-            a.or(b);
+        if self.never != other.never {
+            let never = match self.never {
+                true => std::mem::replace(self, other.clone()),
+                false => other.clone(),
+            };
+            self.here.beside(&never.here);
+            for (a, b) in self.around.iter_mut().zip(&never.around) {
+                a.beside(b);
+            }
+            return;
         }
+        // What is known around a call of a place that the called action set on one
+        // of the ways.
+        for k in 0..self.around.len() {
+            let (mine, others) = (self.set_since(k, other), other.set_since(k, self));
+            self.around[k].facts.extend(mine);
+            let mut around = other.around[k].clone();
+            around.facts.extend(others);
+            self.around[k].or(&around);
+        }
+        self.here.or(&other.here);
     }
 
     /// This, which no round of a loop changes, and of the rest what `more`
@@ -401,6 +478,7 @@ impl Known {
         Known {
             around: around.map(|(sure, more)| sure.and_set(more)).collect(),
             here: self.here.and_set(more.here),
+            never: more.never,
         }
     }
 
@@ -441,6 +519,7 @@ impl Known {
                 kept: kept.collect(),
             },
             around: Vec::new(),
+            never: false,
         }
     }
 

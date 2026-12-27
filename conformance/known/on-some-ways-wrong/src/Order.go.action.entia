@@ -1,0 +1,6 @@
+action Order.go() {
+    self.note := 1
+    self.reads(true)
+    self.maybe(true)
+    self.size := self.note
+}

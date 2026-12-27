@@ -1,0 +1,7 @@
+function given(note: Option<Int>): Int {
+    var kept := note
+    if kept is none {
+        kept := none
+    }
+    return kept
+}

@@ -1,0 +1,9 @@
+function sides(given: Option<Int>): Int {
+    var note: Option<Int> := 3
+    if note is none {
+        note := 4
+    } else {
+        note := given
+    }
+    return note
+}

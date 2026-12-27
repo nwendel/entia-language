@@ -1,0 +1,22 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "What a place was set to is still known after a block that no run comes to, as its test says that the place is something else (`asked`, in a loop; `which`, in a `when`), and after a called action that sets it to a number on some of its ways only, in a loop and before a `return` too (`Order.go`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "St.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "2 4 1 7\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"note\":1,\"pay\":{\"Cash\":{}},\"size\":1,\"open\":false,\"box\":{\"of\":null,\"pay\":{\"Cash\":{}}},\"lines\":[],\"status\":{\"state\":\"Open\"}},{\"aggregate\":\"Order\",\"key\":2,\"note\":7,\"pay\":{\"Cash\":{}},\"size\":7,\"open\":false,\"box\":{\"of\":null,\"pay\":{\"Cash\":{}}},\"lines\":[],\"status\":{\"state\":\"Open\"}}]}\n"
+    }
+  ]
+}

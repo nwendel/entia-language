@@ -5862,4 +5862,8 @@ much as testing it does, for options, choices and fields, until something may ha
   rounds leave what they start with (`Checker::rounds`): the most that is true of every round. What the readings before the last one
   added is taken back. A loop in a loop starts from what it left the last time, so the readings add up over the depth and do not
   multiply. All of it counts as set, not as asked, so a test in a round that was right stays right.
+- **A block that no run comes to** (its test says the place is not what it was set to) says nothing of what is known after it (`never` in
+  `functions/known.rs`); only what was asked is joined with it as before, so that nothing is taken away.
+- **What holds in one case only** is not kept where the place may be another. Tried and taken back: a field that several cases have is read in one way for all of
+  them, so such a fact without its condition accepted a wrong program. Queued as a build of its own, "Remember what holds in one case".
 - **Found on the way, fixed**: `let n: Option<Int> := x else 4` gave `x` and never `4`, as `x` was taken for the value of an `Option<Option<Int>>`.
