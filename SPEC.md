@@ -9697,7 +9697,9 @@ it was told, until something the expression reads is changed.
   - Where a test says that a place is not what it was set to, no run comes, and the place is
     read there as the test says.
 - **A copy** (`let o := order`) is known to be what the other is known to be when
-  it is made; what is learned of the one after that is not known of the other.
+  it is made, as asked where that was asked; what is learned of the one after that is
+  not known of the other. What a part of a new value is a copy of (`box with { ... }`) is told by
+  setting it.
 - **What it gives.** An option known not to be `none` reads as what it holds, a
   choice known to be of one case as the value of that case (a state stays of its
   `state`, §7.1.3), and the fields of the
@@ -9713,7 +9715,7 @@ it was told, until something the expression reads is changed.
   1` leaves the state of a line. Nor is anything known after a move of an entity whose key
   reads what the move changes: after it, the key finds another one. An action on
   what an `Option` holds leaves it holding something. What is
-known around a `lambda` is known in it, of the names it reads.
+  known around a `lambda` is known in it, of the names it reads.
 
 7.61.4 **Running, proofs and Lean.** `is` runs as a test: of the reference for
 an option (§12.5), of the index for a choice, a dimension and a `try`, of the

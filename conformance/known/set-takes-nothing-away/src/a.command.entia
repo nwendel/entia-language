@@ -3,5 +3,7 @@ command a() {
         Console
     }
 
-    Console.write("{asked()} {other()} {which()} {later()} {name()} {mixed()}")
+    Console.write(
+        "{asked()} {other()} {which()} {later()} {name()} {mixed()} {parts(Box { of := 1, pay := Cash })}"
+    )
 }

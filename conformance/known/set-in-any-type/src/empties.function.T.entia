@@ -1,0 +1,9 @@
+function empties<T: Value>(a: T): Int {
+    var n: Option<T> := none
+    n := a
+    var l := [n] |> where(lambda x => x is none)
+    l := l |> append(none)
+    var k := pair(n, n)
+    k := [none]
+    return (l |> count()) + (k |> count())
+}

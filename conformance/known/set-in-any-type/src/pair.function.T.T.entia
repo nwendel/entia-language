@@ -1,0 +1,3 @@
+function pair<T: Value>(a: T, b: T): List<T> {
+    return [a, b]
+}

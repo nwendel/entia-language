@@ -34,6 +34,11 @@ impl Fact {
             asked: None,
         }
     }
+
+    /// What it says is told by what the place was set to alone.
+    pub(super) fn set_only(&mut self) {
+        self.asked = None;
+    }
 }
 
 pub(super) type Facts = Vec<Fact>;
@@ -128,7 +133,7 @@ impl Said {
     /// What it says is told by what a place was set to.
     pub(super) fn set(mut self) -> Said {
         for fact in self.yes.iter_mut().chain(&mut self.no) {
-            fact.asked = None;
+            fact.set_only();
         }
         self
     }

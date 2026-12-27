@@ -1,0 +1,5 @@
+function pickedPlain(): Int {
+    var n: Option<Int> := none
+    n := 3
+    return which(n) + 10 * which(same(n))
+}

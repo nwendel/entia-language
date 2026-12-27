@@ -1,0 +1,12 @@
+function parts(box: Box): Int {
+    var b := box
+    if b.of is none {
+        return 0
+    }
+    b := b with {
+        pay := Cash
+    }
+    var l := [b.of]
+    l := [none, b.of + 1]
+    return l |> count()
+}

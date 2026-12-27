@@ -541,8 +541,10 @@ impl Typed {
         Typed { ty: Some(ty), expr }
     }
 
-    fn whole(&self) -> bool {
-        self.ty.is_some() && self.expr.is_some()
+    /// Its type is known. It may have no run form and nothing be wrong: what a
+    /// generic function calls has one only in each use (SPEC.md §7.22.3).
+    fn known(&self) -> bool {
+        self.ty.is_some()
     }
 }
 
@@ -912,6 +914,7 @@ struct Added {
     holding: usize,
     agreements: usize,
     invariants: usize,
+    given_as_limit: usize,
 }
 
 /// The constants without their type written (SPEC.md §7.42.1), by
@@ -3901,6 +3904,7 @@ impl<'a> Checker<'a> {
             holding: self.holding.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
+            given_as_limit: self.given_as_limit.len(),
         }
     }
 
@@ -3922,6 +3926,7 @@ impl<'a> Checker<'a> {
         self.holding.truncate(saved.holding);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);
+        self.given_as_limit.truncate(saved.given_as_limit);
     }
 
     /// The value of a constant without its type written: its type is what
@@ -6021,7 +6026,7 @@ impl<'a> Checker<'a> {
     ) -> Typed {
         match expect {
             Expect::Type(expected) => self.check(cx, scope, e, expected),
-            Expect::Free => self.asked_first(scope, e.span, Typed::whole, |c, scope| {
+            Expect::Free => self.asked_first(scope, e.span, Typed::known, |c, scope| {
                 c.infer(cx, scope, e, false)
             }),
             Expect::Unknown => self.infer(cx, scope, e, true),
@@ -6037,7 +6042,7 @@ impl<'a> Checker<'a> {
 
     /// An expression where its place says its type.
     fn check(&mut self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, expected: &Ty) -> Typed {
-        self.asked_first(scope, e.span, Typed::whole, |c, scope| {
+        self.asked_first(scope, e.span, Typed::known, |c, scope| {
             c.in_scope(scope, |c| c.checked(cx, scope, e, expected))
         })
     }
@@ -7365,7 +7370,7 @@ impl<'a> Checker<'a> {
             e.kind,
             ValueExprKind::Is { .. } | ValueExprKind::Else { .. }
         ) {
-            return self.asked_first(scope, e.span, Typed::whole, |c, scope| {
+            return self.asked_first(scope, e.span, Typed::known, |c, scope| {
                 c.infer_here(cx, scope, e, quiet)
             });
         }

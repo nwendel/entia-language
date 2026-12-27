@@ -1,0 +1,5 @@
+function held<T: Value>(a: T): T {
+    var n: Option<T> := none
+    n := a
+    return same(n)
+}

@@ -3,7 +3,7 @@
   "spec": [
     "7.61.3"
   ],
-  "description": "Where a place was set, what could be written of it still can: ask for `none` (`asked`), for each case (`which`), use `else` (`other`), start a `var`, a list or a loop with it that may hold `none` (`later`), and call the function for an option (`name`). One line may use both readings (`mixed`).",
+  "description": "Where a place was set, what could be written of it still can: ask for `none` (`asked`), for each case (`which`), use `else` (`other`), start a `var`, a list or a loop with it that may hold `none` (`later`), and call the function for an option (`name`). So also where what is known comes from a test of what the new value is made of (`parts`). One line may use both readings (`mixed`).",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -16,7 +16,7 @@
   "run": [
     {
       "command": "a",
-      "stdout": "3 6 3 9 option 43\n"
+      "stdout": "3 6 3 9 option 43 2\n"
     }
   ]
 }

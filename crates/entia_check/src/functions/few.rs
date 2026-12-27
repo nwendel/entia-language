@@ -12,7 +12,7 @@ use crate::generics::type_text;
 use crate::steps;
 use entia_diagnostics::{Code, Diagnostic, OTHER, Span, written};
 use entia_syntax::ast::{Name, Pattern, StateCase, UnaryOp, ValueExpr, ValueExprKind, WhenArm};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// What something can be one of. They have numbers, from 0, in the order
 /// [`Checker::names_of`] gives.
@@ -395,6 +395,16 @@ impl<'a> Checker<'a> {
         let mut told = Told::default();
         let value = value.without_places().unfolded();
         self.tells_of(scope, place.clone(), &value, changed, &mut told);
+        // What was asked of a place is asked of a copy of it in a name of its
+        // own. Of any other place it is what it was set to.
+        for fact in &mut told.facts {
+            fact.set_only();
+        }
+        if matches!(place, Expr::Let(_))
+            && let Some(from) = self.place(&value)
+        {
+            told.facts.extend(scope.known.copied(&from, place, changed));
+        }
         told
     }
 
@@ -681,11 +691,7 @@ impl<'a> Checker<'a> {
         let sites = (self.sites.len(), self.refine_sites.len());
         let calls = self.command_calls.len();
         let place = self.asked.clone();
-        let at = |at| (scope.path.to_string(), Span { start: at, end: at });
-        let within = at(span.start)..=at(span.end);
-        let choices: Vec<_> = (self.choices.range(within.clone()))
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
+        let noted = self.noted(scope.path, span);
         let result = work(self, &asked);
         if self.out.len() == added.out && whole(&result) {
             return result;
@@ -696,14 +702,30 @@ impl<'a> Checker<'a> {
         self.read_names.retain(|site, _| *site < sites.0);
         self.command_calls.truncate(calls);
         self.asked = place;
-        let tried: Vec<_> = (self.choices.range(within))
-            .map(|(k, _)| k.clone())
-            .collect();
-        for key in tried {
-            self.choices.remove(&key);
-        }
-        self.choices.extend(choices);
+        self.note_again(scope.path, span, noted);
         work(self, scope)
+    }
+
+    /// What is noted of the places in `span`: what each use there means.
+    fn noted(&self, path: &str, span: Span) -> Noted<'a> {
+        let (from, to) = ends(path, span);
+        let (first, last) = (used_at(&from), used_at(&to));
+        Noted {
+            choices: entries(&self.choices, &from, &to),
+            limit_gives: entries(&self.limit_gives, &from, &to),
+            limit_uses: entries(&self.limit_uses, &first, &last),
+            decided: entries(&self.decided, &first, &last),
+        }
+    }
+
+    /// Takes back what was noted of the places in `span` since `noted`.
+    fn note_again(&mut self, path: &str, span: Span, noted: Noted<'a>) {
+        let (from, to) = ends(path, span);
+        let (first, last) = (used_at(&from), used_at(&to));
+        put_back(&mut self.choices, &from, &to, noted.choices);
+        put_back(&mut self.limit_gives, &from, &to, noted.limit_gives);
+        put_back(&mut self.limit_uses, &first, &last, noted.limit_uses);
+        put_back(&mut self.decided, &first, &last, noted.decided);
     }
 
     // ---- What is asked -------------------------------------------------
@@ -1295,4 +1317,40 @@ fn enumerated(value: &ValueExpr) -> Option<Expr> {
         },
         _ => None,
     }
+}
+
+type At = (String, Span);
+type UsedAt = (String, Span, String);
+
+/// What the checker notes of places in a file, by the place.
+struct Noted<'a> {
+    choices: Vec<(At, Vec<(String, String)>)>,
+    limit_gives: Vec<(At, Ty)>,
+    limit_uses: Vec<(UsedAt, Vec<Ty>)>,
+    decided: Vec<(UsedAt, &'a str)>,
+}
+
+/// Before the first and after the last place that is in `span`.
+fn ends(path: &str, span: Span) -> (At, At) {
+    let at = |at| (path.to_string(), Span { start: at, end: at });
+    (at(span.start), at(span.end))
+}
+
+fn used_at((path, span): &At) -> UsedAt {
+    (path.clone(), *span, String::new())
+}
+
+fn entries<K: Ord + Clone, V: Clone>(map: &BTreeMap<K, V>, from: &K, to: &K) -> Vec<(K, V)> {
+    (map.range(from..=to))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+/// Makes `was` all that `map` has from `from` to `to`.
+fn put_back<K: Ord + Clone, V>(map: &mut BTreeMap<K, V>, from: &K, to: &K, was: Vec<(K, V)>) {
+    let since: Vec<K> = map.range(from..=to).map(|(k, _)| k.clone()).collect();
+    for key in since {
+        map.remove(&key);
+    }
+    map.extend(was);
 }
