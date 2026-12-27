@@ -1,0 +1,9 @@
+command a() {
+    uses {
+        Console
+    }
+
+    Console.write(
+        "{again(some(3), 4)} {again(none, 4)} {beside(some(3), 4)} {copied(5)} {passed(6, lambda n => n + 1)} {least(some(3), 9)}"
+    )
+}

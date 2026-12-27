@@ -3,7 +3,7 @@
 //! `try` gave what the call gives or one of its failures. `is` and `when`
 //! ask it in one way, and what they tell is known where it holds.
 
-use super::known::{Fact, Facts, Said, either, is_place, is_read, reads};
+use super::known::{Fact, Facts, Said, either, has, is_place, is_read, reads};
 use super::{
     Checker, Cx, Expr, IDENTITY_VALUE, Scope, Signature, Stmt, Typed, by_identity, returns, ty_text,
 };
@@ -85,11 +85,6 @@ fn held(of: &Expr) -> Expr {
         },
         of => Expr::Held(Box::new(of.clone())),
     }
-}
-
-/// Whether `part` is in `e`.
-fn has(e: &Expr, part: &Expr) -> bool {
-    e == part || e.children().into_iter().any(|e| has(e, part))
 }
 
 /// How a report names `of`.
@@ -707,7 +702,7 @@ impl<'a> Checker<'a> {
     }
 
     /// What is noted of the places in `span`: what each use there means.
-    fn noted(&self, path: &str, span: Span) -> Noted<'a> {
+    pub(super) fn noted(&self, path: &str, span: Span) -> Noted<'a> {
         let (from, to) = ends(path, span);
         let (first, last) = (used_at(&from), used_at(&to));
         Noted {
@@ -1323,8 +1318,8 @@ type At = (String, Span);
 type UsedAt = (String, Span, String);
 
 /// What the checker notes of places in a file, by the place.
-struct Noted<'a> {
-    choices: Vec<(At, Vec<(String, String)>)>,
+pub(super) struct Noted<'a> {
+    pub(super) choices: Vec<(At, Vec<(String, String)>)>,
     limit_gives: Vec<(At, Ty)>,
     limit_uses: Vec<(UsedAt, Vec<Ty>)>,
     decided: Vec<(UsedAt, &'a str)>,

@@ -1,0 +1,6 @@
+function beside<T: Value>(n: Option<T>, d: T): T {
+    if n is none or not yes(d) {
+        return d
+    }
+    return n
+}

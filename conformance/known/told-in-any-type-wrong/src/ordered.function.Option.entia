@@ -1,0 +1,3 @@
+function ordered<T: Ordered>(n: Option<T>): Option<T> {
+    return n
+}

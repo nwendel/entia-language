@@ -1,0 +1,7 @@
+function passed<T: Value>(a: T, of: function(T): T): T {
+    var n: Option<T> := none
+    n := of(a)
+    let l := [n, none]
+    n := [a] |> where(lambda x => yes(x)) |> any(lambda x => yes(x)) |> chosen(a)
+    return n
+}

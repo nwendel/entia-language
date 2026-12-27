@@ -1,0 +1,3 @@
+function yes<T: Value>(a: T): Bool {
+    return true
+}

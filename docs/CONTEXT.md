@@ -5851,6 +5851,9 @@ much as testing it does, for options, choices and fields, until something may ha
   was set only where that fails. It is done for each expression, so one line can do both.
 - **Not from a function's body**: `note := half(4)` tells that `half` gives an `Int`, or an option if that is its type, and `result` of an `ensures` says no
   more here. That is what a type is for; a test of the same call would tell no more.
+- **In a function for any type** a call of another such function has no run form, since what it calls is made in each use. What is known is known of
+  run forms, so such a value told nothing, by a test either. It now has one that stands for it (`functions/unmade.rs`): a call of a function that is not
+  there, the same for what is written alike and calls the same, with all it reads, so that it ends as any other. Nothing runs it.
 - **Tried** on random bodies with options, choices, loops and lines, compared with an interpreter written apart, with main's compiler
   (nothing it accepts is refused) and with the Lean reference.
 - **Found on the way, fixed**: `let n: Option<Int> := x else 4` gave `x` and never `4`, as `x` was taken for the value of an `Option<Option<Int>>`.

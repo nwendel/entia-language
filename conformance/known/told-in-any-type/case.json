@@ -1,0 +1,16 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3",
+    "7.22.3"
+  ],
+  "description": "In a function for any type, what holds a call of another such function tells as much as anywhere else: a test of such a call (`again`), a condition with one in it (`beside`), a place set to one (`copied`), a call of a function given or of one given a lambda (`passed`), and what a shape asks for (`least`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "3 4 3 5 6 3\n"
+    }
+  ]
+}

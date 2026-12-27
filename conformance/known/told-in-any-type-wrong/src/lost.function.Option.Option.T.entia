@@ -1,0 +1,8 @@
+function lost<T: Ordered>(n: Option<T>, m: Option<T>, d: T): T {
+    var k := n
+    if k is none {
+        return d
+    }
+    k := ordered(m)
+    return k
+}
