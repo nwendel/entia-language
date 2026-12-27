@@ -75,8 +75,9 @@ Running:
   1. Done: every job on GitHub that builds Rust links the library of the Z3 release (`scripts/z3.sh`: the version `Cargo.lock` names, its download
      checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs when a changed
      `Cargo.toml` or `Cargo.lock` emptied the cache; with an empty cache they now build in 1.3 to 3 minutes. `cargo build` and the install scripts on one's own computer compile Z3 as before.
-  2. Next: shorter checks. The job "Lean, tests and audited conformance" takes 18 to 26 minutes, 11 to 16 of them Rust tests (the longest up to 7.5) and 5.5 to 8.5
-     the audited suite, each already on all four processors of its machine: spread them over more jobs. Every test and case still runs.
+  2. Done: shorter checks. The job "Lean, tests and audited conformance" took 18 to 26 minutes, each part of it already on all four
+     processors. Its three parts now run in jobs of their own (`reference-tests`, `reference-states`, `reference-conformance` in
+     `scripts/check.sh`), with every test and case as before. A run on main is no longer stopped by the next merge: it saves the caches that pull requests start from.
 - Last done before it: "Prove long actions with many ifs" (Niklas 2026-12-26;
   G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
   were `E0311`. Before it "Accept more types that fit" (Niklas
@@ -2929,8 +2930,9 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       entia_diagnostics, entia_conformance, entia_prove; no entia_ast or
       entia_host_api yet); `.github/workflows/ci.yml` runs
       the steps of `scripts/check.sh` (format, clippy, test, conformance,
-      lean, reference, certify) in four parallel jobs (format, clippy,
-      `reference`: Lean build + tests + audited conformance, and
+      lean, reference, certify) in parallel jobs (format, clippy,
+      `reference`: the Lean build and, a job each, the tests, the longest
+      test and the audited conformance, and
       `conformance`: Rust conformance; `certify` is on hold since
       2026-12-27 and in no job) on pull requests and
       on pushes to main; the test and conformance runners run a few cases at a

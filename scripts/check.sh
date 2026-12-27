@@ -6,8 +6,9 @@
 #   scripts/check.sh            run every step but `certify`, in order
 #   scripts/check.sh STEP...    run only the named steps
 #
-# Steps: format clippy test conformance lean reference certify
-# CI runs these steps, also without `certify`, in four parallel jobs
+# Steps: format clippy test conformance lean reference certify; `reference` is
+# reference-tests, reference-states and reference-conformance.
+# CI runs these steps, also without `certify`, in parallel jobs
 # (.github/workflows/ci.yml). `certify` is on hold (Niklas 2026-12-27; PLAN.md,
 # "Left with `--certify` on hold"): it is run by hand only, takes most of an
 # hour, and may refuse correct programs that use newer features.
@@ -70,16 +71,48 @@ step_lean() {
   fi
 }
 
-# The Rust implementation against the Lean reference: the differential tests
-# with ENTIA_REF set, and the conformance suite with the Lean
-# executor. Needs `entia-ref` from the `lean` step.
+# The Rust implementation against the Lean reference, in three parts that CI
+# runs in jobs of their own, as each takes minutes on every processor. All need
+# `entia-ref` from the `lean` step.
 step_reference() {
+  step_reference-tests
+  step_reference-states
+  step_reference-conformance
+}
+
+need_reference() {
   if [ ! -x "$reference" ]; then
     echo "$reference not found: run the lean step first" >&2
     exit 1
   fi
   cargo build --workspace --quiet
-  ENTIA_REF="$reference" cargo test --workspace --quiet
+}
+
+# The longest test: generated programs with states, whose errors show runs
+# that the Lean executor runs again.
+states_test=every_run_shown_breaks_its_rule
+
+# The tests with ENTIA_REF set, so that the differential ones compare with
+# Lean: all but the one `reference-states` runs.
+step_reference-tests() {
+  need_reference
+  ENTIA_REF="$reference" cargo test --workspace --quiet -- --skip "$states_test"
+}
+
+step_reference-states() {
+  need_reference
+  local out
+  out=$(ENTIA_REF="$reference" cargo test -p entia_cli --test state_differential --quiet -- --exact "$states_test" | tee >(cat >&2))
+  # A test under another name would be skipped here without a word.
+  if ! grep -q ' 1 passed' <<<"$out"; then
+    echo "no test $states_test in state_differential.rs" >&2
+    exit 1
+  fi
+}
+
+# The conformance suite with the Lean executor.
+step_reference-conformance() {
+  need_reference
   echo "conformance: Rust front end + Lean reference executor (audited)"
   target/debug/entia-conformance --impl "target/debug/entia --audit --executor $reference"
 }
@@ -105,9 +138,9 @@ step_certify() {
 if [ $# -gt 0 ]; then
   for step in "$@"; do
     case "$step" in
-      format | clippy | test | conformance | lean | reference | certify) "step_$step" ;;
+      format | clippy | test | conformance | lean | reference | reference-tests | reference-states | reference-conformance | certify) "step_$step" ;;
       *)
-        echo "unknown step: $step (format clippy test conformance lean reference certify)" >&2
+        echo "unknown step: $step (format clippy test conformance lean reference reference-tests reference-states reference-conformance certify)" >&2
         exit 2
         ;;
     esac
