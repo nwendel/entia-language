@@ -225,12 +225,9 @@ pub(super) fn proved_in_rows<'p>(
         return InRows::default();
     }
     for way in WAYS {
-        let (mut unit, mut env, mut assumed) = begun(program, subject, settled);
-        for requires in subject.requires {
-            let term = unit.boolean(&env, &requires.expr, None);
-            assumed.push(term);
-        }
-        unit.joins = way.map(|way| Joins::new(function, assumed.clone(), way));
+        let (mut unit, mut env, assumed) = begun(program, subject, settled);
+        let assumed = unit.requires(&env, subject, assumed);
+        unit.joins = way.map(|way| Joins::new(function, assumed.all.clone(), way));
         unit.body(&mut env, subject);
         // Each only where it is proved wherever it is asked.
         let mut open = HashSet::new();
@@ -244,7 +241,8 @@ pub(super) fn proved_in_rows<'p>(
                 continue;
             }
             if !proved.contains(&key) {
-                let Some(proof) = unit.row_proof(function, index, &assumed, obligation) else {
+                let Some(proof) = unit.row_proof(function, index, assumed.at(index), obligation)
+                else {
                     open.insert(key);
                     continue;
                 };

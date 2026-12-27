@@ -8597,7 +8597,45 @@ fn begun<'p>(
     (unit, env, assumed)
 }
 
+/// What is assumed of what a body is given.
+struct Assumed {
+    /// What holds of the parameters, and then what `requires` says.
+    all: Vec<String>,
+    about_parameters: usize,
+    /// How many obligations are of `requires` itself: the first ones.
+    in_requires: usize,
+}
+
+impl Assumed {
+    fn of_parameters(&self) -> &[String] {
+        &self.all[..self.about_parameters]
+    }
+
+    /// What is assumed where the obligation `index` is asked: what `requires`
+    /// itself builds or calls is proved without it.
+    fn at(&self, index: usize) -> &[String] {
+        match index < self.in_requires {
+            true => self.of_parameters(),
+            false => &self.all,
+        }
+    }
+}
+
 impl<'p> Unit<'p> {
+    /// Reads the `requires` of `subject`, and asks what it needs itself: first
+    /// in every reading of a body, of which `begun` gave `assumed`.
+    fn requires(&mut self, env: &Env<'p>, subject: &Subject<'p>, assumed: Vec<String>) -> Assumed {
+        let (about_parameters, mut all) = (assumed.len(), assumed);
+        for requires in subject.requires {
+            all.push(self.boolean(env, &requires.expr, Some(&[])));
+        }
+        Assumed {
+            all,
+            about_parameters,
+            in_requires: self.obligations.len(),
+        }
+    }
+
     /// Reads the body of `subject`, a function, a command or an action, with
     /// what it promises at its end.
     fn body(&mut self, env: &mut Env<'p>, subject: &Subject<'p>) {
@@ -8628,14 +8666,9 @@ fn prove_subject(
         follow(program, subject, settled, needs);
         return;
     }
-    let (mut unit, mut env, mut assumed) = begun(program, subject, settled);
-    // What `requires` itself builds or calls is proved without it.
-    let about_parameters = assumed.len();
-    for requires in subject.requires {
-        let term = unit.boolean(&env, &requires.expr, Some(&[]));
-        assumed.push(term);
-    }
-    let in_requires = unit.obligations.len();
+    let (mut unit, mut env, assumed) = begun(program, subject, settled);
+    let assumed = unit.requires(&env, subject, assumed);
+    let in_requires = assumed.in_requires;
     match subject.body {
         Body::Expr(body) | Body::Rule(body) => {
             unit.eval(&env, body, Some(&[]));
@@ -8676,7 +8709,7 @@ fn prove_subject(
         Body::Function(k) => {
             unit.body(&mut env, subject);
             let name = &program.functions[k].name;
-            unit.ends(&env.params, &assumed, subject, name, out);
+            unit.ends(&env.params, &assumed.all, subject, name, out);
         }
         Body::Command(_) | Body::Action(_) => unit.body(&mut env, subject),
     }
@@ -8684,7 +8717,7 @@ fn prove_subject(
     // What lists loops over the same rounds have in common, from what
     // holds of the parameters (SPEC.md §7.46.9).
     if let (false, Some(span)) = (unit.merges.is_empty(), subject.sites.first()) {
-        unit.settle_merges(&assumed[..about_parameters], subject.path, *span);
+        unit.settle_merges(assumed.of_parameters(), subject.path, *span);
     }
     // What the body needs, and whether it follows there.
     let mut wanted: BTreeMap<usize, bool> = BTreeMap::new();
@@ -8716,10 +8749,7 @@ fn prove_subject(
             }
             continue;
         }
-        let assumed = match index < in_requires {
-            true => &assumed[..about_parameters],
-            false => &assumed[..],
-        };
+        let assumed = assumed.at(index);
         let script = match (&obligation.goal, &obligation.term[..]) {
             (Goal::Begins(_), "true") => String::new(),
             _ => unit.script(index, assumed, obligation),

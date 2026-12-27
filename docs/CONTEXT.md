@@ -5777,6 +5777,8 @@ scenarios". SPEC §7.19.8, §7.46.11.
 - **What two sides share is written once** (`x + (a or 0)`, and not two values that each hold all of `x`), for the bodies read whole.
 - **Reading ahead assumes nothing of a value that may not exist**: a command that always fails may promise a value of a type whose rules
   contradict each other, and everything follows from such a value. Found by trying to break it, before it was merged.
+- **Every reading asks what the body asks**: what a `requires` itself needs is asked in the readings of rows too, through the same function. The
+  first version left it to the body read whole, which is skipped when the rows prove everything, so a false promise was accepted. Found by the review.
 - **From others**: Rattle (Niklas's pointer) has its proofs written by hand, so it has no such problem and no answer to it. The idea of a fact at the
   place where paths join is that of loop invariants, here found by the prover.
 - **Found on the way, fixed**: `last := next` in a loop that also changes `next` was taken for a round that leaves `last` alone, so a

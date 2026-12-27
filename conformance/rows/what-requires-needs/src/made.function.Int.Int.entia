@@ -1,0 +1,14 @@
+function made(a: Int, b: Int): Int {
+    requires {
+        small: Pos { n := a }.n <= 5
+    }
+
+    var x := 0
+    if a > 9 {
+        x := x + 1
+    }
+    if b > 9 {
+        x := x + 2
+    }
+    return x
+}

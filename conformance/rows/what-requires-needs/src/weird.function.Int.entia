@@ -1,0 +1,11 @@
+function weird(x: Int): Int {
+    requires {
+        above: x > 0
+    }
+    ensures {
+        above: result > 0
+        most: result <= x
+    }
+
+    return x
+}

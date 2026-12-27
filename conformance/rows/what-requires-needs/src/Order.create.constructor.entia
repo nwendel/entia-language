@@ -1,0 +1,14 @@
+constructor Order.create(key: Identity<Order>, a: Int, b: Int) {
+    requires {
+        known: weird(a) > 0
+    }
+
+    var x := 0
+    if a > 9 {
+        x := x + 1
+    }
+    if b > 9 {
+        x := x + 2
+    }
+    return Order { key := key, total := x }
+}
