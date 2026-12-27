@@ -22,12 +22,99 @@ mod instances;
 
 use entia_diagnostics::{Code, Diagnostic, Rule, Span};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 /// The Lean release the theorems are written for; `proofs/lean-toolchain`
 /// pins the same one (a test checks that).
 pub const LEAN_VERSION: &str = "4.24.0";
+
+/// `proved` without what no other proof rests on: where an `if` ends, more is
+/// proved than what comes after it turns out to need (SPEC.md §7.19.8), and
+/// Lean checks what the program relies on. A proof rests on such a fact when
+/// the assertion that says it is among those the solver needs
+/// ([`core`]); one whose assertion cannot be told in the script is taken to
+/// be needed.
+pub fn relied_on(proved: Vec<Proved>) -> Vec<Proved> {
+    let mut gives: HashMap<(u64, usize), usize> = HashMap::new();
+    for (i, p) in proved.iter().enumerate() {
+        if let Some(s) = &p.settling
+            && let Some(fact) = s.gives
+        {
+            gives.insert((s.reading, fact), i);
+        }
+    }
+    let mut needed = vec![false; proved.len()];
+    let mut next: Vec<usize> = Vec::new();
+    for (i, p) in proved.iter().enumerate() {
+        if p.settling.as_ref().is_none_or(|s| s.gives.is_none()) {
+            needed[i] = true;
+            next.push(i);
+        }
+    }
+    // The solver goes through them on every processor, those that only a
+    // proof found needed in the turn after it.
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+    while !next.is_empty() {
+        let at = std::sync::atomic::AtomicUsize::new(0);
+        let found = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..workers.min(next.len()) {
+                scope.spawn(|| {
+                    while let Some(&i) =
+                        next.get(at.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    {
+                        let on = rests_on(&proved[i]);
+                        found.lock().expect("no reader panicked").extend(on);
+                    }
+                });
+            }
+        });
+        next.clear();
+        for fact in found.into_inner().expect("no reader panicked") {
+            if let Some(&i) = gives.get(&fact)
+                && !std::mem::replace(&mut needed[i], true)
+            {
+                next.push(i);
+            }
+        }
+    }
+    (proved.into_iter().zip(needed))
+        .filter_map(|(p, needed)| needed.then_some(p))
+        .collect()
+}
+
+/// The facts where an `if` ended that the proof `p` needs, each by its
+/// reading and which it is there.
+fn rests_on(p: &Proved) -> Vec<(u64, usize)> {
+    let Some(settling) = p.settling.as_ref().filter(|s| !s.rests_on.is_empty()) else {
+        return Vec::new();
+    };
+    let asserted = |script: &str| -> Option<Vec<String>> {
+        let commands = parse(script).ok()?;
+        let of = commands.iter().filter_map(|c| match c {
+            S::List(items) if matches!(items.first(), Some(S::Atom(h)) if h == "assert") => {
+                Some(text(c))
+            }
+            _ => None,
+        });
+        Some(of.collect())
+    };
+    let read = asserted(&p.script).zip(core(&p.script));
+    let needs = |line: &str| {
+        let (Some((all, core)), Some(line)) = (&read, asserted(line)) else {
+            return true;
+        };
+        let mut said = (0..all.len())
+            .filter(|&k| line.contains(&all[k]))
+            .peekable();
+        said.peek().is_none() || said.any(|k| core.contains(&k))
+    };
+    (settling.rests_on.iter())
+        .filter(|(line, _)| needs(line))
+        .map(|(_, fact)| (settling.reading, *fact))
+        .collect()
+}
 
 /// The budget of one proof, in Lean's heartbeats (thousands): like the
 /// solver's resource limit, the same on every machine.
@@ -44,6 +131,20 @@ pub struct Proved {
     pub rule: Option<Rule>,
     /// The solver's script: its assertions have no model.
     pub script: String,
+    /// What it has to do with others of a body whose `if`s are settled one by
+    /// one (SPEC.md §7.19.8).
+    pub(crate) settling: Option<Settling>,
+}
+
+/// How a proof of a body whose `if`s are settled one by one rests on the
+/// others of the same reading.
+#[derive(Debug, Clone)]
+pub(crate) struct Settling {
+    pub(crate) reading: u64,
+    /// Which of the facts where an `if` ended it proves, when it proves one.
+    pub(crate) gives: Option<usize>,
+    /// The lines of the script that say such facts, and which they say.
+    pub(crate) rests_on: Vec<(String, usize)>,
 }
 
 thread_local! {
@@ -53,6 +154,28 @@ thread_local! {
 
 /// Notes an obligation the solver proved, when they are being collected.
 pub(crate) fn record(path: &str, span: Span, what: &str, rule: Option<&Rule>, script: &str) {
+    keep(path, span, what, rule, script, None);
+}
+
+/// [`record`], for a proof of a body whose `if`s are settled one by one.
+pub(crate) fn record_settling(
+    path: &str,
+    span: Span,
+    what: &str,
+    script: &str,
+    settling: Settling,
+) {
+    keep(path, span, what, None, script, Some(settling));
+}
+
+fn keep(
+    path: &str,
+    span: Span,
+    what: &str,
+    rule: Option<&Rule>,
+    script: &str,
+    settling: Option<Settling>,
+) {
     PROVED.with(|p| {
         if let Some(list) = p.borrow_mut().as_mut() {
             list.push(Proved {
@@ -61,6 +184,7 @@ pub(crate) fn record(path: &str, span: Span, what: &str, rule: Option<&Rule>, sc
                 what: what.to_string(),
                 rule: rule.cloned(),
                 script: script.to_string(),
+                settling,
             });
         }
     });
@@ -3091,6 +3215,47 @@ pub fn lean_command() -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Of what was proved where `if`s end, Lean gets what a later proof needs,
+    /// through any number of others, and what a script does not tell apart.
+    #[test]
+    fn only_what_a_proof_rests_on_is_relied_on() {
+        let span = Span {
+            start: entia_diagnostics::Position { line: 1, column: 1 },
+            end: entia_diagnostics::Position { line: 1, column: 1 },
+        };
+        let proof = |name: &str, script: &str, gives, rests_on: &[(&str, usize)]| Proved {
+            path: "a.entia".into(),
+            span,
+            what: name.into(),
+            rule: None,
+            script: script.into(),
+            settling: Some(Settling {
+                reading: 1,
+                gives,
+                rests_on: (rests_on.iter())
+                    .map(|(line, fact)| (line.to_string(), *fact))
+                    .collect(),
+            }),
+        };
+        let x = "(declare-const x Int)\n";
+        let first = proof("first", "(assert false)", Some(0), &[]);
+        let unused = proof("unused", "(assert false)", Some(1), &[]);
+        let second = format!("{x}(assert (> x 5))\n(assert (not (> x 4)))\n");
+        let second = proof("second", &second, Some(2), &[("(assert (> x 5))", 0)]);
+        let last = format!("{x}(assert (> x 4))\n(assert (< x 90))\n(assert (not (> x 3)))\n");
+        let rests = [("(assert (> x 4))", 2), ("(assert (< x 90))", 1)];
+        let last = proof("last", &last, None, &rests);
+        let left = |proved: Vec<Proved>| -> Vec<String> {
+            relied_on(proved).into_iter().map(|p| p.what).collect()
+        };
+        let all = vec![first, unused, second, last];
+        assert_eq!(left(all.clone()), ["first", "second", "last"]);
+        // A fact the script says in other words is taken to be needed.
+        let mut told = all;
+        told[3].settling.as_mut().expect("settled").rests_on[1].0 = "(assert (> 90 x))".into();
+        assert_eq!(left(told), ["first", "unused", "second", "last"]);
+    }
 
     #[test]
     fn a_script_reads_as_a_theorem() {

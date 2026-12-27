@@ -388,6 +388,7 @@ impl<'p> Unit<'p> {
             said: where_reached(&self.guards, &ends),
             from: self.obligations.len() + 1,
             learned: true,
+            settled: Vec::new(),
         });
         let guards = self.guards.clone();
         let failing = self.now_failing();

@@ -782,7 +782,7 @@ fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
         let mut unit = Unit::new(program, &[]);
         let mut assumed = Vec::new();
         let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
-        unit.joins = Some(joins::Joins::new(step.function, assumed.clone(), way));
+        unit.joins = way.map(|way| joins::Joins::new(step.function, assumed.clone(), way));
         let read = unit.read_step(step, params, &mut assumed);
         let asked = asked(program, step, &read);
         let mut scripts = Vec::new();
@@ -798,15 +798,15 @@ fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
                 term,
                 approximate: true,
             };
-            let proof = unit.settled_proof(&unit.script(usize::MAX, &assumed, &obligation));
-            proof.map(|(_, script)| scripts.push(script)).is_some()
+            let proof = unit.row_proof(step.function, usize::MAX, &assumed, &obligation);
+            proof.map(|proof| scripts.push(proof)).is_some()
         });
         settled.extend::<Vec<_>>(kept);
         open = left;
         if !scripts.is_empty() {
-            let joins = unit.joins.expect("a reading that settles");
-            for script in joins.proved.into_iter().chain(scripts) {
-                certify::record(&step.function.path, site, joins::EACH, None, &script);
+            unit.record_settled(&step.function.path, site);
+            for proof in scripts {
+                unit.record(&step.function.path, site, joins::EACH, proof);
             }
         }
         if open.is_empty() {

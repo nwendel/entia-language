@@ -9,7 +9,8 @@
 //! asked with everything known (`prove_subject`), so nothing is refused for
 //! it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 
@@ -65,21 +66,39 @@ pub(super) struct Way {
     waits: bool,
 }
 
-/// The ways of reading a body, each for what those before it leave.
-pub(super) const WAYS: [Way; 3] = [
-    Way {
+/// The ways of reading a body with more than one `if`, each for what those
+/// before it leave: first whole, as any other body (`None`), for what is
+/// proved so in a few steps ([`at_once`]) from a script that is not long
+/// ([`MAX_TERM`]). Then what each `if` leaves is nothing to prove, or for
+/// Lean to re-check, on its own.
+pub(super) const WAYS: [Option<Way>; 4] = [
+    None,
+    Some(Way {
         inside: false,
         waits: false,
-    },
-    Way {
+    }),
+    Some(Way {
         inside: true,
         waits: false,
-    },
-    Way {
+    }),
+    Some(Way {
         inside: true,
         waits: true,
-    },
+    }),
 ];
+
+/// The budget of a proof of `body` read whole before its `if`s are settled. The
+/// ways through more than [`FEW`] take the solver little too, but Lean minutes:
+/// there only what hardly reads them is proved so.
+fn at_once(body: &[FnStmt]) -> u32 {
+    match rows(body) <= FEW {
+        true => BUDGET / 50,
+        false => BUDGET / 250,
+    }
+}
+
+/// How many `if`s are few.
+const FEW: usize = 4;
 
 /// What a reading that settles each `if` knows (`Unit::joins`).
 #[derive(Default, Clone)]
@@ -94,12 +113,15 @@ pub(super) struct Joins<'p> {
     pub(super) waiting: Option<Vec<Option<Sym>>>,
     /// What is known to hold where an `if` ended, with the conditions it was
     /// reached under.
-    holds: HashSet<(Vec<String>, String)>,
+    /// Each with the proof of it in `proved`.
+    holds: HashMap<(Vec<String>, String), usize>,
     /// The types of what the lines of the body itself made so far, which every
     /// run that comes further has done.
     made: Vec<Ty>,
     /// What was proved where `if`s end.
-    pub(super) proved: Vec<String>,
+    proved: Vec<Proof>,
+    /// Tells the proofs of this reading from those of others.
+    reading: u64,
     /// The names of what an `if` changed since, or that say how it did: no
     /// proof after it reads them.
     gone: HashSet<String>,
@@ -113,8 +135,45 @@ impl<'p> Joins<'p> {
             body: Some(body),
             assumed,
             way,
+            reading: READINGS.fetch_add(1, Ordering::Relaxed),
             ..Default::default()
         }
+    }
+
+    /// Notes `proof`, of this reading, for Lean to re-check; `gives`: its
+    /// place in `proved`, for one that says what holds where an `if` ended.
+    fn record_as(&self, path: &str, span: Span, what: &str, proof: Proof, gives: Option<usize>) {
+        let settling = certify::Settling {
+            reading: self.reading,
+            gives,
+            rests_on: proof.rests_on,
+        };
+        certify::record_settling(path, span, what, &proof.script, settling);
+    }
+}
+
+/// How many readings that settle there were.
+static READINGS: AtomicU64 = AtomicU64::new(0);
+
+/// A proof of a reading that settles each `if`.
+#[derive(Clone)]
+pub(super) struct Proof {
+    script: String,
+    /// The lines of the script that say what was proved where an `if` ended,
+    /// each with the proof of it in `Joins::proved`.
+    rests_on: Vec<(String, usize)>,
+}
+
+impl Proof {
+    /// `script`, which proves what `asked` asks, where `settled` are the facts
+    /// proved before.
+    pub(super) fn new(asked: &str, script: String, settled: &[(String, usize)]) -> Proof {
+        let lines: HashSet<&str> = asked.lines().collect();
+        let rests_on = (settled.iter())
+            .filter(|(line, _)| lines.contains(line.as_str()))
+            .cloned()
+            .collect();
+        Proof { script, rests_on }
     }
 }
 
@@ -126,14 +185,16 @@ pub(super) fn goal_key(obligation: &Obligation) -> String {
 /// Whether more than one `if` or `when` is in `body`, at any depth: what one
 /// alone leaves is read whole.
 pub(super) fn has_rows(body: &[FnStmt]) -> bool {
-    fn count(body: &[FnStmt]) -> usize {
-        let of = |s: &FnStmt| {
-            usize::from(matches!(s, FnStmt::If { .. } | FnStmt::Match { .. }))
-                + s.blocks().into_iter().map(count).sum::<usize>()
-        };
-        body.iter().map(of).sum()
-    }
-    count(body) > 1
+    rows(body) > 1
+}
+
+/// How many `if`s and `when`s are in `body`, at any depth.
+fn rows(body: &[FnStmt]) -> usize {
+    let of = |s: &FnStmt| {
+        usize::from(matches!(s, FnStmt::If { .. } | FnStmt::Match { .. }))
+            + s.blocks().into_iter().map(rows).sum::<usize>()
+    };
+    body.iter().map(of).sum()
 }
 
 /// What is proved of a body by settling each `if` in it before the next.
@@ -169,21 +230,28 @@ pub(super) fn proved_in_rows<'p>(
             let term = unit.boolean(&env, &requires.expr, None);
             assumed.push(term);
         }
-        unit.joins = Some(Joins::new(function, assumed.clone(), way));
+        unit.joins = way.map(|way| Joins::new(function, assumed.clone(), way));
         unit.body(&mut env, subject);
         // Each only where it is proved wherever it is asked.
         let mut open = HashSet::new();
         let mut scripts = Vec::new();
+        // The calls that begin with the invariants kept: what is in them is
+        // proved of the called action on its own.
+        let mut keep = HashSet::new();
         for (index, obligation) in unit.obligations.iter().enumerate() {
             let key = goal_key(obligation);
-            if proved.contains(&key) || open.contains(&key) {
+            if open.contains(&key) || follows_from_call(&unit, function, obligation, &keep) {
                 continue;
             }
-            match unit.settled_proof(&unit.script(index, &assumed, obligation)) {
-                Some((_, script)) => scripts.push((key, obligation.site, script)),
-                None => {
+            if !proved.contains(&key) {
+                let Some(proof) = unit.row_proof(function, index, &assumed, obligation) else {
                     open.insert(key);
-                }
+                    continue;
+                };
+                scripts.push((key, obligation.site, proof));
+            }
+            if let Goal::Begins(call) = &obligation.goal {
+                keep.insert(*call);
             }
         }
         // That a function which calls itself ends is asked of it whole.
@@ -196,16 +264,11 @@ pub(super) fn proved_in_rows<'p>(
         });
         scripts.retain(|(key, ..)| !open.contains(key));
         if !scripts.is_empty() {
-            let joins = unit.joins.expect("a reading that settles");
-            let settled = joins.proved.into_iter().map(|script| (0, script));
-            let whole = scripts
-                .iter()
-                .map(|(_, site, script)| (*site, script.clone()));
-            for (site, script) in settled.chain(whole) {
-                let (file, at) = (subject.file(site), subject.sites[site]);
-                certify::record(file, at, EACH, None, &script);
+            unit.record_settled(subject.file(0), subject.sites[0]);
+            for (key, site, proof) in scripts {
+                unit.record(subject.file(site), subject.sites[site], EACH, proof);
+                proved.insert(key);
             }
-            proved.extend(scripts.into_iter().map(|(key, ..)| key));
         }
         // Once more, with what is asked further on looked for on the way.
         if open.is_empty() {
@@ -380,8 +443,9 @@ impl<'p> Unit<'p> {
         }
         let was = there.wanted(&held, changed, at);
         (was.iter().map(|(key, ..)| key)).eq(wanted.iter().map(|(key, _)| key))
-            && (was.into_iter().zip(wanted))
-                .any(|((_, index, term), (_, holds))| !holds && there.holds_here(index, term))
+            && (was.into_iter().zip(wanted)).any(|((_, index, term), (_, holds))| {
+                !holds && there.holds_here(index, term).is_some()
+            })
     }
 
     /// The `if` or `when` `at` ended, which began with `before` in the slots:
@@ -414,13 +478,17 @@ impl<'p> Unit<'p> {
         let keys: Vec<String> = wanted.iter().map(|(key, ..)| key.clone()).collect();
         for (_, index, term) in wanted {
             let proved = here.holds_here(index.min(open), term);
-            if !proved && index < here.obligations.len() {
+            if proved.is_none() && index < here.obligations.len() {
                 open = open.min(index);
             }
             holds.push(proved);
         }
         if waits {
-            let held: Vec<_> = keys.iter().cloned().zip(holds.iter().copied()).collect();
+            let held: Vec<_> = keys
+                .iter()
+                .cloned()
+                .zip(holds.iter().map(Option::is_some))
+                .collect();
             if held.iter().any(|(_, holds)| !holds) && self.broke(env, before, &changed, at, &held)
             {
                 let joins = self.joins.as_mut().expect("a reading that settles");
@@ -435,7 +503,7 @@ impl<'p> Unit<'p> {
         let mut after = env.copy();
         // An `if` may leave an entity without its rules.
         let outer = std::mem::replace(&mut self.unknown_entities, true);
-        let mut facts = Vec::new();
+        let (mut facts, mut settled) = (Vec::new(), Vec::new());
         for &s in &changed {
             let (was, now) = (before[s].clone(), env.lets[s].clone());
             let (was, now) = (was.expect("a value"), now.expect("a value"));
@@ -467,16 +535,22 @@ impl<'p> Unit<'p> {
             holds.clear();
         }
         for ((_, _, known), proved) in known.into_iter().zip(holds) {
-            if proved {
+            if let Some(proof) = proved {
                 let joins = self.joins.as_mut().expect("a reading that settles");
-                if (joins.holds).insert((self.guards.clone(), known.clone())) {
-                    facts.push(known);
+                let holds = (self.guards.clone(), known.clone());
+                if joins.holds.insert(holds, proof).is_none() {
+                    settled.push((known, proof));
                 }
             }
         }
         env.lets = after.lets;
         self.forget(env);
         facts.into_iter().for_each(|fact| self.known(fact));
+        for (fact, proof) in settled {
+            self.known(fact);
+            let stated = self.extra.last_mut().expect("just stated");
+            stated.settled.push(proof);
+        }
     }
 
     /// What is looked for where the `if` `at` ends, of what is in `env` there:
@@ -658,13 +732,13 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// Whether `term`, asked where obligation `index` is, is proved to hold in
-    /// every run that comes here.
-    fn holds_here(&mut self, index: usize, term: String) -> bool {
+    /// The proof in `Joins::proved` that `term`, asked where obligation `index`
+    /// is, holds in every run that comes here, when there is one.
+    fn holds_here(&mut self, index: usize, term: String) -> Option<usize> {
         // What it changed may be nothing that this reads.
         let joins = self.joins.as_ref().expect("a reading that settles");
-        if joins.holds.contains(&(self.guards.clone(), term.clone())) {
-            return true;
+        if let Some(proof) = joins.holds.get(&(self.guards.clone(), term.clone())) {
+            return Some(*proof);
         }
         let mut path = self.guards.clone();
         path.extend(self.passed.iter().cloned());
@@ -676,28 +750,78 @@ impl<'p> Unit<'p> {
             approximate: true,
         };
         let joins = self.joins.as_ref().expect("a reading that settles");
-        let script = self.script(index, &joins.assumed, &obligation);
-        let Some((_, script)) = self.settled_proof(&script) else {
-            return false;
-        };
+        let proof = self.settled_proof(index, &joins.assumed, &obligation)?;
         let joins = self.joins.as_mut().expect("a reading that settles");
-        joins.proved.push(script);
-        true
+        joins.proved.push(proof);
+        Some(joins.proved.len() - 1)
     }
 
-    /// The proof of `script`, first without what is said of what was changed
-    /// since.
-    pub(super) fn settled_proof(&self, script: &str) -> Option<(u32, String)> {
+    /// The lines in which a script for the obligation `index` says what was
+    /// proved where an `if` ended, each with the proof of it.
+    pub(super) fn settled_facts(&self, index: usize) -> Vec<(String, usize)> {
+        let mut out = Vec::new();
+        for fact in self.extra.iter().chain(&self.round_facts) {
+            if fact.from <= index && !fact.settled.is_empty() {
+                let line = self.ended_before(index, format!("(assert {})", fact.said));
+                out.extend(fact.settled.iter().map(|&proof| (line.clone(), proof)));
+            }
+        }
+        out
+    }
+
+    /// Notes `proof`, of what this read, for Lean to re-check.
+    pub(super) fn record(&self, path: &str, span: Span, what: &str, proof: Proof) {
+        match &self.joins {
+            Some(joins) => joins.record_as(path, span, what, proof, None),
+            None => certify::record(path, span, what, None, &proof.script),
+        }
+    }
+
+    /// Notes what was proved where `if`s end.
+    pub(super) fn record_settled(&mut self, path: &str, span: Span) {
+        let Some(joins) = &mut self.joins else { return };
+        for (k, proof) in std::mem::take(&mut joins.proved).into_iter().enumerate() {
+            joins.record_as(path, span, EACH, proof, Some(k));
+        }
+    }
+
+    /// The proof of `obligation`, of the body of `function`, in the way it was
+    /// read (one of [`WAYS`]).
+    pub(super) fn row_proof(
+        &self,
+        function: &Function,
+        index: usize,
+        assumed: &[String],
+        obligation: &Obligation,
+    ) -> Option<Proof> {
+        if self.joins.is_some() {
+            return self.settled_proof(index, assumed, obligation);
+        }
+        let script = self.script(index, assumed, obligation);
+        let proved = script.len() < MAX_TERM && proved_within(&script, at_once(&function.body));
+        proved.then(|| Proof::new("", script, &[]))
+    }
+
+    /// The proof of `obligation`, first without what is said of what was
+    /// changed since.
+    fn settled_proof(
+        &self,
+        index: usize,
+        assumed: &[String],
+        obligation: &Obligation,
+    ) -> Option<Proof> {
+        let script = &self.script(index, assumed, obligation);
         let lately = self.lately(script);
         let short = lately.as_deref().unwrap_or(script);
         // The signs of the sums only when it is not proved without them.
         let signs = self.sums.with_signs(short, false);
-        let whole = lately.as_ref().map(|_| script);
+        let whole = lately.as_ref().map(|_| script.as_str());
         for script in ([short].into_iter()).chain(signs.as_deref()).chain(whole) {
             if let Answer::Proved(used, proved) = solve_lemma(script, &self.sums)
                 && !fragile(used)
             {
-                return Some((used, proved.unwrap_or_else(|| script.to_string())));
+                let proved = proved.unwrap_or_else(|| script.to_string());
+                return Some(Proof::new(script, proved, &self.settled_facts(index)));
             }
         }
         None

@@ -64,7 +64,7 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
 
-## Now and next (kept current; last updated 2026-12-26)
+## Now and next (kept current; last updated 2026-12-27)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review.
@@ -73,7 +73,7 @@ Running:
 
 - Nothing: the first of the list below is next. Last done: "Prove long actions with many ifs" (Niklas 2026-12-26;
   G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body and with
-  `--certify`, so a row of `if`s takes time that grows with their number: 32 on one total take 3 seconds, where 8
+  `--certify`, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
   were `E0311`. Before it "Accept more types that fit" (Niklas
   2026-12-26; G9, "Left by G9" below, SPEC §7.63.7): a `List<Int>` is a `List<Positive>` where every
   item is proved to be one, and so for whatever a type holds; a choice fits a bigger choice; a field of a
@@ -82,41 +82,53 @@ Running:
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-1. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-2. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+Steps 1, 2 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+time). The first two come first, before saving
+and changing states (Niklas 2026-12-27). In a trial they had most of what is refused today accepted (the first alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
+intrinsic.
+
+1. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
+    the list it was made from: the same ones, some of them, or the same and one more (Niklas's "unchanged" and "subset").
+    Counts, sums and "every item is ..." follow from that, so an order's `total` still matches after its lines are sorted. Two lists are
+    compared item by item. Also in this step: that some of a list of positive numbers never add up to more than all of them,
+    and a true promise that is not proved is `E0311`, where two in the trial were told that they do not hold. The facts are given only to the proofs that need them: two commands took 60 seconds, not 5, when
+    every proof got all of them.
+2. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
+    what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
+    `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
+    `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
+3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-3. "Change states with an assignment": `order.status := before`.
-4. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+5. "Change states with an assignment": `order.status := before`.
+6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-5. "Let commands take any argument type". A value with several fields cannot be typed after
+7. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-6. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-7. "Allow dates and decimals in texts".
-8. "Allow identities with their own rules"; generated ones stay plain `Int`.
-9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+9. "Allow dates and decimals in texts".
+10. "Allow identities with their own rules"; generated ones stay plain `Int`.
+11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-10. "Allow type parameters on every value".
-11. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+12. "Allow type parameters on every value".
+13. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library.
-12. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-
-13. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call
-    itself for the parts of a value that holds itself, as those are smaller, and what it says of every part is
-    known in proofs (by induction). With it a tree of more than 1,000 written parts, and a known one whose children a
-    `select` or a loop makes (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-
-14. "Let intrinsics have `ensures`" (Niklas 2026-12-26): what the proofs assume of an intrinsic is written in its declaration
-    in `standard`, where everyone can read it, and each such promise has a proof in Lean or is listed as taken on faith.
-
-15. "Keep what is known after sorting" (left by G9, 2026-12-26; the last language build, before the
-    talk about failures, the AUDIT console rework and the web demo): a function for items of any type can give only
-    items that it was given, so what is known of every item it gets is known of every item it gives (`orderBy`, and a
-    program's own). To be proved in Lean for every such function.
-    Niklas's suggestion (2026-12-26): a function can promise that its result has the same items as a list, or some of them.
+15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
+    every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
+    (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
+16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+    one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
+    sure: comparing a command's loop with a function's, which the questionnaire uses.
+17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+    invariants on the loops, for numbers only, and Lean did not finish re-checking it.
+18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+    before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
 
@@ -392,7 +404,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     the last leaf, up to 1,000 parts in one proof; one whose children a `select` makes is not. A big piece of its own, queued as "Let functions walk through trees".
   - `xs |> orderBy(lambda n => n)` of a `List<Int>` whose items are known to be above 0 is no `List<Positive>` (`E0311`): `orderBy`
     is for items of any type and cannot promise that it gives only those it was given. `let ps: List<Positive> := xs` first, and
-    `ps |> orderBy(...)` is one. A big piece of its own, queued as "Keep what is known after sorting".
+    `ps |> orderBy(...)` is one. A big piece of its own, queued as "Know where a list's items come from" and "Prove loops one step at a time".
   - A list of functions that nobody knows is no list of narrower ones (`E0311`): a limit there will always be, as
     nothing can be said in a `requires` about whatever a function is given.
   - An `n: Int` does not fit a limit (`<Item: Counted>`) that asks for `n: Positive`: a limit speaks of a type, not of a value.

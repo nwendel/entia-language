@@ -1223,6 +1223,7 @@ impl<'p> Unit<'p> {
                     std::collections::hash_map::Entry::Occupied(at) => {
                         let same = &mut facts[*at.get()];
                         same.learned |= fact.learned;
+                        same.settled.extend(fact.settled);
                         same.from = same.from.max(fact.from);
                     }
                     std::collections::hash_map::Entry::Vacant(new) => {

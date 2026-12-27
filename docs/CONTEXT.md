@@ -5768,6 +5768,12 @@ scenarios". SPEC §7.19.8, §7.46.11.
 - **It only adds proofs.** What it does not prove is asked of the body read whole, as before, and errors and examples come from there.
 - **One change in several `if`s** (`if isNew { append }`, `if isNew { count }`): an `if` that breaks what held before it is settled together
   with those after it, where that holds again.
+- **The body whole first, where that is almost nothing to prove** (2026-12-27; a 50th of a proof's budget with
+  at most four `if`s, a 250th with more): a short body keeps the proofs it had. With
+  more budget the solver also proves six `if`s so, in a moment, but Lean then takes minutes to re-check them.
+- **Lean gets what a proof rests on** (2026-12-27): where an `if` ends more is proved than what follows turns out to need. With `--certify` only
+  the facts in the unsat core of a later proof are re-checked, from the body's own proofs backwards; a fact that cannot be told
+  in a script counts as needed, so none is trusted unchecked. Without this the checks on GitHub took 4.5 hours in place of 45 minutes.
 - **What two sides share is written once** (`x + (a or 0)`, and not two values that each hold all of `x`), for the bodies read whole.
 - **Reading ahead assumes nothing of a value that may not exist**: a command that always fails may promise a value of a type whose rules
   contradict each other, and everything follows from such a value. Found by trying to break it, before it was merged.

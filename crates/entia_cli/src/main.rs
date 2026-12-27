@@ -1357,6 +1357,7 @@ fn recheck(proved: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
     if proved.is_empty() {
         return Ok(Vec::new());
     }
+    let proved = certify::relied_on(proved);
     // One theorem per distinct script.
     let mut scripts: Vec<&str> = Vec::new();
     let mut of: Vec<usize> = Vec::new();

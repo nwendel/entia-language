@@ -3083,6 +3083,9 @@ if isNew {
 }
 ```
 
+With `--certify` (§7.48) Lean re-checks every
+proof the program relies on: of what was proved where an `if` ends, that is what a later proof uses.
+
 Nothing is refused for this. What is not proved so is proved of the body read whole, as
 if this section were not there, and the errors and their examples (`E0310`,
 `E0311`) come from that. Where a rule stays broken over many `if`s, as when a body appends all its lines

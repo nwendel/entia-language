@@ -206,6 +206,9 @@ struct Stated {
     from: usize,
     /// It says what is so of a value, and does not only define a name.
     learned: bool,
+    /// The proofs that say it, of those where `if`s end
+    /// (`joins::Joins::proved`): empty when it is so without any.
+    settled: Vec<usize>,
 }
 
 /// A call in a command whose body is being read (`Unit::called`).
@@ -1440,6 +1443,7 @@ impl<'p> Unit<'p> {
             said,
             from: self.obligations.len(),
             learned: false,
+            settled: Vec::new(),
         });
     }
 
@@ -4984,6 +4988,7 @@ impl<'p> Unit<'p> {
                     said: flat,
                     from,
                     learned: false,
+                    settled: Vec::new(),
                 });
             };
             let (rank_h, place_h) = (head(&rank), head(&place));
@@ -5029,6 +5034,7 @@ impl<'p> Unit<'p> {
                     said: format!("(forall ({binders}) (! {last} :pattern ({added})))"),
                     from: self.obligations.len(),
                     learned: false,
+                    settled: Vec::new(),
                 });
             }
             let total = match l.count.as_str() {
@@ -5741,14 +5747,11 @@ impl<'p> Unit<'p> {
                     _ => return false,
                 }
             }
-            for script in &proved {
-                certify::record(
-                    path,
-                    span,
-                    "that loops over the same rounds append in the same rounds",
-                    None,
-                    script,
-                );
+            let what = "that loops over the same rounds append in the same rounds";
+            let settled = self.settled_facts(m.from);
+            for script in proved {
+                let proof = joins::Proof::new(&out, script, &settled);
+                self.record(path, span, what, proof);
             }
             self.merged.push((m.conclusion.clone(), m.from));
             true
@@ -5906,7 +5909,7 @@ impl<'p> Unit<'p> {
             OneOf::List(items) => items.len().to_string(),
             OneOf::Choice(cond, then, otherwise) => {
                 let (then, otherwise) = (self.count_of(then), self.count_of(otherwise));
-                self.ite(cond, &then, &otherwise, "Int")
+                self.ite_count(cond, &then, &otherwise)
             }
         }
     }
@@ -7161,7 +7164,8 @@ impl<'p> Unit<'p> {
         let mut ifs = 0;
         while let Some((name, is)) = names_in(&term).into_iter().find_map(|name| {
             let is = self.named_ints.get(name)?;
-            let choice = is.starts_with("(ite ") && is.len() < 8 * LONG_JOINED;
+            let long = term.len() + term.matches(name).count() * is.len();
+            let choice = is.starts_with("(ite ") && long < 8 * LONG_JOINED;
             let known = match parts(is)?.as_slice() {
                 ["+" | "-", _, by] => literal(by).is_some(),
                 _ => ends && choice && ifs < MOST_ENDS,
@@ -7190,11 +7194,12 @@ impl<'p> Unit<'p> {
     /// The test of an `if`, with a name where it is long ([`Self::joined`]);
     /// where it is asked in every round of a loop, only where it reads what
     /// an `if` before it in the round left, so that a row of them is not said
-    /// once for each way through it.
+    /// once for each way through it. One that is asked again as it was gets no
+    /// name: it is the same term.
     fn tested(&mut self, cond: String, at: &FnStmt) -> String {
         let round = self.rounds.last().filter(|_| self.in_rounds()).cloned();
         let before = |(of, test): &(String, String)| {
-            Some(of) == round.as_ref() && cond.contains(test.as_str())
+            Some(of) == round.as_ref() && cond != *test && cond.contains(test.as_str())
         };
         let long = cond.len() >= LONG_JOINED;
         if long && self.tests.iter().any(before) && !cond.contains(changes::MARK) {
@@ -8183,6 +8188,16 @@ fn grounded(script: &str) -> Option<String> {
         );
     }
     Some(out)
+}
+
+/// Whether `script`, as it is, is proved in `budget` steps.
+fn proved_within(script: &str, budget: u32) -> bool {
+    z3::with_z3_config(&z3::Config::new(), || {
+        let solver = z3::Solver::new();
+        solver.set_params(&limits_of(budget)).is_ok()
+            && solver.load_smtlib2(script.to_string()).is_ok()
+            && solver.check() == z3::SatResult::Unsat
+    })
 }
 
 fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
