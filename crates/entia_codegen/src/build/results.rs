@@ -6,9 +6,7 @@
 use super::{BUF, BYTES, Fb, Gen, Helper, Shape, get, heap, nullable, rf};
 use crate::runtime as rt;
 use entia_check::core::{Field, Ty};
-use entia_check::run::{
-    FnStmt, Function as RunFunction, Members, OwnRule, Role, unreadable,
-};
+use entia_check::run::{FnStmt, Function as RunFunction, Members, OwnRule, Role, unreadable};
 use entia_check::standard::{BROKEN_INVARIANT, BROKEN_RULE};
 use std::collections::HashMap;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
