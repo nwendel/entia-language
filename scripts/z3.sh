@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Has cargo link the ready-made library of the Z3 release instead of compiling
 # Z3 from source, which takes 15 to 24 minutes on GitHub's machines and is
-# thrown away with the rest of the Rust cache whenever a `Cargo.toml` or
-# `Cargo.lock` changes. Every CI job that builds Rust runs it before cargo
+# lost with the rest of the Rust cache when a changed `Cargo.toml` or
+# `Cargo.lock` empties it. Every CI job that builds Rust runs it before cargo
 # (.github/workflows/ci.yml); it can be run by hand on any Linux x64 machine
 # with glibc 2.39 or newer. Without it the build compiles Z3, as the install
 # scripts do.
