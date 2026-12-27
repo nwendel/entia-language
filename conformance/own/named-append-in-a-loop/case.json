@@ -4,14 +4,14 @@
     "7.12.12",
     "7.13.3"
   ],
-  "description": "An action may be named `append` or `remove`; its call `self.append(day)` is no change of a list. A loop that calls one that moves a state goes on, and ends, with that state not known: `self.openedBy`, a field of `Open`, is not read after it (E0224).",
+  "description": "An action may be named `append` or `remove`; its call `self.append(day)` is no change of a list. A loop that calls one that moves a state goes on, and ends, with the order open or closed: `self.openedBy`, a field of `Open` alone, is an option after it (E0226).",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0224",
+      "code": "E0226",
       "file": "Order.twice.action.entia",
       "line": 10,
-      "column": 24
+      "column": 19
     }
   ]
 }
