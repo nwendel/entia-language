@@ -741,6 +741,12 @@ fn read_as(ty: &Ty) -> Ty {
     }
 }
 
+/// Whether a value of this type is one plain word and no identity: what a text
+/// shows (SPEC.md §7.30.2) and an enumeration refines (§7.53.1).
+pub(crate) fn is_own_word(ty: &Ty) -> bool {
+    identity_base(ty).is_none() && is_one_word(ty)
+}
+
 /// The one field of an identity: the value it holds (SPEC.md §7.14.9).
 const IDENTITY_VALUE: &str = "value";
 
@@ -6225,9 +6231,10 @@ impl<'a> Checker<'a> {
                         expr: typed.expr,
                     };
                 }
-                let steps = self
-                    .narrowing(&plain, expected)
-                    .expect("a refinement narrows its base");
+                // None where what it refines is no value (`E0260`).
+                let Some(steps) = self.narrowing(&plain, expected) else {
+                    return Typed::failed();
+                };
                 let expr = typed.expr.map(|of| self.refine(e.span, of, steps));
                 Typed {
                     ty: typed.ty.map(|_| expected.clone()),
@@ -7562,7 +7569,7 @@ impl<'a> Checker<'a> {
                     // An identity is never a `String`: its `.value` is
                     // shown (SPEC.md §7.14.9).
                     if let Some(ty) = &typed.ty
-                        && !(identity_base(ty).is_none() && is_one_word(ty))
+                        && !is_own_word(ty)
                     {
                         if !quiet {
                             self.type_mismatch(

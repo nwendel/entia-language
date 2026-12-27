@@ -76,7 +76,8 @@ Running:
      written, as a store keeps them: `99.50`, `2026-12-25`. What goes into a text and what can be typed after `entia run` is one rule. `Primitive` in `standard` has a case for each.
      With it: the proofs no longer take two equal numbers for the same number written alike (`12.5` and `12.50` are equal and their texts are not), and two
      functions made by a `lambda` are equal only where the decimals they read have the same digits (SPEC §7.30.5, §7.50.8).
-  2. Next: an `enumeration` may refine a `Decimal`, a `Date` or an `Instant` (`E0900` today, SPEC §7.53.8), so that its cases go into texts too.
+  2. Done: an `enumeration` may refine a `Decimal`, a `Date`, an `Instant` or a `Bool` as well as an `Int` or a `String` (`enumeration Rate refines Decimal { low := 0.50 ... }`,
+     SPEC §7.53.1), or a refinement of one, so that its cases go into texts too. Two cases that are the same number, `0.5` and `0.50`, are `E0297`.
 - Last done before it: "Let commands take any argument type" (Niklas 2026-12-25: "queue it"; G14, SPEC §7.26.4, §7.26.6), in one pull request, done: a command started from the terminal takes
   everything that is one word there: `Date`, `Decimal` and `Instant` as well as `Int`, `String` and `Bool`, their refinements and enumerations, and an
   identity that holds one of them (`entia run report 2026-12-25 99.50`). An argument is read and checked by the code that reads and checks what a store

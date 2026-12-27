@@ -1,0 +1,3 @@
+enumeration Rate refines Decimal {
+    low := 0.50
+}

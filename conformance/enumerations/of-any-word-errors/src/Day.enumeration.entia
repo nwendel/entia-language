@@ -1,0 +1,4 @@
+enumeration Day refines Date {
+    bad := "2026-02-30"
+    one := "2026-02-01"
+}

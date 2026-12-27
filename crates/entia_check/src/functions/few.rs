@@ -9,10 +9,11 @@ use super::{
     ty_text,
 };
 use crate::core::Ty;
+use crate::enumeration::case_value;
 use crate::generics::type_text;
 use crate::steps;
 use entia_diagnostics::{Code, Diagnostic, OTHER, Span, written};
-use entia_syntax::ast::{Name, Pattern, StateCase, UnaryOp, ValueExpr, ValueExprKind, WhenArm};
+use entia_syntax::ast::{Name, Pattern, StateCase, ValueExpr, ValueExprKind, WhenArm};
 use std::collections::{BTreeMap, HashMap};
 
 /// What something can be one of. They have numbers, from 0, in the order
@@ -1127,7 +1128,7 @@ impl<'a> Checker<'a> {
             Few::State { .. } | Few::Tried(_) => equal(Ty::Int, of, Expr::Int(k as i64)),
             Few::Enumeration(name, base) => {
                 let value = &self.enumeration_cases(name)?[k].value;
-                equal(base.erased(), of, enumerated(value)?)
+                equal(base.erased(), of, case_value(base, value)?)
             }
         })
     }
@@ -1318,23 +1319,6 @@ impl<'a> Checker<'a> {
         }
         out.extend(chain);
         Some(out)
-    }
-}
-
-/// The value of a case of an enumeration (SPEC.md §7.53).
-fn enumerated(value: &ValueExpr) -> Option<Expr> {
-    match &value.ungrouped().kind {
-        ValueExprKind::String(text) => Some(Expr::Text(text.clone())),
-        ValueExprKind::Integer(digits) => digits.parse().ok().map(Expr::Int),
-        ValueExprKind::Unary {
-            op: UnaryOp::Neg,
-            of,
-            ..
-        } => match &of.kind {
-            ValueExprKind::Integer(digits) => format!("-{digits}").parse().ok().map(Expr::Int),
-            _ => None,
-        },
-        _ => None,
     }
 }
 

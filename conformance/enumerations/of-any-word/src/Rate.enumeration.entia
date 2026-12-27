@@ -1,0 +1,6 @@
+enumeration Rate refines Decimal {
+    free := 0
+    low := 0.50
+    high := 1
+    off := -2.5
+}

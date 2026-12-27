@@ -1,0 +1,4 @@
+enumeration Yes refines Bool {
+    a := true
+    b := true
+}

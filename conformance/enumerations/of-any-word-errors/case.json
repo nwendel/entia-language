@@ -1,0 +1,46 @@
+{
+  "milestone": "G15",
+  "spec": [
+    "7.53.1"
+  ],
+  "description": "Two cases that are equal have one value, however they are written (`E0297`): `0.50` and `0.5`, `0` and `-0.0`, an `Instant` with and without a fraction of `0`, `true` twice. A literal that is no date is `E0245`, one of another type `E0226`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0297",
+      "file": "At.enumeration.entia",
+      "line": 3,
+      "column": 10
+    },
+    {
+      "code": "E0245",
+      "file": "Day.enumeration.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0297",
+      "file": "Rate.enumeration.entia",
+      "line": 3,
+      "column": 13
+    },
+    {
+      "code": "E0297",
+      "file": "Rate.enumeration.entia",
+      "line": 5,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "Rate.enumeration.entia",
+      "line": 6,
+      "column": 13
+    },
+    {
+      "code": "E0297",
+      "file": "Yes.enumeration.entia",
+      "line": 3,
+      "column": 10
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+value DayId refines Identity<Day> {
+    invariants {
+        named: value.value = "x"
+    }
+}

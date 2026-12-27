@@ -1,0 +1,7 @@
+enumeration Rate refines Decimal {
+    low := 0.50
+    also := 0.5
+    zero := 0
+    minus := -0.0
+    text := "1"
+}

@@ -1,0 +1,4 @@
+enumeration Answer refines Bool {
+    yes := true
+    no := false
+}

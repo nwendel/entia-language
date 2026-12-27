@@ -1576,6 +1576,21 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// What the base of a refinement is where it is no value (SPEC.md
+    /// §7.23.1).
+    fn refines_no_value(&self, base: &TypeRef) -> Option<&'static str> {
+        let kind = self.declared.get(base.name.text.as_str()).map(|d| d.kind);
+        Some(match (base.name.text.as_str(), kind) {
+            ("List" | "Option", _) => "a `List` or an `Option`",
+            ("Identity", None) => "an identity, whose rules are those of the type it holds",
+            ("Unidentified" | "Deleted", None) => "what a store takes",
+            (_, Some(DeclKind::Shape)) => "a shape",
+            (_, Some(DeclKind::Entity)) => "an entity",
+            (_, Some(DeclKind::Aggregate)) => "an aggregate",
+            _ => return None,
+        })
+    }
+
     /// A refinement (SPEC.md §7.23.1): no fields of its own, and a base
     /// that is a value.
     fn refinement(&mut self, path: &str, decl: &Decl, base: &TypeRef) {
@@ -1599,14 +1614,7 @@ impl<'a> Checker<'a> {
         if kind != Some(DeclKind::Shape) {
             self.type_ref(path, base);
         }
-        let reason = match (base.name.text.as_str(), kind) {
-            ("List" | "Option", _) => Some("a `List` or an `Option`"),
-            (_, Some(DeclKind::Shape)) => Some("a shape"),
-            (_, Some(DeclKind::Entity)) => Some("an entity"),
-            (_, Some(DeclKind::Aggregate)) => Some("an aggregate"),
-            _ => None,
-        };
-        if let Some(reason) = reason {
+        if let Some(reason) = self.refines_no_value(base) {
             self.report(
                 Diagnostic::new(
                     Code::InvalidRefinement,

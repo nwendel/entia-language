@@ -1,0 +1,9 @@
+command report(rate: Rate, day: Holiday, at: Moment, answer: Answer, id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    Console.write("{name(rate)} {rate} {day} {at} {answer} {id.value}")
+    FileDb.insert(Order.create(id, rate))
+}

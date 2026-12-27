@@ -1,0 +1,16 @@
+function name(rate: Rate): String {
+    when rate {
+        is Rate.free {
+            return "free {rate}"
+        }
+        is Rate.low {
+            return "low {rate}"
+        }
+        is Rate.high {
+            return "high {rate}"
+        }
+        is Rate.off {
+            return "off {rate}"
+        }
+    }
+}
