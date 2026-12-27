@@ -5770,16 +5770,34 @@ scenarios". SPEC §7.19.8, §7.46.11.
   with those after it, where that holds again.
 - **The body whole first, where that is almost nothing to prove** (2026-12-27; a 50th of a proof's budget with
   at most four `if`s, a 250th with more): a short body keeps the proofs it had. With
-  more budget the solver also proves six `if`s so, in a moment, but Lean then takes minutes to re-check them.
+  more budget the solver also proves six `if`s so, in a moment, but Lean then takes minutes to re-check them. For the same reason a body with
+  more than four is proved whole only where the proof's core tests at most four conditions.
 - **Lean gets what a proof rests on** (2026-12-27): where an `if` ends more is proved than what follows turns out to need. With `--certify` only
   the facts in the unsat core of a later proof are re-checked, from the body's own proofs backwards; a fact that cannot be told
-  in a script counts as needed, so none is trusted unchecked. Without this the checks on GitHub took 4.5 hours in place of 45 minutes.
+  in a script counts as needed, and one that is not needed is taken out of the script Lean gets, so none is trusted unchecked. Without this the checks on GitHub took 4.5 hours in place of 45 minutes.
 - **What two sides share is written once** (`x + (a or 0)`, and not two values that each hold all of `x`), for the bodies read whole.
 - **Reading ahead assumes nothing of a value that may not exist**: a command that always fails may promise a value of a type whose rules
   contradict each other, and everything follows from such a value. Found by trying to break it, before it was merged.
 - **Every reading asks what the body asks**: what a `requires` itself needs is asked in the readings of rows too, through the same function. The
   first version left it to the body read whole, which is skipped when the rows prove everything, so a false promise was accepted. Found by the review.
+- **The line a loop is at** is a copy, read again after each change: where an `if` ends, that it is still the line in the list is one of
+  the things proved there. Without it a row that changes the line and the total was `E0311` from nine `if`s.
+- **A sum of a term with many conditions** (SPEC §7.46): a comparison that reads what many `if`s left is one condition as it is, not worked
+  out into all its ways, and a condition is an `if` around the term, not a factor of it. So such a sum is the same however often it is read, and stays linear.
 - **From others**: Rattle (Niklas's pointer) has its proofs written by hand, so it has no such problem and no answer to it. The idea of a fact at the
   place where paths join is that of loop invariants, here found by the prover.
 - **Found on the way, fixed**: `last := next` in a loop that also changes `next` was taken for a round that leaves `last` alone, so a
   false `ensures` was accepted, with numbers, texts, `Bool`s and values with fields (also before this work). SPEC §7.46.10 now says what such a `var` is.
+
+## `--certify` is on hold (decided 2026-12-27)
+
+Niklas: "put the certify on hold for now". Lean proving every answer of the solver again was the slowest check on GitHub by far (45 minutes, once
+4.5 hours), and work on the prover went into what is easy for Lean and not into what programs need. SPEC §7.48.
+
+- **What stops**: the checks on GitHub and the default local check no longer run it, and nothing is changed only to make a program pass it.
+- **What stays**: the flag, its code and its cases, and its promise that a program it accepts was re-checked. The Lean proofs of the core, the
+  reference and the comparison of the compiler with it are not part of this and go on.
+- **What it costs**: day to day Z3's answers are trusted, as they always were in a build without `--certify`. A newer feature may be refused
+  with `--certify` though it is right.
+- **What brings it back**: the incremental build, which keeps Lean's proofs from one run to the next. What to do then is in PLAN.md, "Left with `--certify` on hold".
+- A conformance case about `--certify` is checked without it as any other case (mine): not one is skipped, and the runner says how many there are.

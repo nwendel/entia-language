@@ -913,7 +913,9 @@ function add(a: Money, b: Money): Money {
   §7.48; needs Lean 4.24.0 through elan or `ENTIA_LEAN`). `E0314` means
   Lean did not find a proof the solver found, usually arithmetic that
   multiplies unknowns; make the rule simpler or state the step as a
-  `requires` / invariant, as for `E0311`.
+  `requires` / invariant, as for `E0311`. `--certify` is on hold since
+  2026-12-27: it may refuse a correct program, so do not change a program
+  only to please it.
 - A function can promise something about its result in an `ensures {
   name: expression }` block, right after `requires` (SPEC.md §7.43);
   `result` is the result there. It is proved once against the body

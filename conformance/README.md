@@ -44,15 +44,20 @@ conformance/<area>/<case-name>/
   dotted names of its calls, `[]` for none; SPEC.md §7.47.1) and
   `suggested` (the invariants an `E0311` names, §7.47.2).
 
-A case with `"certify": true` is checked with `check --certify` (SPEC.md
-§7.48: Lean re-checks every proof of the solver; such a case needs Lean 4.24.0, §7.48.3); `entia-conformance
---certify` checks every case that way, and every verdict and diagnostic
-must stay as the case says.
+`entia-conformance --certify` checks every case with `check --certify`
+(SPEC.md §7.48: Lean re-checks every proof of the solver; needs Lean 4.24.0,
+§7.48.3), and every verdict and diagnostic must stay as the case says. A case
+with `"certify": true` is about that. Without the flag it is checked as any
+other case, with its verdict, diagnostics and runs, but for what only Lean
+can give: an `E0314` it expects is left out (a case that expects nothing
+else must be accepted) and its `takenOnFaith` is not compared. The last line
+of the run says how many such cases there were. The checks on GitHub run
+without the flag while `--certify` is on hold (2026-12-27, PLAN.md).
 
 A case may give `"takenOnFaith": [ { "link": "code", "names": [ ... ] },
 ... ]` (SPEC.md §7.59): each entry's `link` and `names` of the report,
-in order, are compared. Only when the case is checked as it says (with
-`--certify` only if `certify`).
+in order, are compared. Only when the case is checked as it says: with
+`--certify` if it has `"certify": true`, without it if not.
 
 A case may also run commands (SPEC.md §12): `"run": [ { "command":
 "shipOrder", "trace": false, "output": { ... } } ]`. For each entry the

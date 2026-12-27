@@ -3056,9 +3056,10 @@ What is looked for where an `if` ends:
 - the invariants of each aggregate and entity that it changed, and of the entities these own;
 - what the lines after it need, with every `if` and loop on the way there taken
   as leaving things as they are: the `requires` and the checks of the calls, the rules of the values made, and what
-  the body promises at its end: the `ensures` (§7.43, §7.52.2) and, of a constructor, the invariants of what it makes;
+  the body promises where it gives its value: the `ensures` (§7.43, §7.52.2) and, of a constructor, the invariants of what it makes;
 - where it is in a round of a loop, the loop's `invariants` at the end of that round;
-- what is needed inside a later `if` or loop, where that was not proved without it.
+- that what the body reads again after each change of it is still what is there: the line that a loop over `self.lines` is at;
+- what is needed inside a later `if` or loop, what the body gives in it included, where that was not proved without it.
 
 The lines after an `if` are looked at only as far as the body surely gets. What a call made
 says something of the `if`s before it only when there is such a value: a command that always
@@ -3085,6 +3086,8 @@ if isNew {
 
 With `--certify` (§7.48) Lean re-checks every
 proof the program relies on: of what was proved where an `if` ends, that is what a later proof uses.
+For a loop over lines with many `if`s that was not done after more than four minutes when it
+was last measured (2026-12-27, when `--certify` went on hold).
 
 Nothing is refused for this. What is not proved so is proved of the body read whole, as
 if this section were not there, and the errors and their examples (`E0310`,
@@ -7947,6 +7950,12 @@ then not let a program through. Nothing a program says changes, and
 without `--certify` nothing changes either; it is meant for release
 builds, where the extra time matters less.
 
+**On hold since 2026-12-27 (Niklas), until the incremental build**
+(PLAN.md). `--certify` stays as this section says, and never accepts what
+it did not re-check. But the project's checks no longer run it over the
+suite, so it may refuse (`E0314`) or take long on a correct program,
+most likely one that uses what was added since.
+
 7.48.1 **What `--certify` does.** `entia check --certify` and `entia build
 --certify` check the program as without it; when it has no errors, every
 obligation the solver proved is stated as a Lean theorem: for all values
@@ -8044,10 +8053,10 @@ whose run was too long to check its rules is still the compiled code's
 alone (§7.42.6.2). The reference that runs them may be its compiled form,
 kept in the cache folder (§7.48.5), which is trusted as the Lean release
 is. The solver is no longer trusted. Every build lists what it takes on faith (§7.59). **[Lean: the theorems are Lean; no theorem
-about them is needed. The conformance runs check that every proof the
-suite's accepted programs have is re-checked (`scripts/check.sh
-certify`); every constant of an accepted program in the suite whose
-run checks its rules is run again by Lean in the same runs.]**
+about them is needed. `scripts/check.sh certify` checks that every proof the
+suite's accepted programs have is re-checked, and that every constant
+of theirs whose run checks its rules is run again by Lean; it is run
+by hand while `--certify` is on hold.]**
 
 7.48.5 **What is kept between runs (2026-12-19).** `--certify` keeps two
 things in a cache folder, to save time, and neither changes what is

@@ -72,8 +72,7 @@ merged only after an independent review.
 Running:
 
 - Nothing: the first of the list below is next. Last done: "Prove long actions with many ifs" (Niklas 2026-12-26;
-  G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body and with
-  `--certify`, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
+  G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
   were `E0311`. Before it "Accept more types that fit" (Niklas
   2026-12-26; G9, "Left by G9" below, SPEC §7.63.7): a `List<Int>` is a `List<Positive>` where every
   item is proved to be one, and so for whatever a type holds; a choice fits a bigger choice; a field of a
@@ -82,51 +81,51 @@ Running:
 
 Next, in this order (Niklas 2026-12-25; each in its own thread):
 
-Steps 1, 2 and 16 to 19 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
-time). The first two come first, before saving
-and changing states (Niklas 2026-12-27). In a trial they had most of what is refused today accepted (the first alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
+Steps 2, 3 and 16 to 19 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+time). Steps 2 and 3 come before saving
+and changing states (Niklas 2026-12-27). In a trial they had most of what is refused today accepted (step 2 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
-1. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
+1. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
+    a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
+    under a cache key of its own, or use the release's library. First since 2026-12-27 (Niklas: "move that small fix up?").
+2. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
     the list it was made from: the same ones, some of them, or the same and one more (Niklas's "unchanged" and "subset").
     Counts, sums and "every item is ..." follow from that, so an order's `total` still matches after its lines are sorted. Two lists are
     compared item by item. Also in this step: that some of a list of positive numbers never add up to more than all of them,
     and a true promise that is not proved is `E0311`, where two in the trial were told that they do not hold. The facts are given only to the proofs that need them: two commands took 60 seconds, not 5, when
     every proof got all of them.
-2. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
+3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
-3. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
+4. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
     invariants `low > high` and `high > low` of one value, wherever rules are written (`invariants`, `requires`). Today such a value can
     never be made, and a function that requires it can never be called, without a word about why.
-4. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-5. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+5. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+6. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-6. "Change states with an assignment": `order.status := before`.
-7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+7. "Change states with an assignment": `order.status := before`.
+8. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-8. "Let commands take any argument type". A value with several fields cannot be typed after
+9. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-9. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-10. "Allow dates and decimals in texts".
-11. "Allow identities with their own rules"; generated ones stay plain `Int`.
-12. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+11. "Allow dates and decimals in texts".
+12. "Allow identities with their own rules"; generated ones stay plain `Int`.
+13. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-13. "Allow type parameters on every value".
-14. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
-    a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
-    under a cache key of its own, or use the release's library.
+14. "Allow type parameters on every value".
 15. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
 16. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
-    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
+    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 3 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
 17. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
-    one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
+    one that builds a list, and so on). Those that steps 2 and 3 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
 18. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
@@ -399,9 +398,22 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     `E0311` from there. A total that is changed right after its line, in the same `if` or in the next, has no such limit.
   - In a loop whose rounds change both a list and a total under an `if`, the loop's `invariants` say how they belong together, as for one
     `if` alone; then a row in the round has no limit either.
-  - A row that is wrong is refused, but when it is long it can be `E0311` without an example and not `E0310` with one.
+  - A row that is wrong is refused, but when it is long it can be `E0311` without an example and not `E0310` with one, and in a loop over lines
+    it takes longer to refuse than to accept (six `if`s: up to 20 seconds).
   - What lines after an `if` need is looked for up to the first call that may give nothing; what is needed further on is proved
     of the body read whole.
+  Left with `--certify` on hold (Niklas 2026-12-27, "put the certify on hold for now"; taken up again with the
+  incremental build, "Noted for later" below):
+  - Switched off: no job on GitHub runs `scripts/check.sh certify` (the suite and the examples with `--certify`), nor does
+    `scripts/check.sh` without a step's name. It is run by hand. The flag, its code and its cases stay, and it still never accepts what Lean did not re-check.
+  - The conformance cases with `"certify": true` still run in both conformance jobs, as every other case: verdict, diagnostics and runs.
+    Not checked there is what only Lean gives, in two cases: the `E0314` of `certify/not-rechecked` (without Lean the case must be accepted) and the
+    `takenOnFaith` of `faith/certify`. The last line of a run says how many such cases it had.
+  - Still run on GitHub: the Lean proofs, the reference and the comparison of the compiler with it, and the small tests of `--certify` itself
+    (`cargo test`, a few theorems each).
+  - To do when it is taken up: re-check the whole suite, as what is built until then is not tried with it. Known today:
+    `rows/line-of-a-loop` (a loop over lines with ten `if`s) was not done after more than four minutes, as Lean gets
+    13 MB of formulas for it, of 31 MB for the whole suite; and the limits named `--certify` or `E0314` elsewhere in this plan.
   Left by G9 (a value that can be shown to fit, fits):
   - What is said of each part of a value that holds itself and is not known, such as a `Tree<Int>` that a
     function is given, is not proved: such a `Tree<Int>` is no `Tree<Positive>` (`E0311`). Nor can a `requires` say it: a function that
@@ -1240,7 +1252,6 @@ Noted for later, not queued (Niklas brings them up):
   now, but lets revisit it later"): he dislikes that parentheses are
   sometimes there and sometimes not.
 - More issues in the questionnaire app that Niklas will name (2026-12-22).
-- Running `--certify` in CI only on main or nightly ("maybe later").
 - Generic commands (one shared menu command for every questionnaire):
   Niklas unsure.
 - The 1000-deep call limit (`TooDeep`) for recursion that is not a loop
@@ -1254,7 +1265,8 @@ Noted for later, not queued (Niklas brings them up):
   instead of a proof cache (2026-12-15; more than 3.1/3.2 below). It should cover Lean's
   proofs for `--certify` too: 90 to 98 % of them are the same from one merge to the next, and
   keeping them took the suite from 993 to about 130 seconds in a trial (2026-12-25). Niklas
-  chose to wait for the incremental build with that.
+  chose to wait for the incremental build with that. This is also what takes `--certify` off hold:
+  "Left with `--certify` on hold" says what to do then.
 - Listing the libraries a program uses in its deployable file
   (2026-12-11).
 - The word `effect` (2026-12-11): kept for now, Niklas wants to revisit
@@ -2359,7 +2371,8 @@ step since 2026-12-08; one milestone each:
       neighbours, fractions, `div`/`mod`); the kernel checks every proof, so
       Z3 leaves the trusted base. What Lean does not re-check is `E0314`.
       Every proof of the suite's accepted cases and examples re-checks
-      (`scripts/check.sh certify`, a CI step). Route changed from the plan:
+      (`scripts/check.sh certify`, a CI step until 2026-12-27, on hold since:
+      "Left with `--certify` on hold"). Route changed from the plan:
       not cvc5 certificates reconstructed in Lean (that needs cvc5 shipped
       and Lean-SMT with Mathlib), but Lean re-proving each formula, which
       gives the same guarantee. V5b (2026-12-14): products of two unknowns
@@ -2377,8 +2390,7 @@ step since 2026-12-08; one milestone each:
         read as the earlier one; a core try keeps only the named
         existentials it reads (this unblocked the questionnaire app with
         `Gender` as an enumeration). Every obligation is still re-proved
-        and kernel-checked each run. Noted for later: running
-        `--certify` in CI only on main or nightly.
+        and kernel-checked each run. On hold since 2026-12-27.
 - [x] V6 Proofs trust only written rules (merged 2026-12-25, pull request 80; SPEC.md §7.8, §7.14.7,
       §7.14.8, §7.37.1, §7.44.3, §7.47.2; CONTEXT "Proofs trust only written rules"): every
       invariant, on states or data, of an aggregate or an entity, owned or not, is proved for each
@@ -2912,7 +2924,8 @@ Goal: the three artifacts that let an unreviewed author be trusted.
       the steps of `scripts/check.sh` (format, clippy, test, conformance,
       lean, reference, certify) in four parallel jobs (format, clippy,
       `reference`: Lean build + tests + audited conformance, and
-      `conformance`: Rust conformance + `--certify`) on pull requests and
+      `conformance`: Rust conformance; `certify` is on hold since
+      2026-12-27 and in no job) on pull requests and
       on pushes to main; the test and conformance runners run a few cases at a
       time (2026-12-14: a run with a warm cache takes 9 min, down from
       33-39 min). It has

@@ -31,12 +31,15 @@ struct Case {
     /// Commands to run and the result each must print (SPEC.md §12.4).
     #[serde(default)]
     run: Vec<Run>,
-    /// The case is checked with `--certify` (SPEC.md §7.48).
+    /// What the case says is what `check --certify` gives (SPEC.md §7.48).
+    /// Without the runner's `--certify` the case is checked as any other:
+    /// only what needs Lean is left out (`expected`, `taken_on_faith`), and
+    /// the last line says how many cases that is.
     #[serde(default)]
     certify: bool,
     /// What the check takes on faith (SPEC.md §7.59): each entry's `link`
     /// and `names`, in order; compared when given, and only when the case
-    /// is checked as it says (with `--certify` only if `certify`).
+    /// is checked as it says (`certify` and the runner's `--certify` agree).
     #[serde(default, rename = "takenOnFaith")]
     taken_on_faith: Option<Vec<FaithEntry>>,
     /// What each command can fail with (SPEC.md §7.60.3), as the report has
@@ -249,6 +252,7 @@ fn run(options: &Options) -> Result<bool, String> {
     let mut pending = 0;
     let mut pending_passing = 0;
     let mut per_milestone: BTreeMap<String, usize> = BTreeMap::new();
+    let mut without_lean = 0;
 
     // The cases run `options.jobs` at a time; the outcomes are then read in
     // the cases' sorted order, so the report does not depend on timing.
@@ -287,6 +291,7 @@ fn run(options: &Options) -> Result<bool, String> {
             .map_err(|e| format!("{name}: {e}"))?;
         let rank = milestone_rank(&case.milestone).map_err(|e| format!("{name}: {e}"))?;
         *per_milestone.entry(case.milestone.clone()).or_default() += 1;
+        without_lean += usize::from(case.certify && !options.certify);
         let required = rank <= through_rank;
         match (required, outcome) {
             (true, Ok(())) => passed += 1,
@@ -317,6 +322,12 @@ fn run(options: &Options) -> Result<bool, String> {
         failed.len(),
         milestones.join(", ")
     );
+    if without_lean > 0 {
+        println!(
+            "{without_lean} of these cases are about `--certify` and were checked without it: \
+             their proofs were not re-checked by Lean (give --certify for that)"
+        );
+    }
     Ok(failed.is_empty())
 }
 
@@ -391,6 +402,24 @@ fn program(dir: &Path) -> Result<Program, String> {
     Ok(program)
 }
 
+/// The verdict and the diagnostics (sorted) that a check must give. Only a
+/// check with `--certify` can say `E0314` (SPEC.md §7.48.1), so without it a
+/// case is the same without them, and accepted when it says nothing else.
+fn expected(case: &Case, certify: bool) -> (&str, Vec<Expected>) {
+    let mut expected = case.diagnostics.clone();
+    expected.sort();
+    if certify || !expected.iter().any(|e| e.code == "E0314") {
+        return (&case.verdict, expected);
+    }
+    expected.retain(|e| e.code != "E0314");
+    let verdict = if expected.is_empty() {
+        "accepted"
+    } else {
+        &case.verdict
+    };
+    (verdict, expected)
+}
+
 /// Ok(()) when the implementation's report matches; Err(explanation) otherwise.
 fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), String>, String> {
     let program = program(dir)?;
@@ -399,7 +428,7 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
         .arg("check")
         .arg(&program.dir)
         .args(["--format", "json"])
-        .args((case.certify || options.certify).then_some("--certify"))
+        .args(options.certify.then_some("--certify"))
         .output()
         .map_err(|e| format!("cannot run implementation: {e}"))?;
     let report: Value = match serde_json::from_slice(&output.stdout) {
@@ -417,13 +446,11 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
         .to_string();
     let actual = actual_diagnostics(&report, &case.diagnostics);
 
-    let mut expected = case.diagnostics.clone();
-    expected.sort();
+    let (expected_verdict, expected) = expected(case, options.certify);
     let mut problems = Vec::new();
-    if verdict != case.verdict {
+    if verdict != expected_verdict {
         problems.push(format!(
-            "  verdict: expected {}, found {verdict}",
-            case.verdict
+            "  verdict: expected {expected_verdict}, found {verdict}"
         ));
     }
     if actual != expected {
@@ -434,7 +461,7 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
         ));
     }
     if let Some(expected) = &case.taken_on_faith
-        && (case.certify || !options.certify)
+        && case.certify == options.certify
     {
         let found: Vec<FaithEntry> = report["takenOnFaith"]
             .as_array()
