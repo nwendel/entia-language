@@ -1,0 +1,13 @@
+action Tour.leave(n: Int) {
+    requires {
+        home: self.trip is Home
+    }
+
+    self.trip: Home to Away {
+        by := n
+        paid := Bill {
+            due := n
+        }
+    }
+    self.size := self.by + self.paid.due
+}

@@ -4,6 +4,6 @@ function wrong(): Int {
     let many := kept(1, 2)
     let number := 3 (4)
     let other := number(5)
-    let maybe: Option<function(Int): Int> := kept
+    let maybe: Option<function(Int): Int> := none
     return maybe(3)
 }

@@ -3,7 +3,7 @@
 //! `try` gave what the call gives or one of its failures. `is` and `when`
 //! ask it in one way, and what they tell is known where it holds.
 
-use super::known::{Fact, Said, is_place, is_read};
+use super::known::{Fact, Facts, Said, either, is_place, is_read, reads};
 use super::{
     Checker, Cx, Expr, IDENTITY_VALUE, Scope, Signature, Stmt, Typed, by_identity, returns, ty_text,
 };
@@ -49,6 +49,47 @@ struct Asked {
     of: Option<Expr>,
     /// How a report names it.
     text: String,
+}
+
+/// What is known of a place from what it was set to.
+#[derive(Default)]
+pub(super) struct Told {
+    facts: Facts,
+    /// The conditions in it, and what each says.
+    kept: Vec<(Expr, Said)>,
+}
+
+impl Told {
+    pub(super) fn extend(&mut self, other: Told) {
+        self.facts.extend(other.facts);
+        self.kept.extend(other.kept);
+    }
+}
+
+/// What the option `of`, which holds something, holds, as far as that is
+/// written in it.
+fn held(of: &Expr) -> Expr {
+    match of {
+        Expr::Some(held) => (**held).clone(),
+        Expr::Choose {
+            cond,
+            then,
+            otherwise,
+        } => match (&**then, &**otherwise) {
+            (Expr::None { .. }, some) | (some, Expr::None { .. }) => held(some),
+            (then, otherwise) => Expr::Choose {
+                cond: cond.clone(),
+                then: Box::new(held(then)),
+                otherwise: Box::new(held(otherwise)),
+            },
+        },
+        of => Expr::Held(Box::new(of.clone())),
+    }
+}
+
+/// Whether `part` is in `e`.
+fn has(e: &Expr, part: &Expr) -> bool {
+    e == part || e.children().into_iter().any(|e| has(e, part))
 }
 
 /// How a report names `of`.
@@ -322,26 +363,186 @@ impl<'a> Checker<'a> {
     }
 
     /// The slot `slot` gets `value`: what was known of it is known no more,
-    /// a condition says under its name what it says, and what is known of
-    /// what it is a copy of is known of it.
+    /// and what the value tells is.
     pub(super) fn put_in(&self, scope: &mut Scope<'_>, slot: usize, value: Option<&Expr>) {
-        let said = self.said(scope, value);
-        let copied = value
-            .and_then(|value| self.place(value))
-            .map(|of| scope.known.copied(&of, slot));
+        let told = value.map(|value| {
+            let changed = |e: &Expr| reads(e, slot, &[]);
+            self.tells(scope, &Expr::Let(slot), value, &changed)
+        });
         scope.known.forget(slot, &[]);
-        scope.known.keep(slot, said);
-        scope.known.tell(&copied.unwrap_or_default());
-        // A state that is written says which one it is.
-        if let Some(Expr::Case { choice, case, .. }) = value.map(Expr::without_places)
-            && (self.choice_order.get(choice)).is_some_and(|state| self.is_state(state))
-        {
-            let is = Expr::IsCase {
-                choice,
-                case,
-                of: Box::new(Expr::Let(slot)),
+        Self::set(scope, told.unwrap_or_default());
+    }
+
+    pub(super) fn set(scope: &mut Scope<'_>, told: Told) {
+        for (place, said) in told.kept {
+            scope.known.keep(place, said);
+        }
+        scope.known.tell(&told.facts);
+    }
+
+    /// What is known of `place` once it is set to `value`, which is worked out
+    /// before (SPEC.md §7.61.3): which of its few it is, as far as the value
+    /// says so where it is written, and the same of each part of it; what is
+    /// known of the place it is a copy of; and what a condition says. `changed`
+    /// says what gets another value with it.
+    pub(super) fn tells(
+        &self,
+        scope: &Scope<'_>,
+        place: &Expr,
+        value: &Expr,
+        changed: &dyn Fn(&Expr) -> bool,
+    ) -> Told {
+        let mut told = Told::default();
+        let value = value.without_places().unfolded();
+        self.tells_of(scope, place.clone(), &value, changed, &mut told);
+        told
+    }
+
+    fn tells_of(
+        &self,
+        scope: &Scope<'_>,
+        place: Expr,
+        value: &Expr,
+        changed: &dyn Fn(&Expr) -> bool,
+        told: &mut Told,
+    ) {
+        let Some(place) = self.place(&place) else {
+            return;
+        };
+        let at = || Box::new(place.clone());
+        let part = |place: Expr, value: &Expr, told: &mut Told| {
+            self.tells_of(scope, place, value, changed, told);
+        };
+        // Either of two values.
+        let or = |a: &Expr, b: &Expr, told: &mut Told| {
+            let of = |value: &Expr| {
+                let mut told = Told::default();
+                self.tells_of(scope, place.clone(), value, changed, &mut told);
+                told.facts
             };
-            self.told(scope, Some(&is));
+            told.facts.extend(either(&of(a), &of(b)));
+        };
+        match value {
+            Expr::None { .. } => told.facts.push(Fact::set(place, 0)),
+            Expr::Some(of) => {
+                told.facts.push(Fact::set(place.clone(), 1));
+                part(Expr::Held(at()), of, told);
+            }
+            Expr::Case { choice, case, of } => {
+                told.facts.push(Fact::set(place.clone(), *case));
+                let held = Expr::CaseOf {
+                    of: at(),
+                    choice: *choice,
+                    case: *case,
+                };
+                part(held, of, told);
+            }
+            Expr::Record { value, fields } => {
+                for (field, of) in fields.iter().enumerate() {
+                    let read = Expr::Field {
+                        of: at(),
+                        value: *value,
+                        field,
+                    };
+                    part(read, of, told);
+                }
+            }
+            Expr::With {
+                base,
+                value,
+                fields,
+            } => {
+                let read = |field: usize| Expr::Field {
+                    of: at(),
+                    value: *value,
+                    field,
+                };
+                let mut before = Told::default();
+                part(place.clone(), base, &mut before);
+                let others = |e: &Expr| !fields.iter().any(|(k, _)| has(e, &read(*k)));
+                before.facts.retain(|f| others(&f.of));
+                before.kept.retain(|(of, _)| others(of));
+                told.facts.extend(before.facts);
+                told.kept.extend(before.kept);
+                for (field, of) in fields {
+                    part(read(*field), of, told);
+                }
+            }
+            Expr::Entity {
+                entity,
+                fields,
+                start,
+            } => {
+                for (field, of) in fields.iter().enumerate() {
+                    part(self.field_of(place.clone(), entity, field), of, told);
+                }
+                for (dim, (state, held)) in start.iter().enumerate() {
+                    let dimension = Expr::EntityState {
+                        of: at(),
+                        entity: entity.clone(),
+                        dim,
+                    };
+                    told.facts.push(Fact::set(dimension, *state));
+                    for (index, of) in held.iter().enumerate() {
+                        let read = Expr::StateField {
+                            of: at(),
+                            entity: entity.clone(),
+                            dim,
+                            state: *state,
+                            index,
+                        };
+                        part(read, of, told);
+                    }
+                }
+            }
+            Expr::List { element, items } => {
+                for (position, of) in items.iter().enumerate() {
+                    let item = Expr::ListAt {
+                        element: element.clone(),
+                        of: at(),
+                        position: Box::new(Expr::Int(position as i64)),
+                    };
+                    part(item, of, told);
+                }
+            }
+            // Not the state of a dimension, which is read as one of a few.
+            Expr::Choose {
+                then, otherwise, ..
+            } if self
+                .place(value)
+                .is_none_or(|e| matches!(e, Expr::Choose { .. })) =>
+            {
+                or(then, otherwise, told)
+            }
+            Expr::Else {
+                of,
+                otherwise,
+                keep,
+            } => {
+                let held = held(of);
+                match keep {
+                    true => or(&Expr::Some(Box::new(held)), otherwise, told),
+                    false => or(&held, otherwise, told),
+                }
+            }
+            Expr::Held(of) if matches!(**of, Expr::Some(_) | Expr::Choose { .. }) => {
+                part(place.clone(), &held(of), told);
+            }
+            value => {
+                let said = self.said(scope, Some(value)).without(changed);
+                // A test in a name of its own is what the name is made for.
+                let said = match place {
+                    Expr::Let(_) => said,
+                    _ => said.set(),
+                };
+                if !said.is_empty() {
+                    told.kept.push((place.clone(), said));
+                }
+                if let Some(from) = self.place(value) {
+                    let copied = scope.known.copied(&from, &place, changed);
+                    told.facts.extend(copied);
+                }
+            }
         }
     }
 
@@ -461,6 +662,48 @@ impl<'a> Checker<'a> {
             _ => base,
         };
         Some((ty, read))
+    }
+
+    /// `work`, which checks what is at `span`, by what was asked alone; where
+    /// that is not accepted, also by what places were set to (SPEC.md §7.61.3).
+    /// So a line that sets a place takes nothing away from those after it.
+    pub(super) fn asked_first<T>(
+        &mut self,
+        scope: &Scope<'_>,
+        span: Span,
+        whole: impl Fn(&T) -> bool,
+        mut work: impl FnMut(&mut Self, &Scope<'_>) -> T,
+    ) -> T {
+        let Some(asked) = scope.asked() else {
+            return work(self, scope);
+        };
+        let added = self.added();
+        let sites = (self.sites.len(), self.refine_sites.len());
+        let calls = self.command_calls.len();
+        let place = self.asked.clone();
+        let at = |at| (scope.path.to_string(), Span { start: at, end: at });
+        let within = at(span.start)..=at(span.end);
+        let choices: Vec<_> = (self.choices.range(within.clone()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let result = work(self, &asked);
+        if self.out.len() == added.out && whole(&result) {
+            return result;
+        }
+        self.without_added(added);
+        self.sites.truncate(sites.0);
+        self.refine_sites.truncate(sites.1);
+        self.read_names.retain(|site, _| *site < sites.0);
+        self.command_calls.truncate(calls);
+        self.asked = place;
+        let tried: Vec<_> = (self.choices.range(within))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in tried {
+            self.choices.remove(&key);
+        }
+        self.choices.extend(choices);
+        work(self, scope)
     }
 
     // ---- What is asked -------------------------------------------------
@@ -898,7 +1141,18 @@ impl<'a> Checker<'a> {
         arms: &'a [WhenArm],
     ) -> Option<Vec<Stmt>> {
         let patterns: Vec<&Pattern> = arms.iter().flat_map(|a| &a.cases).collect();
-        let mut asked = self.asked(cx, scope, subject, &patterns, true, false);
+        // Where each it names is one of the few.
+        let mut trial = scope.asked().is_some();
+        let asks = |c: &mut Self, scope: &Scope<'_>| {
+            let asked = c.asked(cx, scope, subject, &patterns, true, false);
+            if let Some(asked) = asked.as_ref().filter(|_| std::mem::take(&mut trial)) {
+                for pattern in &patterns {
+                    c.which(scope, asked, pattern);
+                }
+            }
+            asked
+        };
+        let mut asked = self.asked_first(scope, subject.span, Option::is_some, asks);
         let mut out = Vec::new();
         // The place it asks of, of which the blocks know which it is.
         let mut place = None;
@@ -933,10 +1187,7 @@ impl<'a> Checker<'a> {
             if let (Some(place), Some(ks)) = (&place, &ks)
                 && !matches!(&asked, Some(a) if matches!(a.few, Few::Enumeration(..)))
             {
-                scope.known.tell(&[Fact {
-                    of: place.clone(),
-                    left: ks.clone(),
-                }]);
+                scope.known.tell(&[Fact::told(place.clone(), ks.clone())]);
             }
             let block = self.block(cx, scope, first, let_types, result, &arm.body);
             if !returns(&arm.body) {

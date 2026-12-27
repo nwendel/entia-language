@@ -218,7 +218,7 @@ impl<'a> Checker<'a> {
         self.returned = None;
         self.waits.clear();
         self.body_of(cx, path, action);
-        let clean = self.out.len() == saved.out;
+        let clean = self.out.len() == saved.added.out;
         self.restore(saved);
         let given = self.returned.take();
         (

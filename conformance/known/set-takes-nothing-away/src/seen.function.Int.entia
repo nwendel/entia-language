@@ -1,0 +1,3 @@
+function seen(n: Int): String {
+    return "number"
+}

@@ -1,0 +1,24 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3",
+    "7.27.4",
+    "7.29.5"
+  ],
+  "description": "What a name is set to is known of it as what a test tells is: a `var` that got a number, a sum or the value of a type parameter (`counted`, `kept`), a case of a choice on both sides of an `if` (`paid`), the parts of a value and of a copy of it, and an item of a list (`parts`), two names set at once (`swapped`), a case in an option (`nested`), in a `lambda` and of a function kept in an option (`applied`), and an option that holds an order (`a`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "St.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "6 9 7 10 54 76 8\n25 3\n5\n{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"key\":1,\"note\":4,\"pay\":{\"Cash\":{}},\"size\":5,\"open\":false,\"box\":{\"of\":null,\"pay\":{\"Cash\":{}}},\"lines\":[],\"status\":{\"state\":\"Open\"}}]}\n"
+    }
+  ]
+}

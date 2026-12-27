@@ -1,0 +1,4 @@
+value Card {
+    number: Int
+    exp: Option<Int>
+}

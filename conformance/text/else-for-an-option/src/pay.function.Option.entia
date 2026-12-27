@@ -1,0 +1,3 @@
+function pay(x: Option<Card>): Option<Payment> {
+    return x else Cash
+}

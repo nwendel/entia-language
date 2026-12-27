@@ -1,0 +1,7 @@
+function counted(n: Int): Int {
+    var note: Option<Int> := none
+    note := n
+    let copy := note
+    let twice: Option<Int> := note + copy
+    return note + twice
+}

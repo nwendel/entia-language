@@ -1,0 +1,17 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

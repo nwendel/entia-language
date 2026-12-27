@@ -1,0 +1,76 @@
+{
+  "milestone": "G12",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "What a place was set to is known no more once it may hold something else: set again, in a round before (`rounds`), in a loop that is over (`after`), on one side of an `if` (`side`), in a copy with that part replaced (`part`), by another assignment of the same line (`swapped`), by a called action (`Order.called`), by a move (`Order.moved`), through another identity that may be the same (`Order.other`), or where the key names another line now (`Order.key`). An `else` with an option on both sides may give `none` (`either`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "Order.called.action.entia",
+      "line": 4,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "Order.key.action.entia",
+      "line": 10,
+      "column": 26
+    },
+    {
+      "code": "E0226",
+      "file": "Order.moved.action.entia",
+      "line": 13,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "Order.other.action.entia",
+      "line": 9,
+      "column": 26
+    },
+    {
+      "code": "E0226",
+      "file": "after.function.Int.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "again.function.entia",
+      "line": 4,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "either.function.Option.Option.entia",
+      "line": 3,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "part.function.Box.entia",
+      "line": 9,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "rounds.function.Option.entia",
+      "line": 6,
+      "column": 14
+    },
+    {
+      "code": "E0226",
+      "file": "side.function.Bool.entia",
+      "line": 11,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "swapped.function.Option.entia",
+      "line": 5,
+      "column": 16
+    }
+  ]
+}

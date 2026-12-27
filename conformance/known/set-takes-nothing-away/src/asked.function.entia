@@ -1,0 +1,7 @@
+function asked(): Int {
+    var n: Option<Int> := 3
+    if n is none {
+        return 0
+    }
+    return n
+}

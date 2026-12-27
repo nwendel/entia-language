@@ -1,0 +1,15 @@
+function paid(big: Bool): Int {
+    var pay: Payment := Cash
+    if big {
+        pay := Card {
+            number := 7
+            exp := 2
+        }
+    } else {
+        pay := Card {
+            number := 3
+            exp := 4
+        }
+    }
+    return pay.number + pay.exp
+}

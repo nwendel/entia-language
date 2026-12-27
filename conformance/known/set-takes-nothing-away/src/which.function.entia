@@ -1,0 +1,17 @@
+function which(): Int {
+    let pay: Payment := Card {
+        number := 3
+        exp := none
+    }
+    when pay {
+        is Cash {
+            return 0
+        }
+        is Card {
+            return pay.number
+        }
+        is Bill {
+            return pay.due
+        }
+    }
+}

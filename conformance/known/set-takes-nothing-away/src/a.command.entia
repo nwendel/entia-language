@@ -1,0 +1,7 @@
+command a() {
+    uses {
+        Console
+    }
+
+    Console.write("{asked()} {other()} {which()} {later()} {name()} {mixed()}")
+}

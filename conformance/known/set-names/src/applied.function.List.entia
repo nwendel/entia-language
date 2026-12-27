@@ -1,0 +1,5 @@
+function applied(xs: List<Int>): Int {
+    let plus: Option<function(Int): Int> := lambda n => n + 1
+    let more: Option<Int> := 10
+    return xs |> sum(lambda x => plus(x) + more)
+}

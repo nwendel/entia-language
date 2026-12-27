@@ -1,0 +1,7 @@
+function after(x: Int): Int {
+    var n: Option<Int> := none
+    for each k in 1 to x {
+        n := k
+    }
+    return n + 1
+}

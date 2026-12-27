@@ -1,0 +1,10 @@
+aggregate Order {
+    identity key: Int
+    note: Option<Int>
+    pay: Payment
+    size: Int
+    open: Bool
+    box: Box
+    lines: List<Line>
+    status: St
+}

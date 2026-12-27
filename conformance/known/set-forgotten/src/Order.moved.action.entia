@@ -1,0 +1,14 @@
+action Order.moved(n: Option<Int>) {
+    requires {
+        open: self.status is Open
+    }
+
+    self.status: Open to Closed {
+        by := 3
+        how := Cash
+    }
+    self.status: Closed to Closed {
+        by := n
+    }
+    self.size := self.by + 1
+}

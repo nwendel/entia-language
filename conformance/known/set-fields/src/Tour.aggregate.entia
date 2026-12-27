@@ -1,0 +1,10 @@
+aggregate Tour {
+    identity key: Int
+    note: Option<Int>
+    pay: Payment
+    box: Box
+    empty: Bool
+    size: Int
+    lines: List<Line>
+    trip: Trip
+}

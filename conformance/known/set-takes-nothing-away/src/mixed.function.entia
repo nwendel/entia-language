@@ -1,0 +1,4 @@
+function mixed(): Int {
+    let n: Option<Int> := 3
+    return pick(n is none, n + 1, n else 0)
+}

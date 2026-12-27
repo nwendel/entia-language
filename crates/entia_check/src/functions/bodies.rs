@@ -3,7 +3,8 @@
 //! puts the changed aggregate there, and what may refuse is a `Check`. So
 //! every line reads the aggregate as the lines above left it.
 
-use super::known::{Fact, Known, Step, finds_by};
+use super::few::Told;
+use super::known::{Fact, Known, Step, finds_by, reads};
 use super::{ArithOp, Checker, Cx, Expect, Expr, Here, Place as Slot, RunFunction, Scope, Stmt};
 use crate::actions::{directory, in_directory};
 use crate::commands::action_stem;
@@ -87,6 +88,8 @@ enum Spot {
         owner: String,
         field: usize,
         ty: Ty,
+        /// The field, as an expression there reads it.
+        read: Expr,
     },
 }
 
@@ -571,6 +574,7 @@ impl<'a> Checker<'a> {
             return value;
         }
         let slot = self.hidden_slot(scope, let_types, ty);
+        self.put_in(scope, slot, Some(&value));
         out.push(Stmt::Let { slot, value });
         let_(slot)
     }
@@ -1440,6 +1444,7 @@ impl<'a> Checker<'a> {
         Some(Spot::Field {
             path: target.path,
             ty: self.resolve(&decl.fields[field].ty)?,
+            read: self.field_of(target.read, &owner, field),
             owner,
             field,
         })
@@ -1515,6 +1520,7 @@ impl<'a> Checker<'a> {
                 scope.lets.push(("", ty.clone()));
                 let_types.push(ty.clone());
                 let kept = std::mem::replace(value, let_(slot));
+                self.put_in(scope, slot, Some(&kept));
                 out.push(Stmt::Let { slot, value: kept });
             }
         }
@@ -1533,20 +1539,49 @@ impl<'a> Checker<'a> {
                     });
                 }
                 Spot::Field {
-                    path, owner, field, ..
+                    path,
+                    owner,
+                    field,
+                    read,
+                    ..
                 } => {
                     let value = self.kept(scope, let_types, ty?, value, &mut out);
+                    let part = Step::Field(field);
+                    let told = self.told_by_change(scope, &path, part, [(&read, &value)]);
                     let site = self.change_site(place);
                     let set = |of: Expr| Expr::EntityWith {
                         of: Box::new(of),
                         entity: owner.clone(),
                         fields: vec![(field, value.clone())],
                     };
-                    self.put(scope, &path, Step::Field(field), site, &set, &mut out);
+                    self.put(scope, &path, part, site, &set, &mut out);
+                    Self::set(scope, told);
                 }
             }
         }
         Some(out)
+    }
+
+    /// What a change of `part` of the entity at `path` tells of the places it
+    /// sets, each given with its value; it is asked before the change.
+    fn told_by_change<'e>(
+        &self,
+        scope: &Scope<'_>,
+        path: &[Item],
+        part: Step,
+        set: impl IntoIterator<Item = (&'e Expr, &'e Expr)>,
+    ) -> Told {
+        let slots = changed_in(scope, &chain(path), Some(part));
+        let changed = |e: &Expr| slots.iter().any(|(slot, at)| reads(e, *slot, at));
+        let mut told = Told::default();
+        for (place, value) in set {
+            // Where a key in the place reads what changes, the place is
+            // another entity after it.
+            if !(slots.iter()).any(|(slot, at)| finds_by(place, *slot, at)) {
+                told.extend(self.tells(scope, place, value, &changed));
+            }
+        }
+        told
     }
 
     /// `place: S or T to U { ... }` (SPEC.md §7.12.3).
@@ -1610,10 +1645,7 @@ impl<'a> Checker<'a> {
             dim,
         });
         let known = |left: &[usize]| {
-            let fact = |of: &Expr| Fact {
-                of: of.clone(),
-                left: left.to_vec(),
-            };
+            let fact = |of: &Expr| Fact::told(of.clone(), left.to_vec());
             place.iter().map(fact).collect::<Vec<_>>()
         };
         let before = scope.known.clone();
@@ -1630,6 +1662,20 @@ impl<'a> Checker<'a> {
             fields,
             &mut then,
         );
+        let part = Step::Dimension(dim);
+        let set: Vec<(Expr, &Expr)> = (held.iter().flatten().enumerate())
+            .map(|(index, value)| {
+                let read = Expr::StateField {
+                    of: Box::new(target.read.clone()),
+                    entity: owner.to_string(),
+                    dim,
+                    state: to,
+                    index,
+                };
+                (read, value)
+            })
+            .collect();
+        let told = self.told_by_change(scope, &target.path, part, set.iter().map(|(p, v)| (p, *v)));
         scope.known = before.clone();
         let held = held?;
         let owner = owner.to_string();
@@ -1640,7 +1686,6 @@ impl<'a> Checker<'a> {
             target: to,
             fields: held.clone(),
         };
-        let part = Step::Dimension(dim);
         self.put(scope, &target.path, part, site, &mv, &mut then);
         // Where the line changed what a key in the place reads, the place is
         // another entity now.
@@ -1650,6 +1695,7 @@ impl<'a> Checker<'a> {
         });
         if stays {
             scope.known.tell(&known(&[to]));
+            Self::set(scope, told);
         }
         if !filter {
             out.extend(then);
@@ -2873,7 +2919,7 @@ impl<'a> Checker<'a> {
         };
         let saved = self.save();
         let ty = self.infer(cx, scope, value, true).ty;
-        let clean = self.out.len() == saved.out;
+        let clean = self.out.len() == saved.added.out;
         self.restore(saved);
         let Some(ty) = ty.filter(|ty| clean && self.gives_owner(action, ty)) else {
             return;

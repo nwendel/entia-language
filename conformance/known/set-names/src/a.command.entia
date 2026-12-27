@@ -1,0 +1,14 @@
+command a() {
+    uses {
+        Console
+    }
+
+    Console.write(
+        "{counted(2)} {paid(true)} {paid(false)} {parts()} {swapped(none)} {swapped(6)} {nested()}"
+    )
+    Console.write("{applied([1, 2])} {kept(3, none)}")
+    var found: Option<Order> := none
+    found := Order.create(1)
+    found.go(4)
+    Console.write("{found.size}")
+}

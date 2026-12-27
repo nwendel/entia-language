@@ -1,0 +1,5 @@
+function again(): Int {
+    var n: Option<Int> := 3
+    n := none
+    return n + 1
+}

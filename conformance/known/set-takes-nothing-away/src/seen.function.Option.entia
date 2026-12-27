@@ -1,0 +1,3 @@
+function seen(n: Option<Int>): String {
+    return "option"
+}

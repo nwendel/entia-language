@@ -1,0 +1,9 @@
+command a() {
+    uses {
+        Console
+    }
+
+    Console.write(
+        "{first(none) else 0} {first(3) else 0} {pay(none) is none} {whole(none, 2) else 0}"
+    )
+}

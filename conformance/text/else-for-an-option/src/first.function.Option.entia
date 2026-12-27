@@ -1,0 +1,4 @@
+function first(x: Option<Int>): Option<Int> {
+    let n: Option<Int> := x else 4
+    return n
+}

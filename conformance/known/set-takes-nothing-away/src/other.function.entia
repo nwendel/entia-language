@@ -1,0 +1,4 @@
+function other(): Int {
+    let n: Option<Int> := 3
+    return (n else 1) + n
+}
