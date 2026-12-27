@@ -1,0 +1,6 @@
+constructor Line.create(slot: Identity<Line>, quantity: Int) {
+    return Line {
+        slot := slot
+        quantity := quantity
+    }
+}

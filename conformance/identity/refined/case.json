@@ -1,0 +1,531 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.14.9",
+    "7.23.4",
+    "7.26.6",
+    "7.33.2",
+    "7.35.1",
+    "7.37.1"
+  ],
+  "description": "An identity may be a refinement (`identity number: WebNo`, of a refinement of `String`), of an entity too, a refinement of a value of several fields whose fields are an enumeration and a refinement, or a combination with rules. Its rules are known where a program has the identity (`sizes`) and proved where it makes one, also from a literal and from a number below 0. Next to `=` a literal that breaks them is only not equal. An argument of a command is checked against them, with the rules named, and so is what `db.json` holds; `all` gives the order of the base.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "place",
+      "arguments": [
+        "WEB-1",
+        "3"
+      ],
+      "stdout": "",
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "place",
+      "arguments": [
+        "WEB-1",
+        "9"
+      ],
+      "stdout": "{\"command\":\"place\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":\"WEB-1\"}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "place",
+      "arguments": [
+        "WEB",
+        "0"
+      ],
+      "stdout": "{\"command\":\"place\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"isLong\"},{\"parameter\":\"slot\",\"type\":\"Identity<Line>\",\"invariant\":\"isPositive\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "place",
+      "arguments": [
+        "WEB-12345",
+        "x"
+      ],
+      "stdout": "{\"command\":\"place\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"number\",\"type\":\"Identity<Order>\",\"invariant\":\"isShort\"},{\"parameter\":\"slot\",\"type\":\"Identity<Line>\",\"invariant\":\"Identity\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "WEB-1"
+      ],
+      "stdout": "WEB-1 7\ntrue false true\n3 false false false\n7 true false false\n",
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "WEB-9"
+      ],
+      "stdout": "{\"command\":\"show\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"operation\":\"FileDb.get\",\"identity\":\"WEB-9\",\"field\":\"lines[0].slot\",\"type\":\"Slot\",\"invariant\":\"isPositive\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "command": "shelve",
+      "arguments": [
+        "left",
+        "12",
+        "WEB-1"
+      ],
+      "stdout": "left 12 WEB-1\n",
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ],
+        "Shelf": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 12
+            },
+            "order": "WEB-1"
+          }
+        ]
+      }
+    },
+    {
+      "command": "shelve",
+      "arguments": [
+        "right",
+        "10",
+        "WEB-1"
+      ],
+      "stdout": "left 12 WEB-1\nright 10 WEB-1\n",
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ],
+        "Shelf": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 12
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "right",
+              "slot": 10
+            },
+            "order": "WEB-1"
+          }
+        ]
+      }
+    },
+    {
+      "command": "shelve",
+      "arguments": [
+        "left",
+        "11",
+        "WEB-1"
+      ],
+      "stdout": "left 11 WEB-1\nleft 12 WEB-1\nright 10 WEB-1\n",
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ],
+        "Shelf": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 11
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "left",
+              "slot": 12
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "right",
+              "slot": 10
+            },
+            "order": "WEB-1"
+          }
+        ]
+      }
+    },
+    {
+      "command": "shelve",
+      "arguments": [
+        "top",
+        "0",
+        "WEB-1"
+      ],
+      "stdout": "{\"command\":\"shelve\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenInvariant\",\"fields\":{\"broken\":[{\"parameter\":\"side\",\"type\":\"Side\",\"invariant\":\"isCase\"},{\"parameter\":\"slot\",\"type\":\"Slot\",\"invariant\":\"isPositive\"}]}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ],
+        "Shelf": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 11
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "left",
+              "slot": 12
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "right",
+              "slot": 10
+            },
+            "order": "WEB-1"
+          }
+        ]
+      }
+    },
+    {
+      "command": "made",
+      "stdout": "{\"command\":\"made\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Floor\",\"level\":-3},{\"aggregate\":\"Floor\",\"level\":-3},{\"aggregate\":\"Bill\",\"number\":{\"year\":2026,\"serial\":1}}]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": "BAD",
+            "lines": []
+          },
+          {
+            "number": "WEB-1",
+            "lines": [
+              {
+                "slot": 3,
+                "quantity": 3
+              },
+              {
+                "slot": 7,
+                "quantity": 1
+              }
+            ]
+          },
+          {
+            "number": "WEB-9",
+            "lines": [
+              {
+                "slot": 0,
+                "quantity": 1
+              }
+            ]
+          }
+        ],
+        "Shelf": [
+          {
+            "place": {
+              "side": "left",
+              "slot": 11
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "left",
+              "slot": 12
+            },
+            "order": "WEB-1"
+          },
+          {
+            "place": {
+              "side": "right",
+              "slot": 10
+            },
+            "order": "WEB-1"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -5867,3 +5867,16 @@ much as testing it does, for options, choices and fields, until something may ha
 - **What holds in one case only** is not kept where the place may be another. Tried and taken back: a field that several cases have is read in one way for all of
   them, so such a fact without its condition accepted a wrong program. Queued as a build of its own, "Remember what holds in one case".
 - **Found on the way, fixed**: `let n: Option<Int> := x else 4` gave `x` and never `4`, as `x` was taken for the value of an `Option<Option<Int>>`.
+
+## Identities with rules of their own (decided 2026-12-25, built 2026-12-27)
+
+`identity number: OrderNo`, with `value OrderNo refines String { ... }`, was refused, though a value of several fields with
+rules was not. Niklas: "queue it". SPEC §7.35.1. The rest is mine (mechanics).
+
+- **The general rule**: a refinement or an enumeration may stand wherever what it refines may, as the identity or as a field of one. An
+  `Identity<Order>` already held whatever type the field has, so only the check of the declaration had said no. A combination
+  is a value with fields, so it counts by its fields.
+- **A literal has to keep the rules where it becomes an identity, not where it is compared**: `order.number = "A"` is `false`, as for any refinement.
+- **The rules hold from outside too**: a command's argument for an `Identity<Order>` is checked by the type it holds.
+- **Numbers a store gives stay plain `Int`** (Niklas was not sure about stores that promise which numbers they give): `ensures` on operations
+  is noted for later in PLAN.md.

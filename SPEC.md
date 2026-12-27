@@ -1786,8 +1786,8 @@ and zero or more state dimensions. Its dimensions follow §6.1 and §7.1–§7.2
 (`E0203`, `E0204`, `E0217`), and it may have invariants over them
 (§7.14.8). An entity has
 exactly one field marked `identity`, written in front of the field
-(`identity lineId: String`), of type `String`, `Int` or `Date`, or a value
-of those (§7.35). An identity is **unique in its aggregate for each entity
+(`identity lineId: String`), of type `String`, `Int` or `Date`, a value
+of those, or a refinement of one (§7.35). An identity is **unique in its aggregate for each entity
 type** (decided 2026-12-12; before, only within one list): no two entities
 of one type have the same identity, whichever owned lists of the aggregate
 hold them, so `lines` and `backorders`, both `List<OrderLine>`, never
@@ -2092,8 +2092,8 @@ on its own:
   its base (the only type written with a type argument in an expression;
   another is `E0226`, a missing `value` `E0223`, another field `E0224`);
   a **literal** of its base written where the identity is expected
-  (`order.pick("L1")`, `line = "L1"`), as any literal takes the type
-  expected where it stands; and, for a command, its argument (§7.26.6),
+  (`order.pick("L1")`, `line = "L1"`; a number below 0 is one too, `-3`),
+  as any literal takes the type expected where it stands; and, for a command, its argument (§7.26.6),
   read as the base, one that is not (`abc` for an `Int` identity) being a
   `BrokenInvariant` with `invariant` `"Identity"`;
 - `id.value` is the value it holds, of the base; it has no other field
@@ -3734,8 +3734,8 @@ for every text. So a rule that texts written in the program break, such as
 the same refined key twice in a list of a constant, is reported as broken
 (`E0310`) with its example, as quickly as with `String` keys.
 
-7.23.9 **Limits of this milestone.** Text outside the program is not checked against a
-refinement yet (PLAN.md X3 (e)).
+7.23.9 **From outside.** A refinement from outside the program is checked: a
+command's argument by §7.26.6, what a store gives by §7.37.1.
 
 7.24 **Shapes that ask for operators and functions (decided 2026-12-09,
 X12).** A shape may list, beside fields, operators and functions that a
@@ -4416,7 +4416,8 @@ code 2). Each argument is read as its parameter's type: for `String` the
 text as it is; for `Int` the text without spaces around it must be an
 optional `-` and decimal digits within the range of `Int`; for `Bool`,
 `true` or `false`; for a refinement, first its base and then every rule of
-the refinement and of the refinements it refines (§7.23.2). When one or
+the refinement and of the refinements it refines (§7.23.2), and so for
+an identity, by the type it holds (§7.35.1). When one or
 more are not, the run does not start and fails with
 `BrokenInvariant` (CONTEXT "Outside input is checked at the boundary"),
 listing every broken invariant of every argument that was not read, in the
@@ -5556,7 +5557,7 @@ command placeOrder(number: Identity<Order>, quantity: Int) {
 
 7.33.1 **Declaring.** One field declared directly in an aggregate may be
 marked `identity`, written in front of it as for an entity (§7.14.1), of
-type `String`, `Int` or `Date`, or a value of those (§7.35). A second one (at the second `identity`,
+type `String`, `Int` or `Date`, a value of those, or a refinement of one (§7.35). A second one (at the second `identity`,
 with the first in `related`) and one of another type are `E0233
 invalid-key`, at `identity`. A constructor sets it like every field
 (§7.25.1), from a parameter of type `Identity<Aggregate>` (a parameter of
@@ -5675,7 +5676,8 @@ command placeOrder(note: String) {
 
 7.34.1 **Declaring.** `generated` is written in front of `identity`
 (`generated identity number: Int`), and only there. The field is an `Int`:
-another type is `E0233`. A `generated` identity of an entity is reserved
+another type is `E0233`, a refinement of `Int` too: nothing says which numbers a
+store gives, so one could break its rules. A `generated` identity of an entity is reserved
 (`E0900`, construct `generated identity of an entity`, I7). Everything of
 §7.33 holds for the aggregate: a constructor that returns `Order` sets the
 identity from an `Identity<Order>`, and a store keeps it by that.
@@ -5786,18 +5788,50 @@ aggregate Order {
 }
 ```
 
-7.35.1 **The type.** The value is declared with a body of fields, each a
-`String`, an `Int` or a `Date`, and at least one. A value with a field of
-another type (a `Bool`, a list, another value), a refinement, a choice or
-a combination as the type of an identity is `E0233`. The value may have
-invariants. A `generated` identity stays an `Int` (§7.34.1).
+7.35.1 **The type.** The value has fields, at least one, each a
+`String`, an `Int` or a `Date`: declared with a body, or a combination
+(§7.31) whose fields are such. A value with a field of another type (a
+`Bool`, a list, another value) or a choice as the type of an identity is
+`E0233`. The value may have invariants. A `generated` identity stays an
+`Int` (§7.34.1).
+
+**A type with rules (G13, Niklas 2026-12-25).** Wherever the type of an
+identity, or of a field of one, may be a type `T`, it may be a refinement
+(§7.23) or an enumeration (§7.53) of `T`, through any number of refinements:
+
+```
+value OrderNo refines String {
+    invariants {
+        isLong: length(value) >= 5
+    }
+}
+
+aggregate Order {
+    identity number: OrderNo
+}
+```
+
+An identity then holds a value of that type, and nothing else changes:
+
+- `Identity<Order> { value := x }` takes what fits an `OrderNo`, with the
+  obligations of §7.23.3, and a literal where an `Identity<Order>` is
+  expected has them too (`Order.create("A-1")` is `E0310`);
+- `id.value` is an `OrderNo`, whose rules are known wherever an identity
+  is had (§7.23.5): in the body of a function, of the lines of an order;
+- an identity compared with a literal is read as the base, as a refinement
+  is (§7.23.4): `order.number = "A"` is `false`, and no obligation;
+- a command's argument is read as the base and then checked against the
+  rules (§7.26.6), and what a store gives is checked too (§7.37.1): a broken
+  one is a `BrokenInvariant` with the rule's name;
+- when the program runs, in `db.json` and in the order of `all`, the
+  identity is its base (§7.23.6).
 
 7.35.2 **Using it.** Everything of §7.14.9 and §7.33 holds with the value
 as what the identity holds: `Identity<Order> { value := number }` makes
 one from an `OrderNumber`, `id.value` gives the `OrderNumber`, a
 constructor sets the field from an `Identity<Order>`, and two identities
-of one type are equal when every field is. No literal is such an identity
-(`E0226`).
+of one type are equal when every field is. No literal is an identity of several
+fields (`E0226`).
 
 7.35.3 **Stores and owned lists.** A store keeps the aggregate by the
 whole value, and an entity is found in its list by the whole value.

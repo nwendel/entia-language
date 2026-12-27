@@ -1,0 +1,5 @@
+constructor Floor.create(level: Identity<Floor>) {
+    return Floor {
+        level := level
+    }
+}

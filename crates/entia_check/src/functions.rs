@@ -6,7 +6,7 @@ use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
-    Role, Written,
+    Role, Written, readable,
 };
 use crate::standard::Intrinsic;
 use crate::steps;
@@ -502,13 +502,6 @@ pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
     }
 }
 
-/// Whether an argument of a command can be read as a value of this type
-/// (SPEC.md §7.26.4): `Int`, `String`, `Bool` or a refinement of one of
-/// them.
-fn readable(ty: &Ty) -> bool {
-    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
-}
-
 const READABLE: &str =
     "`Int`, `String`, `Bool`, a refinement of one of them, or an `Identity` of an aggregate";
 
@@ -696,7 +689,9 @@ pub(crate) fn widens(found: &Ty, target: &Ty) -> bool {
     found == target
         || match (found, target) {
             // An identity fits only where an identity of its own entity
-            // does (SPEC.md §7.14.9).
+            // does (SPEC.md §7.14.9): they hold the same, though one next to
+            // a comparison is read as over the base of that (`read_as`).
+            (Ty::Identity { entity: a, .. }, Ty::Identity { entity: b, .. }) => a == b,
             (Ty::Refined { base, .. }, _) => widens(base, target),
             (Ty::List(a), Ty::List(b)) | (Ty::Option(a), Ty::Option(b)) => widens(a, b),
             _ => false,
@@ -739,11 +734,15 @@ fn siblings(found: &Ty, expected: &Ty) -> Option<Siblings> {
 
 /// The type the other operand of an operator or a comparison is read as:
 /// the base (SPEC.md §7.23.4), except that an identity is compared only
-/// with itself or a literal (SPEC.md §7.14.9), and a function type is its own
+/// with itself or a literal, of the base of what it holds (SPEC.md §7.14.9), and a function type is its own
 /// (§7.50.8); also inside a list or an option.
 fn read_as(ty: &Ty) -> Ty {
     match ty {
-        Ty::Identity { .. } | Ty::Function { .. } => ty.clone(),
+        Ty::Function { .. } => ty.clone(),
+        Ty::Identity { entity, base } => Ty::Identity {
+            entity: entity.clone(),
+            base: Box::new(read_as(base)),
+        },
         Ty::Refined { base, .. } => read_as(base),
         Ty::List(of) => Ty::List(Box::new(read_as(of))),
         Ty::Option(of) => Ty::Option(Box::new(read_as(of))),
@@ -781,13 +780,15 @@ fn identity_note(found: &Ty, expected: &Ty) -> Option<String> {
             ty_text(expected),
             ty_text(&identity_base(found)?),
         )),
-        (_, Ty::Identity { .. }) if widens(found, &identity_base(expected)?) => Some(format!(
-            "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
+        (_, Ty::Identity { .. }) if widens(found, &read_as(&identity_base(expected)?)) => {
+            Some(format!(
+                "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
              or write a literal",
-            ty_text(found),
-            ty_text(expected),
-            ty_text(expected),
-        )),
+                ty_text(found),
+                ty_text(expected),
+                ty_text(expected),
+            ))
+        }
         _ => None,
     }
 }
@@ -823,6 +824,20 @@ fn flexible(e: &ValueExpr) -> bool {
             right,
             ..
         } => flexible(left) && flexible(right) && is_number(left) && is_number(right),
+        _ => false,
+    }
+}
+
+/// A text or a whole number written out, also one below 0.
+fn one_literal(e: &ValueExpr) -> bool {
+    match &e.kind {
+        ValueExprKind::Integer(_) | ValueExprKind::String(_) => true,
+        ValueExprKind::Group(inner) => one_literal(inner),
+        ValueExprKind::Unary {
+            op: UnaryOp::Neg,
+            of,
+            ..
+        } => matches!(of.ungrouped().kind, ValueExprKind::Integer(_)),
         _ => false,
     }
 }
@@ -6242,7 +6257,7 @@ impl<'a> Checker<'a> {
             }
             // A literal for an identity is read as its base (SPEC.md
             // §7.14.9); no other expression of the base becomes one.
-            (ValueExprKind::String(_) | ValueExprKind::Integer(_), Ty::Identity { base, .. }) => {
+            (_, Ty::Identity { base, .. }) if one_literal(e) => {
                 if let Some(name) = self.identity_of_parameter(expected) {
                     self.identity_not_known(scope.path, e.span, name);
                     return Typed::failed();

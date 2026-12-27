@@ -1,0 +1,7 @@
+action Order.add(slot: Identity<Line>, quantity: Int) {
+    requires {
+        isNew: not (self.lines |> any(lambda line => line.slot = slot))
+    }
+
+    self.lines.append(Line.create(slot, quantity))
+}

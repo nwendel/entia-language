@@ -1216,32 +1216,52 @@ impl<'a> Checker<'a> {
             .is_some_and(|d| d.kind == DeclKind::Shape)
     }
 
-    /// `identity` marks the one identity field of an entity, which must
-    /// have one (SPEC.md §7.14.1), or of an aggregate, which may (SPEC.md
-    /// §7.33.1).
     /// Whether an identity may be of this type (SPEC.md §7.14.1, §7.35.1):
-    /// `String`, `Int` or `Date`, or a value whose fields are each one of
-    /// those.
-    fn fits_identity(&self, ty: &entia_syntax::ast::TypeRef) -> bool {
-        let simple = |ty: &entia_syntax::ast::TypeRef| {
+    /// `String`, `Int` or `Date`, a value whose fields are each one of
+    /// those, or a refinement or an enumeration of any of these, at the
+    /// identity and at a field alike.
+    fn fits_identity(&self, ty: &TypeRef) -> bool {
+        // One whose bases go round is reported where it is declared.
+        let Some(ty) = self.under_refinements(ty) else {
+            return true;
+        };
+        let simple = |ty: &TypeRef| {
             ty.args.is_none() && matches!(ty.name.text.as_str(), "String" | "Int" | "Date")
         };
-        if simple(ty) {
-            return true;
-        }
-        ty.args.is_none()
-            && self.declared.get(ty.name.text.as_str()).is_some_and(|d| {
-                d.kind == DeclKind::Value
-                    && d.decl.intrinsic.is_none()
-                    && d.decl.refines.is_none()
-                    && d.decl.sides.is_empty()
-                    && d.decl.cases.is_empty()
-                    && d.decl.dimensions.is_empty()
-                    && !d.decl.fields.is_empty()
-                    && d.decl.fields.iter().all(|f| simple(&f.ty))
-            })
+        simple(ty)
+            || ty.args.is_none()
+                && self.declared.get(ty.name.text.as_str()).is_some_and(|d| {
+                    d.kind == DeclKind::Value
+                        && d.decl.intrinsic.is_none()
+                        && d.decl.cases.is_empty()
+                        && d.decl.dimensions.is_empty()
+                        && !d.decl.fields.is_empty()
+                        && (d.decl.fields.iter())
+                            .all(|f| self.under_refinements(&f.ty).is_none_or(simple))
+                })
     }
 
+    /// The type a refinement or an enumeration refines, through all between
+    /// (SPEC.md §7.23.1), or `ty` itself when it is neither; `None` when
+    /// they refine each other in a circle.
+    fn under_refinements<'t>(&'t self, ty: &'t TypeRef) -> Option<&'t TypeRef> {
+        let mut seen: Vec<&str> = Vec::new();
+        let mut at = ty;
+        while at.args.is_none()
+            && let Some(declared) = self.declared.get(at.name.text.as_str())
+            && let Some(base) = &declared.decl.refines
+        {
+            if seen.contains(&at.name.text.as_str()) {
+                return None;
+            }
+            seen.push(&at.name.text);
+            at = base;
+        }
+        Some(at)
+    }
+
+    /// `identity` marks the one identity field of an entity (SPEC.md
+    /// §7.14.1) or of an aggregate (SPEC.md §7.33.1).
     fn keys(&mut self, path: &str, decl: &Decl) {
         let line = decl.kind == DeclKind::Entity;
         let keyed = line || decl.kind == DeclKind::Aggregate;
@@ -1293,7 +1313,10 @@ impl<'a> Checker<'a> {
                         Code::InvalidKey,
                         path,
                         at,
-                        "a `generated` identity is an `Int`: the store gives the next number",
+                        "a `generated` identity is a plain `Int`: the store gives the next number, and \
+                         nothing says which numbers a store gives, so a type with rules of its \
+                         own could be broken by one; a program that sets the identity itself \
+                         leaves `generated` out",
                     )
                     .with_expected("`Int`")
                     .with_found(generics::type_text(&field.ty)),
@@ -1339,10 +1362,12 @@ impl<'a> Checker<'a> {
                         Code::InvalidKey,
                         path,
                         at,
-                        "an identity is a `String`, an `Int`, a `Date`, or a value whose fields \
-                         are each one of those",
+                        "an identity is a `String`, an `Int`, a `Date`, a value whose fields are \
+                         each one of those, or a refinement of one of these",
                     )
-                    .with_expected("`String`, `Int`, `Date`, or a value of those")
+                    .with_expected(
+                        "`String`, `Int`, `Date`, a value of those, or a refinement of one",
+                    )
                     .with_found(generics::type_text(&field.ty)),
                 );
             }

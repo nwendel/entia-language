@@ -1,0 +1,5 @@
+value WebNo refines OrderNo {
+    invariants {
+        isShort: length(value) <= 8
+    }
+}

@@ -397,7 +397,7 @@ action Order.ship() {
 ```
 
 - An entity has exactly one `identity` field (`identity lineId: String`;
-  `String`, `Int` or `Date`) and any number of state dimensions (`E0233`). Use it only as `List<Entity>` in a
+  `String`, `Int`, `Date`, a value of those, or a refinement of one, as `value OrderNo refines String`) and any number of state dimensions (`E0233`). Use it only as `List<Entity>` in a
   field declared directly in an aggregate (an owned list) or as an action
   parameter (`E0232` anywhere else). An entity may have any
   number of states.

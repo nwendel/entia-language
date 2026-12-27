@@ -1,0 +1,5 @@
+constructor Bill.create(number: Identity<Bill>) {
+    return Bill {
+        number := number
+    }
+}

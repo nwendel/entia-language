@@ -1,0 +1,54 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.34.1",
+    "7.35.1",
+    "7.14.9"
+  ],
+  "description": "A refinement is the type of an identity only where what it refines is, so a refinement of `Decimal`, of a value that holds a value of several fields, and a field that refines `Decimal` are not (E0233). A `generated` identity is a plain `Int` (E0233). A `String`, or a value of the very refinement, is no identity (E0226).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0233",
+      "file": "Bad1.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Bad2.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Bad3.entity.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0233",
+      "file": "Num.aggregate.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "raw.command.entia",
+      "line": 2,
+      "column": 31
+    },
+    {
+      "code": "E0226",
+      "file": "raw.command.entia",
+      "line": 3,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "raw.command.entia",
+      "line": 5,
+      "column": 18
+    }
+  ]
+}

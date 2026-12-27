@@ -1,0 +1,21 @@
+command shelve(side: Side, slot: Slot, number: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    if slot < 10 {
+        Console.write("too low")
+        return
+    }
+    FileDb.insert(Shelf.create(Identity<Shelf> {
+        value := HighPlace {
+            side := side
+            slot := slot
+        }
+    }, number))
+    let shelves: List<Shelf> := FileDb.all()
+    for each shelf in shelves {
+        Console.write("{shelf.place.value.side} {shelf.place.value.slot} {shelf.order.value}")
+    }
+}

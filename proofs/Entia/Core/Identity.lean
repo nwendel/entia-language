@@ -117,6 +117,46 @@ theorem identities_apart {e e' : Name} {t t' : Ty} (hne : e ≠ e') :
   simp [ids] at this
   exact hne this.symm
 
+/-- An identity may hold a refinement (§7.35.1). A value of that refinement
+still never fits the identity, and identities of two entities stay apart: what
+an identity holds changes neither, as long as it holds no identity itself. -/
+theorem held_not_identity (e : Name) {b : STy} (hb : ids b = []) :
+    ¬ Fits b (.identity e b) :=
+  no_ids_not_identity e hb
+
+theorem identities_apart_held {e e' : Name} {b b' : STy} (hne : e ≠ e')
+    (hb : ids b = []) : ¬ Fits (.identity e b) (.identity e' b') := by
+  intro h
+  have := fits_ids h e' (by simp [ids])
+  simp [ids, hb] at this
+  exact hne this.symm
+
+/-- How the other side of a comparison is read (§7.23.4, §7.35.1): without
+its refinements, also inside an identity, which stays one. -/
+def readAs : STy → STy
+  | .core t => .core t
+  | .refined _ b => readAs b
+  | .identity e b => .identity e (readAs b)
+  | .list e => .list (readAs e)
+  | .option e => .option (readAs e)
+
+/-- So a comparison compares what it did, and mixes no identities. -/
+theorem readAs_erase (t : STy) : erase (readAs t) = erase t := by
+  induction t with
+  | core => rfl
+  | refined _ _ ih => exact ih
+  | identity _ _ ih => exact ih
+  | list _ ih => simp only [readAs, erase, ih]
+  | option _ ih => simp only [readAs, erase, ih]
+
+theorem readAs_ids (t : STy) : ids (readAs t) = ids t := by
+  induction t with
+  | core => rfl
+  | refined _ _ ih => exact ih
+  | identity _ _ ih => simp only [readAs, ids, ih]
+  | list _ ih => exact ih
+  | option _ ih => exact ih
+
 /-- The same inside a `List`. -/
 theorem identities_apart_list {e e' : Name} {t t' : Ty} (hne : e ≠ e') :
     ¬ Fits (.list (.identity e (.core t))) (.list (.identity e' (.core t'))) := by

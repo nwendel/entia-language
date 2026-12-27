@@ -1,0 +1,7 @@
+command raw(text: String, web: WebNo) {
+    let first := Order.create(text)
+    let second := Order.create(web)
+    let third := Order.create(Identity<Order> {
+        value := 3
+    })
+}

@@ -1,0 +1,5 @@
+value Below refines Int {
+    invariants {
+        isBelow: value < 0
+    }
+}
