@@ -1,0 +1,10 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.2",
+    "7.64.3"
+  ],
+  "description": "Rules that something keeps, or that nobody knows of (`cubes`), are accepted, also where the only use of a function with type parameters or of one that takes a function cannot keep them.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

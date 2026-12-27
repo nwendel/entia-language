@@ -1,0 +1,7 @@
+function short(order: Order): Int {
+    requires {
+        over: order.paid > order.total
+    }
+
+    return 1
+}

@@ -1,0 +1,7 @@
+value Named {
+    name: String
+
+    invariants {
+        short: length(name) < 0
+    }
+}

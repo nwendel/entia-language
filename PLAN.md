@@ -71,14 +71,21 @@ merged only after an independent review.
 
 Running:
 
-- "Stop recompiling Z3 in the checks" (Niklas 2026-12-27: "move that small fix up?"), in two pull requests:
+- "Catch rules that contradict each other" (Niklas 2026-12-27: "Yes"; G11, SPEC §7.64), in two pull requests:
+  1. Done: rules of one declaration that can never all be true are a build error (`E0306`), wherever rules are written that something else has to keep: the
+     `invariants` of values, refinements, combinations, entities and aggregates, and the `requires` of functions, operators, constructors, actions and deletions,
+     with what the types they read say. Where the prover cannot tell, the program is accepted.
+  2. Next: an action, a constructor or a deletion whose rules contradict what its own lines need: `requires` a closed order and then moves it from
+     open, or `n > 5` where the action it calls requires `n < 3`. Accepted today without a word when no command calls it; a function
+     that does the same is refused in its body.
+- Last done before it: "Stop recompiling Z3 in the checks" (Niklas 2026-12-27: "move that small fix up?"), in two pull requests:
   1. Done: every job on GitHub that builds Rust links the library of the Z3 release (`scripts/z3.sh`: the version `Cargo.lock` names, its download
      checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs when a changed
      `Cargo.toml` or `Cargo.lock` emptied the cache; with an empty cache they now build in 1.3 to 3 minutes. `cargo build` and the install scripts on one's own computer compile Z3 as before.
   2. Done: shorter checks. The job "Lean, tests and audited conformance" took 18 to 26 minutes, each part of it already on all four
      processors. Its three parts now run in jobs of their own (`reference-tests`, `reference-states`, `reference-conformance` in
      `scripts/check.sh`), with every test and case as before. A run on main is no longer stopped by the next merge: it saves the caches that pull requests start from.
-- Last done before it: "Prove long actions with many ifs" (Niklas 2026-12-26;
+- Before that: "Prove long actions with many ifs" (Niklas 2026-12-26;
   G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
   were `E0311`. Before it "Accept more types that fit" (Niklas
   2026-12-26; G9, "Left by G9" below, SPEC §7.63.7): a `List<Int>` is a `List<Positive>` where every
@@ -88,54 +95,51 @@ Running:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 6, 7 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
-time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 6 and 7,
-before saving and changing states. In a trial these two had most of what is refused today accepted (step 6 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
+Steps 5, 6 and 14 to 17 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 5 and 6,
+before saving and changing states. In a trial these two had most of what is refused today accepted (step 5 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
-1. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
-    invariants `low > high` and `high > low` of one value, wherever rules are written (`invariants`, `requires`). Today such a value can
-    never be made, and a function that requires it can never be called, without a word about why.
-2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-3. "Allow identities with their own rules"; generated ones stay plain `Int`.
-4. "Let commands take any argument type". A value with several fields cannot be typed after
+1. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+2. "Allow identities with their own rules"; generated ones stay plain `Int`.
+3. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-5. "Allow dates and decimals in texts".
-6. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
+4. "Allow dates and decimals in texts".
+5. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
     the list it was made from: the same ones, some of them, or the same and one more (Niklas's "unchanged" and "subset").
     Counts, sums and "every item is ..." follow from that, so an order's `total` still matches after its lines are sorted. Two lists are
     compared item by item. Also in this step: that some of a list of positive numbers never add up to more than all of them,
     and a true promise that is not proved is `E0311`, where two in the trial were told that they do not hold. The facts are given only to the proofs that need them: two commands took 60 seconds, not 5, when
     every proof got all of them.
-7. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
+6. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
-8. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+7. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-9. "Change states with an assignment": `order.status := before`.
-10. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+8. "Change states with an assignment": `order.status := before`.
+9. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-11. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-12. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-13. "Allow type parameters on every value".
-14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+12. "Allow type parameters on every value".
+13. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
-    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 7 for calls). With it what is said of
+14. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 6 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
-    one that builds a list, and so on). Those that steps 6 and 7 cover are taken out, and proof times are measured again. One stays for
+15. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+    one that builds a list, and so on). Those that steps 5 and 6 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+16. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+17. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
@@ -157,8 +161,9 @@ To review with Niklas (nothing queued):
   too-complex` instead of left to the run. Left as it is "for now" (Niklas 2026-12-25): it would
   refuse correct loops of many rounds. The strict form is a proof that every number fits.
 
-Then a talk with Niklas about reworking failures, and last the web demo for
-developers.
+After all of the language work above: a talk with Niklas about reworking failures, the rework
+of the AUDIT console app (moved down, Niklas 2026-12-27: "i would rather that we do more language
+work over the next 1-3 days"), and last the web demo for developers.
 
 Built, all its parts merged 2026-12-25 (what each left open is listed here):
 
@@ -2472,6 +2477,12 @@ step since 2026-12-08; one milestone each:
       breaks its rule was accepted, with `--certify` too (SPEC §7.19.7; case `invariants/loop-returns-early`). `--certify` could not see it: Lean
       proves each formula, not that the formulas say what the body does (`vc_sound`, open
       obligation 2 of item 4; not queued).
+- [ ] G11 Rules that contradict each other (2026-12-27; SPEC.md §7.64; CONTEXT "Rules that contradict each other"): `E0306`. Part 1 done: the
+      rules of one declaration, with those of the types they read. Cases `contradictions/*`; tried on random rules against every
+      combination of small values. Part 2 open: what the lines of an action, a constructor or a deletion need ("Now and next").
+      Left, limits there will always be: rules the solver finds no answer for are accepted (`a * a * a + b * b * b = c * c * c`), and so are those of a
+      declaration there is no proof of, as nothing uses it: a value with type parameters, a function with a type parameter limited by
+      a shape, and one that takes a function (SPEC §7.22.6, §7.39.6, §7.49.6).
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=

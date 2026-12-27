@@ -1156,6 +1156,9 @@ pub struct Requires {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub of: Option<String>,
     pub expr: Expr,
+    /// The place of its name; none where no one wrote it (`of`).
+    #[serde(skip)]
+    pub at: Option<Span>,
 }
 
 /// `name: expression` of `ensures` (SPEC.md §7.43): `Param k` with `k` the
@@ -1755,6 +1758,12 @@ pub struct Invariant {
     pub refined: Refined,
     pub name: String,
     pub expr: Expr,
+    /// The place of its name.
+    #[serde(skip)]
+    pub at: Span,
+    /// The combination has it from one of its sides (SPEC.md §7.31.3).
+    #[serde(skip)]
+    pub from_side: bool,
     #[serde(skip)]
     pub path: String,
     #[serde(skip)]

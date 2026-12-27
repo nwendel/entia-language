@@ -1,0 +1,8 @@
+action Order.close() {
+    requires {
+        isOpen: self.status is Open
+        isClosed: self.status is Closed
+    }
+
+    self.status: Open to Closed
+}

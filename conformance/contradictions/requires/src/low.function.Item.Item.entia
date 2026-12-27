@@ -1,0 +1,8 @@
+function low<Item: Ordered>(a: Item, b: Item): Item {
+    requires {
+        up: a < b
+        down: b < a
+    }
+
+    return a
+}

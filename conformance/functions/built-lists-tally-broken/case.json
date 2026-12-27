@@ -5,9 +5,14 @@
     "7.43.5",
     "7.49"
   ],
-  "description": "The same counting function on a constant with a key twice: a count is 2, `E0310` at the call.",
+  "description": "The same counting function on a constant with a key twice: a count is 2, and as it reads nothing else, no call can keep it: `E0306` at the rule.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0310", "file": "main.function.entia", "line": 2, "column": 12 }
+    {
+      "code": "E0306",
+      "file": "keysOnce.function.Int.entia",
+      "line": 3,
+      "column": 9
+    }
   ]
 }

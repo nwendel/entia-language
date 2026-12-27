@@ -1,0 +1,8 @@
+function same<Item: Value>(a: Item, b: Item): Item {
+    requires {
+        same: a = b
+        other: a /= b
+    }
+
+    return a
+}

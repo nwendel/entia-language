@@ -1,0 +1,6 @@
+deletion Order.purge() {
+    requires {
+        isOpen: self.status is Open
+        notOpen: not self.status is Open
+    }
+}

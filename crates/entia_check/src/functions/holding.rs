@@ -59,6 +59,7 @@ impl<'a> Checker<'a> {
                     name: self.invariants[rule].name.clone(),
                     of: Some(self.refinement_order[value].to_string()),
                     expr,
+                    at: None,
                 });
             }
         }

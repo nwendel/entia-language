@@ -1,0 +1,16 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.3"
+  ],
+  "description": "`missing` is called in the middle of a change of `Order.pay`, where `enough` need not hold, so its rule does not contradict that; `short` is called by nothing.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0306",
+      "file": "short.function.Order.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

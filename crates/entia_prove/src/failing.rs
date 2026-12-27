@@ -289,7 +289,7 @@ fn where_reached(guards: &[String], term: &str) -> String {
 }
 
 /// That the `Int` term is a number an `Int` can be.
-fn in_range(term: &str) -> String {
+pub(super) fn in_range(term: &str) -> String {
     format!(
         "(and (<= (- {}) {term}) (<= {term} {}))",
         i64::MIN.unsigned_abs(),

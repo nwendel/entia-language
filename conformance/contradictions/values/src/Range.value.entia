@@ -1,0 +1,10 @@
+value Range {
+    low: Int
+    high: Int
+
+    invariants {
+        up: low > high
+        positive: low > 0
+        down: high > low
+    }
+}

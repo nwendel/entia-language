@@ -3,6 +3,8 @@ state OrderLifecycle {
     }
     Closed {
     }
+    Lost {
+    }
 
     transitions {
     }

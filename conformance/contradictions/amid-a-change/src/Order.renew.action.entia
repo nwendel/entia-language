@@ -1,0 +1,8 @@
+action Order.renew() {
+    requires {
+        closed: self.status is Closed
+    }
+
+    self.pay: Paid to Unpaid
+    self.settle()
+}

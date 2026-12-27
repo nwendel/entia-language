@@ -769,11 +769,11 @@ fn constants_too_long_to_run_are_proved() {
     let files = [
         (
             "imports.entia",
-            "import standard {\n    value Int\n    operator \"=\"(Item, Item)\n    operator \">=\"(Int, Int)\n}\n",
+            "import standard {\n    value Int\n    operator \"=\"(Item, Item)\n    operator \">=\"(Int, Int)\n    operator \"and\"(Bool, Bool)\n}\n",
         ),
         (
             "Box.value.entia",
-            "value Box {\n    size: Int\n\n    invariants {\n        found: inRange(size) >= 2\n    }\n}\n",
+            "value Box {\n    size: Int\n\n    invariants {\n        found: inRange(size) >= 1 and size >= 6\n    }\n}\n",
         ),
         (
             "inRange.function.Int.entia",

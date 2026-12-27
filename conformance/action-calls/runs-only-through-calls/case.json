@@ -2,24 +2,12 @@
   "milestone": "G7",
   "spec": [
     "§7.9",
-    "§7.13.5"
+    "§7.13.5",
+    "7.64.3"
   ],
-  "description": "`payAgain` runs in states that are only between the lines of `renew`, which calls it through `settle`: no `W0302`. `never` runs in no state, and so does `inner`, which only it calls.",
+  "description": "`payAgain` runs in states that are only between the lines of `renew`, which calls it through `settle`: no `W0302`, and its rule does not contradict the invariants, which need not hold there.",
   "verdict": "accepted",
-  "diagnostics": [
-    {
-      "code": "W0302",
-      "file": "Order.inner.action.entia",
-      "line": 1,
-      "column": 14
-    },
-    {
-      "code": "W0302",
-      "file": "Order.never.action.entia",
-      "line": 1,
-      "column": 14
-    }
-  ],
+  "diagnostics": [],
   "run": [
     {
       "command": "demo",

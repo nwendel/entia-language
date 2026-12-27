@@ -1,0 +1,5 @@
+value Both refines Left and Right {
+    invariants {
+        little: x + y < 10
+    }
+}

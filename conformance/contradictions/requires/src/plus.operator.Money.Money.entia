@@ -1,0 +1,8 @@
+operator "+"(a: Money, b: Money): Money {
+    requires {
+        more: a.amount > b.amount
+        less: b.amount > a.amount
+    }
+
+    return a
+}

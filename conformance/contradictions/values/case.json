@@ -1,0 +1,53 @@
+{
+  "milestone": "G11",
+  "spec": [
+    "7.64.1",
+    "7.64.2"
+  ],
+  "description": "The invariants of a value, a refinement, a combination and a value with type parameters that no value keeps, on their own or with those of the types of the fields, the sides and the base. Reported where the rules are, and not again at what has such a type (`Tiny`, `Copy`, `Holds`), nor where a value is made (`rangeOf` breaks `positive` too, which contradicts nothing).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0306",
+      "file": "Both.value.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Named.value.entia",
+      "line": 5,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Pair.value.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Range.value.entia",
+      "line": 8,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Rule.value.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "Small.value.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "rangeOf.function.Int.Int.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

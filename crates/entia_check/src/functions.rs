@@ -3728,7 +3728,7 @@ impl<'a> Checker<'a> {
             }
             let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
             self.told(&mut scope, typed.expr.as_ref());
-            requires.push((name.text.clone(), typed.expr));
+            requires.push((name, typed.expr));
         }
         // `ensures` reads the parameters and the result, which it calls
         // `result`: the parameter after the last (SPEC.md §7.43.2).
@@ -3823,9 +3823,10 @@ impl<'a> Checker<'a> {
                 .into_iter()
                 .map(|(name, expr)| {
                     Some(RunRequires {
-                        name,
+                        name: name.text.clone(),
                         of: None,
                         expr: expr?,
+                        at: Some(name.span),
                     })
                 })
                 .collect::<Option<Vec<_>>>()?,
@@ -5741,6 +5742,8 @@ impl<'a> Checker<'a> {
                         },
                         name: format!("{side}.{}", invariant.name.text),
                         expr,
+                        at: invariant.name.span,
+                        from_side: true,
                         path: side_path.to_string(),
                         sites: std::mem::take(&mut self.sites),
                     });
@@ -5786,6 +5789,8 @@ impl<'a> Checker<'a> {
                     },
                     name: invariant.name.text.clone(),
                     expr,
+                    at: invariant.name.span,
+                    from_side: false,
                     path: path.to_string(),
                     sites: std::mem::take(&mut self.sites),
                 });

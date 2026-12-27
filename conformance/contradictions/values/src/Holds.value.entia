@@ -1,0 +1,8 @@
+value Holds {
+    pair: Pair<Int>
+    big: Big
+
+    invariants {
+        small: big < 3
+    }
+}

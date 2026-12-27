@@ -132,6 +132,7 @@ pub enum Code {
     /// What the state checker cannot tell of a program (SPEC.md §7.9).
     TooComplex,
     AlwaysFails,
+    RulesContradict,
     RuleBroken,
     CannotProve,
     MayNotEnd,
@@ -245,6 +246,7 @@ impl Code {
             OutOfDate => ("E0303", "out-of-date"),
             TooComplex => ("E0304", "too-complex"),
             AlwaysFails => ("E0305", "always-fails"),
+            RulesContradict => ("E0306", "rules-contradict"),
             RuleBroken => ("E0310", "rule-broken"),
             CannotProve => ("E0311", "cannot-prove"),
             MayNotEnd => ("E0312", "may-not-end"),
@@ -400,7 +402,7 @@ pub struct Diagnostic {
     /// The counterexample of an `E0300`; present (possibly empty) only there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<Vec<PathStep>>,
-    /// The rule of an `E0300`, `E0310` or `E0311`.
+    /// The rule of an `E0300`, `E0306`, `E0310` or `E0311`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rule: Option<Rule>,
     /// The inputs that break the rule of an `E0310`; absent when the

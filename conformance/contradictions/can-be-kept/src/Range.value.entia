@@ -1,0 +1,10 @@
+value Range {
+    low: Int
+    high: Int
+
+    invariants {
+        up: low < high
+        last: high <= 9223372036854775807
+        first: low > 9223372036854775805
+    }
+}

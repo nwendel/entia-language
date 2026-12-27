@@ -5810,3 +5810,23 @@ Niklas: "put the certify on hold for now". Lean proving every answer of the solv
   with `--certify` though it is right.
 - **What brings it back**: the incremental build, which keeps Lean's proofs from one run to the next. What to do then is in PLAN.md, "Left with `--certify` on hold".
 - A conformance case about `--certify` is checked without it as any other case (mine): not one is skipped, and the runner says how many there are.
+
+## Rules that contradict each other (decided 2026-12-27)
+
+Asked whether rules that nothing can ever keep, such as `low > high` and `high > low`, should be a build error, Niklas said "Yes". The idea is
+Dafny's, which warns. SPEC §7.64, `E0306`. The rest here is mine (mechanics).
+
+- **An error and not a warning**: nobody means it, and everything can be proved of such a value or in such a function.
+- **Everywhere something else has to keep the rules**: `invariants` of every kind of value, entity and aggregate, `requires` of everything that is
+  called. `ensures` and a loop's `invariants` are proved of the body they stand in, so contradicting ones were refused already.
+- **Not known is accepted**: the prover may only refuse what it has proved. A refused program would otherwise depend on how hard its rules are.
+- **It is asked apart from the proofs**, as "nothing keeps these rules", with a tenth of a proof's budget. It gives the proofs nothing, so it can make no
+  program accepted. Checking a program takes about 20 ms more.
+- **An action that another one calls may have a rule against the invariants**: a case of the suite does just that on purpose
+  (`action-calls/runs-only-through-calls`): between two lines of an action they need not hold. So there, and in what such a body calls, the
+  invariants of entities and aggregates do not count. For what only commands call they do.
+- **One mistake is one error**: what follows from the contradiction (the rule that is broken at each call, the action that never
+  runs) is left out. The rules named are a smallest set: with any of them gone it is not proved any more.
+- **A use is not the declaration**: a generic function with one use whose type cannot keep the rules, or one given a `lambda` that is never true, has
+  nothing wrong with its own rules. So all uses are asked, `String` among them, and a function that is given is one nobody knows.
+- Tried on random rules against every combination of small values: no rule that something keeps was refused.

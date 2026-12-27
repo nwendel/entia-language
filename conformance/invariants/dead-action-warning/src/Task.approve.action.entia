@@ -1,6 +1,6 @@
 action Task.approve() {
     requires {
-        allowed: self.lifecycle is Open and self.lifecycle is Done
+        allowed: self.lifecycle is Archived
     }
 
     self.review: Pending to Approved

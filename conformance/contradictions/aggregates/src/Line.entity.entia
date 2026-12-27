@@ -1,0 +1,9 @@
+entity Line {
+    identity key: String
+    quantity: Int
+
+    invariants {
+        some: quantity > 5
+        few: quantity < 3
+    }
+}

@@ -1,0 +1,7 @@
+function missing(order: Order): Int {
+    requires {
+        over: order.paid > order.total
+    }
+
+    return order.paid - order.total
+}

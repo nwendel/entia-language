@@ -4,7 +4,7 @@
     "7.25.2",
     "7.9"
   ],
-  "description": "A deletion's `requires` rules all must hold, as one guard: rules on the states, `not` included; a deletion whose rules can never hold together gets W0302.",
+  "description": "A deletion's `requires` rules all must hold, as one guard: rules on the states, `not` included; a deletion whose rules hold together only in a state no order gets to gets W0302.",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -12,6 +12,12 @@
       "file": "Order.never.deletion.entia",
       "line": 1,
       "column": 16
+    },
+    {
+      "code": "W0301",
+      "file": "OrderLifecycle.state.entia",
+      "line": 6,
+      "column": 5
     }
   ]
 }

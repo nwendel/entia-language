@@ -26,6 +26,7 @@ use std::rc::Rc;
 pub mod certify;
 mod changes;
 pub mod constants;
+mod contradict;
 mod failing;
 mod joins;
 mod owners;
@@ -34,7 +35,10 @@ mod shared;
 mod steps;
 mod sums;
 
+pub use contradict::{Contradictions, contradictions};
+
 use changes::{Before, Cell, Changes, Ending, Shared, site_of};
+use contradict::RuleId;
 use failing::What;
 use owners::Owner;
 
@@ -510,6 +514,8 @@ struct Unit<'p> {
     /// What is found of what always fails, when the body is read for that
     /// (SPEC.md §7.62).
     failing: Option<Box<failing::Failing>>,
+    /// Which rules are stated, for whether some contradict each other.
+    rules: contradict::Rules,
     /// The places of a rule that is read for that.
     rule_sites: Option<(&'p str, &'p [Span])>,
     /// The tests of the `if`s read in the rounds of loops, each with the round.
@@ -1373,6 +1379,7 @@ impl<'p> Unit<'p> {
             merged: Vec::new(),
             named: None,
             failing: None,
+            rules: contradict::Rules::default(),
             rule_sites: None,
             tests: Vec::new(),
             foresees: false,
@@ -2246,11 +2253,12 @@ impl<'p> Unit<'p> {
     /// those of its base): name and term.
     fn rules(&mut self, refinement: usize, of: &Sym) -> Vec<(String, String)> {
         let program = self.program;
-        program
-            .invariants
-            .iter()
-            .filter(|i| i.refinement && i.value == refinement)
-            .map(|i| {
+        (program.invariants.iter().enumerate())
+            .filter(|(_, i)| i.refinement && i.value == refinement)
+            .filter(|(k, _)| self.rules.says(RuleId::Invariant(*k)))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|(_, i)| {
                 let env = Env {
                     params: vec![of.clone()],
                     lets: Vec::new(),
@@ -2265,11 +2273,12 @@ impl<'p> Unit<'p> {
     /// The invariants of the value `value` on these fields: name and term.
     fn invariants(&mut self, value: usize, fields: &[Sym]) -> Vec<(String, String)> {
         let program = self.program;
-        program
-            .invariants
-            .iter()
-            .filter(|i| !i.refinement && i.value == value)
-            .map(|i| {
+        (program.invariants.iter().enumerate())
+            .filter(|(_, i)| !i.refinement && i.value == value)
+            .filter(|(k, _)| self.rules.says(RuleId::Invariant(*k)))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|(_, i)| {
                 let env = Env {
                     params: fields.to_vec(),
                     lets: Vec::new(),
@@ -4063,6 +4072,9 @@ impl<'p> Unit<'p> {
     /// valid value of the result type about which nothing else is known.
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
+        if self.rules.is_given(function) {
+            return self.kept_call(callee, &args);
+        }
         // The call of a function kept in a field that is not known
         // (SPEC.md §7.50.6): the same function on the same arguments gives
         // the same result, and nothing else is known of it.
@@ -8551,16 +8563,21 @@ fn invariant_subject<'p>(program: &'p Program, invariant: &'p Invariant) -> Subj
     }
 }
 
+/// The type of the entity or aggregate `owner`.
+fn owner_type(program: &Program, owner: usize) -> Ty {
+    let name = Owner::of(program, owner).name.to_string();
+    match owner < program.entities.len() {
+        true => Ty::EntityRef(name),
+        false => Ty::Aggregate(name),
+    }
+}
+
 /// The invariants of entities and aggregates, each with the type it is of.
 fn own_rules(program: &Program) -> Vec<(&OwnRule, Ty)> {
-    let entities = program.entities.len();
-    (0..entities + program.aggregates.len())
+    (0..program.entities.len() + program.aggregates.len())
         .flat_map(|owner| {
             let of = Owner::of(program, owner);
-            let whole = match owner < entities {
-                true => Ty::EntityRef(of.name.to_string()),
-                false => Ty::Aggregate(of.name.to_string()),
-            };
+            let whole = owner_type(program, owner);
             of.rules().iter().map(move |rule| (rule, whole.clone()))
         })
         .collect()
@@ -8607,7 +8624,18 @@ fn begun<'p>(
     subject: &Subject<'p>,
     settled: &'p Settled,
 ) -> (Unit<'p>, Env<'p>, Vec<String>) {
+    begun_with(contradict::Rules::default(), program, subject, settled)
+}
+
+/// `begun`, with only the rules that `rules` says.
+fn begun_with<'p>(
+    rules: contradict::Rules,
+    program: &'p Program,
+    subject: &Subject<'p>,
+    settled: &'p Settled,
+) -> (Unit<'p>, Env<'p>, Vec<String>) {
     let mut unit = Unit::new(program, subject.refine_sites);
+    unit.rules = rules;
     // A constructor makes something new and changes nothing.
     unit.changes_owner = matches!(subject.body, Body::Action(f) if f.makes().is_none());
     unit.tries = matches!(subject.body, Body::Action(_));

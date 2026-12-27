@@ -35,6 +35,12 @@
       "file": "Phase.state.entia",
       "line": 6,
       "column": 5
+    },
+    {
+      "code": "E0306",
+      "file": "Board.jump.action.entia",
+      "line": 3,
+      "column": 9
     }
   ]
 }

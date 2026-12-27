@@ -1,0 +1,7 @@
+function past(n: Int): Int {
+    requires {
+        past: n > 9223372036854775807
+    }
+
+    return n
+}

@@ -1,0 +1,6 @@
+function ones(a: One, b: One): Int {
+    if a = b {
+        return 1
+    }
+    return differ(a, b)
+}
