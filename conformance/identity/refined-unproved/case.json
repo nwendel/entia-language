@@ -5,9 +5,15 @@
     "7.23.3",
     "7.35.1"
   ],
-  "description": "An identity whose type has rules is made only where they are proved (E0310): of a literal, in a list too, of a text of which nothing is known, of a value that keeps only the rules of the type it refines, and for the identity of an entity. The rules of an enumeration and of a refinement of a value of several fields count as well. A literal that keeps them is fine. One inside a call that is compared makes an identity there (`chosen`), and so does one in a list that is kept, or next to an operator of the program for identities (`order`).",
+  "description": "An identity whose type has rules is made only where they are proved (E0310): of a literal, in a list too, of a text of which nothing is known, of a value that keeps only the rules of the type it refines, and for the identity of an entity. The rules of an enumeration and of a refinement of a value of several fields count as well. A literal that keeps them is fine. One inside a call that is compared makes an identity there (`chosen`), and so does one in a list that is kept, or next to an operator of the program for identities (`order`). An identity that is left out has the rules of its type and no more (`Num`).",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Num.leave.constructor.entia",
+      "line": 1,
+      "column": 17
+    },
     {
       "code": "E0310",
       "file": "chosen.command.entia",

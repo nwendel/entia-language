@@ -5,9 +5,9 @@ command keep(number: Identity<Order>) {
 
     FileDb.insert(withIdentity(Order.leave("first"), number))
     FileDb.insert(withIdentity(Car.leave(), Identity<Car> {
-        value := Place {
+        value := HighPlace {
             side := Side.left
-            slot := 3
+            slot := 12
         }
     }))
     FileDb.insert(withIdentity(Day.leave(), "2026-01-01"))

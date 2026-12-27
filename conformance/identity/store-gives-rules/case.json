@@ -67,7 +67,13 @@
     {
       "code": "E0226",
       "file": "notGiven.command.entia",
-      "line": 10,
+      "line": 9,
+      "column": 19
+    },
+    {
+      "code": "E0226",
+      "file": "notGiven.command.entia",
+      "line": 11,
       "column": 35
     },
     {

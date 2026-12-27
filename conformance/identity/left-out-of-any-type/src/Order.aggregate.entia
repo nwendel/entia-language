@@ -1,4 +1,9 @@
 aggregate Order {
     identity number: WebNo
     note: String
+
+    invariants {
+        isLong: length(number.value) >= 5
+        isOther: number /= "A"
+    }
 }

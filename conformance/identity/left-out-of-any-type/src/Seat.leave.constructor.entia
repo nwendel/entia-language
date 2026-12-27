@@ -1,0 +1,4 @@
+constructor Seat.leave() {
+    return Unidentified<Seat> {
+    }
+}

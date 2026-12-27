@@ -2,4 +2,6 @@ command leave() {
     let order := Order.leave("draft")
     let car := Car.leave()
     let day := Day.leave()
+    let seat := Seat.leave()
+    let num := Num.leave()
 }

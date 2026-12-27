@@ -552,6 +552,61 @@ impl<'a> Checker<'a> {
         );
     }
 
+    /// Reports an `insert` of an `Unidentified<...>` whose identity is not the
+    /// store's to give: it gives none, or the identity is another type or has
+    /// rules that a given one may break (SPEC.md §7.34.3).
+    fn cannot_give(
+        &mut self,
+        path: &str,
+        at: Span,
+        effect: &Name,
+        operation: &str,
+        aggregate: &str,
+    ) -> bool {
+        let Some(gives) = self.library.store_gives(&effect.text) else {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    path,
+                    at,
+                    format!(
+                        "`{}` gives no identities: `{operation}` takes an aggregate that has \
+                         its identity, not an `Unidentified<{aggregate}>`",
+                        effect.text
+                    ),
+                )
+                .with_expected(format!("`{aggregate}`"))
+                .with_found(format!("`Unidentified<{aggregate}>`")),
+            );
+            return true;
+        };
+        let held = self
+            .declared_identity(aggregate)
+            .and_then(|field| self.resolve(&field.ty));
+        let Some(held) = held.filter(|held| *held != gives) else {
+            return false;
+        };
+        let (held, gives) = (ty_text(&held), ty_text(&gives));
+        self.report(
+            Diagnostic::new(
+                Code::TypeMismatch,
+                path,
+                at,
+                format!(
+                    "`{}` gives identities that are an `{gives}`, and the identity of \
+                     `{aggregate}` is a `{held}`: make it with its identity, or give it one \
+                     with `withIdentity`",
+                    effect.text
+                ),
+            )
+            .with_expected(format!("an aggregate whose identity is an `{gives}`"))
+            .with_found(format!(
+                "`Unidentified<{aggregate}>`, identified by a `{held}`"
+            )),
+        );
+        true
+    }
+
     /// `FileDb.insert(x)` or `FileDb.delete(x.purge())` as a statement of
     /// its own (SPEC.md §7.28.3).
     pub(super) fn store_statement(
@@ -612,6 +667,10 @@ impl<'a> Checker<'a> {
         // An `Unidentified<...>` comes back as the aggregate, which is
         // named (SPEC.md §7.34.3).
         if let Some(Ty::Unidentified(name)) = self.peek(cx, scope, aggregate) {
+            if self.cannot_give(scope.path, aggregate.span, effect, &operation, &name) {
+                skip(self);
+                return None;
+            }
             self.report(
                 Diagnostic::new(
                     Code::TypeMismatch,
@@ -824,47 +883,7 @@ impl<'a> Checker<'a> {
                 let Some((source, at)) = typed.expr.as_ref().and_then(read_slot) else {
                     return (None, Some(ty));
                 };
-                let Some(gives) = self.library.store_gives(&effect.text) else {
-                    self.report(
-                        Diagnostic::new(
-                            Code::TypeMismatch,
-                            scope.path,
-                            given.span,
-                            format!(
-                                "`{}` gives no identities: `{operation}` takes an aggregate \
-                                 that has its identity, not an `Unidentified<{aggregate}>`",
-                                effect.text
-                            ),
-                        )
-                        .with_expected(format!("`{aggregate}`"))
-                        .with_found(format!("`Unidentified<{aggregate}>`")),
-                    );
-                    return (None, Some(ty));
-                };
-                // An identity that is another type, or has rules a given one
-                // may break, is not the store's to give.
-                let held = self
-                    .declared_identity(&aggregate)
-                    .and_then(|field| self.resolve(&field.ty));
-                if let Some(held) = held.filter(|held| *held != gives) {
-                    let (held, gives) = (ty_text(&held), ty_text(&gives));
-                    self.report(
-                        Diagnostic::new(
-                            Code::TypeMismatch,
-                            scope.path,
-                            given.span,
-                            format!(
-                                "`{}` gives identities that are an `{gives}`, and the identity \
-                                 of `{aggregate}` is a `{held}`: make it with its identity, or \
-                                 give it one with `withIdentity`",
-                                effect.text
-                            ),
-                        )
-                        .with_expected(format!("an aggregate whose identity is an `{gives}`"))
-                        .with_found(format!(
-                            "`Unidentified<{aggregate}>`, identified by a `{held}`"
-                        )),
-                    );
+                if self.cannot_give(scope.path, given.span, effect, &operation, &aggregate) {
                     return (None, Some(ty));
                 }
                 if let Some(Some(written)) = &declared

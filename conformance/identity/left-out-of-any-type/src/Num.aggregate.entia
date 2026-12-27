@@ -1,0 +1,7 @@
+aggregate Num {
+    identity number: Slot
+
+    invariants {
+        isPositive: number.value > 0
+    }
+}

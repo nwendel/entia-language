@@ -1,3 +1,7 @@
 aggregate Car {
-    identity place: Place
+    identity place: HighPlace
+
+    invariants {
+        isHigh: place.value.slot >= 10
+    }
 }

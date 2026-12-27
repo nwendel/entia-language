@@ -1,9 +1,12 @@
 import standard {
     value Int
     value String
+    operator "/="(Item, Item)
     operator "<="(Int, Int)
+    operator "="(Item, Item)
     operator ">"(Int, Int)
     operator ">="(Int, Int)
+    operator "or"(Bool, Bool)
 }
 
 import standard.entities {

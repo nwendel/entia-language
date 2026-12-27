@@ -6,13 +6,13 @@
     "7.34.7",
     "7.35.1"
   ],
-  "description": "A constructor may leave out the identity of any aggregate, whatever its type: a refinement, a value of several fields, a `Date`. `withIdentity` makes the aggregate with one, whose rules are checked as everywhere.",
+  "description": "A constructor may leave out the identity of any aggregate, whatever its type: a refinement, a value of several fields, a `Date`. `withIdentity` makes the aggregate with one, whose rules are checked as everywhere. What is left out has the rules of its type, so the invariants of the aggregate may rest on them.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
     {
       "command": "leave",
-      "stdout": "{\"command\":\"leave\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"note\":\"draft\"},{\"aggregate\":\"Car\"},{\"aggregate\":\"Day\"}]}\n"
+      "stdout": "{\"command\":\"leave\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"note\":\"draft\"},{\"aggregate\":\"Car\"},{\"aggregate\":\"Day\"},{\"aggregate\":\"Seat\"},{\"aggregate\":\"Num\"}]}\n"
     },
     {
       "command": "keep",
@@ -31,7 +31,7 @@
           {
             "place": {
               "side": "left",
-              "slot": 3
+              "slot": 12
             }
           }
         ],
@@ -60,7 +60,7 @@
           {
             "place": {
               "side": "left",
-              "slot": 3
+              "slot": 12
             }
           }
         ],
