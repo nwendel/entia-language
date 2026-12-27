@@ -2218,8 +2218,14 @@ impl<'a> Checker<'a> {
                 typed.name = instance.name;
                 let every_type = (function.type_parameters.iter().zip(&instance.types))
                     .all(|(p, ty)| self.stands_for_every(&p.limit.text, ty));
+                // One that is given by its name may be one that the rules call
+                // themselves; a lambda has no name, and only the parameters
+                // it is given to call it.
                 let mut given = HashSet::new();
-                if !every_type || !instance.given.iter().all(|g| given.insert(&g.name)) {
+                let every_function = (instance.given.iter()).all(|g| {
+                    given.insert(g.function) && self.lambdas.iter().any(|l| l.3 == g.function)
+                });
+                if !every_type || !every_function {
                     self.one_use.insert(typed.name.clone());
                 }
                 self.agreement_of(&cx, path, function, &typed.name, parameters);

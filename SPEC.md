@@ -8256,7 +8256,7 @@ with type parameters with, it has one value, named with them
 as if it had been declared with that name in the same file. Those values
 follow the value they are made from in the order of §7.17 (path order),
 in the order first needed; the value with type parameters itself is not a
-value of the run form. When only `Value` or `Type` limits its type parameters it is also
+value of the run form. It is also
 there with `String` for each of them, used or not, as a function is (§7.22.6): its
 rules are proved for every type. The code generator, the proofs
 and the reference executor see only those values. **[Lean: nothing new
@@ -10002,8 +10002,9 @@ known as in any proof (§7.19.3).
   the program uses it or not. That the one use of it cannot keep them says nothing: a `Pair<Bool>` of three different items cannot
   exist, and an `Option` of it is `none`. With a type parameter that a shape limits nothing is asked yet, as no
   type stands for all that fit the shape.
-- **With a function as a parameter**, only when they do whatever the function gives: `test(n)` and `not test(n)`. Two
-  parameters may be given two functions, so a use that gives both the same one is not asked.
+- **With a function as a parameter**, only when they do whatever the function gives: `test(n)` and `not test(n)`. That
+  is asked of the uses that give each parameter a `lambda` of its own: a function given by its name may be one that the rules call themselves
+  (`t(n) /= half(n)`), and one given to two parameters is equal to itself.
 - **A promise that is not kept** (§7.43) makes no contradiction: where the rules rest on one, only that is reported.
 - **Where the solver finds no answer, the rules are accepted.** That is no error and no warning: as with §7.62, an error is never a
   guess, and a value that nobody can make is still refused where it is made.
@@ -10022,8 +10023,9 @@ named. `rule` is that last one (§10.1).
 Small.value.entia:3:9: error[E0306] the invariant `small` of `Small` can never be true together with the invariant `big` of `Big`, so there can be no `Small`
 ```
 
-It is said once, where the mistake is. A declaration whose types have no value, because the rules of one of them contradict each other, has no
-error of its own. Nor is it said that one of these rules does not hold where a value is made or a function called
+It is said once, where the mistake is. A declaration that has no rule at fault, as the types it reads have no value, has no
+error of its own: where the rules of one of them contradict each other, that is the error. Where they do so for one use of it only
+(a value that holds a `Triple<Bool>` of three different items), nothing says so yet. Nor is it said that one of these rules does not hold where a value is made or a function called
 (`E0300`, `E0310`, `E0311`), or that an action with such rules never runs (`W0302`): one of them never holds.
 
 7.64.5 **Proofs and Lean.** No proof rests on this: it only refuses programs. A proof

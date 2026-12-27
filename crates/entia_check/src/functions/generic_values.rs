@@ -486,16 +486,10 @@ impl<'a> Checker<'a> {
         *ty == Ty::String && self.shape_decl(limit).is_none()
     }
 
-    /// Asks for the use of the value `generic` that stands for every type, when
-    /// `String` can be each of its type parameters.
+    /// Asks for the use of the value `generic` that stands for every type.
     pub(super) fn value_for_every_type(&self, generic: &Decl) {
-        let limits = generic.type_parameters.iter().map(|p| &p.limit.text);
-        let any_value = |limit: &String| {
-            self.shape_decl(limit).is_none()
-                && !matches!(self.kind_of_limit(limit), "Entity" | "Aggregate")
-        };
-        if let (true, Some(name)) = (limits.clone().all(any_value), &generic.name) {
-            let types = vec![Ty::String; limits.count()];
+        if let Some(name) = &generic.name {
+            let types = vec![Ty::String; generic.type_parameters.len()];
             self.instance_of_types(&name.text, &types, name.span);
         }
     }
@@ -510,10 +504,7 @@ impl<'a> Checker<'a> {
             return;
         };
         let every = (generic.type_parameters.iter().zip(&made.instance_args)).all(|(p, arg)| {
-            // Of an entity a value holds no more than the identity.
-            let limit = p.limit.text.as_str();
-            matches!(limit, "Entity" | "Aggregate") && self.shape_decl(limit).is_none()
-                || (self.resolve(arg)).is_some_and(|ty| self.stands_for_every(limit, &ty))
+            (self.resolve(arg)).is_some_and(|ty| self.stands_for_every(&p.limit.text, &ty))
         });
         if !every {
             self.one_use.insert(name.text.clone());

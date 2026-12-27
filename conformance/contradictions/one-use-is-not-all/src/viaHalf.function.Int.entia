@@ -1,0 +1,3 @@
+function viaHalf(n: Int): Int {
+    return half(n)
+}

@@ -130,6 +130,7 @@ intrinsic.
 13. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
     proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
     stands for all that fit the shape, with its fields and with operators and functions nobody knows, and each parameter that takes a function has its own.
+    With it: a declaration that can never be made or called because of one use of another in it (`Triple<Bool>` of three different items) is an error there.
 14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
@@ -2487,7 +2488,8 @@ step since 2026-12-08; one milestone each:
       combination of small values. Part 2 open: what the lines of an action, a constructor or a deletion need ("Now and next").
       Left: rules the solver finds no answer for are accepted (`a * a * a + b * b * b = c * c * c`), a limit there will always be; and a
       build of its own, queued as step 13: what has a type parameter limited by a shape is not asked, and what takes a function only where
-      something uses it.
+      something gives it a `lambda`. Also in that step: a value that can never be made as it holds one use of another that cannot
+      exist (`value H { t: Triple<Bool> }`, with three different items in a `Triple`) is accepted without a word.
 - [x] E8 Changing an entity from its own data (SPEC.md §7.12.13,
       2026-12-14): inside `for each line in lines`, a field may be given
       an expression reading the entity's own fields (`line.price :=
