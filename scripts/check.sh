@@ -95,8 +95,14 @@ states_test=every_run_shown_breaks_its_rule
 # The tests with ENTIA_REF set, so that the differential ones compare with
 # Lean: all but the one `reference-states` runs.
 step_reference-tests() {
+  # `--exact`: a longer name that holds this one is not skipped. A second test
+  # of the very same name would be, and run nowhere.
+  if [ "$(grep -rwF --include='*.rs' "fn $states_test" crates | wc -l)" != 1 ]; then
+    echo "$states_test must be the name of one test: this step leaves it to reference-states" >&2
+    exit 1
+  fi
   need_reference
-  ENTIA_REF="$reference" cargo test --workspace --quiet -- --skip "$states_test"
+  ENTIA_REF="$reference" cargo test --workspace --quiet -- --exact --skip "$states_test"
 }
 
 step_reference-states() {

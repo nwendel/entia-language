@@ -24,7 +24,8 @@ on:
 concurrency:
   group: ci-${{ github.ref }}
   # A new push to a pull request stops the run before it. A run on main ends:
-  # it saves the caches that every pull request starts from.
+  # it saves the caches that every pull request starts from. (Of the runs that
+  # wait for it GitHub keeps only the newest.)
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
