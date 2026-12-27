@@ -539,6 +539,9 @@ const TESTED: &str = "the test";
 /// How long a term may be: a longer one is read as some value.
 const MAX_TERM: usize = 50_000;
 
+/// The same where only what is quick to prove is looked for (`Sums::quick`).
+const QUICK_TERM: usize = 5_000;
+
 /// How long a term a line left is at least that its parts are given names
 /// (`Unit::joined`).
 const LONG_JOINED: usize = 400;
@@ -553,20 +556,20 @@ const LONG_CHANGES: usize = 4;
 
 /// The names written `|name|` in `text`, each once, in order.
 fn names_in(text: &str) -> Vec<&str> {
-    let mut out: Vec<&str> = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
+    names_of(text).filter(|name| seen.insert(name)).collect()
+}
+
+/// The names written `|name|` in `text`, as often as they are, in order.
+fn names_of(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
-    while let Some(i) = rest.find('|') {
-        let Some(j) = rest[i + 1..].find('|') else {
-            break;
-        };
-        let name = &rest[i..i + j + 2];
-        if seen.insert(name) {
-            out.push(name);
-        }
-        rest = &rest[i + j + 2..];
-    }
-    out
+    std::iter::from_fn(move || {
+        let from = rest.find('|')?;
+        let to = from + rest[from + 1..].find('|')? + 2;
+        let name = &rest[from..to];
+        rest = &rest[to..];
+        Some(name)
+    })
 }
 
 /// A call of a function read through, outside any reading "for every
@@ -5998,7 +6001,11 @@ impl<'p> Unit<'p> {
     ) -> String {
         // What has grown past every reading is some value, about which
         // nothing is known: what is proved of any value holds of it.
-        if a != b && cond.len() + a.len() + b.len() > MAX_TERM {
+        let longest = match self.sums.quick {
+            true => QUICK_TERM,
+            false => MAX_TERM,
+        };
+        if a != b && cond.len() + a.len() + b.len() > longest {
             return self.unknown(sort);
         }
         let (a, b) = (&*where_known(a, cond, true), &*where_known(b, cond, false));
@@ -6828,8 +6835,11 @@ impl<'p> Unit<'p> {
         // name one below the first number.
         env.lets[slot] = Some(Sym::Int(format!("(- {from} 1)")));
         if let Some(facts) = path {
+            // What one needs itself may rest on those above it.
+            let mut above = facts.to_vec();
             for invariant in invariants {
-                let term = self.boolean(env, &invariant.expr, None);
+                let term = self.boolean(env, &invariant.expr, Some(&above));
+                above.push(term.clone());
                 self.obligations.push(Obligation {
                     site: invariant.site,
                     goal: Goal::Loop {
@@ -6886,8 +6896,10 @@ impl<'p> Unit<'p> {
             if let Some(ret) = &returned {
                 facts.push(format!("(not {})", ret.cond));
             }
+            let mut above = facts.clone();
             for invariant in invariants {
-                let term = self.boolean(env, &invariant.expr, None);
+                let term = self.boolean(env, &invariant.expr, Some(&above));
+                above.push(term.clone());
                 self.obligations.push(Obligation {
                     site: invariant.site,
                     goal: Goal::Loop {
@@ -8191,12 +8203,45 @@ fn grounded(script: &str) -> Option<String> {
     Some(out)
 }
 
+/// How long a script may be written out ([`written_out`]).
+const MAX_WRITTEN: usize = 5_000_000;
+
+/// How long `script` is with each function it defines written out where it is
+/// used, as Z3 reads it: what a change of a list leaves is read through the
+/// changes before it, more than once each, so a script that is not long can
+/// say more than can be read, and no budget ends that.
+fn written_out(script: &str) -> usize {
+    let mut functions: HashMap<&str, usize> = HashMap::new();
+    let mut whole: usize = 0;
+    for line in script.lines() {
+        let defined = line
+            .strip_prefix("(define-fun ")
+            .and_then(|l| names_of(l).next().map(|name| (name, &l[name.len()..])));
+        let body = defined.map_or(line, |(_, rest)| rest);
+        let long = names_of(body)
+            .filter_map(|name| functions.get(name))
+            .fold(body.len(), |sum, more| sum.saturating_add(*more));
+        if let Some((name, rest)) = defined
+            && !rest.starts_with(" () ")
+        {
+            functions.insert(name, long);
+        }
+        whole = whole.saturating_add(long);
+    }
+    whole
+}
+
+/// Gives `solver` the script to read; whether it did.
+fn load(solver: &z3::Solver, script: String) -> bool {
+    written_out(&script) <= MAX_WRITTEN && solver.load_smtlib2(script).is_ok()
+}
+
 /// Whether `script`, as it is, is proved in `budget` steps.
 fn proved_within(script: &str, budget: u32) -> bool {
     z3::with_z3_config(&z3::Config::new(), || {
         let solver = z3::Solver::new();
         solver.set_params(&limits_of(budget)).is_ok()
-            && solver.load_smtlib2(script.to_string()).is_ok()
+            && load(&solver, script.to_string())
             && solver.check() == z3::SatResult::Unsat
     })
 }
@@ -8216,7 +8261,7 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
         false => BUDGET / 10,
     };
     let params = limits_of(budget);
-    if solver.set_params(&params).is_err() || solver.load_smtlib2(full.clone()).is_err() {
+    if solver.set_params(&params).is_err() || !load(&solver, full.clone()) {
         return Answer::Unknown;
     }
     // Z3 counts its steps for the whole context, so what one proof took
@@ -8235,7 +8280,7 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
             return match sums::simple_rounds(&full) {
                 Some(simple) if examples && sums.prefixes.is_empty() => {
                     let solver = z3::Solver::new();
-                    if solver.set_params(&params).is_err() || solver.load_smtlib2(simple).is_err() {
+                    if solver.set_params(&params).is_err() || !load(&solver, simple) {
                         return Answer::Unknown;
                     }
                     match (solver.check(), solver.get_model()) {
@@ -8258,7 +8303,7 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     for limit in sums::SMALL {
         let small = sums.small(&full, limit);
         let solver = z3::Solver::new();
-        if solver.set_params(&params).is_err() || solver.load_smtlib2(small).is_err() {
+        if solver.set_params(&params).is_err() || !load(&solver, small) {
             return Answer::Unknown;
         }
         if let z3::SatResult::Sat = solver.check() {
@@ -8282,7 +8327,7 @@ fn solved_directly(script: &str, budget: u32) -> Option<u32> {
         // With a scope to go back to it reads what it is given as it is.
         solver.push();
         solver.set_params(&limits_of(budget)).ok()?;
-        solver.load_smtlib2(script.to_string()).ok()?;
+        load(&solver, script.to_string()).then_some(())?;
         let before = steps(&solver);
         match solver.check() {
             z3::SatResult::Unsat => Some(steps(&solver).saturating_sub(before)),

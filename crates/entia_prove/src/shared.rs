@@ -18,7 +18,8 @@ fn not(cond: &str) -> String {
 
 /// The numbers `term` adds, each with whether it is taken away.
 fn added<'t>(term: &'t str, less: bool, out: &mut Vec<(bool, &'t str)>) {
-    match parts(term).as_deref() {
+    let adds = term.starts_with("(+ ") || term.starts_with("(- ");
+    match adds.then(|| parts(term)).flatten().as_deref() {
         Some(["+", all @ ..]) => all.iter().for_each(|t| added(t, less, out)),
         Some(["-", of]) if parts(of).is_some() || of.starts_with('|') => added(of, !less, out),
         Some(["-", first, rest @ ..]) if !rest.is_empty() => {
@@ -53,8 +54,12 @@ pub(super) fn either(cond: &str, a: &str, b: &str, sort: &str) -> String {
     if a == b {
         return a.to_string();
     }
-    // One of the two is an `if` that gives the other on one side.
-    if let Some(["ite", c, x, y]) = parts(a).as_deref() {
+    // One of the two is an `if` that gives the other on one side: then it is
+    // the longer one. (Long terms are read only where that can be.)
+    let holds = |whole: &str, side: &str| whole.len() > side.len() && whole.starts_with("(ite ");
+    if holds(a, b)
+        && let Some(["ite", c, x, y]) = parts(a).as_deref()
+    {
         if *y == b {
             return either(&format!("(and {cond} {c})"), x, b, sort);
         }
@@ -62,7 +67,9 @@ pub(super) fn either(cond: &str, a: &str, b: &str, sort: &str) -> String {
             return either(&format!("(and {cond} {})", not(c)), y, b, sort);
         }
     }
-    if let Some(["ite", c, x, y]) = parts(b).as_deref() {
+    if holds(b, a)
+        && let Some(["ite", c, x, y]) = parts(b).as_deref()
+    {
         if *x == a {
             return either(&format!("(or {cond} {c})"), a, y, sort);
         }

@@ -5784,6 +5784,10 @@ scenarios". SPEC §7.19.8, §7.46.11.
   the things proved there. Without it a row that changes the line and the total was `E0311` from nine `if`s.
 - **A sum of a term with many conditions** (SPEC §7.46): a comparison that reads what many `if`s left is one condition as it is, not worked
   out into all its ways, and a condition is an `if` around the term, not a factor of it. So such a sum is the same however often it is read, and stays linear.
+- **A limit on what is asked, not only on the answer** (2026-12-27): the solver's steps do not count what it takes to read a question, and what is left
+  of a list after n removals doubles n times. So a script too long written out is not asked, and the sum of a too long term is not worked out
+  (SPEC §7.44.8). Without it thirteen removals in a row took over a minute though settling them takes two seconds, and a wrong row could take minutes to refuse.
+- **What a rule of a loop needs itself is asked** (2026-12-27, found by the review, also so before this work): a call in `invariants` has its `requires` proved like any other.
 - **From others**: Rattle (Niklas's pointer) has its proofs written by hand, so it has no such problem and no answer to it. The idea of a fact at the
   place where paths join is that of loop invariants, here found by the prover.
 - **Found on the way, fixed**: `last := next` in a loop that also changes `next` was taken for a round that leaves `last` alone, so a

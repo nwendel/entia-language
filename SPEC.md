@@ -2999,7 +2999,9 @@ the loop (`E0216`); an `invariants` block elsewhere in a function is
 `E0100`. Each rule gives two obligations, at its name: it is true **before the first
 round**, with the loop's name being `first - 1`; and it is true **after a
 round** that did not return, given that it was true after the round
-before (with the loop's name one lower). After the loop, when `first <=
+before (with the loop's name one lower). What a call in a rule needs itself (its
+`requires`) is proved in both places too, with the rules above it known
+(2026-12-27; before, it was not asked). After the loop, when `first <=
 last` and no round returned, every invariant is known with the loop's name being `last`: a round that
 returns need not keep them, so of a run that returned nothing is known by them, also in what called
 the function. And
@@ -7032,7 +7034,11 @@ invariant to assume, may make it `E0311`. Stating what the proof needs
 as an invariant or a `requires` rule of its own makes each proof short.
 A few procedures of Z3 (its nonlinear arithmetic) do not stop at the
 step limit, so each check also has a backstop of 20 seconds (2026-12-14,
-E8): a check that reaches it is not known, `E0311`, never a hang. The
+E8): a check that reaches it is not known, `E0311`, never a hang. Neither
+limit ends the reading of what is asked: what is left of a list after many
+changes is written through each of them. So a check that would be more than
+5,000,000 characters written out is not asked (2026-12-27), and the sum of
+a term of more than 10,000 is not worked out: both are not known. The
 backstop is far above what a proof within the step limit takes, so the
 step limit stays what decides.
 

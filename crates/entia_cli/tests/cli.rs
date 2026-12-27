@@ -1321,6 +1321,128 @@ fn rows_of_ifs_stay_within_budget() {
     }
 }
 
+/// An `Order` that keeps the total of its lines, with `body` in an action
+/// that is given `params`.
+fn order_with_total(dir: &std::path::Path, params: &str, body: &str) {
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "Line.entity.entia",
+        "entity Line {\n    identity id: Int\n    quantity: Int\n    price: Int\n}\n",
+    );
+    write(
+        "Line.create.constructor.entia",
+        "constructor Line.create(id: Identity<Line>, quantity: Int, price: Int) {\n    return Line {\n        \
+         id := id\n        quantity := quantity\n        price := price\n    }\n}\n",
+    );
+    write("Line.drop.deletion.entia", "deletion Line.drop() {\n}\n");
+    write(
+        "Order.aggregate.entia",
+        "aggregate Order {\n    identity key: String\n    total: Int\n    lines: List<Line>\n\n    \
+         invariants {\n        right: total = lines |> sum(lambda l => l.quantity * l.price)\n    }\n}\n",
+    );
+    write(
+        "Order.create.constructor.entia",
+        "constructor Order.create(key: Identity<Order>) {\n    return Order {\n        key := key\n        \
+         total := 0\n        lines := []\n    }\n}\n",
+    );
+    write(
+        "Order.t.action.entia",
+        &format!("action Order.t({params}) {{\n{body}}}\n"),
+    );
+    let used = |names: &[(&str, &str)]| -> String {
+        (names.iter())
+            .filter(|(sign, _)| body.contains(sign))
+            .map(|(_, import)| format!("    {import}\n"))
+            .collect()
+    };
+    write(
+        "imports.entia",
+        &format!(
+            "import standard {{\n    value Int\n    value String\n    operator \"*\"(Int, Int)\n{}}}\n\n\
+             import standard.collections {{\n    type List\n    function sum(List, function)\n{}}}\n\n\
+             import standard.entities {{\n    type Identity\n}}\n",
+            used(&[
+                (" + ", "operator \"+\"(Int, Int)"),
+                (" - ", "operator \"-\"(Int, Int)"),
+                (" /= ", "operator \"/=\"(Item, Item)"),
+                (" = ", "operator \"=\"(Item, Item)"),
+            ]),
+            used(&[
+                (" all(", "function all(List, function)"),
+                (" any(", "function any(List, function)")
+            ]),
+        ),
+    );
+}
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.19.8): a row of `if`s that
+/// each remove a line takes time that grows with the row. Read as a whole
+/// body, each removal doubles what the sum of the lines says: thirteen once
+/// took over a minute.
+#[test]
+fn rows_of_removals_stay_within_budget() {
+    let took = |n: usize| {
+        let dir = scratch(&format!("rows-of-removals-{n}"));
+        let params: Vec<String> = (0..n).map(|k| format!("k{k}: Identity<Line>")).collect();
+        let body: String = (0..n)
+            .map(|k| {
+                format!(
+                    "    if self.lines |> any(lambda l => l.id = k{k}) {{\n        self.lines[k{k}].drop()\n        \
+                     self.total := self.lines |> sum(lambda l => l.quantity * l.price)\n    }}\n"
+                )
+            })
+            .collect();
+        order_with_total(&dir, &params.join(", "), &body);
+        let started = std::time::Instant::now();
+        let (code, out, _) = entia_in(&dir, &["check"]);
+        assert_eq!(code, 0, "{out}");
+        started.elapsed()
+    };
+    let (short, long) = (took(5), took(15));
+    let allowed = short * 6 + std::time::Duration::from_secs(5);
+    assert!(long < allowed, "{short:?} for 5, {long:?} for 15");
+}
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.19.8): a row of `if`s with a
+/// mistake in one of them is refused in a time a person waits for. The runs
+/// that may show the mistake are long to write out, and one question about
+/// them once took the solver minutes only to read.
+#[test]
+fn wrong_rows_of_ifs_stay_within_budget() {
+    let dir = scratch("wrong-row-of-ifs");
+    let remove = |k: &str, more: &str| {
+        format!(
+            "    if self.lines |> any(lambda l => l.id = {k}) {{\n        \
+             self.total := self.total - self.lines[{k}].quantity * self.lines[{k}].price{more}\n        \
+             self.lines[{k}].drop()\n    }}\n"
+        )
+    };
+    let add = "    if self.lines |> all(lambda l => l.id /= b.id) {\n        self.lines.append(b)\n        \
+               self.total := self.total + b.quantity * b.price\n    }\n";
+    let change = "    if self.lines |> any(lambda l => l.id = k) {\n        \
+                  self.total := self.total - self.lines[k].quantity * self.lines[k].price + self.lines[k].price * 7\n        \
+                  self.lines[k].quantity := 7\n    }\n";
+    let body = [
+        &remove("k", ""),
+        &remove("k", ""),
+        add,
+        &remove("m", " + 1"),
+        &remove("n", ""),
+        change,
+    ];
+    order_with_total(
+        &dir,
+        "b: Line, k: Identity<Line>, m: Identity<Line>, n: Identity<Line>",
+        &body.concat(),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("the invariant `right` of `Order`"), "{out}");
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(75), "{took:?}");
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
 /// whose conditions on the loop entity's own lists split its entities is
 /// checked quickly, however many ways its body has: 24 of them once ran out

@@ -891,6 +891,12 @@ fn without_one(s: &S, lo: &str, hi: &str, round: &str, sort: Sort) -> Option<Rem
 /// most: each may double it.
 const MOST_ASKED: usize = 8;
 
+/// How long a term may be to be summed ([`Sums::sum`]).
+const LONGEST_SUMMED: usize = 10_000;
+
+/// The same where only what is quick is wanted (`Sums::quick`).
+const LONGEST_QUICK: usize = 2_000;
+
 /// How many conditions around a removal are looked through ([`without_one`]).
 const AROUND: usize = 4;
 
@@ -1029,6 +1035,9 @@ pub const SMALL: [i128; 2] = [4, 16];
 /// The sums of a unit: the functions declared and the facts about them.
 #[derive(Debug, Default, Clone)]
 pub struct Sums {
+    /// Whether only what is worked out in a moment is wanted
+    /// ([`LONGEST_QUICK`]).
+    pub quick: bool,
     pub prefixes: Vec<Prefix>,
     /// Facts that hold of the functions `P` by how they are chosen (they
     /// assume nothing about the program).
@@ -1678,6 +1687,15 @@ impl Sums {
         sort: Sort,
     ) -> Option<String> {
         let (lo, hi) = (&simplest(lo), &simplest(hi));
+        // Each item removed doubles the term, so one that is long is not
+        // worked out: nothing is known of its sum.
+        let longest = match self.quick {
+            true => LONGEST_QUICK,
+            false => LONGEST_SUMMED,
+        };
+        if term.len() > longest {
+            return None;
+        }
         // An item removed: the sum of the list before, less what it had.
         if term.contains(&format!("(< {round} ")) {
             let read = simple_places(term, round);

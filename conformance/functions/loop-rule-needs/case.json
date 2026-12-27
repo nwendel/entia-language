@@ -1,0 +1,20 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "7.19.7"
+  ],
+  "description": "What a call in a loop's `invariants` needs itself is proved where the invariant is: `half(x)` needs `x > 0`, which the invariant above it says, before the first round and after each.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "demo",
+      "trace": false,
+      "output": {
+        "function": "demo",
+        "result": "ok",
+        "value": 4
+      }
+    }
+  ]
+}

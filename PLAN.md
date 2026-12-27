@@ -79,41 +79,41 @@ Running:
   shape takes what becomes it; `Card` fits a limit by the `<` of `Payment`; a `where` may keep nothing.
   Before it "Make all comparisons work where `<` does" (Niklas 2026-12-25; G8, "Left by G8" below, SPEC §7.24.4).
 
-Next, in this order (Niklas 2026-12-25; each in its own thread):
+Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 2, 3 and 16 to 19 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
-time). Steps 2 and 3 come before saving
-and changing states (Niklas 2026-12-27). In a trial they had most of what is refused today accepted (step 2 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
+Steps 7, 8 and 16 to 19 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 7 and 8,
+before saving and changing states. In a trial these two had most of what is refused today accepted (step 7 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
 1. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
     a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
     under a cache key of its own, or use the release's library. First since 2026-12-27 (Niklas: "move that small fix up?").
-2. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
+2. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
+    invariants `low > high` and `high > low` of one value, wherever rules are written (`invariants`, `requires`). Today such a value can
+    never be made, and a function that requires it can never be called, without a word about why.
+3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+4. "Allow identities with their own rules"; generated ones stay plain `Int`.
+5. "Let commands take any argument type". A value with several fields cannot be typed after
+    `entia run` for now.
+6. "Allow dates and decimals in texts".
+7. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
     the list it was made from: the same ones, some of them, or the same and one more (Niklas's "unchanged" and "subset").
     Counts, sums and "every item is ..." follow from that, so an order's `total` still matches after its lines are sorted. Two lists are
     compared item by item. Also in this step: that some of a list of positive numbers never add up to more than all of them,
     and a true promise that is not proved is `E0311`, where two in the trial were told that they do not hold. The facts are given only to the proofs that need them: two commands took 60 seconds, not 5, when
     every proof got all of them.
-3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
+8. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
-4. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
-    invariants `low > high` and `high > low` of one value, wherever rules are written (`invariants`, `requires`). Today such a value can
-    never be made, and a function that requires it can never be called, without a word about why.
-5. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-6. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+9. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-7. "Change states with an assignment": `order.status := before`.
-8. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+10. "Change states with an assignment": `order.status := before`.
+11. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-9. "Let commands take any argument type". A value with several fields cannot be typed after
-    `entia run` for now.
-10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+12. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-11. "Allow dates and decimals in texts".
-12. "Allow identities with their own rules"; generated ones stay plain `Int`.
 13. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
 14. "Allow type parameters on every value".
@@ -121,11 +121,11 @@ intrinsic.
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
 16. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
-    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 3 for calls). With it what is said of
+    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 8 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
 17. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
-    one that builds a list, and so on). Those that steps 2 and 3 cover are taken out, and proof times are measured again. One stays for
+    one that builds a list, and so on). Those that steps 7 and 8 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
 18. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
@@ -399,7 +399,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - In a loop whose rounds change both a list and a total under an `if`, the loop's `invariants` say how they belong together, as for one
     `if` alone; then a row in the round has no limit either.
   - A row that is wrong is refused, but when it is long it can be `E0311` without an example and not `E0310` with one, and in a loop over lines
-    it takes longer to refuse than to accept (six `if`s: up to 20 seconds).
+    it takes longer to refuse than to accept (six `if`s: up to 20 seconds). It takes about as long as before G10 or less, but that is long where a row
+    removes many lines: 35 seconds for eight removals, 85 for fourteen (both over 100 before), most of it the search for a run that shows the mistake.
   - What lines after an `if` need is looked for up to the first call that may give nothing; what is needed further on is proved
     of the body read whole.
   Left with `--certify` on hold (Niklas 2026-12-27, "put the certify on hold for now"; taken up again with the

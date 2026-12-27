@@ -116,8 +116,8 @@ pub(super) struct Joins<'p> {
     pub(super) waiting: Option<Vec<Option<Sym>>>,
     /// What is known to hold where an `if` ended, with the conditions it was
     /// reached under.
-    /// Each with the proof of it in `proved`.
-    holds: HashMap<(Vec<String>, String), usize>,
+    /// Each with the proofs of it in `proved`.
+    holds: HashMap<(Vec<String>, String), Vec<usize>>,
     /// The types of what the lines of the body itself made so far, which every
     /// run that comes further has done.
     made: Vec<Ty>,
@@ -191,6 +191,20 @@ enum Steps {
     All,
 }
 
+/// What `term` says where what it asks first holds, each part on its own, and
+/// whether it asks something first.
+fn concluded(term: &str) -> (bool, Vec<&str>) {
+    let (path, said) = match parts(term).as_deref() {
+        Some(["=>", _, said]) => (true, *said),
+        _ => (false, term),
+    };
+    let each = match parts(said).as_deref() {
+        Some(["and", "true", each @ ..]) => each.to_vec(),
+        _ => vec![said],
+    };
+    (path, each)
+}
+
 /// What `obligation` is about, the same however its body is read.
 pub(super) fn goal_key(obligation: &Obligation) -> String {
     format!("{} {:?}", obligation.site, obligation.goal)
@@ -255,6 +269,7 @@ pub(super) fn proved_in_rows<'p>(
         let (mut unit, mut env, assumed) = begun(program, subject, settled);
         let assumed = unit.requires(&env, subject, assumed);
         unit.joins = way.map(|way| Joins::new(function, assumed.all.clone(), way));
+        unit.sums.quick = way.is_none();
         unit.body(&mut env, subject);
         // Each only where it is proved wherever it is asked.
         let mut open = HashSet::new();
@@ -507,7 +522,10 @@ impl<'p> Unit<'p> {
         let keys: Vec<String> = wanted.iter().map(|(key, ..)| key.clone()).collect();
         // What is asked twice (an invariant, and the same one of a loop) is
         // proved once.
-        let mut said: HashMap<(String, usize), Option<usize>> = HashMap::new();
+        let mut said: HashMap<(String, usize), Option<Vec<usize>>> = HashMap::new();
+        // What holds there or does not, whatever comes after: where a call
+        // begins further on, the same is asked again of each.
+        let mut alone: HashMap<String, Option<Vec<usize>>> = HashMap::new();
         for (k, (key, index, term)) in wanted.into_iter().enumerate() {
             let asked = (term, index.min(open));
             // What an `if` before it broke holds again only where it is made
@@ -516,15 +534,31 @@ impl<'p> Unit<'p> {
                 true => k.to_string(),
                 false => key,
             };
-            let steps = match self.joins.as_ref().is_some_and(|j| j.open.contains(&key)) {
+            let (path, each) = concluded(&asked.0);
+            let known: Vec<_> = each.iter().filter_map(|e| alone.get(*e)).collect();
+            let left = self.joins.as_ref().is_some_and(|j| j.open.contains(&key));
+            let steps = match left || known.iter().any(|proved| proved.is_none()) {
                 true => Steps::Few,
                 false => Steps::All,
             };
-            let proved = match said.get(&asked) {
-                Some(proved) => *proved,
-                None => here.holds_here(asked.1, asked.0.clone(), steps),
+            let both = (known.len() == each.len())
+                .then(|| {
+                    known
+                        .iter()
+                        .map(|k| (*k).clone())
+                        .collect::<Option<Vec<_>>>()
+                })
+                .flatten()
+                .map(|proofs| proofs.concat());
+            let proved = match (said.get(&asked), both) {
+                (Some(proved), _) => proved.clone(),
+                (None, Some(proofs)) => Some(proofs),
+                (None, None) => here.holds_here(asked.1, asked.0.clone(), steps),
             };
-            said.insert(asked, proved);
+            if !path {
+                alone.insert(asked.0.clone(), proved.clone());
+            }
+            said.insert(asked, proved.clone());
             let left = &mut self.joins.as_mut().expect("a reading that settles").open;
             match proved {
                 Some(_) => left.remove(&key),
@@ -588,21 +622,21 @@ impl<'p> Unit<'p> {
             holds.clear();
         }
         for ((_, _, known), proved) in known.into_iter().zip(holds) {
-            if let Some(proof) = proved {
+            if let Some(proofs) = proved {
                 let joins = self.joins.as_mut().expect("a reading that settles");
                 let holds = (self.guards.clone(), known.clone());
-                if joins.holds.insert(holds, proof).is_none() {
-                    settled.push((known, proof));
+                if joins.holds.insert(holds, proofs.clone()).is_none() {
+                    settled.push((known, proofs));
                 }
             }
         }
         env.lets = after.lets;
         self.forget(env);
         facts.into_iter().for_each(|fact| self.known(fact));
-        for (fact, proof) in settled {
+        for (fact, proofs) in settled {
             self.known(fact);
             let stated = self.extra.last_mut().expect("just stated");
-            stated.settled.push(proof);
+            stated.settled.extend(proofs);
         }
     }
 
@@ -819,13 +853,13 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// The proof in `Joins::proved` that `term`, asked where obligation `index`
-    /// is, holds in every run that comes here, when there is one.
-    fn holds_here(&mut self, index: usize, term: String, steps: Steps) -> Option<usize> {
+    /// The proofs in `Joins::proved` that `term`, asked where obligation `index`
+    /// is, holds in every run that comes here, when there are.
+    fn holds_here(&mut self, index: usize, term: String, steps: Steps) -> Option<Vec<usize>> {
         // What it changed may be nothing that this reads.
         let joins = self.joins.as_ref().expect("a reading that settles");
-        if let Some(proof) = joins.holds.get(&(self.guards.clone(), term.clone())) {
-            return Some(*proof);
+        if let Some(proofs) = joins.holds.get(&(self.guards.clone(), term.clone())) {
+            return Some(proofs.clone());
         }
         let mut path = self.guards.clone();
         path.extend(self.passed.iter().cloned());
@@ -840,7 +874,7 @@ impl<'p> Unit<'p> {
         let proof = self.settled_proof(index, &joins.assumed, &obligation, steps)?;
         let joins = self.joins.as_mut().expect("a reading that settles");
         joins.proved.push(proof);
-        Some(joins.proved.len() - 1)
+        Some(vec![joins.proved.len() - 1])
     }
 
     /// The lines in which a script for the obligation `index` says what was

@@ -1971,7 +1971,7 @@ fn core(script: &str) -> Option<Vec<usize>> {
         let mut params = crate::limits();
         params.set_bool("core.minimize", true);
         solver.set_params(&params).ok()?;
-        solver.load_smtlib2(out).ok()?;
+        crate::load(&solver, out).then_some(())?;
         let assumptions: Vec<z3::ast::Bool> = (0..count)
             .map(|k| z3::ast::Bool::new_const(format!("core {k}")))
             .collect();

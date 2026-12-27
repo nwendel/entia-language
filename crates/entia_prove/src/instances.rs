@@ -507,7 +507,7 @@ pub(super) fn solver_instances(script: &str) -> Option<Vec<Instance>> {
     let proof = z3::with_z3_config(&config, || {
         let solver = z3::Solver::new();
         solver.set_params(&crate::limits()).ok()?;
-        solver.load_smtlib2(script.to_string()).ok()?;
+        crate::load(&solver, script.to_string()).then_some(())?;
         match solver.check() {
             z3::SatResult::Unsat => solver
                 .get_proof()

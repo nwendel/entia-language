@@ -1,0 +1,3 @@
+function demo(): Int {
+    return grown(3)
+}

@@ -1,0 +1,22 @@
+{
+  "milestone": "G10",
+  "spec": [
+    "7.19.7"
+  ],
+  "description": "What a call in a loop's `invariants` needs itself is proved as everywhere else: `half(x)` needs `x > 0`, and `x` is 0 before the first round of `grown` and gets to 0 in `shrunk`. Before, both were accepted, as the other side of the `or` holds.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "grown.function.Int.entia",
+      "line": 5,
+      "column": 23
+    },
+    {
+      "code": "E0311",
+      "file": "shrunk.function.Int.entia",
+      "line": 6,
+      "column": 23
+    }
+  ]
+}
