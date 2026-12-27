@@ -1,0 +1,4 @@
+value Two<Item: Type> {
+    left: Item
+    right: Int
+}

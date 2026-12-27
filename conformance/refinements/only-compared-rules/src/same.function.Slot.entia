@@ -1,0 +1,3 @@
+function same(slot: Slot): Slot {
+    return slot
+}

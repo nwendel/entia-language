@@ -1,0 +1,3 @@
+function real(): Mark {
+    return 3.5
+}

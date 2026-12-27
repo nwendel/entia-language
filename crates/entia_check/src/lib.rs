@@ -1232,9 +1232,15 @@ impl<'a> Checker<'a> {
         let simple = |ty: &TypeRef| {
             ty.args.is_none() && matches!(ty.name.text.as_str(), "String" | "Int" | "Date")
         };
+        // One with type parameters is the value made for these types.
+        let made = ty.args.as_ref().and_then(|_| self.resolve(ty));
+        let name = match &made {
+            Some(crate::core::Ty::ValueRef(name)) => name.as_str(),
+            _ => ty.name.text.as_str(),
+        };
         simple(ty)
-            || ty.args.is_none()
-                && self.declared.get(ty.name.text.as_str()).is_some_and(|d| {
+            || (ty.args.is_none() || made.is_some())
+                && self.declared.get(name).is_some_and(|d| {
                     d.kind == DeclKind::Value
                         && d.decl.intrinsic.is_none()
                         && d.decl.cases.is_empty()

@@ -1,0 +1,5 @@
+constructor Peak.create(at: Identity<Peak>) {
+    return Peak {
+        at := at
+    }
+}

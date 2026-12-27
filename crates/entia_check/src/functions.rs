@@ -839,7 +839,7 @@ fn one_literal(e: &ValueExpr) -> bool {
 /// The literals that `e` itself may give, also as an item of a list or
 /// after `else`, and the groups around them.
 fn literals_given(e: &ValueExpr, out: &mut Vec<Span>) {
-    if one_literal(e) {
+    if flexible(e) {
         out.push(e.span);
     }
     match &e.kind {
@@ -4046,6 +4046,10 @@ impl<'a> Checker<'a> {
                     param.ty.name.span,
                     match ty {
                         // SPEC.md §7.35.4.
+                        Ty::Identity { base, .. } if *base.plain() == Ty::Date => format!(
+                            "`{}` is a `Date`, which a command does not take as a parameter yet",
+                            ty_text(ty)
+                        ),
                         Ty::Identity { .. } => format!(
                             "`{}` is a value of several fields, which a command does \
                                  not take as a parameter yet; take the fields and make it: \
@@ -6262,6 +6266,13 @@ impl<'a> Checker<'a> {
             {
                 let plain = expected.plain().clone();
                 let typed = self.check(cx, scope, e, &plain);
+                // One that is only compared has nothing to keep.
+                if self.literal_compared(scope.path, e.span) {
+                    return Typed {
+                        ty: typed.ty.map(|_| expected.clone()),
+                        expr: typed.expr,
+                    };
+                }
                 let steps = self
                     .narrowing(&plain, expected)
                     .expect("a refinement narrows its base");
@@ -7205,8 +7216,8 @@ impl<'a> Checker<'a> {
 
     /// The two operands of a comparison or of an arithmetic operator, as
     /// [`Self::operands_read`] reads them. What they give is only compared,
-    /// so a literal that one gives makes no identity: its rules are not asked
-    /// for, as next to a refinement (SPEC.md §7.14.9, §7.23.4).
+    /// so a literal that one gives makes no refinement and no identity: the
+    /// rules of the type it is read as are not asked for (SPEC.md §7.23.4).
     fn operands(
         &mut self,
         cx: &Cx<'_, 'a>,

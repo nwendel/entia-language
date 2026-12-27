@@ -5879,6 +5879,11 @@ rules was not. Niklas: "queue it". SPEC §7.35.1. The rest is mine (mechanics).
 - **A literal has to keep the rules where it becomes an identity, not where it is compared**: `order.number = "A"` is `false`, as for any refinement.
   It is the literal that is let off, not the type: an `Identity<Order>` read as one over the bare base was a second type of the same
   name, and through a type parameter it reached a function that counts on the rules (found in review).
+  The same holds next to a refinement, by the same path (SPEC §7.23.4), also in a list and after `else`.
+- **A literal is an identity where it chooses, too** (SPEC §7.14.9), as it already was a refinement there. This changes programs that
+  built before: with `f(a: Decimal)` and `f(a: Identity<Floor>)`, `f(3)` now means the second; with `value Mark is Decimal or
+  Identity<Floor>`, `3` could be either and is `E0226`; `id < 3` uses the program's own `<` for that identity, not that of `Int`.
+- **A value made from one with type parameters** (`Two<Int>`) is a value whose fields are simple, so it may be an identity.
 - **The rules hold from outside too**: a command's argument for an `Identity<Order>` is checked by the type it holds.
 - **Numbers a store gives stay plain `Int`** (Niklas was not sure about stores that promise which numbers they give): `ensures` on operations
   is noted for later in PLAN.md.

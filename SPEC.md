@@ -2093,7 +2093,9 @@ on its own:
   another is `E0226`, a missing `value` `E0223`, another field `E0224`);
   a **literal** of its base written where the identity is expected
   (`order.pick("L1")`, `line = "L1"`; a number below 0 is one too, `-3`),
-  as any literal takes the type expected where it stands; and, for a command, its argument (§7.26.6),
+  as any literal takes the type expected where it stands, also where it
+  chooses between functions or operators that share a name (§7.24.5) or
+  between the cases of a choice, as for a refinement; and, for a command, its argument (§7.26.6),
   read as the base, one that is not (`abc` for an `Int` identity) being a
   `BrokenInvariant` with `invariant` `"Identity"`;
 - `id.value` is the value it holds, of the base; it has no other field
@@ -3673,7 +3675,13 @@ comparison, the other side is read as the base, but two siblings
 `ExternalId` is `E0226`, at the right side, as is `/=`, `<`, `<=`, `>`
 or `>=` of two siblings, but where the program has an operator for just those two siblings: with
 `operator "<"(a: Net, b: Tax)`, `net < tax`, `tax > net` and `net >= tax` are its, and `tax < net` still is
-`E0226`. One for what both refine is not for siblings. Arithmetic of siblings is not limited: `net +
+`E0226`. One for what both refine is not for siblings. A literal
+that an operand of an operator of the standard library gives itself (the operand,
+an item of its list, after its `else`) is only compared or counted with, on
+either side, so it is no refinement and has no obligation: `web = "A"`,
+`(found else "A") = web`, `[web, "A"] = ["A", "B"]`. A literal inside a call or a
+lambda there, or next to an operator of the program for the refinement, is one
+as everywhere, and has it. Arithmetic of siblings is not limited: `net +
 tax` of two refinements of `Decimal` is a `Decimal`. An operator of the
 program may have a refinement as a parameter's type. Where the standard library has the
 operator for the base, an operand of the base is not one for it (§7.20.3); elsewhere, as in
@@ -3946,7 +3954,8 @@ arguments and each argument fits its parameter: a parameter that takes a
 function is fit by a lambda with as many names, and by the name of a function or
 an expression that gives one (§7.50) of the type that is asked, any other by an
 argument of its type, where a refinement is of its base's type (but never of
-another refinement that it cannot be proved to be, §7.23.3), a shape is fit by
+another refinement that it cannot be proved to be, §7.23.3), an identity by an identity of
+its entity or a literal of its base (§7.14.9), a shape is fit by
 what has its fields (§7.18.3) and a type parameter stands for what the arguments
 say (§7.22.4), within its limit (§7.24.2). A literal is read as on its own for this (§7.17.5: an Integer is
 an `Int`). Where no function fits so, the literals are read as what the
@@ -5789,8 +5798,9 @@ aggregate Order {
 ```
 
 7.35.1 **The type.** The value has fields, at least one, each a
-`String`, an `Int` or a `Date`: declared with a body, or a combination
-(§7.31) whose fields are such. A value with a field of another type (a
+`String`, an `Int` or a `Date`: declared with a body, made from one with
+type parameters (`Two<Int>`, §7.49.4), or a combination (§7.31) whose
+fields are such. A value with a field of another type (a
 `Bool`, a list, another value) or a choice as the type of an identity is
 `E0233`. The value may have invariants. A `generated` identity stays an
 `Int` (§7.34.1).
@@ -5818,13 +5828,8 @@ An identity then holds a value of that type, and nothing else changes:
   expected has them too (`Order.create("A-1")` is `E0310`);
 - `id.value` is an `OrderNo`, whose rules are known wherever an identity
   is had (§7.23.5): in the body of a function, of the lines of an order;
-- a literal that is only compared makes no identity, so it has no
-  obligation: `order.number = "A"` is `false`, as next to a refinement
-  (§7.23.4). It is only compared where the operand itself gives it: as the
-  operand, an item of it or after its `else` (`ids = [id, "A"]`,
-  `(found else "A") = id`). A literal inside a call or a lambda, or
-  next to an operator that the program has for identities (§7.20.4), makes
-  an identity there, and has the obligations;
+- a literal that is only compared has no obligation, by the rule of
+  §7.23.4: `order.number = "A"` is `false`;
 - a command's argument is read as the base and then checked against the
   rules (§7.26.6), and what a store gives is checked too (§7.37.1): a broken
   one is a `BrokenInvariant` with the rule's name;

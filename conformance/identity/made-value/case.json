@@ -1,0 +1,95 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.35.1",
+    "7.49.4"
+  ],
+  "description": "An identity may be a value made from one with type parameters, `Two<Int>`, whose fields are then simple, or a refinement of one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "keep",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "1 2\n",
+      "db": {
+        "Pair": [
+          {
+            "at": {
+              "left": 1,
+              "right": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "keep",
+      "arguments": [
+        "1",
+        "4"
+      ],
+      "stdout": "1 4\n",
+      "db": {
+        "Pair": [
+          {
+            "at": {
+              "left": 1,
+              "right": 2
+            }
+          },
+          {
+            "at": {
+              "left": 1,
+              "right": 4
+            }
+          }
+        ],
+        "Peak": [
+          {
+            "at": {
+              "left": 1,
+              "right": 4
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "keep",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "{\"command\":\"keep\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":{\"left\":1,\"right\":2}}},\"aggregates\":[]}\n",
+      "exit": 1,
+      "db": {
+        "Pair": [
+          {
+            "at": {
+              "left": 1,
+              "right": 2
+            }
+          },
+          {
+            "at": {
+              "left": 1,
+              "right": 4
+            }
+          }
+        ],
+        "Peak": [
+          {
+            "at": {
+              "left": 1,
+              "right": 4
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
