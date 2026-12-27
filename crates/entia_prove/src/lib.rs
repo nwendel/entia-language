@@ -6811,9 +6811,8 @@ impl<'p> Unit<'p> {
                 let read = self.unroll(env, slot, &from, &to, body);
                 self.unkept = unkept;
                 if let Some(ret) = read {
-                    if proves {
-                        self.kept_after(env, parts.keeps, ret.as_ref().map(|ret| &ret.cond));
-                    }
+                    let keeps = self.rounds_kept(parts.keeps);
+                    self.kept_after(env, keeps, ret.as_ref().map(|ret| &ret.cond));
                     return ret;
                 }
             }
@@ -6842,11 +6841,7 @@ impl<'p> Unit<'p> {
             body,
             ..
         } = *parts;
-        // What always fails is found without what is proved.
-        let keeps = match self.failing {
-            Some(_) => &[],
-            None => keeps,
-        };
+        let keeps = self.rounds_kept(keeps);
         let function = env.function.expect("a loop is in a function");
         let changes = self.changes(env, parts);
         let range = (from, to);
@@ -7077,6 +7072,17 @@ impl<'p> Unit<'p> {
                 term,
                 approximate: true,
             });
+        }
+    }
+
+    /// Those of the invariants `keeps` of a loop that are taken to hold in its
+    /// rounds and after it. What always fails is found without what is proved;
+    /// and they are proved from the invariants as the body begins, so they are
+    /// not known where those are not.
+    fn rounds_kept<'a>(&self, keeps: &'a [LoopInvariant]) -> &'a [LoopInvariant] {
+        match self.failing.is_some() || self.rules.not_begun {
+            true => &[],
+            false => keeps,
         }
     }
 

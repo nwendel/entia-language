@@ -25,6 +25,8 @@ pub(super) enum RuleId {
 pub(super) struct Rules {
     /// Those that are taken not to be written.
     pub(super) left_out: BTreeSet<RuleId>,
+    /// The invariants need not hold as the body begins.
+    pub(super) not_begun: bool,
     /// Those that were stated of something.
     pub(super) stated: BTreeSet<RuleId>,
     /// The promises of functions (SPEC.md §7.43) that were taken to be kept.
@@ -668,6 +670,7 @@ fn false_lines(
 ) -> (BTreeMap<Line, Never>, BTreeSet<RuleId>) {
     let rules = Rules {
         left_out: only.map_or(BTreeSet::new(), |only| only.left_out.clone()),
+        not_begun: only.is_some(),
         ..Rules::default()
     };
     let (mut unit, mut env, assumed) = begun_with(rules, program, subject, settled);

@@ -10056,7 +10056,7 @@ action Order.close(by: Int) {
 - Asked of all needs of §7.15.1: a rule of an action, a deletion or a constructor that it calls, a move, an identity that is
   looked up or appended, and the entities in what is made. What is known at the line is all that is known there in any proof: the
   `requires`, the `if`s and the loop around it, what the lines before it did, and the invariants, which do not count where
-  the body may be called in the middle of a change (§7.64.3).
+  the body may be called in the middle of a change (§7.64.3); nor does what a loop's rounds keep of them (§7.13.5).
 - **Of a call**, it is the call that never works: whatever way what it calls takes, something it needs is
   false. A call that works on some runs is accepted, also when it never gets through one of the `if`s in what it calls; what
   those runs need is left to the callers as before.
