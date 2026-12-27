@@ -1,0 +1,11 @@
+constructor Order.create(key: Identity<Order>) {
+    return Order {
+        key := key
+        total := 0
+        note := 0
+        top := 0
+        lines := []
+        status: Open
+        pay: Unpaid
+    }
+}

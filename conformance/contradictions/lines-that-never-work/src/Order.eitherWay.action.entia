@@ -1,0 +1,7 @@
+action Order.eitherWay(n: Int) {
+    requires {
+        paid: self.pay is Paid
+    }
+
+    self.either(n)
+}

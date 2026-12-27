@@ -418,6 +418,11 @@ pub struct Diagnostic {
     /// them (SPEC.md §7.47.2).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub suggested: Vec<String>,
+    /// The rules that this is only an error because of: where one of them is
+    /// reported not to hold, nothing is said of what follows from it (SPEC.md
+    /// §7.64.4). Never shown.
+    #[serde(skip)]
+    pub rests_on: Vec<Rule>,
 }
 
 impl Diagnostic {
@@ -443,6 +448,7 @@ impl Diagnostic {
             example: Vec::new(),
             calls: Vec::new(),
             suggested: Vec::new(),
+            rests_on: Vec::new(),
         }
     }
 

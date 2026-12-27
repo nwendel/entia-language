@@ -1,0 +1,5 @@
+action Order.inRounds(n: Int) {
+    for each k in 4 to n {
+        self.inner(k)
+    }
+}

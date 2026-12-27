@@ -1,0 +1,6 @@
+command demo() {
+    let order := Order.create("A")
+    order.outer(9)
+    order.around(9)
+    order.always()
+}

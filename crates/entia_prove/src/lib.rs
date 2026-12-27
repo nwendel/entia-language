@@ -163,6 +163,9 @@ struct Follows {
     /// needed at ([`place_of`]):
     /// whether all that is needed there follows.
     places: HashMap<(String, String), bool>,
+    /// The places that never have what is needed there: it is reported where it
+    /// is written, and not again of those that call the action (SPEC.md §7.64.6).
+    never: HashSet<(String, String)>,
 }
 
 /// `need`, one of those of the action `function`, as one that calls the action
@@ -3370,6 +3373,17 @@ impl<'p> Unit<'p> {
         those.into_iter().all(|need| self.is_in(settled, need))
     }
 
+    /// The dotted name of `function`, also of an action or a deletion.
+    fn name_of(&self, function: &Function) -> String {
+        let owner = (self.program.bodies.iter()).find(|b| {
+            let mut all = b.actions.iter().chain(&b.deletions);
+            all.any(|own| std::ptr::eq(own, function))
+        });
+        owner.map_or(function.name.clone(), |b| {
+            format!("{}.{}", b.owner, function.name)
+        })
+    }
+
     /// What a body needs is proved: of the body it is in, as far as that
     /// is known there, and of the call whose body is being read (SPEC.md
     /// §7.15.1). `facts` are those of the body itself.
@@ -3397,7 +3411,11 @@ impl<'p> Unit<'p> {
             }
             _ => return,
         };
-        let mut of = need.within.clone().unwrap_or(called);
+        let mut of = match (&need.within, called.as_str()) {
+            (Some(within), _) => within.clone(),
+            (None, "") => self.name_of(function),
+            (None, _) => called,
+        };
         let mut tried = self.calling.is_none().then_some(id);
         let place = function.sites[need.site];
         let mut written = (function.file(need.site).to_string(), place, "needed here");
@@ -4437,7 +4455,13 @@ impl<'p> Unit<'p> {
         if callee.refined.ensures.is_empty() || self.bound > 0 {
             return;
         }
-        self.rules.promised.insert(callee.name.clone());
+        let of = declared_name(&callee.name);
+        let promises = callee.refined.ensures.iter().map(|rule| Rule {
+            kind: "ensures",
+            name: rule.name.clone(),
+            of: of.to_string(),
+        });
+        self.rules.promised.extend(promises);
         // A promise is kept for arguments that keep `requires`: only
         // then was it proved.
         let mut reached = vec!["true".to_string()];
@@ -8803,6 +8827,8 @@ fn prove_subject(
     let mut wanted: BTreeMap<usize, bool> = BTreeMap::new();
     // The calls that keep the invariants.
     let mut keep: HashSet<usize> = HashSet::new();
+    // The first obligation that is reported.
+    let mut reported = usize::MAX;
     for (index, obligation) in unit.obligations.iter().enumerate() {
         if let Body::Action(function) = subject.body
             && follows_from_call(&unit, function, obligation, &keep)
@@ -8813,6 +8839,18 @@ fn prove_subject(
             {
                 wanted.entry(*need).or_insert(true);
             }
+            continue;
+        }
+        // What an action it calls never has is reported there.
+        if let (
+            Body::Action(function),
+            Goal::Needs(Needs {
+                tried: Some(id), ..
+            }),
+        ) = (&subject.body, &obligation.goal)
+            && never_there(function, *id, settled)
+        {
+            wanted.entry(*id).or_insert(true);
             continue;
         }
         if proved.contains(&joins::goal_key(obligation)) {
@@ -9112,6 +9150,9 @@ fn prove_subject(
                 out.push(diagnostic);
             }
         }
+        if out[before..].iter().any(|d| d.severity == Severity::Error) {
+            reported = reported.min(index);
+        }
         if let Some((called, (path, at))) = subject.called(obligation.site) {
             for d in &mut out[before..] {
                 let there = (std::mem::replace(&mut d.file, path.clone()), d.span);
@@ -9121,8 +9162,41 @@ fn prove_subject(
             }
         }
     }
+    // What it leaves to its callers, and no call can give it.
+    let open = (wanted.iter()).filter_map(|(id, proved)| (!proved).then_some(*id));
+    for never in contradict::never_given(program, subject, settled, &open.collect(), reported) {
+        out.push(never.diagnostic);
+        for id in never.needs {
+            wanted.insert(id, true);
+            if let Body::Action(function) = subject.body {
+                let place = place_of(function, need_of(function, id).expect("one of its own"));
+                let mut settled = settled.lock().expect("no proof panicked");
+                settled.never.insert((function.path.clone(), place));
+            }
+        }
+    }
     let proved = wanted.into_iter().filter(|(_, proved)| *proved);
     follow(program, subject, settled, proved.map(|(id, _)| id));
+}
+
+/// The need of `function` with this `need_id`.
+fn need_of(function: &Function, id: usize) -> Option<&Need> {
+    let mut needs = Vec::new();
+    checks_in(&function.body, &mut needs);
+    needs.into_iter().find(|need| need_id(need) == id)
+}
+
+/// Whether the need `id` of the action `function` is written in one it calls,
+/// where it is reported that it never holds.
+fn never_there(function: &Function, id: usize, settled: &Settled) -> bool {
+    let settled = settled.lock().expect("no proof panicked");
+    !settled.never.is_empty()
+        && need_of(function, id).is_some_and(|need| {
+            let place = place_of(function, need);
+            (function.pasted.iter())
+                .filter(|p| p.sites.contains(&need.site))
+                .any(|p| settled.never.contains(&(p.path.clone(), place.clone())))
+        })
 }
 
 /// `needs`, by their `need_id`, are proved in the body of `subject`.
@@ -9170,11 +9244,7 @@ fn follows_from_call(
     else {
         return around.next().is_some();
     };
-    let (Some(settled), mut needs) = (unit.settled, Vec::new()) else {
-        return false;
-    };
-    checks_in(&function.body, &mut needs);
-    let Some(need) = needs.into_iter().find(|need| need_id(need) == *id) else {
+    let Some((settled, need)) = unit.settled.zip(need_of(function, *id)) else {
         return false;
     };
     let place = place_of(function, need);

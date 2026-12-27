@@ -1,0 +1,11 @@
+constructor Line.make(id: Identity<Line>, q: Int) {
+    requires {
+        pos: q > 0
+    }
+
+    return Line {
+        id := id
+        qty := q
+        max := q
+    }
+}

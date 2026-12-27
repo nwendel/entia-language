@@ -75,9 +75,8 @@ Running:
   1. Done: rules of one declaration that can never all be true are a build error (`E0306`), wherever rules are written that something else has to keep: the
      `invariants` of values, refinements, combinations, entities and aggregates, and the `requires` of functions, operators, constructors, actions and deletions,
      with what the types they read say. Where the prover cannot tell, the program is accepted.
-  2. Next: an action, a constructor or a deletion whose rules contradict what its own lines need: `requires` a closed order and then moves it from
-     open, or `n > 5` where the action it calls requires `n < 3`. Accepted today without a word when no command calls it; a function
-     that does the same is refused in its body.
+  2. Done: a line of an action, a constructor or a deletion that never has what it needs, whoever calls it, is `E0310` there (SPEC §7.64.6): `requires`
+     a closed order and then moves it from open, or `n > 5` where the action it calls requires `n < 3`.
 - After it, in the same thread: a small fix. An aggregate without a constructor whose start state has a field (`state S { start Open { n: Int } }`)
   stops `entia check` with "cannot work out the constants: failed to compile"; and whatever else stops it in the same way.
 - Last done before it: "Stop recompiling Z3 in the checks" (Niklas 2026-12-27: "move that small fix up?"), in two pull requests:
@@ -2483,10 +2482,10 @@ step since 2026-12-08; one milestone each:
       breaks its rule was accepted, with `--certify` too (SPEC §7.19.7; case `invariants/loop-returns-early`). `--certify` could not see it: Lean
       proves each formula, not that the formulas say what the body does (`vc_sound`, open
       obligation 2 of item 4; not queued).
-- [ ] G11 Rules that contradict each other (2026-12-27; SPEC.md §7.64; CONTEXT "Rules that contradict each other"): `E0306`. Part 1 done: the
-      rules of one declaration, with those of the types they read. Cases `contradictions/*`; tried on random rules against every
-      combination of small values. Part 2 open: what the lines of an action, a constructor or a deletion need ("Now and next").
-      Left: rules the solver finds no answer for are accepted (`a * a * a + b * b * b = c * c * c`), a limit there will always be; and a
+- [x] G11 Rules that contradict each other (2026-12-27; SPEC.md §7.64; CONTEXT "Rules that contradict each other"): `E0306` for the
+      rules of one declaration, with those of the types they read, and `E0310` for a line of a body that never has what it needs. Cases
+      `contradictions/*`; tried on random rules and random actions against every combination of small values.
+      Left: rules and lines the solver finds no answer for are accepted (`a * a * a + b * b * b = c * c * c`), a limit there will always be; and a
       build of its own, queued as step 13: what has a type parameter limited by a shape is not asked, and what takes a function only where
       something gives it a `lambda`. Also in that step: a value that can never be made as it holds one use of another that cannot
       exist (`value H { t: Triple<Bool> }`, with three different items in a `Triple`) is accepted without a word.

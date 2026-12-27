@@ -4,7 +4,7 @@
     "§7.13.5",
     "§7.13.6"
   ],
-  "description": "What is proved of a called action on its own counts only where every invariant holds as the call begins: not after a change in between, in one branch only, in rounds that may not run, or where a run returned before; and a rule of the callee is still asked of its caller.",
+  "description": "What is proved of a called action on its own counts only where every invariant holds as the call begins: not after a change in between, in one branch only, in rounds that may not run, or where a run returned before; and a rule of the callee is still asked of its caller: `needs` never keeps it, which is said there and not again where `asks` calls it.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -35,6 +35,13 @@
     },
     {
       "code": "E0310",
+      "file": "Order.needs.action.entia",
+      "line": 7,
+      "column": 5,
+      "calls": []
+    },
+    {
+      "code": "E0310",
       "file": "Order.returnsEarly.action.entia",
       "line": 1,
       "column": 14,
@@ -44,13 +51,6 @@
         "Order.add",
         "Order.returnsEarly"
       ]
-    },
-    {
-      "code": "E0310",
-      "file": "asks.command.entia",
-      "line": 4,
-      "column": 11,
-      "calls": []
     }
   ]
 }

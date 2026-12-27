@@ -1,0 +1,7 @@
+action Order.addNegative(n: Int) {
+    requires {
+        neg: n < 0
+    }
+
+    self.lines.append(Line.make(1, n))
+}
