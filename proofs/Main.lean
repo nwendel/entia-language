@@ -100,6 +100,42 @@ where
     | .obj kvs => .mkObj (kvs.toList.map fun (k, v) => (k, draftsApart key v))
     | j => j
 
+/-- Whether a rule of an aggregate, as the run form writes it, reads the
+identity of the aggregate, the field `key`: then it says nothing of one that
+has none yet (SPEC.md §7.34.2) and is judged where that is given. The
+aggregate is parameter `at_`: 0 of the rule, one more under each item that is
+read before it, and in a function of `functions` the one it is given as.
+`seen` are the functions being read, each with that parameter. A rule that
+does anything else with the whole aggregate counts as one that reads it. -/
+partial def readsIdentity (functions : List Json) (key : Nat) (seen : List (Nat × Nat)) (at_ : Nat) :
+    Json → Bool
+  | .arr js => js.any (readsIdentity functions key seen at_)
+  | j@(.obj kvs) =>
+    let within := readsIdentity functions key seen
+    let whole := fun (e : Json) => (e.getObjValAs? Nat "param").toOption == some at_
+    whole j || kvs.toList.any fun (k, v) =>
+      if ["aggregateField", "entityField", "entityState", "stateField"].contains k
+          && (v.getObjVal? "of").toOption.any whole then
+        -- A field or a state of the aggregate itself.
+        ["aggregateField", "entityField"].contains k
+          && (v.getObjValAs? Nat "field").toOption == some key
+      else if k == "call" then
+        match (v.getObjValAs? Nat "function").toOption, (v.getObjVal? "args").toOption with
+        | some f, some (.arr args) => args.toList.zipIdx.any fun (e, p) =>
+          if whole e then
+            !seen.contains (f, p)
+              && readsIdentity functions key ((f, p) :: seen) p (functions.getD f .null)
+          else within at_ e
+        | _, _ => true
+      else if ["listUpdate", "listMap", "listAll", "once"].contains k then
+        -- The item is parameter 0 of what is made of it.
+        match v with
+        | .obj parts => parts.toList.any fun (part, w) =>
+          within (if part == "item" then at_ + 1 else at_) w
+        | _ => false
+      else within at_ v
+  | _ => false
+
 /-- The names of `given` whose types have no entity in them: those that do
 are taken out until none is left. -/
 partial def closedNames (given : List (Core.Name × List Ty)) : List Core.Name :=
@@ -148,24 +184,30 @@ def input (j : Json) : Except String Input := do
       entities := fun n => (all.find? (·.name == n)).map (·.fields.map (·.ty))
       states := fun n => ((all.find? (·.name == n)).map
         (·.dims.map (·.states.map (·.fields.map (·.ty))))).getD [] }
+  -- Each with the rules that hold of it before it has an identity.
   let decls ← ((bodies.zip raw).zip entities).mapM fun ((b, o, xs), entity) => do
     let creates := (← nats (← field b "creates")) ++ (← nats (← field b "drafts"))
     let deletions := (← arr (← field b "deletions")).length
     let rules ← (← arr (← field b "invariants")).mapM fun i => do
-      return ({ name := ← str (← field i "name"), expr := ← exprIn names noHook (← field i "expr") } :
-        Entia.Made.Rule)
+      let expr ← field i "expr"
+      return (({ name := ← str (← field i "name"), expr := ← exprIn names noHook expr } :
+        Entia.Made.Rule), readsIdentity functionsRaw entity.key [] 0 expr)
     let actions ← xs.zipIdx.mapM fun (x, k) => do
       let f ← functionIn names noHook x
       return ({ name := f.name, body := f.body, delete := k + deletions ≥ xs.length,
                 lets := ← letTypes x } : BodyAction)
-    return { entity with
-      aggregate := aggregates.any (·.name == o), creates, draft := draftName o, actions, rules }
+    let early := (rules.filter (!·.2)).map (·.1)
+    return ({ entity with
+      aggregate := aggregates.any (·.name == o), creates, draft := draftName o, actions,
+      rules := rules.map (·.1) }, early)
+  let drafts := (decls.filter (·.1.aggregate)).map fun (d, early) =>
+    { name := d.draft, key := d.key, lists := d.lists, creates := d.creates, rules := early }
+  let decls := decls.map (·.1)
   -- What a constructor of an aggregate gives, the run made (SPEC.md §12.4).
   let constructors := (decls.filter (·.aggregate)).flatMap (·.creates)
   let fns := fns.zipIdx.map fun (f, k) => { f with makes := constructors.contains k }
   let dataNames := closedNames ((values.map fun v => (v.name, v.fields.map (·.ty))) ++ choices)
-  let decls := decls ++ (decls.filter (·.aggregate)).map fun d =>
-    { name := d.draft, key := d.key, lists := d.lists, creates := d.creates, rules := d.rules }
+  let decls := decls ++ drafts
   let choices := (choices.zip caseNames).map fun ((name, cases), names) => ({ name, cases, names } : Choice)
   let kinds : Kinds := { values, choices, shapes := all }
   return { names, program := { env, fns, lets, dataNames, decls }

@@ -11154,7 +11154,8 @@ theorem about it asks (`Program.made_outside`, §7.14.3); and commands name the
 effects they use (`wellUsed`, §7.28.8). During it: every invariant of every
 aggregate that a statement about aggregates or a store leaves (a `let` of a new one, an
 action, `withIdentity`, `insert`, `get`) and of every one in the
-result, and of every entity in it at any depth, on states and on data, is true. A run that contradicts one of these prints
+result, and of every entity in it at any depth, on states and on data, is true. Of an `Unidentified<...>` those that read its
+identity are left out, also through a function: they are checked where it gets one. A run that contradicts one of these prints
 what it found on stderr and exits with 3.
 
 The conformance suite runs every run case on both executors, with the

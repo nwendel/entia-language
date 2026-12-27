@@ -2,11 +2,17 @@ import standard {
     value Int
     value String
     operator "/="(Item, Item)
+    operator "<"(Int, Int)
     operator "<="(Int, Int)
     operator "="(Item, Item)
     operator ">"(Int, Int)
     operator ">="(Int, Int)
     operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
 }
 
 import standard.entities {

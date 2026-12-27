@@ -1,7 +1,12 @@
 aggregate Num {
-    identity number: Slot
+    identity number: Few
+    counts: List<Int>
+    total: Int
 
     invariants {
-        isPositive: number.value > 0
+        isFew: number = 1 or number = 2
+        isSome: total > 0
+        isBelow: counts |> all(lambda n => n < total)
+        isApart: counts |> all(lambda n => number /= -1)
     }
 }
