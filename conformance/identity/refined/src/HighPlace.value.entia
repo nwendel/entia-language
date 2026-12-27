@@ -1,0 +1,5 @@
+value HighPlace refines Place {
+    invariants {
+        isHigh: value.slot >= 10
+    }
+}

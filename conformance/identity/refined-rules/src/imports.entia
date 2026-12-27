@@ -1,0 +1,28 @@
+import standard {
+    value Bool
+    value Int
+    value String
+    value Decimal
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "not"(Bool)
+}
+
+import standard.collections {
+    type List
+    function any(List, function)
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+}
+
+import standard.text {
+    function length(String)
+}

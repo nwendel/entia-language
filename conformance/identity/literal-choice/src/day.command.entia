@@ -1,0 +1,3 @@
+command day(day: Identity<Day>) {
+    let same := day
+}

@@ -1,0 +1,19 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.23.4"
+  ],
+  "description": "A literal that an operand gives itself, also in a list or after `else`, is only compared: it keeps no rules, on either side.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "compare",
+      "arguments": [
+        "WEB-1",
+        "7"
+      ],
+      "stdout": "false false true true\nfalse false true true\n"
+    }
+  ]
+}

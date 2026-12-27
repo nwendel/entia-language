@@ -1,0 +1,3 @@
+operator "<"(a: Room, b: Room): Bool {
+    return true
+}

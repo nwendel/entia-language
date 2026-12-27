@@ -1,0 +1,5 @@
+constructor Pair.create(at: Identity<Pair>) {
+    return Pair {
+        at := at
+    }
+}

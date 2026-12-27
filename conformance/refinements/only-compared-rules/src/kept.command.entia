@@ -1,0 +1,8 @@
+command kept(slot: Slot, room: Room) {
+    let free: Option<Slot> := none
+    let kept := free else 0
+    let slots: List<Slot> := [slot, 0]
+    let inside := [same(0)] = [slot]
+    let own := room < 0
+    let fine := [slot, 0] = slots
+}

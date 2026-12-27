@@ -1,0 +1,3 @@
+function look(levels: List<Identity<Floor>>): Int {
+    return 3
+}

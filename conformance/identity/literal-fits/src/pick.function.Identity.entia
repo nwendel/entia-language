@@ -1,0 +1,3 @@
+function pick(level: Identity<Floor>): Int {
+    return 2
+}

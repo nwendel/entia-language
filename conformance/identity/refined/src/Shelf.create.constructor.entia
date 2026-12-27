@@ -1,0 +1,6 @@
+constructor Shelf.create(place: Identity<Shelf>, order: Identity<Order>) {
+    return Shelf {
+        place := place
+        order := order
+    }
+}

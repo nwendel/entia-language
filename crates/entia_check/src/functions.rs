@@ -6,7 +6,7 @@ use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
     ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
-    Role, Written,
+    Role, Written, readable,
 };
 use crate::standard::Intrinsic;
 use crate::steps;
@@ -502,13 +502,6 @@ pub(crate) fn whole_aggregate(ty: &Ty) -> Option<String> {
     }
 }
 
-/// Whether an argument of a command can be read as a value of this type
-/// (SPEC.md §7.26.4): `Int`, `String`, `Bool` or a refinement of one of
-/// them.
-fn readable(ty: &Ty) -> bool {
-    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
-}
-
 const READABLE: &str =
     "`Int`, `String`, `Bool`, a refinement of one of them, or an `Identity` of an aggregate";
 
@@ -781,13 +774,15 @@ fn identity_note(found: &Ty, expected: &Ty) -> Option<String> {
             ty_text(expected),
             ty_text(&identity_base(found)?),
         )),
-        (_, Ty::Identity { .. }) if widens(found, &identity_base(expected)?) => Some(format!(
-            "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
+        (_, Ty::Identity { .. }) if widens(found, &read_as(&identity_base(expected)?)) => {
+            Some(format!(
+                "; a `{}` never becomes an `{}`: make one with `{} {{ value := ... }}`, \
              or write a literal",
-            ty_text(found),
-            ty_text(expected),
-            ty_text(expected),
-        )),
+                ty_text(found),
+                ty_text(expected),
+                ty_text(expected),
+            ))
+        }
         _ => None,
     }
 }
@@ -824,6 +819,37 @@ fn flexible(e: &ValueExpr) -> bool {
             ..
         } => flexible(left) && flexible(right) && is_number(left) && is_number(right),
         _ => false,
+    }
+}
+
+/// A text or a whole number written out, also one below 0.
+fn one_literal(e: &ValueExpr) -> bool {
+    match &e.kind {
+        ValueExprKind::Integer(_) | ValueExprKind::String(_) => true,
+        ValueExprKind::Group(inner) => one_literal(inner),
+        ValueExprKind::Unary {
+            op: UnaryOp::Neg,
+            of,
+            ..
+        } => matches!(of.ungrouped().kind, ValueExprKind::Integer(_)),
+        _ => false,
+    }
+}
+
+/// The literals that `e` itself may give, also as an item of a list or
+/// after `else`, and the groups around them.
+fn literals_given(e: &ValueExpr, out: &mut Vec<Span>) {
+    if flexible(e) {
+        out.push(e.span);
+    }
+    match &e.kind {
+        ValueExprKind::Group(inner) => literals_given(inner, out),
+        ValueExprKind::List(items) => items.iter().for_each(|i| literals_given(i, out)),
+        ValueExprKind::Else { of, otherwise } => {
+            literals_given(of, out);
+            literals_given(otherwise, out);
+        }
+        _ => {}
     }
 }
 
@@ -1276,6 +1302,11 @@ impl<'a> Checker<'a> {
                                 .is_none_or(|ty| self.takes(cx, scope, value, &ty))
                         })
                 });
+            }
+            // A literal for an identity is one of what it holds (SPEC.md
+            // §7.14.9).
+            (_, Ty::Identity { base, .. }) if one_literal(e) => {
+                return self.identity_of_parameter(ty).is_none() && self.takes(cx, scope, e, base);
             }
             (ValueExprKind::String(text), _) => match ty.plain() {
                 Ty::Date => return is_date(text),
@@ -4015,6 +4046,10 @@ impl<'a> Checker<'a> {
                     param.ty.name.span,
                     match ty {
                         // SPEC.md §7.35.4.
+                        Ty::Identity { base, .. } if *base.plain() == Ty::Date => format!(
+                            "`{}` is a `Date`, which a command does not take as a parameter yet",
+                            ty_text(ty)
+                        ),
                         Ty::Identity { .. } => format!(
                             "`{}` is a value of several fields, which a command does \
                                  not take as a parameter yet; take the fields and make it: \
@@ -6231,6 +6266,13 @@ impl<'a> Checker<'a> {
             {
                 let plain = expected.plain().clone();
                 let typed = self.check(cx, scope, e, &plain);
+                // One that is only compared has nothing to keep.
+                if self.literal_compared(scope.path, e.span) {
+                    return Typed {
+                        ty: typed.ty.map(|_| expected.clone()),
+                        expr: typed.expr,
+                    };
+                }
                 let steps = self
                     .narrowing(&plain, expected)
                     .expect("a refinement narrows its base");
@@ -6242,12 +6284,16 @@ impl<'a> Checker<'a> {
             }
             // A literal for an identity is read as its base (SPEC.md
             // §7.14.9); no other expression of the base becomes one.
-            (ValueExprKind::String(_) | ValueExprKind::Integer(_), Ty::Identity { base, .. }) => {
+            (_, Ty::Identity { base, .. }) if one_literal(e) => {
                 if let Some(name) = self.identity_of_parameter(expected) {
                     self.identity_not_known(scope.path, e.span, name);
                     return Typed::failed();
                 }
-                let typed = self.check(cx, scope, e, base);
+                let held = match self.literal_compared(scope.path, e.span) {
+                    true => read_as(base),
+                    false => (**base).clone(),
+                };
+                let typed = self.check(cx, scope, e, &held);
                 Typed {
                     ty: typed.ty.map(|_| expected.clone()),
                     expr: typed.expr,
@@ -7168,10 +7214,35 @@ impl<'a> Checker<'a> {
         );
     }
 
-    /// The two operands of a comparison or of an arithmetic operator: the
+    /// The two operands of a comparison or of an arithmetic operator, as
+    /// [`Self::operands_read`] reads them. What they give is only compared,
+    /// so a literal that one gives makes no refinement and no identity: the
+    /// rules of the type it is read as are not asked for (SPEC.md §7.23.4).
+    fn operands(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        left: &ValueExpr,
+        right: &ValueExpr,
+        whole: bool,
+        quiet: bool,
+    ) -> (Typed, Typed) {
+        let mut literals = Vec::new();
+        literals_given(left, &mut literals);
+        literals_given(right, &mut literals);
+        let before = self.compared.len();
+        let here = literals.into_iter();
+        self.compared
+            .extend(here.map(|span| (scope.path.to_string(), span)));
+        let typed = self.operands_read(cx, scope, left, right, whole, quiet);
+        self.compared.truncate(before);
+        typed
+    }
+
+    /// The two operands: the
     /// side that is not a literal says the type for the other
     /// (SPEC.md §7.17.5).
-    fn operands(
+    fn operands_read(
         &mut self,
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
@@ -7240,6 +7311,10 @@ impl<'a> Checker<'a> {
             }
             (left, right_typed)
         }
+    }
+
+    fn literal_compared(&self, path: &str, span: Span) -> bool {
+        (self.compared.iter()).any(|(p, s)| p == path && *s == span)
     }
 
     /// A call of the function or the operator `key`, one of those named

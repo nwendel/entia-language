@@ -1,0 +1,25 @@
+import standard {
+    type Option
+    value Bool
+    value Decimal
+    value Int
+    value String
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}
+
+import standard.collections {
+    type List
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.time {
+    value Date
+}

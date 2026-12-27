@@ -1,0 +1,10 @@
+command made() {
+    let floor := Floor.create(-3)
+    let same := Floor.create((-3))
+    let bill := Bill.create(Identity<Bill> {
+        value := BillNo {
+            year := 2026
+            serial := 1
+        }
+    })
+}

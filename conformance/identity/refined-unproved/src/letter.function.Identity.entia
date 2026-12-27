@@ -1,0 +1,3 @@
+function letter(id: Identity<Order>): Int {
+    return [1, 2, 3, 4] |> at(length(id.value) - 5)
+}

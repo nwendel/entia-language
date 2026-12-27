@@ -1,0 +1,8 @@
+command shelve() {
+    let low := Shelf.create(Identity<Shelf> {
+        value := HighPlace {
+            side := "top"
+            slot := 9
+        }
+    }, "A-1000")
+}

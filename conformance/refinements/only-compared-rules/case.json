@@ -1,0 +1,35 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.23.3",
+    "7.23.4"
+  ],
+  "description": "A literal that is kept, one inside a call that is compared, and one next to an operator of the program for the refinement keep its rules (E0310).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "kept.command.entia",
+      "line": 3,
+      "column": 27
+    },
+    {
+      "code": "E0310",
+      "file": "kept.command.entia",
+      "line": 4,
+      "column": 37
+    },
+    {
+      "code": "E0310",
+      "file": "kept.command.entia",
+      "line": 5,
+      "column": 25
+    },
+    {
+      "code": "E0310",
+      "file": "kept.command.entia",
+      "line": 6,
+      "column": 23
+    }
+  ]
+}

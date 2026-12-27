@@ -1,0 +1,12 @@
+command raw(text: String, number: OrderNo) {
+    let short := Order.create("A-1")
+    let long := Order.create("A-10000000")
+    let unknown := Order.create(Identity<Order> {
+        value := text
+    })
+    let half := Order.create(Identity<Order> {
+        value := number
+    })
+    let right := Order.create("A-1000")
+    right.add(0, 1)
+}

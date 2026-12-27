@@ -1,0 +1,12 @@
+command place(number: Identity<Order>, slot: Identity<Line>) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(number)
+    order.add(slot, 3)
+    if slot /= 7 {
+        order.add(7, 1)
+    }
+    FileDb.insert(order)
+}

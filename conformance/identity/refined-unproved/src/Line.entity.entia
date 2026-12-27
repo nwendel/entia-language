@@ -1,0 +1,4 @@
+entity Line {
+    identity slot: Slot
+    quantity: Int
+}

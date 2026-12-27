@@ -1,0 +1,5 @@
+value WebNo refines String {
+    invariants {
+        isLong: length(value) >= 5
+    }
+}

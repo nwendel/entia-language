@@ -1,0 +1,5 @@
+value High refines Two<Int> {
+    invariants {
+        isHigh: value.right > 3
+    }
+}

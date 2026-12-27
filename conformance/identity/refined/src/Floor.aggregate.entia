@@ -1,0 +1,3 @@
+aggregate Floor {
+    identity level: Below
+}

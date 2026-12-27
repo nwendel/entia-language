@@ -1,0 +1,3 @@
+value Priced {
+    price: Money
+}

@@ -1,0 +1,14 @@
+command show(number: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    let text: OrderNo := order.number.value
+    Console.write("{text} {sizes(order.number, 2)}")
+    Console.write("{order.number = "WEB-1"} {order.number = "W"} {"W" /= order.number}")
+    for each line in order.lines {
+        Console.write("{line.slot.value} {line.slot = 7} {line.slot = 0} {line.slot = -1}")
+    }
+}

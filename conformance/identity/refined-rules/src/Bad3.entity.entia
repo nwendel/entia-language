@@ -1,0 +1,3 @@
+entity Bad3 {
+    identity number: Priced
+}

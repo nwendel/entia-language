@@ -1,0 +1,24 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.14.9",
+    "7.29.4",
+    "7.35.4"
+  ],
+  "description": "A literal may be an identity among the cases of a choice too, so `3` for `Decimal or Identity<Floor>` could be either (E0226), and `3.5` is only one. An identity that is a `Date` is no parameter of a command yet (E0900).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "day.command.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "mark.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

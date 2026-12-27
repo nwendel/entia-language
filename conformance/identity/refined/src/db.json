@@ -1,0 +1,17 @@
+{
+  "Order": [
+    {
+      "number": "BAD",
+      "lines": []
+    },
+    {
+      "number": "WEB-9",
+      "lines": [
+        {
+          "slot": 0,
+          "quantity": 1
+        }
+      ]
+    }
+  ]
+}

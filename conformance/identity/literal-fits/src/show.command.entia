@@ -1,0 +1,10 @@
+command show(level: Identity<Floor>) {
+    uses {
+        Console
+    }
+
+    Console.write("{look(3)} {look(-3)} {look("3")} {look([3, 4])}")
+    Console.write("{pick(3)} {pick(3.5)} {place("2026-01-01")}")
+    Console.write("{level < 0} {0 < level} {level < level}")
+    Console.write("{[2, 3] = [level, 3]} {[level, 3] = [2, 3]}")
+}

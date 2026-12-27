@@ -1,0 +1,27 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.14.9",
+    "7.20.4",
+    "7.24.5"
+  ],
+  "description": "A literal is an identity wherever one is asked for: as the argument that says which of several functions is meant, in an option and in a list, next to an operator of the program for identities (which is then the one that is used, on both sides), before a function for a `Decimal` or a `Date`, and as an item beside an identity in a list that is compared with one of literals.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "show",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "1 1 2 3\n2 1 2\ntrue false false\nfalse false\n"
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "1 1 2 3\n2 1 2\ntrue false false\ntrue true\n"
+    }
+  ]
+}

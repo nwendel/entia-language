@@ -1,0 +1,3 @@
+operator "<"(a: Identity<Floor>, b: Identity<Floor>): Bool {
+    return a.value > b.value
+}

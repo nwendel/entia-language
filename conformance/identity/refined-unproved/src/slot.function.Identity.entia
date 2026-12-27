@@ -1,0 +1,3 @@
+function slot(id: Identity<Line>): Int {
+    return id.value
+}

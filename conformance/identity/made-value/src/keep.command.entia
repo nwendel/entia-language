@@ -1,0 +1,23 @@
+command keep(left: Int, right: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let two := Two<Int> {
+        left := left
+        right := right
+    }
+    let pair := Pair.create(Identity<Pair> {
+        value := two
+    })
+    FileDb.insert(pair)
+    if right > 3 {
+        FileDb.insert(Peak.create(Identity<Peak> {
+            value := two
+        }))
+    }
+    let kept := FileDb.get(pair.at)
+    let at := kept.at.value
+    Console.write("{at.left} {at.right}")
+}

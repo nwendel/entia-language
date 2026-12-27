@@ -1,0 +1,5 @@
+value BillNo refines Year and Serial {
+    invariants {
+        isLate: year > 2000
+    }
+}

@@ -1,0 +1,3 @@
+function place(day: Date): Int {
+    return 1
+}

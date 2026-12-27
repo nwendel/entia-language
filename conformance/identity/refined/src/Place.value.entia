@@ -1,0 +1,4 @@
+value Place {
+    side: Side
+    slot: Slot
+}

@@ -1,0 +1,102 @@
+{
+  "milestone": "G13",
+  "spec": [
+    "7.14.9",
+    "7.23.3",
+    "7.35.1"
+  ],
+  "description": "An identity whose type has rules is made only where they are proved (E0310): of a literal, in a list too, of a text of which nothing is known, of a value that keeps only the rules of the type it refines, and for the identity of an entity. The rules of an enumeration and of a refinement of a value of several fields count as well. A literal that keeps them is fine. One inside a call that is compared makes an identity there (`chosen`), and so does one in a list that is kept, or next to an operator of the program for identities (`order`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "chosen.command.entia",
+      "line": 2,
+      "column": 40
+    },
+    {
+      "code": "E0310",
+      "file": "chosen.command.entia",
+      "line": 3,
+      "column": 42
+    },
+    {
+      "code": "E0310",
+      "file": "chosen.command.entia",
+      "line": 4,
+      "column": 44
+    },
+    {
+      "code": "E0310",
+      "file": "chosen.command.entia",
+      "line": 5,
+      "column": 21
+    },
+    {
+      "code": "E0310",
+      "file": "numbers.function.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0310",
+      "file": "order.command.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0310",
+      "file": "order.command.entia",
+      "line": 3,
+      "column": 19
+    },
+    {
+      "code": "E0310",
+      "file": "raw.command.entia",
+      "line": 2,
+      "column": 31
+    },
+    {
+      "code": "E0310",
+      "file": "raw.command.entia",
+      "line": 3,
+      "column": 30
+    },
+    {
+      "code": "E0310",
+      "file": "raw.command.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "raw.command.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "raw.command.entia",
+      "line": 8,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "raw.command.entia",
+      "line": 11,
+      "column": 15
+    },
+    {
+      "code": "E0310",
+      "file": "shelve.command.entia",
+      "line": 3,
+      "column": 18
+    },
+    {
+      "code": "E0310",
+      "file": "shelve.command.entia",
+      "line": 4,
+      "column": 21
+    }
+  ]
+}

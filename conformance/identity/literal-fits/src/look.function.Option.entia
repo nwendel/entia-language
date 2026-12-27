@@ -1,0 +1,3 @@
+function look(level: Option<Identity<Floor>>): Int {
+    return 1
+}

@@ -1,0 +1,10 @@
+command compare(web: WebNo, slot: Slot) {
+    uses {
+        Console
+    }
+
+    let found: Option<WebNo> := none
+    let free: Option<Slot> := none
+    Console.write("{web = "A"} {(found else "A") = web} {web = (found else ("WEB-1"))} {[web, "A"] = ["WEB-1", "A"]}")
+    Console.write("{slot = -3} {[slot, -3] = [0, slot]} {(free else 1 - 4) < slot} {[slot, 0] = [7, 0]}")
+}

@@ -1,0 +1,11 @@
+command compare(id: Identity<Order>, line: Identity<Line>) {
+    uses {
+        Console
+    }
+
+    let found: Option<Identity<Order>> := none
+    let ids := [id]
+    Console.write("{ids = ["W"]} {[id, "W"] = ids} {[id, "W"] = [id, "W"]} {ids = ["WEB-1"]}")
+    Console.write("{found = "W"} {(found else "W") = id} {id = (found else ("W"))} {(found else "WEB-1") = id}")
+    Console.write("{(-3) = line} {[line] = [-3, 0]} {[[line]] = [[3], []]}")
+}

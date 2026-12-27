@@ -1023,8 +1023,11 @@ impl Program {
     }
 
     fn rule_chain_into(&self, ty: &Ty, out: &mut Vec<(String, usize)>) {
-        let Ty::Refined { name, .. } = ty else {
-            return;
+        let name = match ty {
+            Ty::Refined { name, .. } => name,
+            // An identity is what it holds (SPEC.md §7.14.9).
+            Ty::Identity { base, .. } => return self.rule_chain_into(base, out),
+            _ => return,
         };
         let index = self
             .refinements
@@ -1043,7 +1046,7 @@ impl Program {
 /// Whether an argument from outside can be read as a value of this type
 /// (SPEC.md §7.26.4, §7.52.1).
 pub fn readable(ty: &Ty) -> bool {
-    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool) || matches!(ty, Ty::Identity { .. })
+    matches!(ty.plain(), Ty::Int | Ty::String | Ty::Bool)
 }
 
 /// What an argument that is no text of this type breaks: the name of its base,

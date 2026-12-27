@@ -1,0 +1,3 @@
+aggregate Room {
+    identity name: String
+}

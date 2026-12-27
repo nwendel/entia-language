@@ -1,0 +1,3 @@
+function mark(): Mark {
+    return 3
+}
