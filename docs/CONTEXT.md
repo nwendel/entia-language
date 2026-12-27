@@ -1355,7 +1355,8 @@ Niklas as a question):
   and called functions are read through their bodies (since Y1 a
   function may also state promises in `ensures`, SPEC §7.43). Numbers are proved as unbounded; an overflow stops the run and
   builds nothing. Lists are opaque to the prover. Z3 is linked in
-  (`crates/entia_prove`, the `z3` crate with its bundled build); the
+  (`crates/entia_prove`, the `z3` crate with its bundled build; on GitHub,
+  since 2026-12-27, the library of the same Z3 release, `scripts/z3.sh`); the
   obligations go to it as SMT-LIB text. The CLI has a `prover` cargo
   feature, on by default; the install scripts fall back to a build
   without it when Z3 cannot be built (it needs CMake, a C++ compiler and

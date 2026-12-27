@@ -71,7 +71,13 @@ merged only after an independent review.
 
 Running:
 
-- Nothing: the first of the list below is next. Last done: "Prove long actions with many ifs" (Niklas 2026-12-26;
+- "Stop recompiling Z3 in the checks" (Niklas 2026-12-27: "move that small fix up?"), in two pull requests:
+  1. Done: every job on GitHub that builds Rust links the library of the Z3 release (`scripts/z3.sh`: the version `Cargo.lock` names, its download
+     checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs whenever a
+     `Cargo.toml` or `Cargo.lock` changed. `cargo build` and the install scripts on one's own computer compile Z3 as before.
+  2. Next: shorter checks. The Rust tests of the job "Lean, tests and audited conformance" run one after another, each on one processor
+     (about 16 of its 25 minutes, one test 7.5): run them side by side, and the audited suite in a job of its own. Every test and case still runs.
+- Last done before it: "Prove long actions with many ifs" (Niklas 2026-12-26;
   G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
   were `E0311`. Before it "Accept more types that fit" (Niklas
   2026-12-26; G9, "Left by G9" below, SPEC §7.63.7): a `List<Int>` is a `List<Positive>` where every
@@ -81,57 +87,54 @@ Running:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 7, 8 and 16 to 19 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
-time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 7 and 8,
-before saving and changing states. In a trial these two had most of what is refused today accepted (step 7 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
+Steps 6, 7 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 6 and 7,
+before saving and changing states. In a trial these two had most of what is refused today accepted (step 6 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
-1. "Stop recompiling Z3 in the checks": the checks on GitHub compile the solver again whenever
-    a `Cargo.toml` or `Cargo.lock` changes, 15 to 24 minutes in each of three jobs. Keep it
-    under a cache key of its own, or use the release's library. First since 2026-12-27 (Niklas: "move that small fix up?").
-2. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
+1. "Catch rules that contradict each other" (Niklas 2026-12-27): rules that can never all be true are a build error, such as the
     invariants `low > high` and `high > low` of one value, wherever rules are written (`invariants`, `requires`). Today such a value can
     never be made, and a function that requires it can never be called, without a word about why.
-3. "Remember what a name was set to": `note := 3` leaves `note` an option today.
-4. "Allow identities with their own rules"; generated ones stay plain `Int`.
-5. "Let commands take any argument type". A value with several fields cannot be typed after
+2. "Remember what a name was set to": `note := 3` leaves `note` an option today.
+3. "Allow identities with their own rules"; generated ones stay plain `Int`.
+4. "Let commands take any argument type". A value with several fields cannot be typed after
     `entia run` for now.
-6. "Allow dates and decimals in texts".
-7. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
+5. "Allow dates and decimals in texts".
+6. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
     the list it was made from: the same ones, some of them, or the same and one more (Niklas's "unchanged" and "subset").
     Counts, sums and "every item is ..." follow from that, so an order's `total` still matches after its lines are sorted. Two lists are
     compared item by item. Also in this step: that some of a list of positive numbers never add up to more than all of them,
     and a true promise that is not proved is `E0311`, where two in the trial were told that they do not hold. The facts are given only to the proofs that need them: two commands took 60 seconds, not 5, when
     every proof got all of them.
-8. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
+7. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
-9. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
+8. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
    kept. A save that is forgotten is no build error for now (see "To review with Niklas").
-10. "Change states with an assignment": `order.status := before`.
-11. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+9. "Change states with an assignment": `order.status := before`.
+10. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-12. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+11. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-13. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+12. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-14. "Allow type parameters on every value".
-15. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+13. "Allow type parameters on every value".
+14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-16. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
-    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 8 for calls). With it what is said of
+15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 7 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-17. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
-    one that builds a list, and so on). Those that steps 7 and 8 cover are taken out, and proof times are measured again. One stays for
+16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+    one that builds a list, and so on). Those that steps 6 and 7 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-18. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-19. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
@@ -412,6 +415,9 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     `takenOnFaith` of `faith/certify`. The last line of a run says how many such cases it had.
   - Still run on GitHub: the Lean proofs, the reference and the comparison of the compiler with it, and the small tests of `--certify` itself
     (`cargo test`, a few theorems each).
+  - A rule proved from a loop's `invariants` that are only proved in a later reading is accepted rightly, but that proof is not handed to
+    Lean with `--certify`, and nothing is said of it (review of G10; not seen to happen). To do when it is taken up: record the
+    proofs in `resting` (joins.rs).
   - To do when it is taken up: re-check the whole suite, as what is built until then is not tried with it. Known today:
     `rows/line-of-a-loop` (a loop over lines with ten `if`s) was not done after more than four minutes, as Lean gets
     13 MB of formulas for it, of 31 MB for the whole suite; and the limits named `--certify` or `E0314` elsewhere in this plan.

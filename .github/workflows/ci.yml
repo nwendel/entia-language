@@ -7,6 +7,8 @@ name: ci
 # audited conformance run) and `conformance` (the conformance suite on the
 # Rust implementation). The two long jobs each build the Rust workspace; the
 # test and conformance runners run a few cases at a time, one per processor.
+# Every job that builds Rust first runs `scripts/z3.sh`, so none compiles Z3,
+# also when a changed `Cargo.toml` or `Cargo.lock` empties the Rust cache.
 # Lean re-checking every proof (`scripts/check.sh certify`) is on hold
 # (Niklas 2026-12-27; PLAN.md, "Left with `--certify` on hold"): no job runs it.
 
@@ -23,8 +25,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # No debug info: Z3 and the test binaries build and link faster, and the
-  # Rust cache and the target directory are a fraction of the size. Debug
+  # No debug info: the test binaries build and link faster, and the Rust
+  # cache and the target directory are a fraction of the size. Debug
   # assertions and overflow checks stay on (they are separate settings).
   CARGO_PROFILE_DEV_DEBUG: "0"
 
@@ -46,6 +48,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
+      - name: Z3 (the release's library, not compiled)
+        run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
       - name: cargo clippy -D warnings
         run: scripts/check.sh clippy
@@ -55,15 +59,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The test binaries, Z3 built from source and the Lean build can fill
-      # the runner's disk (the linker then dies with a bus error): drop
-      # preinstalled toolchains this job does not use. The removal runs in
-      # the background while the job goes on; it takes about two minutes.
+      # The test binaries and the Lean build can fill the runner's disk (the
+      # linker then dies with a bus error): drop preinstalled toolchains this
+      # job does not use. The removal runs in the background while the job
+      # goes on; it takes about two minutes.
       - name: Free disk space (in the background)
         run: |
           nohup sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL >/dev/null 2>&1 &
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
+      - name: Z3 (the release's library, not compiled)
+        run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
       - name: Lean toolchain (from proofs/lean-toolchain)
         run: |
@@ -94,6 +100,8 @@ jobs:
       - uses: actions/checkout@v7
       - name: Rust toolchain (from rust-toolchain.toml)
         run: rustup toolchain install && rustup show active-toolchain
+      - name: Z3 (the release's library, not compiled)
+        run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
       - name: Build Rust workspace
         run: cargo build --workspace
