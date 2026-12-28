@@ -1,0 +1,16 @@
+/// The shape with the key of another one is another one.
+function lookedUp(shapes: Shapes, chosen: Int, other: Int, size: Int): Bool {
+    requires {
+        there: chosen >= 0 and chosen < count(shapes.all)
+        otherThere: other >= 0 and other < count(shapes.all)
+        fits: chosen >= 0 and chosen < count(
+            shapes.all
+        ) implies shapes.all |> at(chosen) |> fits(size)
+    }
+
+    ensures {
+        yes: result
+    }
+
+    return shapeOf(shapes, (shapes.all |> at(other)).key) |> fits(size)
+}

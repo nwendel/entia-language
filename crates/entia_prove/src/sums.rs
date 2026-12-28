@@ -1739,7 +1739,9 @@ pub struct Pair {
 }
 
 /// The constants `goal` gives the functions `fact` applies to
-/// `|sum all 1|` (other than `|first N|`): `|a|` for `(|items[]| |a|)`.
+/// `|sum all 1|` (other than `|first N|`): `|a|` for `(|items[]| |a|)`. After
+/// them those at which it reads anything else of the same list: `|b|` for
+/// `(|items[].name| |b|)`, where the fact is of `|items[].key|`.
 fn named(fact: &str, goal: &str) -> Vec<String> {
     let at = " |sum all 1|)";
     let mut heads: Vec<&str> = Vec::new();
@@ -1759,7 +1761,7 @@ fn named(fact: &str, goal: &str) -> Vec<String> {
         from = end + at.len();
     }
     let mut out: Vec<String> = Vec::new();
-    for head in heads {
+    for head in &heads {
         let call = format!("({head} ");
         let mut from = 0;
         while let Some(i) = goal[from..].find(&call) {
@@ -1780,7 +1782,33 @@ fn named(fact: &str, goal: &str) -> Vec<String> {
             }
         }
     }
+    let lists: Vec<&str> = heads.iter().filter_map(|head| list_of(head)).collect();
+    for call in goal.split("(|").skip(1) {
+        let Some((name, rest)) = call.split_once("| |") else {
+            continue;
+        };
+        let Some((arg, _)) = rest.split_once('|') else {
+            continue;
+        };
+        let arg = format!("|{arg}|");
+        let read = list_of(name).is_some_and(|list| lists.contains(&list));
+        if read && !arg.starts_with(EACH) && !arg.starts_with("|sum ") && !out.contains(&arg) {
+            out.push(arg);
+        }
+    }
     out
+}
+
+/// The list whose items the function `name` reads at its first argument:
+/// `items[]` for `items[].name`, `items[].parts[]` and `count(items[].parts)`.
+fn list_of(name: &str) -> Option<&str> {
+    let name = name.trim_matches('|');
+    if name.contains('|') {
+        return None;
+    }
+    let name = name.strip_prefix("the list ").unwrap_or(name);
+    let name = name.strip_prefix("count(").unwrap_or(name);
+    Some(&name[..name.find("[]")? + 2])
 }
 
 /// The first round of a sum's range that is 1, as a function of the outer

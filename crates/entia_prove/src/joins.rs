@@ -367,9 +367,10 @@ pub(super) fn proved_in_rows<'p>(
                 let proof =
                     alike.or_else(|| unit.row_proof(body, index, assumed.at(index), obligation));
                 let proof = proof.or_else(|| {
-                    let Constants::Values(_) = unit.constants else {
+                    let by_value = matches!(unit.constants, Constants::Values(_));
+                    if !(by_value && unit.calls_again()) {
                         return None;
-                    };
+                    }
                     let compared = compared.get_or_insert_with(|| {
                         Compared::whole(unit.constants.clone(), program, subject, settled)
                     });

@@ -2153,6 +2153,12 @@ impl<'p> Unit<'p> {
         call
     }
 
+    /// How many names there are so far, of values and of terms.
+    fn named_so_far(&self) -> (usize, usize, usize) {
+        let terms = self.named.as_ref().map_or(0, |n| n.definitions.len());
+        (self.consts.list.len(), self.funs.list.len(), terms)
+    }
+
     /// The terms named so far but for the first `from`, as a script defines them.
     fn names_from(&self, from: usize) -> String {
         let mut out = String::new();
@@ -5444,8 +5450,7 @@ impl<'p> Unit<'p> {
         let given = env.params.clone();
         let every =
             (self.bound > self.rounds.len() || !self.position.is_empty()).then(|| self.stated());
-        let fresh = self.fresh;
-        let named = (self.consts.list.len(), self.funs.list.len());
+        let named = self.named_so_far();
         let lists = self.lists.len();
         // What it needs was asked before it.
         let calling = self.calling.take();
@@ -5476,16 +5481,15 @@ impl<'p> Unit<'p> {
         self.approximate |= approximate;
         self.loose |= loose;
         let calls = self.calls.len();
-        // One that named nothing is written the same when it is read again.
-        let names = self.fresh > fresh;
-        if let Some(args) = remembered.filter(|_| unknown || names) {
+        let quantified =
+            matches!(&result, Sym::Bool(t) if t.contains("(exists ") || t.contains("(forall "));
+        let exact = !(unknown || quantified || named != self.named_so_far());
+        // One term that names nothing is written the same when it is read again.
+        let names = !exact || !matches!(&result, Sym::Bool(_) | Sym::Int(_) | Sym::Text(_));
+        if let Some(args) = remembered.filter(|_| names) {
             self.same_call(function, args, &result, (body_approximate, body_loose));
         }
         self.is_call((self.calls.len() > calls).then_some(calls));
-        let quantified =
-            matches!(&result, Sym::Bool(t) if t.contains("(exists ") || t.contains("(forall "));
-        let exact =
-            !(unknown || quantified || named != (self.consts.list.len(), self.funs.list.len()));
         if self.position.is_empty() && self.bound == self.rounds.len() {
             self.note_made(function, &given, lists, &result, &mut Vec::new());
             self.name_call(function, &given, &result, exact);
@@ -5508,6 +5512,10 @@ impl<'p> Unit<'p> {
     /// call is met again it is seen to give the same, though its items are not
     /// the same terms there. `exact` says that all of it is said by its arguments.
     fn name_call(&mut self, function: usize, args: &[Sym], result: &Sym, exact: bool) {
+        // What it gave is there to be read on equal arguments too.
+        if exact {
+            return;
+        }
         let call = ReadCall {
             function: self.program.first_alike(function),
             args: args.to_vec(),
@@ -5529,11 +5537,10 @@ impl<'p> Unit<'p> {
                 self.read_calls.push(call);
             }
             // What is read in a round is named there, where its names are known.
-            false if !exact => {
+            false => {
                 self.meet(call.function, false);
                 self.tie_call(&call);
             }
-            false => {}
         }
     }
 
@@ -7176,6 +7183,13 @@ impl<'p> Unit<'p> {
             })
     }
 
+    /// Whether a function is called more than once: only then is there something to
+    /// compare ([`Compared`]).
+    fn calls_again(&self) -> bool {
+        let mut called: HashSet<usize> = HashSet::new();
+        (self.read_calls.iter()).any(|call| !called.insert(call.function))
+    }
+
     /// Whether `term` reads what a call gave of a function that was called before it.
     fn repeats(&self, term: &str) -> bool {
         let mut called: HashSet<usize> = HashSet::new();
@@ -7193,9 +7207,14 @@ impl<'p> Unit<'p> {
     fn proved_alike(&self, index: usize, script: &str) -> Option<(u32, String)> {
         let goal = script.trim_end().rfind("\n(assert (not ").map(|i| i + 1)?;
         let (facts, goal) = script.split_at(goal);
-        let quick = |script: String| match solve_quickly(&script, &self.sums) {
-            Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
-            _ => None,
+        // A question on the way asks for a proof alone: to look for a model takes no
+        // steps, so nothing but the clock would end that.
+        let quick = |script: String| {
+            let script = grounded(&script).unwrap_or(script);
+            match solved_directly(&script, BUDGET / 10, Models::None) {
+                Direct::Proved(used) => Some((used, script)),
+                _ => None,
+            }
         };
         // The facts, and `more` about calls, with what is asked.
         let asking = |more: &str, asked: &str| {
@@ -7217,29 +7236,41 @@ impl<'p> Unit<'p> {
             if !call.gives.iter().any(asked) {
                 continue;
             }
-            let mut asked: HashMap<String, bool> = HashMap::new();
-            let known = alike.len();
+            // What an earlier one was given where it is this one's, and what they gave.
+            let mut others: Vec<(String, String)> = Vec::new();
             for earlier in &read[..at] {
                 if earlier.function != call.function || earlier.gives == call.gives {
                     continue;
                 }
                 let args = same_parts(&earlier.args, &call.args);
                 let gives = same_parts(&earlier.gives, &call.gives);
-                let Some((same, gives)) = args.zip(gives) else {
-                    continue;
-                };
-                let is_same = *asked.entry(same).or_insert_with_key(|same| {
-                    let asked = asking("", &format!("(assert (not {same}))\n"));
-                    let near = near::nearest(&asked);
-                    let proof = quick(near::alone(&asked)).or_else(|| near.and_then(quick));
-                    if let Some((used, _)) = proof {
-                        steps = steps.max(used);
-                    }
-                    proof.is_some()
-                });
-                if is_same {
-                    let _ = writeln!(alike, "(assert {gives})");
-                }
+                others.extend(args.zip(gives));
+            }
+            let mut given: Vec<&String> = others.iter().map(|(same, _)| same).collect();
+            given.sort();
+            given.dedup();
+            let is = |same: &str| asking("", &format!("(assert (not {same}))\n"));
+            let mut proved = |script: Option<String>| {
+                let proof = script.and_then(quick);
+                steps = steps.max(proof.as_ref().map_or(0, |(used, _)| *used));
+                proof.is_some()
+            };
+            let (mut same, rest): (Vec<_>, Vec<_>) =
+                (given.into_iter()).partition(|same| proved(Some(near::alone(&is(same)))));
+            // Of many that are not, one question tells so.
+            let any = |rest: &[&String]| {
+                let each: Vec<&str> = rest.iter().map(|same| same.as_str()).collect();
+                near::nearest(&is(&format!("(or {})", each.join(" "))))
+            };
+            if rest.len() < 2 || proved(any(&rest)) {
+                same.extend(
+                    rest.into_iter()
+                        .filter(|same| proved(near::nearest(&is(same)))),
+                );
+            }
+            let known = alike.len();
+            for (_, gives) in others.iter().filter(|(given, _)| same.contains(&given)) {
+                let _ = writeln!(alike, "(assert {gives})");
             }
             if alike.len() == known {
                 continue;
@@ -11728,15 +11759,17 @@ fn prove_subject(
         };
         // The same function on equal values gives the same (SPEC.md §7.43.5).
         let answer = match answer {
-            Answer::Unknown => match Compared::read(&mut compared, program, subject, settled)
-                .again(index, obligation)
-            {
-                Some((used, script)) => {
-                    certify::record(file, span, &what, Some(&rule), &script);
-                    Answer::Proved(used, None)
+            Answer::Unknown if unit.calls_again() => {
+                match Compared::read(&mut compared, program, subject, settled)
+                    .again(index, obligation)
+                {
+                    Some((used, script)) => {
+                        certify::record(file, span, &what, Some(&rule), &script);
+                        Answer::Proved(used, None)
+                    }
+                    None => Answer::Unknown,
                 }
-                None => Answer::Unknown,
-            },
+            }
             answer => answer,
         };
         if let Some(need) = tried {

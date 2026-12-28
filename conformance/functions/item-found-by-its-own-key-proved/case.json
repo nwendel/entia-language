@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "An item looked up by the key of an item of the list is that item, since no two have the same key: so what is known of the one is known of the other, though it is said of another field than the key.",
+  "verdict": "accepted",
+  "diagnostics": []
+}
