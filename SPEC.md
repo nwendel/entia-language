@@ -7274,7 +7274,7 @@ changes is written through each of them. So a check that would be more than
 a term of more than 10,000 is not worked out: both are not known. The
 backstop is far above what a proof within the step limit takes, so the
 step limit stays what decides. A proof that reads the items that rounds appended to a list (§7.46.12)
-may take a fifth of the steps (2026-12-28): those found take at most about a tenth, and the rest only made a refusal take longer.
+may take a fifth of the steps (2026-12-28): those found take less, and the rest only made a refusal take longer.
 
 ```
 warning[W0310] the invariant `total` of `Order` is proved, but the proof took 3104711 of the 5000000 steps it may take, so a small change elsewhere may make it unprovable; state what it needs as an invariant or a `requires` rule of its own

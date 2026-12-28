@@ -95,7 +95,8 @@ Running:
      wrong list item" is to use it too.
   5. Done, the last: one item more inside each item of another list, and rounds `1 to a` against `0 to a - 1` in a loop in a loop; a list equal to one written out has its sum and
      count however it was made, and so do the lists it is made of; every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`,
-     and got "does not hold" with a third); and refusals that took over 10 seconds take less (of 170 random programs that compare what two loops made 15 did, of 210 now none).
+     and got "does not hold" with a third); and refusals that took over 10 seconds take less: of 562 random programs that
+     compare what two loops made, checked four at a time on 4 cores, 9 take more, 19 seconds at most (it was 29).
      Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
 - "Change states with an assignment", beside it (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
