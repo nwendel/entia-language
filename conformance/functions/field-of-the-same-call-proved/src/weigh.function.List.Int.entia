@@ -1,0 +1,23 @@
+function weigh(weights: List<Int>, limit: Int): Weighed {
+    var over := 0
+    for each weight in weights {
+        if weight > limit {
+            over := over + 1
+        }
+    }
+    var under := 0
+    for each weight in weights {
+        if weight < limit {
+            under := under + 1
+        }
+    }
+    var total := 0
+    for each weight in weights {
+        total := total + weight * over + weight * under
+    }
+    return Weighed {
+        total := total
+        over := over
+        under := under
+    }
+}

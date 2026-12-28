@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A list that a loop may append to in each of 40 written rounds is named once a round: a call on it in every round takes no more than the rounds",
+  "verdict": "accepted",
+  "diagnostics": []
+}

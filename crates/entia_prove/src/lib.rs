@@ -504,6 +504,9 @@ struct Unit<'p> {
     kept_lists: Vec<(usize, String)>,
     /// What stands for each list that something stands for.
     list_terms: HashMap<usize, String>,
+    /// Names for the long ones of those, each a function of the positions it reads: a
+    /// list that is one of two made from the same list is told with that one's name.
+    long_lists: Vec<(String, Vec<String>, String)>,
     /// The call that made a list that a loop makes, and where in what it gave
     /// the list is: that tells it apart.
     made_by: HashMap<usize, MadeBy>,
@@ -567,6 +570,9 @@ struct Unit<'p> {
     /// The `Int` terms that `defined` gave a name of its own, by name, so
     /// that the numbers a name can be are known (`bounds`).
     named_ints: HashMap<String, String>,
+    /// The name of each part of what a line left, with the term it stands for, by
+    /// that term with one name for what is one value, and the rounds it is read in.
+    round_values: HashMap<(String, Vec<String>), (String, String)>,
     /// The rounds of the loops read exactly that are going on (§7.46.7),
     /// outermost first: what a command answers in one of them is a
     /// function of them (SPEC.md §7.46.9).
@@ -1849,6 +1855,7 @@ struct Mark {
     approximate: bool,
     kept_called: bool,
     calls: usize,
+    long_lists: usize,
 }
 
 struct Env<'p> {
@@ -2035,6 +2042,7 @@ impl<'p> Unit<'p> {
             apart: 0,
             kept_lists: Vec::new(),
             list_terms: HashMap::new(),
+            long_lists: Vec::new(),
             made_by: HashMap::new(),
             lists_given: HashMap::new(),
             same_lists: Vec::new(),
@@ -2053,6 +2061,7 @@ impl<'p> Unit<'p> {
             unrolled: 0,
             rounded: HashMap::new(),
             named_ints: HashMap::new(),
+            round_values: HashMap::new(),
             rounds: Vec::new(),
             round_facts: Vec::new(),
             shared: Shared::default(),
@@ -2146,6 +2155,7 @@ impl<'p> Unit<'p> {
             kept_called: self.kept_called,
             approximate: self.approximate,
             calls: self.calls.len(),
+            long_lists: self.long_lists.len(),
         }
     }
 
@@ -2201,6 +2211,10 @@ impl<'p> Unit<'p> {
         self.own.retain(|(l, _)| *l < lists);
         self.definitions.truncate(mark.definitions);
         self.named_calls.truncate(mark.named_calls);
+        if self.long_lists.len() > mark.long_lists {
+            let gone = self.long_lists.split_off(mark.long_lists);
+            (self.list_terms).retain(|_, term| !gone.iter().any(|(name, ..)| term.contains(name)));
+        }
         self.calls.truncate(mark.calls);
         (self.calls_by.values_mut()).for_each(|calls| calls.retain(|k| *k < mark.calls));
         self.read_calls.truncate(mark.read_calls);
@@ -2252,6 +2266,7 @@ impl<'p> Unit<'p> {
             kept_funs: after.kept_funs,
             kept_lists: after.kept_lists,
             list_terms: after.list_terms,
+            long_lists: after.long_lists,
             made_by: after.made_by,
             same_lists: after.same_lists,
             kept_tag_terms: after.kept_tag_terms,
@@ -4983,10 +4998,45 @@ impl<'p> Unit<'p> {
                 self.kept_lists.push((list, term.clone()));
                 term
             }
-            term => term?,
+            term => self.named_list(term?)?,
         };
         self.list_terms.insert(list, term.clone());
         Some(term)
+    }
+
+    /// `term`, which stands for a list, or its name where it is long. One that reads
+    /// what a list was before a round is left as it is, since that is looked for in
+    /// it; `None` where that is too long to be of use.
+    fn named_list(&mut self, term: String) -> Option<String> {
+        if term.len() < LONG_TERM {
+            return Some(term);
+        }
+        let mut positions = Vec::new();
+        for name in names_in(&term) {
+            let known = name.starts_with("|term ")
+                || self.consts.has(name)
+                || self.funs.has(name)
+                || self.kept_funs.iter().any(|(f, ..)| f == name)
+                || self.long_lists.iter().any(|(long, ..)| long == name)
+                || (self.kept_lists.iter()).any(|(list, kept)| {
+                    let before = |of: &str| of.starts_with("picked ");
+                    kept == name
+                        && !matches!(&self.lists[*list], ListDef::Named(of, _) if before(of))
+                });
+            if name.starts_with("|each ") {
+                positions.push(name.to_string());
+            } else if !known {
+                return (term.len() < MAX_TERM).then_some(term);
+            }
+        }
+        self.fresh += 1;
+        let name = format!("|list {}|", self.fresh);
+        let call = match positions.is_empty() {
+            true => name.clone(),
+            false => format!("({name} {})", positions.join(" ")),
+        };
+        self.long_lists.push((name, positions, term));
+        Some(call)
     }
 
     /// What stands for `list` where a call made it: the call is the same function
@@ -9135,9 +9185,23 @@ impl<'p> Unit<'p> {
             if !term.starts_with('(') || literal(&term).is_some() {
                 return term;
             }
+            let rounds = [this.rounds.as_slice(), &this.position].concat();
+            let key = (this.one_value.term(&term), rounds);
+            let first = (this.round_values.get(&key))
+                .filter(|(name, _)| names_of(name).all(|n| this.consts.has(n) || this.funs.has(n)))
+                .cloned();
+            if let Some((name, of)) = &first
+                && *of == term
+            {
+                return name.clone();
+            }
             this.fresh += 1;
             let name = this.constant(&format!("round value {}", this.fresh), sort, None);
             this.state(format!("(= {name} {term})"));
+            match first {
+                Some((first, _)) => this.one_value.note_term(&first, &name),
+                None => drop(this.round_values.insert(key, (name.clone(), term.clone()))),
+            }
             if sort == "Real" {
                 this.named_decimal(&name, &term);
             }
@@ -9474,6 +9538,14 @@ impl<'p> Unit<'p> {
         }
         for (name, sorts, sort) in &self.kept_funs {
             let _ = writeln!(out, "(declare-fun {name} ({}) {sort})", sorts.join(" "));
+        }
+        for (name, positions, term) in &self.long_lists {
+            let positions: Vec<String> = positions.iter().map(|p| format!("({p} Int)")).collect();
+            let _ = writeln!(
+                out,
+                "(define-fun {name} ({}) Int {term})",
+                positions.join(" ")
+            );
         }
         if self.uses_length {
             let _ = writeln!(out, "(declare-fun |length| (Int) Int)");

@@ -1,0 +1,11 @@
+function again(limit: Int): Int {
+    var steps: List<Int> := []
+    var sum := 0
+    for each step in 1 to 40 {
+        if weight(steps) > limit {
+            steps := steps |> append(step)
+        }
+        sum := sum + weight(steps)
+    }
+    return sum
+}

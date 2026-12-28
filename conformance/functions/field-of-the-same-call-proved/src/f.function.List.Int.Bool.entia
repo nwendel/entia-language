@@ -1,0 +1,12 @@
+function f(weights: List<Int>, limit: Int, check: Bool): Bool {
+    ensures {
+        sameSteps: result
+    }
+
+    if check {
+        let first := weigh(weights, limit)
+        let second := weigh(weights, limit)
+        return steps(second.total) = steps(first.total) and steps(second.over) = steps(first.over)
+    }
+    return true
+}
