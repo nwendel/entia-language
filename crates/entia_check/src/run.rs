@@ -95,6 +95,11 @@ impl PartialEq for Places {
 
 impl Eq for Places {}
 
+/// An expression as the only thing its variant has: not where it is written.
+fn alone<S: serde::Serializer>(of: &Expr, _: &Places, to: S) -> Result<S::Ok, S::Error> {
+    of.serialize(to)
+}
+
 /// An expression as the checker typed it (SPEC.md §7.17.5, §11.3): every
 /// literal has its type, a value given for an option is wrapped in `Some`,
 /// and names are indices.
@@ -242,7 +247,8 @@ pub enum Expr {
     /// `toInt(text)` (SPEC.md §7.27.2): the whole number the text says.
     /// Called only where `isInt(text)` is proved. With where the text is
     /// written.
-    ToInt(Box<Expr>, #[serde(skip)] Places),
+    #[serde(serialize_with = "alone")]
+    ToInt(Box<Expr>, Places),
     /// A text with expressions inside (SPEC.md §7.30.3): the parts, each a
     /// `String`, an `Int` or a `Bool`, as text one after the other.
     Join(Vec<Expr>),
@@ -2265,6 +2271,20 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
 #[cfg(test)]
 mod tests {
     use super::to_int;
+
+    /// Lean reads the run form: it has nothing of where things are written.
+    #[test]
+    fn places_are_not_in_the_run_form() {
+        use super::{Expr, Places};
+        let one = || Box::new(Expr::Int(1));
+        let places = || Places(vec![0, 1]);
+        let said = |e: Expr| serde_json::to_string(&e).unwrap();
+        assert_eq!(said(Expr::ToInt(one(), places())), r#"{"toInt":{"int":1}}"#);
+        assert_eq!(
+            said(Expr::Remainder(one(), one(), places())),
+            r#"{"remainder":[{"int":1},{"int":1}]}"#
+        );
+    }
 
     #[test]
     fn what_a_program_declares_is_run_by_its_name() {
