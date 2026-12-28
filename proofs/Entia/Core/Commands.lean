@@ -325,6 +325,27 @@ theorem aggWorld_sound (fns : List RFunction) (p : AggProgram) :
     simp only [storeStep, storeStep.stored, storeStep.checked, AggStmt.effects] <;>
     sound
 
+/-- What a computation on the aggregates of the run does to no store. -/
+theorem lift_keeps_stores {α : Type} (e : Keeping α) (w : World) :
+    (runIn (lift worldHost e) w).2.run.stores = w.run.stores := by
+  have : runIn (lift worldHost e) w = match e w.run.held with
+      | .ok (v, held) => (.ok v, { w with run := { w.run with held } })
+      | .error f => (.error f, w) := by
+    show (match e w.run.held with
+      | .ok (v, held) => _
+      | .error f => throw f : ExceptT Failure (StateM World) α).run w = _
+    cases e w.run.held <;> rfl
+  rw [this]
+  cases e w.run.held <;> rfl
+
+/-- An action, a constructor and `withIdentity` change what a `let` holds and
+no store: a change is kept by the store's `save` alone (§7.28.3). -/
+theorem act_keeps_stores (fns : List RFunction) (p : AggProgram) (s : AggStmt)
+    (params lets : List Value) (w : World) (h : s.effects = []) :
+    (runIn (aggWorld fns p s params lets) w).2.run.stores = w.run.stores := by
+  cases s <;> simp only [AggStmt.effects, List.cons_ne_nil] at h
+  all_goals exact lift_keeps_stores _ w
+
 /-- `fail_unchanged`, for a command (§12.2): when its body fails, the run
 ends with that failure and nothing else: no aggregate is kept (the outcome
 holds none) and no deferred write happens; the world is as the body left

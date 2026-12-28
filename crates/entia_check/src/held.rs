@@ -983,9 +983,7 @@ impl<'p> Body<'_, 'p> {
                                 _ => Done::Stored,
                             };
                             let mut held = known.slots[*slot].clone();
-                            if let Some(before) =
-                                held.done.take_if(|(done, _)| !done.readable())
-                            {
+                            if let Some(before) = held.done.take_if(|(done, _)| !done.readable()) {
                                 self.not_the_one(*at, before);
                             }
                             self.take(known, &held, done, *at, Some(*slot));

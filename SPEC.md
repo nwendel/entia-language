@@ -2298,6 +2298,7 @@ command pick(id: Identity<Order>, line: Identity<OrderLine>) {
         fail NothingToPick
     }
     order.pickLine(line)
+    FileDb.save(order)
 }
 ```
 
@@ -4702,6 +4703,7 @@ command confirmOrder(number: Identity<Order>) {
 
     let order := FileDb.get(number)
     order.confirm()
+    FileDb.save(order)
 }
 
 // shop/listOrders.command.entia
@@ -4725,6 +4727,7 @@ with `supports { console }` (§13.4), and the same operations for each
 ```entia
 intrinsic effect FileDb { supports { console }  commit { } }
 intrinsic atomic operation FileDb.insert(stored: Aggregate)
+intrinsic atomic operation FileDb.save(changed: Aggregate)
 intrinsic read operation FileDb.get(id: Identity<Aggregate>): Aggregate
 intrinsic read operation FileDb.exists(id: Identity<Aggregate>): Bool
 intrinsic read operation FileDb.all(): List<Aggregate>
@@ -4750,8 +4753,8 @@ command may use both.
   store's `delete` instead, §7.28.3, `E0299` otherwise). `x` is a `let`, a
   `var`, a loop's name or a parameter whose type is an
   aggregate (`E0226` otherwise). When the action succeeds, its result replaces
-  the aggregate in `x`. When it fails, the command fails with the action's failure
-  (§12.2).
+  the aggregate in `x`, and nothing else: a store that has the aggregate has it
+  as before until the command saves it (`FileDb.save(x)`, §7.28.3).
 - `x.field` reads a field of the aggregate (not a dimension, `E0224`).
 - The identity is a field like the others, `x.number`, read as an
   `Identity<Aggregate>` (§7.33.3). There is no `x.id` (S2 had one, given
@@ -4766,6 +4769,10 @@ command may use both.
   the name, with the change in `related`. So it is `E0303` to read or change
   `orders` after `last.confirm()`, and to call an action on a name a store was
   given by another one. A name that is only read makes nothing out of date.
+  A `save` keeps what its name holds and changes nothing of it, so it makes no
+  other name out of date, but it is a use: `FileDb.save(orders |> at(0))` after `last.confirm()` is
+  `E0303`. Only where no store held the aggregate before does a `save` do what an `insert` does: the name goes
+  on as the store's, and the others are out of date.
   After a deletion the others are `E0244`, and after an `insert` or a
   `withIdentity` of an `Unidentified<...>`, `E0289`. This follows every way
   through the command: what one side of an `if` changed is out of date after
@@ -4795,7 +4802,7 @@ command may use both.
   not compared with what a store gave or was given before: `FileDb.get(id)`
   twice, `FileDb.all()` and then `get`, an `insert` of `order` and then
   `get(order.number)`. Two names may then hold the same aggregate, nothing is
-  reported, and the later change is the one the store keeps.
+  reported, and the later `save` is the one the store keeps.
 - A parameter of a constructor or action that is a reference to an
   aggregate (`Identity<Aggregate>`, §4.2) takes an expression of that
   type.
@@ -4817,6 +4824,15 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   it. The aggregate is put into the store, kept by its identity
   (§7.33.4). From then on `x` is **stored**. `insert` of an
   `Unidentified<...>` gives it its identity first (§7.34).
+- `FileDb.save(x)` (Niklas 2026-12-25; the only way a change is kept): `x` is any expression that gives an
+  aggregate with its identity (`FileDb.save(order)`, `FileDb.save(confirmed(order))`; `E0226` for
+  anything else, an `Unidentified<...>` too, which `insert` takes). What `x` is now replaces the aggregate the
+  store has with that identity. When the store has none, the command fails with `NotFound { id }`, so `save` never adds an
+  aggregate and never undoes a deletion. Where `x` came from does not matter: one a constructor made, or
+  another store gave, replaces the one of this store in the same way. From then on `x` is stored. `save` is a
+  statement of its own and gives no value (`E0226`). It keeps `x` as it is at that line: a change
+  after it needs a `save` of its own. A change that is never saved is lost to the store when the command
+  ends, and nothing reports it (whether something should is open: PLAN.md, "To review with Niklas").
 - `FileDb.get(id)`: the aggregate with that identity. When the store has
   none, the command fails with `NotFound { id }`. The let is stored.
 - `FileDb.exists(id)`: whether the store has an aggregate with that
@@ -4842,7 +4858,7 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   deletion alone deletes it (`E0299`). Whether a store holds `x` is
   known on every path: where the paths of an `if` or a `when` that reach
   what follows meet (a side or a case that returns does not) and a
-  store holds `x` on some of them only (an `insert` on one side), neither
+  store holds `x` on some of them only (an `insert` or a `save` on one side), neither
   way of deleting it fits, and both are `E0299`. Where `x` is one of a few (what
   a function or a command gives back of what it was given), the answer must be the
   same for each of them, and mostly is. `delete` is a statement of its
@@ -4869,10 +4885,7 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   }
   FileDb.delete(gone)
   ```
-- When an action changes a stored let, the store gets the changed
-  aggregate. The store must still have one with its identity: after
-  another let of the same identity was deleted, the command fails with
-  `NotFound { id }`, so a deletion is never undone. An aggregate given to `insert` a second time, a stored one
+- An aggregate given to `insert` a second time, a stored one
   given to `insert`, or one whose identity the store has, fails the command
   with `AlreadyStored { id }`.
 
@@ -4881,7 +4894,8 @@ function, `FileDb.all()`'s too. `name` cannot be assigned; an action called on
 it changes what it holds in this round.
 
 Within a run, what a command reads is what it wrote: `get`, `exists` and
-`all` see the aggregates it inserted and changed before.
+`all` see the aggregates it inserted and saved before, and a change it has not
+saved is not in what they give.
 
 7.28.4 **All or nothing.** What a command does to a store is kept only when
 the command ends without failing: the store's `commit` block runs then
@@ -5007,6 +5021,9 @@ file when the run ended well. Proved, without `sorry`:
 - an aggregate that is written and read back is the same
   (`read_write`, `proofs/Entia/Core/Data.lean`), where JSON tells its values apart
   (`Told`; not in an `Option<Option<T>>`, §12.4);
+- an action, a constructor and `withIdentity` leave every store as it was
+  (`act_keeps_stores`, `proofs/Entia/Core/Commands.lean`): only the store's own operations
+  change it;
 - **all or nothing** (`run_failed` in `proofs/Entia/Core/Effects.lean`,
   `run_failed_commands`): a run that failed leaves every store as it was
   before it; one that ended well keeps what it did (`commits_stores`), after
@@ -5473,6 +5490,15 @@ intrinsic effect FileDb {
 intrinsic atomic operation FileDb.insert(stored: Aggregate) {
 }
 
+// .entia/libraries/standard/storage/FileDb.save.operation.entia
+/// Keeps an aggregate as it is now, in place of the one the store has with
+/// its identity; the command fails with `NotFound` when there is none.
+intrinsic atomic operation FileDb.save(changed: Aggregate) {
+    fails {
+        NotFound
+    }
+}
+
 // shop/placeOrder.command.entia
 command placeOrder(number: String, quantity: Int) {
     uses {
@@ -5494,7 +5520,7 @@ three words, between `intrinsic` and `operation`:
 |---|---|---|
 | `read` | Changes nothing. | `FileDb.get`, `FileDb.exists`, `FileDb.all`, and the same of `MemoryDb` |
 | `immediate` | Happens right away and stays, also when the command fails later. | `Console.write`, `Console.ask` (it writes the question) |
-| `atomic` | Changes the command's pending changes right away (the command sees them at once: the id `insert` gives, a later `all`); they land together when the command ends well, or not at all. | `FileDb.insert`, `MemoryDb.insert` |
+| `atomic` | Changes the command's pending changes right away (the command sees them at once: the id `insert` gives, a later `all`); they land together when the command ends well, or not at all. | `FileDb.insert`, `FileDb.save`, `FileDb.delete`, and the same of `MemoryDb` |
 
 An operation without a word is a problem of the standard library (§7.21.4,
 "an operation says what it does"); so is a word that is not what the
@@ -5661,6 +5687,8 @@ identity:
 - `FileDb.insert(x)` puts `x` into the store. When the store has an
   aggregate of that type with the same identity, or `x` is stored already,
   the command fails with `AlreadyStored { id }`, `id` being the identity.
+- `FileDb.save(x)` replaces the aggregate of that type with the same identity;
+  `NotFound { id }` when there is none.
 - `FileDb.get(id)` and `FileDb.exists(id)` take an `Identity<A>`; a
   missing one fails `get` with `NotFound { id }`.
 - `FileDb.all()` gives the aggregates in the order of their identities:
@@ -5738,6 +5766,7 @@ command placeOrder(note: String) {
     let unidentified := Order.place(note)
     let order := FileDb.insert(unidentified)
     order.confirm()
+    FileDb.save(order)
 }
 ```
 
@@ -5793,11 +5822,11 @@ result of a function or a command (also inside `List` or `Option`); in a field i
 `Unidentified<...>` of anything but an aggregate is `E0226`. Its fields but the
 identity
 are read (`unidentified.note`); the identity is `E0224`. It takes no
-action and is not saved by the command. `let order :=
+action and is not given to `save`. `let order :=
 Store.insert(unidentified)`, or with the call itself, `let order :=
 Store.insert(Order.create(note))`, gives the `Order`: the same fields with the
-identity the store chose. It is stored, so it takes actions and is saved
-as every stored aggregate (§7.28.2). `insert` of an `Unidentified<...>` as
+identity the store chose. It is stored, so it takes actions, and is saved after them
+as every stored aggregate (§7.28.3). `insert` of an `Unidentified<...>` as
 a statement, without the `let`, is `E0226`. After the `insert` the
 `Unidentified<...>` is not used again, and one made outside a loop is not
 inserted inside it: both are `E0289 inserted-already`. Any command may
@@ -8888,10 +8917,11 @@ one to go on with (`let confirmed := confirm(order)`). Given to two parameters
 of which one is changed so, it is `E0303`. Whether the command deletes with the
 store or without it must fit what the caller gives (`E0299`, at the argument).
 What a command does with its parameters is worked out from its body; nothing is
-written for it. So a command that only calls an action on the order it is given
-has no store in its `uses` block, and yet a store that holds the order has the
-change afterwards: `uses` names the effects whose operations a body calls
-(§7.26.3), and the store is the caller's. A command
+written for it. No store changes without the command that changes it naming it: one that only calls
+an action on the order it is given has no store in its `uses` block and changes none, and
+its caller goes on with the order it gives back and saves it (`let confirmed :=
+confirm(order)`, `FileDb.save(confirmed)`); one that saves the order itself has the store in its `uses` block
+(§7.26.3). A command
 with a parameter of a type that is not typed in one word (§7.26.4) is not run
 from outside, whether some command calls it or not: the compiled module does
 not export it, the list of what can be run leaves it out, and `entia run` of it is a usage error
@@ -9427,8 +9457,7 @@ any nesting of `List` and `Option` (`totals(orders: List<Order>)`,
 `quantityOf(order: Option<Order>)`, `biggest(order: Order): OrderLine`,
 `List<List<OrderLine>>`); in the body of a function, as any value
 (§7.58.2); and in a command, where
-`let`s hold aggregates (§7.28.2). (A command that another command calls
-does not take one yet, §7.52.1.) Anywhere else, the name of an
+`let`s hold aggregates (§7.28.2). Anywhere else, the name of an
 aggregate is `E0298 misplaced-aggregate`, at the name, with a `fix` that
 writes the reference `Identity<Order>` in its place: a field of an
 aggregate, an entity, a value, a state case or a shape (also inside
@@ -9646,7 +9675,7 @@ declared there, in `standard.failures`, and imported like any value:
 | value | from |
 |---|---|
 | `EndOfInput` | `Console.ask`, when no line is left (§7.27.1) |
-| `NotFound<Id> { id }` | `get` and `delete` of a store without that identity (§7.28.3) |
+| `NotFound<Id> { id }` | `get`, `save` and `delete` of a store without that identity (§7.28.3) |
 | `AlreadyStored<Id> { id }` | `insert`, when the store has that identity |
 | `BrokenInvariant { broken: List<BrokenRule> }` | `get` and `all`, when what the store has breaks rules (§7.37.2) |
 
@@ -9677,11 +9706,8 @@ is every value a `fail` in it fails with, what each operation it calls
 can fail with, and what each command it calls can fail with, except
 where a `try` stands before the call; in the order the body first meets
 them. (Commands do not call themselves, `E0248`, so this is well
-defined.) A call of an action on an aggregate can fail with
-`NotFound` too where the command, or one it calls, deletes aggregates of
-that type from a store (§7.28.3), and where the command is given an aggregate
-of that type (§7.52.1) and the type has a deletion: its caller may have
-deleted it. `entia check` prints it for each command
+defined.) A call of an action adds nothing: it touches no store.
+`entia check` prints it for each command
 that can fail, and the JSON report has it as `canFail` (§10.1):
 
 ```
@@ -9750,7 +9776,7 @@ with, and a `when` says which:
 
 7.60.5 **What is undone.** A call after `try` that fails leaves the stores
 as they were before the call: what it, and the commands it called,
-inserted, changed or deleted is not kept, and its deferred calls (§7.32.3)
+inserted, saved or deleted is not kept, and its deferred calls (§7.32.3)
 do not happen. What `immediate` operations did stays (§7.32.1): a line
 written on the console is read already. The aggregates the command itself
 holds are what they were before the call, and those that the call made are in
@@ -11218,8 +11244,8 @@ was built, §7.42.6), and in every command the run calls (§7.52). So:
   is called on (§7.28.2). One that `withIdentity` gave an identity (§7.34.7)
   is shown with it; an `Unidentified<...>` without, by the name of its
   aggregate.
-- An aggregate that was given to a store's `insert`, or deleted, is not in it.
-  One whose `insert` failed after `try` is: no store has it. Nor is one that a store gave
+- An aggregate that was given to a store's `insert` or `save`, or deleted, is not in it.
+  One whose `insert` or `save` failed after `try` is: no store has it. Nor is one that a store gave
   (`FileDb.get`): the run did not make it.
 - A command that failed after `try` made nothing, and what it changed or
   deleted is as before the call (§7.60.5). Its arguments were made before the

@@ -730,7 +730,8 @@ impl<'a> Checker<'a> {
                     if matches!(self.peek(cx, scope, given), Some(Ty::Unidentified(_))));
                 match op {
                     Some(StoreOp::Insert | StoreOp::Save | StoreOp::Delete)
-                        if !(assigns && op == Some(StoreOp::Insert)) => {
+                        if !(assigns && op == Some(StoreOp::Insert)) =>
+                    {
                         (vec![self.store_statement(cx, scope, call)?], None)
                     }
                     _ => {

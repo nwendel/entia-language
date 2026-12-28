@@ -67,7 +67,8 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
 ## Now and next (kept current; last updated 2026-12-28)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
-merged only after an independent review.
+merged only after an independent review. Since 2026-12-28 two at a time, as a trial (Niklas: "can some stuff be done in parallel and still avoid too
+much merge conflicts?"): the list work, which is in the prover, beside a build that keeps out of it. Each merges in small pieces and brings in main before it does.
 
 Running:
 
@@ -88,7 +89,11 @@ Running:
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
-- Last done before it: "Allow dates and decimals in texts" (Niklas 2026-12-25: "queue it"; G15, SPEC §7.30), in two pull requests:
+- Last done, beside it: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:
+  `FileDb.save(order)` is the only way a change is kept, for both stores and wherever the order comes from (a loop, a list, an option, another command); an action changes
+  what its name holds and no store. A command that changes a store names it in its `uses`, always. `save` replaces the order the store has with that identity and fails with `NotFound` where
+  there is none. Lean runs the same (`act_keeps_stores`: an action, a constructor and `withIdentity` leave every store as it was).
+- Before that: "Allow dates and decimals in texts" (Niklas 2026-12-25: "queue it"; G15, SPEC §7.30), in two pull requests:
   1. Done: a `Date`, a `Decimal` and an `Instant`, and their refinements, go into a text as an `Int` does (`"Total: {price}, due {day}"`), wherever a text can be
      written, as a store keeps them: `99.50`, `2026-12-25`. What goes into a text and what can be typed after `entia run` is one rule. `Primitive` in `standard` has a case for each.
      With it: the proofs no longer take two equal numbers for the same number written alike (`12.5` and `12.50` are equal and their texts are not), and two
@@ -166,8 +171,10 @@ intrinsic.
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-4. "Save changed orders explicitly": `FileDb.save(order)` is the only way a change is
-   kept. A save that is forgotten is no build error for now (see "To review with Niklas").
+4. "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; next beside
+    the list work): one command that gets an order twice (`get` twice, `all()` and then `get`, `insert(order)` and then `get(order.number)`) has one order. Going on
+    with an old name of it stays an error (`E0303`; Niklas: "ok, keep the build error"), now for these too. Today each `get` gives a copy of its own, and the
+    later `save` replaces the change of the earlier one without a word.
 5. "Change states with an assignment": `order.status := before`.
 6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
@@ -207,8 +214,7 @@ To review with Niklas (nothing queued):
   Today: an action is called by commands and by the actions of its aggregate, a deletion of an
   aggregate by commands only, a constructor from every body; nothing is private. Actions on
   entities wait for this.
-- A rule for a forgotten `FileDb.save`.
-- Loading the same aggregate twice in one command.
+- A rule for a forgotten `FileDb.save` (point 1 of "What to watch for" below).
 - The compiler knows the stores by a fixed list of names (`FileDb`, `MemoryDb`), and `E0299`
   is built on it. Niklas finds that weird: a store should be something a library can declare.
   With it: whether a store can tell the build what always fails, as
@@ -573,13 +579,10 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - A list divided in two (`where` twice, or a loop that adds each order to
     `large` or to `small`): after a change to the items of the one, the other is
     `E0303`, since they may share an order for all the build knows.
-  - The same aggregate twice from a store is not reported and the later change
-    stays: the first point of "To review with Niklas".
-  - A command that only calls an action on the order it is given has no store in
-    its `uses` block, though the caller's store gets the change (SPEC §7.52.1);
-    open for Niklas.
-  - `try` on a command that is given an order needs a `NotFound` case in its
-    `when` where orders can be deleted, also for an order no store holds.
+  - The same aggregate twice from a store is not reported and the later `save`
+    stays: step 4 of "Next".
+  - (Closed 2026-12-28 by "Save changed orders explicitly": a command that changes a store
+    names it in its `uses` block, and a command that only calls actions on an order it is given cannot fail with `NotFound`.)
   Left by 3a-1 (rule 9):
   - (Closed by 3b-2: an enumeration, a refinement and a value with its type
     arguments as a case of a choice.)
@@ -1226,24 +1229,17 @@ above so we can review them later"; what the syntax build, pull requests 66 to 7
 left open. A point that has its place under a "Left by" heading above is only
 named here):
 - What to watch for:
-  1. **A change can be lost without a word**, the only point that loses data: a
-     command gets the same aggregate from the store twice and changes both
-     (`let a := FileDb.get(id)`, `let b := FileDb.get(id)`, an action on each; also
-     `all()` and then `get`, or `insert(order)` and then `get(order.number)`). Each
-     holds its own copy, and the later save replaces the earlier change. A
-     deletion through one is not undone by the other (`NotFound`). To decide: one
-     aggregate for each identity in a command, or a failure, or a refusal when
-     building. (Found in review 2026-12-23, older than this build.)
-  2. A command that changes a stored order it was given does not name the store in
-     its `uses` ("Left by 3a-2").
-  3. Three new intrinsics, `<` on `String`, `Date` and `Instant`, for the review of
+  1. **A forgotten `save` is not reported**: the order is changed in the command, the store
+     keeps the old one, and nothing says so. Whether the build should say it, and how without the compiler knowing kinds of
+     effects, is open (Niklas 2026-12-25: "wait with the rule for now, we discuss it again later"; giving the order to any effect would count, so
+     logging it would pass).
+  2. Three new intrinsics, `<` on `String`, `Date` and `Instant`, for the review of
      the intrinsics ("Left by 3b-2").
 - What still cannot be done, stores and lists of aggregates ("Left by 3a-2"):
   a loop that changes the items of a list sorted with `orderBy`; one part of a
   divided list after the other was changed; `orders |> at(1)` after a change of
   `orders |> at(0)`, and a list after a loop changed its items; two `var`s that trade
-  places in a loop; `try` on a command that takes an order without a `NotFound`
-  case.
+  places in a loop.
 - Commands ("Left by 3a-1"): `defer` before an operation that gives a value; and
   what the proofs do not see of loops that add up answers or return early.
 - What is known after a test ("Left by 3b-1"): a test of what a command or a store gives is not remembered without a `let`; the
@@ -1266,8 +1262,6 @@ named here):
 
 - `Entities<OrderLine>` as the type of owned lists, together with actions on
   entities (on hold).
-- Whether the same aggregate may be loaded twice in a command (point 1 above): before
-  "Save changed orders explicitly".
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
