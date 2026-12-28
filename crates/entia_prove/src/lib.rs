@@ -143,10 +143,10 @@ struct Needs {
     /// What it is, for the message, and what is said of it when it holds
     /// and when it does not.
     what: String,
-    holds: &'static str,
-    fails: &'static str,
+    holds: String,
+    fails: String,
     /// What is said of it where it holds on no run.
-    never: &'static str,
+    never: String,
     rule: Rule,
     /// Which it is (`need_id`), when it is tried in the body it is
     /// written in, where not proving it is no error.
@@ -2873,17 +2873,7 @@ impl<'p> Unit<'p> {
             } => {
                 let index = self.owner_index(entity);
                 let owner = self.owner(index);
-                let mut held = Vec::new();
-                for (d, (state, given)) in start.iter().enumerate() {
-                    for (s, inner) in owner.dims[d].states.iter().enumerate() {
-                        for (k, field) in inner.fields.iter().enumerate() {
-                            held.push(match s == *state {
-                                true => self.eval(env, &given[k], path),
-                                false => self.unread(&field.ty),
-                            });
-                        }
-                    }
-                }
+                // First the fields, then the states: as it runs.
                 let fields = fields
                     .iter()
                     .enumerate()
@@ -2897,6 +2887,17 @@ impl<'p> Unit<'p> {
                         _ => self.eval(env, value, path),
                     })
                     .collect();
+                let mut held = Vec::new();
+                for (d, (state, given)) in start.iter().enumerate() {
+                    for (s, inner) in owner.dims[d].states.iter().enumerate() {
+                        for (k, field) in inner.fields.iter().enumerate() {
+                            held.push(match s == *state {
+                                true => self.eval(env, &given[k], path),
+                                false => self.unread(&field.ty),
+                            });
+                        }
+                    }
+                }
                 Sym::Entity {
                     entity: index,
                     fields,
@@ -3722,6 +3723,7 @@ impl<'p> Unit<'p> {
         let place = function.sites[need.site];
         let mut written = (function.file(need.site).to_string(), place, "needed here");
         let mut after_call = None;
+        let (mut in_one, mut in_none, mut in_none_ever) = (None, None, None);
         let (what, holds, fails, never, kind, name) = match &need.what {
             Needed::Begins { .. } => return,
             // No call of this body can make it true: it is an error here.
@@ -3759,10 +3761,10 @@ impl<'p> Unit<'p> {
                 from,
                 to,
             } => (
-                format!("the change of `{dimension}` from `{from}` to `{to}` in `{of}`"),
-                "starts from its state",
-                "does not start from its state",
-                "never starts from its state",
+                format!("`{dimension}` in `{of}`, which goes to `{to}` only from `{from}`,"),
+                in_one.insert(format!("is `{from}`")).as_str(),
+                in_none.insert(format!("is not `{from}`")).as_str(),
+                in_none_ever.insert(format!("is never `{from}`")).as_str(),
                 "state",
                 dimension.as_str(),
             ),
@@ -3803,9 +3805,9 @@ impl<'p> Unit<'p> {
             site,
             goal: Goal::Needs(Needs {
                 what,
-                holds,
-                fails,
-                never,
+                holds: holds.to_string(),
+                fails: fails.to_string(),
+                never: never.to_string(),
                 rule: Rule {
                     kind,
                     name: name.to_string(),
@@ -9891,7 +9893,7 @@ fn prove_subject(
             Goal::Begins(_) | Goal::Ends(_) | Goal::Apart(_) => unreachable!("read apart"),
         };
         let (holds, fails, tried, written) = match &obligation.goal {
-            Goal::Needs(need) => (need.holds, need.fails, need.tried, Some(&need.written)),
+            Goal::Needs(need) => (&*need.holds, &*need.fails, need.tried, Some(&need.written)),
             _ => ("holds", "does not hold", None, None),
         };
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });

@@ -1,0 +1,9 @@
+state Life {
+    start Open {
+        hint: Int
+    }
+
+    transitions {
+        Open to Open
+    }
+}

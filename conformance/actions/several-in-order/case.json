@@ -1,0 +1,45 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.17.2",
+    "7.17.3",
+    "7.12.4"
+  ],
+  "description": "Of two values that both fail, the one written first says how the run fails: also when one of them is what a state holds, in several places set at once (`tooLarge`, `tooDeep`) and in what a constructor makes (`tooLargeFirst`, `tooDeepFirst`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "makeTooLarge",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"makeTooLarge\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.tooLargeFirst\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "makeTooDeep",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"makeTooDeep\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.tooDeepFirst\",\"name\":\"TooDeep\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "setTooLarge",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"setTooLarge\",\"result\":\"failed\",\"failure\":{\"step\":2,\"action\":\"Order.tooLarge\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "setTooDeep",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"setTooDeep\",\"result\":\"failed\",\"failure\":{\"step\":2,\"action\":\"Order.tooDeep\",\"name\":\"TooDeep\"},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

@@ -1591,7 +1591,20 @@ impl<'a> Checker<'a> {
                 }
                 _ => {
                     let typed = self.expr(cx, scope, value, Self::expect_of(&ty));
-                    typed.expr.map(Gets::Value)
+                    // Several: each goes to a slot of its own first, as the
+                    // fields of a state do, in the order written.
+                    let value = match typed.expr {
+                        Some(value) if places.len() > 1 => {
+                            let slot = scope.lets.len();
+                            scope.lets.push(("", ty.clone()));
+                            let_types.push(ty.clone());
+                            self.put_in(scope, slot, Some(&value));
+                            out.push(Stmt::Let { slot, value });
+                            Some(let_(slot))
+                        }
+                        value => value,
+                    };
+                    value.map(Gets::Value)
                 }
             };
             match (spot, gets) {
@@ -1601,21 +1614,6 @@ impl<'a> Checker<'a> {
         }
         if !sound {
             return None;
-        }
-        // Several: each goes to a slot of its own first. What the fields of a
-        // state get is there already.
-        if places.len() > 1 {
-            for (_, _, ty, gets) in &mut held {
-                let Gets::Value(value) = gets else {
-                    continue;
-                };
-                let slot = scope.lets.len();
-                scope.lets.push(("", ty.clone()));
-                let_types.push(ty.clone());
-                let kept = std::mem::replace(value, let_(slot));
-                self.put_in(scope, slot, Some(&kept));
-                out.push(Stmt::Let { slot, value: kept });
-            }
         }
         for (spot, place, ty, gets) in held {
             match (spot, gets) {
@@ -2307,7 +2305,7 @@ impl<'a> Checker<'a> {
                 scope.path,
                 at.span,
                 format!(
-                    "state `{0}` needs {missing} supplied: `{0} {{ field := value }}`",
+                    "state `{0}` needs {missing}: `{0} {{ field := value }}`",
                     state.name.text
                 ),
             )

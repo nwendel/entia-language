@@ -1,0 +1,5 @@
+action Order.tooDeep(n: Int) {
+    self.life, self.total := Open {
+        hint := deep(n + 5000)
+    }, 9223372036854775807 + n
+}

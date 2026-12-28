@@ -1439,7 +1439,7 @@ action Account.close() {
 - **Invariants** hold before the action and after it, not between its lines
   (§7.8, §7.44): a body may set `self.total` first and the lines after.
 - **Types and proofs.** Every expression is typed as in a function
-  (§7.17.5); `f := e` and a supplied state field need `e` of the field's
+  (§7.17.5); `f := e`, also in the braces of a state, needs `e` of the field's
   type (`E0226`, or the coercions of §7.17.5, so a refinement such as
   `Positive` is proved: `E0310` when the prover finds an example where it
   does not hold, §7.19). Rules on data are assumed while the body is
@@ -2337,7 +2337,7 @@ with its own message:
 | need | where | message |
 |---|---|---|
 | a rule of `requires` holds | each rule of an action, a deletion or a constructor, also one of an action or of a deletion that a body calls | the rule `isPaid` of `Order.ship` |
-| a state is set from one with a transition to it | `self.d := T`, on every place that has a state (§7.12.3) | the change of `lifecycle` from `Draft` to `Confirmed` in `Order.confirm` |
+| a state is set from one with a transition to it | `self.d := T`, on every place that has a state (§7.12.3) | `lifecycle` in `Order.confirm`, which goes to `Confirmed` only from `Draft`, is `Draft` |
 | an entity that is looked up is there | `self.lines[line]`, read or changed, at each level | the identity `Order.pickLine` looks up is in the list |
 | an identity that is appended is new | `self.lines.append(line)`, at any depth, in the whole aggregate | the identity of what `Order.addLine` appends is new |
 | the entities in what is made each have an identity of their own | a constructor's `return`, when what it makes owns lists | the entities in what `Order.create` makes each have an identity of their own |
