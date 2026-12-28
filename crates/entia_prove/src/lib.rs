@@ -2384,6 +2384,8 @@ impl<'p> Unit<'p> {
         }
         let since = self.definitions.split_off(mark.definitions);
         (self.definitions).extend(since.into_iter().filter(|f| known(f)));
+        let since = self.named_calls.split_off(mark.named_calls);
+        (self.named_calls).extend(since.into_iter().filter(|call| known(&call.tie)));
         self.sums.known_after(mark.sums, mark.points, &known);
     }
 
@@ -6341,7 +6343,10 @@ impl<'p> Unit<'p> {
         let mut facts = self.round_facts.split_off(mark.round_facts);
         facts.retain(|f| !f.said.contains(changes::MARK));
         let before: Vec<&str> = lists.iter().map(|l| l.name.as_str()).collect();
+        let mut calls = self.named_calls.split_off(mark.named_calls);
+        calls.retain(|call| !call.tie.contains(changes::MARK));
         self.round_stated(&mark, &before);
+        self.named_calls.extend(calls);
         if let Some(ret) = returned {
             let ending = &mut Ending::new(parts.body, round.clone(), ret, since, reached);
             self.rounds_end(
@@ -6402,9 +6407,7 @@ impl<'p> Unit<'p> {
             let text = own
                 .iter()
                 .fold(text.clone(), |text, own| text.replace(own, ""));
-            ["|picked ", "|kept list ", changes::MARK]
-                .iter()
-                .any(|name| text.contains(name))
+            changes::of_a_round(&text) || text.contains("|kept list ")
         };
         if !reads.iter().any(of_a_round) {
             outer.retain(|round| reads.iter().any(|text| text.contains(round.as_str())));
@@ -7207,15 +7210,7 @@ impl<'p> Unit<'p> {
     fn proved_alike(&self, index: usize, script: &str) -> Option<(u32, String)> {
         let goal = script.trim_end().rfind("\n(assert (not ").map(|i| i + 1)?;
         let (facts, goal) = script.split_at(goal);
-        // A question on the way asks for a proof alone: to look for a model takes no
-        // steps, so nothing but the clock would end that.
-        let quick = |script: String| {
-            let script = grounded(&script).unwrap_or(script);
-            match solved_directly(&script, BUDGET / 10, Models::None) {
-                Direct::Proved(used) => Some((used, script)),
-                _ => None,
-            }
-        };
+        let quick = |script: String| proved_plainly(&script);
         // The facts, and `more` about calls, with what is asked.
         let asking = |more: &str, asked: &str| {
             let more = self.ended_before(index, more.to_string());
@@ -10032,6 +10027,16 @@ fn solve_quickly(script: &str, sums: &sums::Sums) -> Answer {
     })
 }
 
+/// Looks for a proof only, with a tenth of the budget and no look at models: that
+/// takes no steps, so nothing but the clock would end it. The steps, and what is proved.
+fn proved_plainly(script: &str) -> Option<(u32, String)> {
+    let script = grounded(script).unwrap_or_else(|| script.to_string());
+    match solved_directly(&script, BUDGET / 10, Models::None) {
+        Direct::Proved(used) => Some((used, script)),
+        _ => None,
+    }
+}
+
 /// Looks for a proof of a lemma only, with a tenth of the budget: first
 /// without the first rounds of the sums (SPEC.md §7.46.8), then with them.
 fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
@@ -10042,10 +10047,15 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
         sums.with_near_firsts(script, false),
         sums.with_near_firsts(script, true),
     ];
+    for more in near.into_iter().flatten() {
+        if let Some((used, proved)) = proved_plainly(&more) {
+            return Answer::Proved(used, Some(proved));
+        }
+    }
     let all = [sums.with_firsts_only(script), sums.with_firsts(script)];
-    let tries = (near.into_iter().flatten()).chain([script.to_string()]);
     let mut answer = Answer::Unknown;
-    for more in tries.chain(all.into_iter().flatten()) {
+    let tries = [Some(script.to_string())].into_iter().chain(all);
+    for more in tries.flatten() {
         answer = solve_quickly(&more, sums);
         if let Answer::Proved(used, proved) = answer {
             let proved = proved.or_else(|| (more != script).then_some(more));

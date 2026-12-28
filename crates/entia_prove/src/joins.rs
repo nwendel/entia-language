@@ -1087,6 +1087,12 @@ impl<'p> Unit<'p> {
         obligation: &Obligation,
         steps: Steps,
     ) -> Option<Proof> {
+        // What a place held before the round being read is not known yet, so nothing is
+        // proved of it.
+        let mut read = obligation.path.iter().chain([&obligation.term]);
+        if read.any(|text| super::changes::of_a_round(text)) {
+            return None;
+        }
         let script = &self.script(index, assumed, obligation);
         let lately = self.lately(script);
         let short = lately.as_deref().unwrap_or(script);
