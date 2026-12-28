@@ -1,0 +1,11 @@
+function larger(xs: List<Int>, k: Int, m: Int): Bool {
+    requires {
+        equal: k >= m
+    }
+
+    ensures {
+        same: result
+    }
+
+    return weighed(xs, k) = weighed(xs, m)
+}

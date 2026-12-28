@@ -1,0 +1,10 @@
+function scoreOf(a: Pair): Int {
+    var t := a.low
+    for each x in a.items {
+        t := t * 3 + x
+        if t > 20 {
+            return t - 25
+        }
+    }
+    return t
+}

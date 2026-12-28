@@ -1,0 +1,8 @@
+action Sheet.fill(items: List<Int>, copy: List<Int>) {
+    requires {
+        equal: items = copy
+    }
+
+    self.items := items
+    self.copy := copy
+}

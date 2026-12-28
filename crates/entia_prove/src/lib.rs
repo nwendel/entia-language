@@ -645,6 +645,12 @@ struct Unit<'p> {
     /// their arguments: what any call of one gave is to be known. With whether one was
     /// met on its arguments alone.
     met: HashMap<usize, bool>,
+    /// Whether each call of a function outside any round is compared with those of it
+    /// before: other terms may stand for the same values (`if a = b`). That is much to
+    /// know, so only what is not proved without it is read so ([`Compared`]).
+    compares_calls: bool,
+    /// Whether there were two to compare.
+    compared_calls: bool,
     /// What is known of what the program's constants hold.
     constants: Constants,
     /// Those met of which nothing is known ([`Constants::Values`]).
@@ -657,6 +663,30 @@ struct Unit<'p> {
 struct Named {
     terms: HashMap<String, String>,
     definitions: Vec<(String, Vec<String>, &'static str, String)>,
+}
+
+/// The terms that `sym` is made of; of a list whose items are not all known, how
+/// many it has.
+fn terms_of<'a>(sym: &'a Sym, out: &mut Vec<&'a str>) {
+    match sym {
+        Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) | Sym::Items(t, _) => out.push(t),
+        Sym::Record(_, parts) => parts.iter().for_each(|p| terms_of(p, out)),
+        Sym::List(items) => items.iter().for_each(|p| terms_of(p, out)),
+        Sym::Option { some, value } => {
+            out.push(some);
+            terms_of(value, out);
+        }
+        Sym::Choice { tag, cases } => {
+            out.push(tag);
+            cases.iter().for_each(|p| terms_of(p, out));
+        }
+        Sym::Entity {
+            fields, tags, held, ..
+        } => {
+            out.extend(tags.iter().map(String::as_str));
+            fields.iter().chain(held).for_each(|p| terms_of(p, out));
+        }
+    }
 }
 
 /// How long a term is at least that is given a name (`Unit::named_term`).
@@ -2054,6 +2084,8 @@ impl<'p> Unit<'p> {
             named_calls: Vec::new(),
             read_calls: Vec::new(),
             met: HashMap::new(),
+            compares_calls: false,
+            compared_calls: false,
             constants: Constants::Read,
             unknown_constants: Vec::new(),
             reading: Reading::default(),
@@ -2265,6 +2297,8 @@ impl<'p> Unit<'p> {
             named_calls: after.named_calls,
             read_calls: after.read_calls,
             met: after.met,
+            compares_calls: after.compares_calls,
+            compared_calls: after.compared_calls,
             lists_compared: after.lists_compared,
             unsaid: after.unsaid,
             ..before
@@ -4821,7 +4855,8 @@ impl<'p> Unit<'p> {
             Sym::Record(_, parts) => return parts.iter().all(|p| self.flatten(p, out, numbers)),
             Sym::Option { some, value } => {
                 out.push(("Bool", some.clone()));
-                return self.flatten(value, out, numbers);
+                // What it holds counts only where there is some, as `=` reads it.
+                return self.flatten_where(some, value, out, numbers);
             }
             Sym::Choice { tag, cases } => {
                 out.push(("Int", tag.clone()));
@@ -4830,18 +4865,9 @@ impl<'p> Unit<'p> {
                 // values give the same terms (SPEC.md §7.50.8).
                 let n = cases.len();
                 for (k, case) in cases.iter().enumerate() {
-                    let mut parts = Vec::new();
-                    if !self.flatten(case, &mut parts, numbers) {
-                        return false;
-                    }
                     let counts = format!("(or (= {tag} {k}) (< {tag} 0) (>= {tag} {n}))");
-                    for (sort, term) in parts {
-                        let none = match sort {
-                            "Bool" => "false",
-                            "Real" => "0.0",
-                            _ => "0",
-                        };
-                        out.push((sort, format!("(ite {counts} {term} {none})")));
+                    if !self.flatten_where(&counts, case, out, numbers) {
+                        return false;
                     }
                 }
             }
@@ -4862,6 +4888,31 @@ impl<'p> Unit<'p> {
             }
             Sym::Items(_, None) | Sym::Entity { .. } => return false,
         }
+        true
+    }
+
+    /// The parts of `value` ([`Self::flatten`]) where `counts` holds, and elsewhere the
+    /// same terms for every value.
+    fn flatten_where(
+        &mut self,
+        counts: &str,
+        value: &Sym,
+        out: &mut Vec<(&'static str, String)>,
+        numbers: bool,
+    ) -> bool {
+        let mut parts = Vec::new();
+        if !self.flatten(value, &mut parts, numbers) {
+            return false;
+        }
+        out.extend(parts.into_iter().map(|(sort, term)| {
+            let none = match (counts, sort) {
+                ("true", _) => return (sort, term),
+                (_, "Bool") => "false",
+                (_, "Real") => "0.0",
+                _ => "0",
+            };
+            (sort, format!("(ite {counts} {term} {none})"))
+        }));
         true
     }
 
@@ -5399,6 +5450,13 @@ impl<'p> Unit<'p> {
         };
         match self.rounds.is_empty() {
             true => {
+                if self.compares_calls {
+                    self.given_before(self.function(call.function), &call.args);
+                    if self.read_calls.iter().any(|c| c.function == call.function) {
+                        self.compared_calls = true;
+                        self.meet(call.function, false);
+                    }
+                }
                 if self.met.contains_key(&call.function) {
                     self.tie_call(&call);
                 }
@@ -7006,15 +7064,31 @@ impl<'p> Unit<'p> {
                     near.and_then(quick).or_else(|| quick(named))
                 })
         };
-        first().or_else(|| {
-            let tied = self.tied(index, script)?;
-            (self.plainly(&tied, given).and_then(quick)).or_else(|| {
-                match solve_for(&tied, &self.sums, Want::Quick) {
-                    Answer::Proved(used, proved) => Some((used, proved.unwrap_or(tied))),
-                    _ => None,
-                }
+        first().or_else(|| self.proved_tied(index, script, given))
+    }
+
+    /// The proof of `script` in few steps with that each call is what its function
+    /// gives on its arguments ([`Self::tied`]).
+    fn proved_tied(
+        &self,
+        index: usize,
+        script: &str,
+        given: &[&[String]],
+    ) -> Option<(u32, String)> {
+        let tied = self.tied(index, script)?;
+        let quick = |script: String, answer: Answer| match answer {
+            Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
+            _ => None,
+        };
+        (self.plainly(&tied, given))
+            .and_then(|plain| {
+                let answer = solve_quickly(&plain, &self.sums);
+                quick(plain, answer)
             })
-        })
+            .or_else(|| {
+                let answer = solve_for(&tied, &self.sums, Want::Quick);
+                quick(tied, answer)
+            })
     }
 
     /// `script`, of obligation `index`, with that each call of a function that is
@@ -11042,6 +11116,110 @@ impl<'p> Unit<'p> {
     }
 }
 
+/// A reading in which each call is compared with those of the same function before it
+/// (SPEC.md §7.43.5), for what is not proved without that.
+struct Compared<'p> {
+    unit: Unit<'p>,
+    assumed: Assumed,
+    /// The names of what the body is given.
+    inputs: HashSet<String>,
+}
+
+impl<'p> Compared<'p> {
+    /// `unit`, which has read only what the body is given, of which `assumed` holds.
+    fn new(mut unit: Unit<'p>, assumed: Assumed) -> Self {
+        unit.compares_calls = true;
+        let inputs = (unit.consts.list.iter()).map(|(name, ..)| name.clone());
+        Compared {
+            inputs: inputs.collect(),
+            unit,
+            assumed,
+        }
+    }
+
+    /// All of `subject`.
+    fn whole(program: &'p Program, subject: &Subject<'p>, settled: &'p Settled) -> Self {
+        let (unit, mut env, assumed) = begun(Constants::Read, program, subject, settled);
+        let mut read = Compared::new(unit, Assumed::only(Vec::new()));
+        read.assumed = read.unit.requires(&env, subject, assumed);
+        let in_requires = read.assumed.in_requires;
+        read.unit.whole(&mut env, subject, in_requires);
+        read
+    }
+
+    /// The proof of `asked`, which is the obligation `index` of another reading of the
+    /// same.
+    fn again(
+        &mut self,
+        index: usize,
+        asked: &Obligation,
+        (path, span): (&str, Span),
+    ) -> Option<(u32, String)> {
+        let obligation = (self.unit.obligations.get(index))
+            .filter(|o| joins::goal_key(o) == joins::goal_key(asked))?
+            .clone();
+        self.proved(index, &obligation, (path, span))
+    }
+
+    /// The proof of `obligation` of this reading, at `index`, where it is about what
+    /// one of the compared calls gave.
+    fn proved(
+        &mut self,
+        index: usize,
+        obligation: &Obligation,
+        (path, span): (&str, Span),
+    ) -> Option<(u32, String)> {
+        if !self.unit.compared_calls || !self.reads_call(&obligation.term) {
+            return None;
+        }
+        let assumed = &self.assumed;
+        if !self.unit.compares_none() {
+            (self.unit).settle_merges(&|from| assumed.at(from), path, span);
+        }
+        let assumed = assumed.at(index);
+        let script = self.unit.script(index, assumed, obligation);
+        // Without that it was tried before.
+        (self.unit).proved_tied(index, &script, &[assumed, &obligation.path])
+    }
+
+    /// Whether `term` reads what one of the compared calls gave, itself or in what a
+    /// name in it stands for.
+    fn reads_call(&self, term: &str) -> bool {
+        let unit = &self.unit;
+        let mut terms = Vec::new();
+        for call in &unit.read_calls {
+            if unit.met.contains_key(&call.function) {
+                terms_of(&call.result, &mut terms);
+            }
+        }
+        let given: HashSet<&str> = (terms.into_iter().flat_map(names_of))
+            .filter(|name| !self.inputs.contains(*name))
+            .collect();
+        let stated: HashMap<&str, &str> = (unit.extra.iter())
+            .filter_map(|fact| {
+                let said = fact
+                    .said
+                    .strip_prefix("(= ")
+                    .filter(|s| s.starts_with('|'))?;
+                Some((names_of(said).next()?, said))
+            })
+            .collect();
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut left: Vec<&str> = names_of(term).collect();
+        while let Some(name) = left.pop() {
+            if given.contains(name) {
+                return true;
+            }
+            if seen.insert(name)
+                && let Some(said) = stated.get(name)
+            {
+                left.extend(names_of(said));
+            }
+        }
+        false
+    }
+}
+
 fn prove_subject(
     program: &Program,
     subject: &Subject<'_>,
@@ -11076,6 +11254,8 @@ fn prove_subject(
     let mut keep: HashSet<usize> = HashSet::new();
     // The body run on examples, where one is looked for.
     let mut runs: Option<example::Runs<'_, '_>> = None;
+    // The body read with its calls compared, where something is not proved without.
+    let mut compared: Option<Compared<'_>> = None;
     // What finding the parts that break the rules may still take.
     let mut steps = decided::STEPS;
     // The first obligation that is reported.
@@ -11339,6 +11519,20 @@ fn prove_subject(
                 },
                 answer => answer,
             },
+        };
+        // The same function on equal values gives the same (SPEC.md §7.43.5).
+        let answer = match answer {
+            Answer::Unknown => match (compared
+                .get_or_insert_with(|| Compared::whole(program, subject, settled)))
+            .again(index, obligation, (file, span))
+            {
+                Some((used, script)) => {
+                    certify::record(file, span, &what, Some(&rule), &script);
+                    Answer::Proved(used, None)
+                }
+                None => Answer::Unknown,
+            },
+            answer => answer,
         };
         if let Some(need) = tried {
             let proved = matches!(answer, Answer::Proved(used, _) if !fragile(used));

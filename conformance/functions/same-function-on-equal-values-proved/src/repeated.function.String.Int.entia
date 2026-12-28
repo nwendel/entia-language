@@ -1,0 +1,10 @@
+function repeated(a: String, n: Int): String {
+    var t := ""
+    for each i in 1 to n {
+        if t = "stop" {
+            return a
+        }
+        t := "{t}{a}"
+    }
+    return t
+}

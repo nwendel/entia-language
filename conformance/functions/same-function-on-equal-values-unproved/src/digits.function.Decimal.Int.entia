@@ -1,0 +1,10 @@
+function digits(a: Decimal, n: Int): String {
+    var t := ""
+    for each i in 1 to n {
+        if t = "stop" {
+            return "stop{a}"
+        }
+        t := "{t}{a}"
+    }
+    return t
+}

@@ -7128,6 +7128,16 @@ by its name.
   proof without a limit would give: each try is a proof on its own, from
   facts that hold.
 
+- *Equal values are the same arguments (G20).* A call is the function on its
+  arguments wherever it is written, so where two arguments are equal the calls
+  give the same, also when they are written with other names: `if xs = ys {
+  return total(xs) = total(ys) }` is `true`, whether the arguments are said to be equal
+  (`requires`), are tested to be, or that follows (`k <= m and m <= k`, `xs = ys and
+  ys = zs`), and for a list, a number, a text, a value, an `Option` or a list of
+  those. A `Decimal` that is equal and written with other digits is another
+  argument (§7.30.5). What is alike in part only is not equal: as many items, or one field
+  of two. This is tried last, for what is not proved without it.
+
 So `any` (§7.41), written in Entia as a loop that returns `true` at the
 first item that passes, means to the proofs "there is a position from 0
 to the count less one whose item passes", and `all` "there is none whose item

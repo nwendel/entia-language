@@ -1,0 +1,11 @@
+function asMany(xs: List<Int>, ys: List<Int>): Bool {
+    requires {
+        equal: count(xs) = count(ys)
+    }
+
+    ensures {
+        same: result
+    }
+
+    return score(xs) = score(ys)
+}

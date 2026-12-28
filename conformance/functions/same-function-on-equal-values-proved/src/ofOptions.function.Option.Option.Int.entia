@@ -1,0 +1,11 @@
+function ofOptions(a: Option<Int>, b: Option<Int>, n: Int): Bool {
+    requires {
+        equal: a = b
+    }
+
+    ensures {
+        same: result
+    }
+
+    return startingAt(a, n) = startingAt(b, n)
+}

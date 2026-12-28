@@ -97,6 +97,7 @@ Running:
      A call made for every item of a list, or in the rounds of a loop, is the function on its arguments, and is one with the same call elsewhere: so skip rules can be data,
      with a command's loop that asks the same as a function's. The same `lambda` written twice is one function; a list that a loop over written numbers makes is one list
      each time; and under an `if` a call on what other calls gave is the same call. The cap of 64 remembered calls in a proof is gone.
+     Equal values are the same arguments, whatever they are called and wherever the calls are written: `if xs = ys { return total(xs) = total(ys) }`.
      The four programs of the AUDIT app that were refused are accepted: skip rules as data, `firstOrNone`, `definitionOf(key)`, and a function over what a state holds.
   Limits there will always be: a proof that needs more than "the same call" may still be too much work (`E0311`), such as a rule on a list of 320 texts written out in a
   function (`constants/known-past-budget`; the same list as a constant is accepted).

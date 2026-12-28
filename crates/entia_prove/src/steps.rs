@@ -511,11 +511,17 @@ fn prove_step_as<'p>(
     unkept: bool,
     out: &mut Vec<Diagnostic>,
 ) {
-    let mut unit = Unit::new(program, &[]);
-    unit.unkept = unkept;
-    let mut assumed = Vec::new();
-    let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
+    let begun = || {
+        let mut unit = Unit::new(program, &[]);
+        unit.unkept = unkept;
+        let mut assumed = Vec::new();
+        let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
+        (unit, params, assumed)
+    };
+    let (mut unit, params, mut assumed) = begun();
     let read = unit.read_step(step, params, &mut assumed);
+    // The step read with its calls compared, where something is not proved without.
+    let mut compared = None;
     let acting = Owner::of(program, step.owner);
     let when = match step.site {
         Some(_) => format!("after `{}.{}`", acting.name, step.name()),
@@ -572,6 +578,22 @@ fn prove_step_as<'p>(
                 }
             }
             answer => answer,
+        };
+        // The same function on equal values gives the same (SPEC.md §7.43.5).
+        let again = matches!(answer, Answer::Unknown).then(|| {
+            let (compared, read) = compared.get_or_insert_with(|| {
+                let (unit, params, mut assumed) = begun();
+                let mut compared = Compared::new(unit, Assumed::only(Vec::new()));
+                let read = compared.unit.read_step(step, params, &mut assumed);
+                compared.assumed = Assumed::only(assumed);
+                (compared, read)
+            });
+            let obligation = compared.unit.kept_goal(program, &kept, at, read);
+            compared.proved(usize::MAX, &obligation, (path, site))
+        });
+        let answer = match again.flatten() {
+            Some((used, proved)) => Answer::Proved(used, Some(proved)),
+            None => answer,
         };
         if !matches!(answer, Answer::Proved(..)) && !kept.rule.data {
             let last = (step.site.is_some()).then(|| format!("{}.{}", acting.name, step.name()));
