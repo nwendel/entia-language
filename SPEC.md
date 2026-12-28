@@ -3009,7 +3009,8 @@ In the proofs (§7.19.3), a call to the function that is being proved, or
 to one whose body is being read for it already, is not read through its
 body: its result is some valid value of the result type about which
 nothing else is known. An obligation that depends on such a result and is
-not proved is `E0311`, never `E0310`. (That the result is valid is the
+not proved is `E0311`, and `E0310` only where a run breaks it that does not come to
+such a call (§7.46.15). (That the result is valid is the
 induction step: the function ends, and its own obligations are proved.)
 
 7.19.7 **Loops in the proofs (X5).** A loop is not run by the proofs:
@@ -3048,7 +3049,7 @@ result type; nothing else is known of it, unless whether a round returns
 hangs on nothing the rounds before left: such a loop is read exactly
 (§7.43.5). An obligation that is not
 proved and that arose after such unknown values came into play is
-`E0311`, never `E0310` (the after-a-round obligation always). A loop
+`E0311`, or `E0310` where a run breaks it too (§7.46.15); so is the after-a-round obligation. A loop
 always ends: `last` is evaluated once.
 
 7.19.8 **Rows of `if`s (2026-12-26, G10).** Niklas, 2026-12-26: "Ifs that
@@ -7555,7 +7556,7 @@ a sum is taken to is between -4 and 4 (then, when there is none, between
 (§7.46.2), so that the sums in it are the real ones. When there is none,
 the obligation is `E0311`. A list in an example is shown
 by its count (§7.43.8). Where the solver gives up on an obligation with no sum in it, an example is
-also looked for among lists of at most 3 items.
+also looked for among lists of at most 3 items. What is shown is run first (§7.46.15).
 
 ```
 error[E0310] the invariant `unitsMatch` of `Order` does not hold after `Order.addLine` when units = 0, count(lines) = 6, line.quantity = 0, line.price = 1
@@ -7780,7 +7781,7 @@ A proof is first looked for without these facts, with a tenth of the
 budget (§7.44.8), and with them only when that finds none: so a proof
 that does not need them is not given more to read, and Lean re-checks it
 as before. `covered` is proved in 0.3 s (release build) and re-checked
-by Lean in about 7 s. A rule that is false stays so (`E0311` for
+by Lean in about 7 s. A rule that is false stays so (`E0310` for
 "every key at least twice", case `functions/first-rounds-unproved`); a
 rule that cannot be proved takes that tenth of the budget longer (about
 0.3 s).
@@ -8130,8 +8131,7 @@ a list made in a round of nothing that the round has (`items |> where(...)` with
 
 What is not so is refused with an example where one is found (§7.46.4): that `reversed(items) = items`, or that two lists with the same sum and as many items are equal.
 Where lists are compared item by item the solver looks for a proof first, and for an example only among lists of at most 3 items: looking among all of them can go on
-long after the proof has failed, and finds no more. So a promise that cannot be proved is refused in seconds, and a false one may be `E0311`
-(cannot be proved) and not `E0310` (does not hold).
+long after the proof has failed, and finds no more. So a promise that cannot be proved is refused in seconds.
 
 There will always be lists that are equal for a reason the proofs do not find, such as two whose items take a calculation of their own to be seen equal: `E0311`. Not yet, and `E0311` too:
 
@@ -8143,6 +8143,43 @@ There will always be lists that are equal for a reason the proofs do not find, s
 **[Lean: `Entia.Sums.same_places` proves the first rule for places of any kind with an order; `parts_listed` that the items of rounds are such a list,
 `through_places` and `backward_places` that it stays one through another list and from the other end, `places_split` which items are those of the first rounds;
 that the prover writes these facts is trusted, §7.19.4.]**
+
+7.46.15 **An example is run before it is shown (G16, 2026-12-28).** Nothing new is written. What the proofs know of a body is less than what a run
+makes of it: of a list that rounds appended to they know how many items it has and where each comes from, of a sum how it compares with others, and after a loop
+that hangs on the rounds before only what its `invariants` say. That is enough for a proof. But values that fit all of it need not be those of a run, so an example found
+that way may show nothing. Before, that a `where` keeps a sorted list sorted was "does not hold", which is wrong.
+
+So there is one rule, for everything that is proved: promises, what a call `requires`, the rules of values, aggregates and entities, the `invariants` of loops:
+
+- Where what is known is all that a run makes, an example of the solver is one.
+- Elsewhere the body is *run* on the example's values: the values it is given, with each item of its lists, and every loop round by round, with the calls in it. Only where the
+  rule breaks there too it is `E0310`, with that example. Otherwise it is `E0311`: nothing says that it is false.
+- An example is also looked for where the solver gives none: by a run on lists of 1, 2 and 3 items each, whose items may be anything.
+
+```entia
+function above(marks: List<Int>, k: Int): List<Int> {
+    requires {
+        sorted: isUp(marks)
+    }
+    ensures {
+        stillSorted: isUp(result)
+    }
+
+    return marks |> where(lambda mark => mark > k)
+}
+```
+
+is `E0311` at `stillSorted` (it is true, and not proved yet), and with `marks |> select(lambda mark => mark * mark)` in its place it is `E0310` with `count(marks) = 2`. A rule in the
+`invariants` of a loop that a round breaks has an example as well: the values with which the run comes to that round.
+
+A run that comes to something unknown does not count: a call that is not read through its body, a kept function that the program does not have, a loop of more rounds than
+are read one by one (§7.42.6). An example with more than 300 items in its lists is not run. So `E0311` still says only that nobody knows. For an
+aggregate the run is that of the one action; whether the program ever comes to where it starts is §7.47.
+
+Not yet: the values of an example are the solver's, and not always ones that their type has. To the solver there is an `x` with `x * 3.0 = 1.0`, and no `Decimal` is that; and an
+`Int` above 9223372036854775807. So a true promise that hangs on such a value may still be `E0310`.
+
+**[Nothing here can make a proof hold: only what is not proved is asked. That a body with given values is read as it runs is trusted, as for `entia run` (§7.19.4).]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
@@ -8900,9 +8937,9 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   equal to itself, equal ones have as many items, two of no items are equal, and one of
   known items is equal to another or not as a function of their counts,
   items and which list the other is. A run found through that last
-  comparison, or through `=` on unknown kept functions, is not shown as
-  `E0310`, since it may not be one (it may need a function the program
-  does not keep). So a test read twice (`where` keeps the items its test
+  comparison, or through `=` on unknown kept functions, is shown as
+  `E0310` only where it is one (§7.46.15): each kept function in it is one that the
+  program has. So a test read twice (`where` keeps the items its test
   gives true for, and its promise `allKept` reads that test again) is
   one answer, and `catalog |> where(lambda texts => texts.definition =
   definition)` keeps its promises.

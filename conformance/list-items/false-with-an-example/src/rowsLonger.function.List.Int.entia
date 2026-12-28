@@ -1,0 +1,10 @@
+function rowsLonger(rows: List<List<Int>>, k: Int): List<List<Int>> {
+    requires {
+        given: rows |> all(lambda row => isUp(row))
+    }
+    ensures {
+        known: result |> all(lambda row => isUp(row))
+    }
+
+    return rows |> select(lambda row => row |> append(k))
+}

@@ -1,0 +1,3 @@
+action Order.dropLow(k: Int) {
+    self.marks := self.marks |> where(lambda x => x > k)
+}

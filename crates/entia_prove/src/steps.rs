@@ -108,6 +108,7 @@ struct Around {
 }
 
 /// A step read in a unit: what it is given, and the aggregate after it.
+#[derive(Clone)]
 pub(super) struct Read {
     pub(super) params: Vec<Sym>,
     pub(super) after: Sym,
@@ -156,6 +157,10 @@ impl<'p> Unit<'p> {
                     },
                     show,
                 );
+                let whole = self.input(
+                    &Ty::EntityRef(self.owner(step.owner).name.to_string()),
+                    whole,
+                );
                 self.valid_owner(&whole, assumed);
                 whole
             }));
@@ -163,6 +168,7 @@ impl<'p> Unit<'p> {
         let given = step.function.params.iter().zip(types).enumerate();
         for (k, (param, ty)) in given.skip(arguments) {
             let value = self.any(ty, &name(&param.name), show);
+            let value = self.input(ty, value);
             self.valid_param(step.function, k, &value, assumed);
             params.push(value);
         }
@@ -213,6 +219,27 @@ impl<'p> Unit<'p> {
             runs: false,
         };
         self.boolean(&env, &holds, None)
+    }
+
+    /// That `kept`, the invariant `at` of those that a step is to keep, holds
+    /// after the step read as `read`.
+    fn kept_goal(
+        &mut self,
+        program: &Program,
+        kept: &Kept<'_>,
+        at: usize,
+        read: &Read,
+    ) -> Obligation {
+        Obligation {
+            site: at,
+            goal: Goal::Invariant {
+                value: Owner::of(program, kept.owner).name.to_string(),
+                name: kept.rule.name.clone(),
+            },
+            path: Vec::new(),
+            term: self.kept_holds(kept, &read.after),
+            approximate: self.approximate,
+        }
     }
 
     /// The names among those shown that are the state of a dimension.
@@ -372,6 +399,7 @@ impl<'p> Unit<'p> {
         let Answer::Broken(model) = solve_sums(&script, &self.sums) else {
             return None;
         };
+        let model = self.inputs.told(&model);
         for (there, shown) in of_each {
             if model_value(&model, &there) == Some("false") {
                 self.shown.retain(|(c, _)| !shown.contains(c));
@@ -497,7 +525,10 @@ fn prove_step_as<'p>(
         None => "in the states it starts in".to_string(),
     };
     let mut left = reach::Left::new();
+    let mut runs = None;
+    let all = kept_by(program, step.owner);
     for kept in asked(program, step, &read) {
+        let at = all.iter().position(|k| k.is(&kept)).expect("one of them");
         if settled.iter().any(|s| s.is(&kept)) {
             continue;
         }
@@ -512,18 +543,7 @@ fn prove_step_as<'p>(
             Some(site) => (&step.function.path, site),
             None => (&kept.rule.path, kept.rule.at),
         };
-        let term = unit.kept_holds(&kept, &read.after);
-        let approximate = unit.approximate;
-        let obligation = Obligation {
-            site: 0,
-            goal: Goal::Invariant {
-                value: owner.name.to_string(),
-                name: name.clone(),
-            },
-            path: Vec::new(),
-            term,
-            approximate,
-        };
+        let obligation = unit.kept_goal(program, &kept, at, &read);
         let rule = Rule {
             kind: "invariant",
             name: name.clone(),
@@ -533,7 +553,27 @@ fn prove_step_as<'p>(
         // What the lists that the rule compares have in common (SPEC.md §7.46.14).
         unit.settle_merges(&|_| &assumed[..], path, site);
         let script = unit.script(usize::MAX, &assumed, &obligation);
-        let answer = solve_sums(&script, &unit.sums);
+        // What is read of the body may be less than what a run makes: an example is
+        // shown when a run breaks the rule too (SPEC.md §7.46.15).
+        let run_on = !unit.reads_all(&obligation, &script);
+        let mut run = None;
+        let answer = match solve_sums(&script, &unit.sums) {
+            answer @ (Answer::Broken(_) | Answer::Unknown) if run_on => {
+                let runs = runs.get_or_insert_with(|| runs_of(program, step, unkept, &unit));
+                let found = (runs.short(&obligation)).or_else(|| match answer {
+                    Answer::Broken(_) => runs.of_solver(&unit.sums, &script, &obligation),
+                    _ => None,
+                });
+                match found {
+                    Some(found) => {
+                        run = Some(found.run);
+                        Answer::Broken(found.model)
+                    }
+                    None => Answer::Unknown,
+                }
+            }
+            answer => answer,
+        };
         if !matches!(answer, Answer::Proved(..)) && !kept.rule.data {
             let last = (step.site.is_some()).then(|| format!("{}.{}", acting.name, step.name()));
             let mut tried = (program.broken.iter())
@@ -556,11 +596,9 @@ fn prove_step_as<'p>(
                 }
                 continue;
             }
-            Answer::Broken(model) if !approximate && !unit.kept_called && !unit.lists_compared => {
-                model
-            }
+            Answer::Broken(model) => model,
             // No example, but a missing invariant may still be found.
-            Answer::Broken(_) | Answer::Unknown => {
+            Answer::Unknown => {
                 let helpers = match step.create {
                     true => None,
                     false => reach::helper(program, step, &kept, &[], &mut left),
@@ -634,7 +672,13 @@ fn prove_step_as<'p>(
             true => None,
             // Asked of a copy, so that the goals after this one are read as
             // if it had not been.
-            false => (unit.clone()).entity_example(&read, &kept, &assumed),
+            false => match &run {
+                None => (unit.clone()).entity_example(&read, &kept, &assumed),
+                Some(run) => {
+                    let read = run.step.as_ref().expect("a step was read");
+                    (run.unit.clone()).entity_example(read, &kept, run.assumed.at(usize::MAX))
+                }
+            },
         };
         let (states, shown) = shown.unwrap_or_else(|| (unit.shown_states(), unit.example(&model)));
         let (values, example) = described(&states, shown);
@@ -744,6 +788,40 @@ fn prove_step_as<'p>(
         let example = std::mem::take(&mut diagnostic.example);
         out.push(diagnostic.with_rule(rule, example));
     }
+}
+
+/// The runs of `step`, whose texts are those of `unit`, on examples of what it
+/// is given.
+fn runs_of<'r, 'p>(
+    program: &'p Program,
+    step: &'r Step<'p>,
+    unkept: bool,
+    unit: &Unit<'p>,
+) -> example::Runs<'r, 'p> {
+    let texts = unit.texts.clone();
+    let begin = move |inputs| {
+        let mut unit = Unit::new(program, &[]);
+        unit.unkept = unkept;
+        unit.inputs = inputs;
+        unit.texts.clone_from(&texts);
+        let mut assumed = Vec::new();
+        let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
+        (unit, params, assumed)
+    };
+    let asked = begin(example::Inputs::Asked(Vec::new())).0.inputs;
+    example::Runs::new(asked, move |inputs| {
+        let (mut unit, params, mut assumed) = begin(inputs);
+        let read = unit.read_step(step, params, &mut assumed);
+        let goals = (kept_by(program, step.owner).iter().enumerate())
+            .map(|(at, kept)| (usize::MAX, unit.kept_goal(program, kept, at, &read)))
+            .collect();
+        example::Run {
+            goals,
+            unit,
+            assumed: Assumed::only(assumed),
+            step: Some(read),
+        }
+    })
 }
 
 /// The invariants that `step`, read as `read`, is to keep: not those of what

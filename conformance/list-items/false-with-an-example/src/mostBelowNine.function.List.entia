@@ -1,0 +1,11 @@
+function mostBelowNine(xs: List<Int>): Int {
+    var most := 0
+    for each x in xs {
+        invariants {
+            c: most < 9
+        }
+
+        most := most + x
+    }
+    return most
+}
