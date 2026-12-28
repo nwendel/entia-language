@@ -1,0 +1,11 @@
+action Order.go() {
+    requires {
+        open: self.life is Open
+    }
+
+    self.seen.append(Seen {
+        was := self.life
+        day := 1
+    })
+    self.life := next(self.life)
+}

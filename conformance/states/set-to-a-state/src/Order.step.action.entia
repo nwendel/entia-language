@@ -1,0 +1,13 @@
+action Order.step(to: Life) {
+    for each line in self.lines {
+        if line.life is Open and to is Closed or Paused {
+            line.life := to
+        }
+    }
+    if self.life is Open and to is Paused {
+        self.lines["A"].life := to
+        self.life := to with {
+            days := 7
+        }
+    }
+}

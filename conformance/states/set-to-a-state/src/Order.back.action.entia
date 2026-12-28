@@ -1,0 +1,5 @@
+action Order.back() {
+    if self.last is Life {
+        self.life := self.last
+    }
+}

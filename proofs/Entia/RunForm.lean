@@ -222,12 +222,13 @@ partial def exprIn (names : Names) (hook : AtHook) (j : Json) : Except String Ex
     return .entityWith (← exprIn names hook (← field w "of")) changes) <|>
   (do
     let e ← field j "entity"
-    let dims ← (← arr (← field e "start")).mapM fun entry => do
-      match ← arr entry with
-      | [s, held] => return (← nat s, ← (← arr held).mapM (exprIn names hook))
-      | _ => throw "a start is [state, fields]"
+    let dims ← (← arr (← field e "start")).mapM (exprIn names hook)
     return .entity (← str (← field e "entity"))
       (← (← arr (← field e "fields")).mapM (exprIn names hook)) dims) <|>
+  (do
+    let s ← field j "state"
+    return .state (← nat (← field s "state"))
+      (← (← arr (← field s "fields")).mapM (exprIn names hook))) <|>
   (do
     let m ← field j "entityMove"
     return .entityMove (← exprIn names hook (← field m "of")) (← nat (← field m "dim"))

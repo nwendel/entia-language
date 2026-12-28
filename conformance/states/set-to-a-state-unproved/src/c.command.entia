@@ -1,0 +1,6 @@
+command c(to: Life) {
+    if to is Gone {
+        return
+    }
+    let order := Order.create("O", to)
+}

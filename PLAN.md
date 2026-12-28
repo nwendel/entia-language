@@ -99,16 +99,19 @@ Running:
      list a loop made that is said to be equal to one written out; a list of trees (items that hold lists of their own type), compared only as before; and refusals that
      still take over 10 seconds (about one in ten random programs that compare what two loops made).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
-- "Change states with an assignment", beside it (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
+- Last done: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
   build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
-  expression that gives a state; `transitions` say which changes are allowed, and the build proves that. In two pull requests:
+  expression that gives a state; `transitions` say which changes are allowed, and the build proves that. Done, in two pull requests:
   1. Done: `self.lifecycle := Confirmed { ... }` for a state that is written out, of the aggregate, of an entity by its identity or in a loop, several at once, and as
      the start state in what a constructor makes. Every field is written; a field of the state before is no longer taken along by itself ("lets go with write
      them out"). A loop no longer skips the entities that are in another state: it asks. `self.lifecycle: Draft to Confirmed` and `lifecycle: Draft` are gone. A change
      that is never allowed where it stands, also in a loop because of what stands before it, is `E0294`.
-  2. Open: any other expression that gives a state: one that was kept (`self.lifecycle := before`), a parameter, what a function or an `if` gives,
-     also as a start state. Until then it is `E0900`, which says to write the state.
-- Last done: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
+  2. Done: any other expression that gives a state: one that was kept (`self.lifecycle := before`), a parameter, a field of a value, what a function gives, another
+     dimension of the same `state` (two trade places in one line), also as a start state. What a test or an `ensures` says of the value counts; what is not known is asked of
+     the call (SPEC §7.15.1). With it: an example names the case a value is (`to = Closed`; it was `to case = 2`), of every choice. Time: a state of 8, set
+     from a value 8 times in one action, is checked in under a second, and so is a constructor that is given one of 8 states in each of eight dimensions (a budget test).
+  Left: a parameter's state that the action asks nothing of is an error at the call, not in the action (a rule, not a gap: SPEC §7.15.1).
+- Before that: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
   then `get`, `insert(order)` and then `get(order.number)`, in a loop, in a called command), and after a change by one name every other name that may hold it
   is out of date (`E0303`; Niklas: "ok, keep the build error"), unless the program shows that the two are different orders. One path for every way that two names come
@@ -208,7 +211,7 @@ intrinsic.
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
 5. (Done, see above: "Make an order loaded twice the same".)
-6. (Running, see above: "Change states with an assignment".)
+6. (Done, see above: "Change states with an assignment".)
 7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
 8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
@@ -558,7 +561,6 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
-  - (Second pull request of "Change states with an assignment": a kept state given to the dimension, `self.status := before`.)
   - A value that holds itself through an `Option`, a case or a state (`value Tree {
     left: Option<Tree> }`) is `E0900`; before, it was accepted and the build
     crashed where it was used. The prover has to learn it (SPEC §5.3); a `List`

@@ -105,7 +105,15 @@ impl Gen<'_> {
                         continue;
                     }
                     let dim = Self::dim(place);
-                    if self.0.chance(80) {
+                    if self.0.chance(15) {
+                        // Back to what it was, where that is allowed.
+                        let kept = format!("kept{}", out.len());
+                        let _ = writeln!(
+                            out,
+                            "{pad}let {kept} := {dim}\n{pad}if {dim} is {from} {{\n\
+                             {pad}    {dim} := {to}\n{pad}}}\n{pad}{dim} := {kept}"
+                        );
+                    } else if self.0.chance(80) {
                         let _ = writeln!(
                             out,
                             "{pad}if {dim} is {from} {{\n{pad}    {dim} := {to}\n{pad}}}"

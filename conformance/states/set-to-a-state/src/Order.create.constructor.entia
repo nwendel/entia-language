@@ -1,0 +1,16 @@
+constructor Order.create(id: Identity<Order>, life: Life, other: Life, lines: List<Line>) {
+    requires {
+        fresh: life is Open or Paused
+        freshOther: other is Open or Paused
+    }
+
+    return Order {
+        id := id
+        title := "t"
+        life := life
+        other := other
+        last := none
+        seen := []
+        lines := lines
+    }
+}

@@ -596,8 +596,13 @@ impl Scope<'_> {
 
     /// Without what places were set to; `None` when that is the same.
     fn asked(&self) -> Option<Self> {
-        Some(Scope {
-            known: self.known.asked()?,
+        Some(self.with(self.known.asked()?))
+    }
+
+    /// Here, with this known.
+    fn with(&self, known: Known) -> Self {
+        Scope {
+            known,
             path: self.path,
             names: self.names,
             params: self.params.clone(),
@@ -607,7 +612,7 @@ impl Scope<'_> {
             fields: self.fields,
             acting: self.acting.clone(),
             functions: self.functions.clone(),
-        })
+        }
     }
 
     fn here(&self) -> Here {

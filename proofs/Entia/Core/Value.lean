@@ -144,6 +144,11 @@ def Value.toEnt : Value → Ent
 
 def Ent.toValue (e : Ent) : Value := .entity e.name e.fields e.dims e.holder
 
+/-- What a start state says of its dimension (`Expr.state`). -/
+def Value.state : Value → DimVal
+  | .case _ i (.record _ held) => (i, held)
+  | _ => (0, [])
+
 /-- The state a dimension is in. -/
 def stateOf (dims : List DimVal) (d : Nat) : Nat := (dims.getD d (0, [])).1
 
