@@ -1,0 +1,4 @@
+value Card {
+    n: Int
+    size: Size
+}

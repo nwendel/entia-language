@@ -1,0 +1,5 @@
+action Order.types(day: Int, kept: Option<Life>, way: Way) {
+    self.life := day
+    self.life := kept
+    self.life := way
+}

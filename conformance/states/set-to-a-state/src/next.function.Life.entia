@@ -1,0 +1,16 @@
+function next(life: Life): Life {
+    ensures {
+        closes: life is Open implies result is Closed
+        opens: life is Closed implies result is Open
+    }
+
+    if life is Open {
+        return Closed {
+            by := life.by
+            day := 4
+        }
+    }
+    return Open {
+        by := "again"
+    }
+}

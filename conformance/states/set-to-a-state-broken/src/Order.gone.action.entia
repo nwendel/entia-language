@@ -1,0 +1,8 @@
+action Order.gone(to: Life) {
+    requires {
+        open: self.life is Open
+        gone: to is Gone
+    }
+
+    self.life := to
+}

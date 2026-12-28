@@ -1,0 +1,14 @@
+constructor Order.create(id: Identity<Order>, life: Life) {
+    return Order {
+        id := id
+        title := "t"
+        life := life
+        other := Paused {
+            by := "p"
+            days := 1
+        }
+        last := none
+        seen := []
+        lines := []
+    }
+}

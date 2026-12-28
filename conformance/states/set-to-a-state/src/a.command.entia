@@ -1,0 +1,20 @@
+command a() {
+    let kept: Life := Paused {
+        by := "p"
+        days := 2
+    }
+    let order := Order.create("O", Open {
+        by := "me"
+    }, kept, [
+        Line.create("A", kept),
+        Line.create("B", Open {
+            by := "b"
+        })
+    ])
+    order.step(Closed {
+        by := "c"
+        day := none
+    })
+    order.step(kept)
+    order.tryOut()
+}

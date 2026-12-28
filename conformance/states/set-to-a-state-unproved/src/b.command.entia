@@ -1,0 +1,6 @@
+command b() {
+    let order := Order.create("O", Open {
+        by := "me"
+    })
+    order.set(Gone)
+}

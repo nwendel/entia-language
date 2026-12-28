@@ -142,6 +142,10 @@ fn parts_changed(new: &Expr, root: usize, path: &[Step], out: &mut Vec<Cell>) ->
             out.push(cell(Leaf::State(*dim)));
             parts_changed(of, root, path, out)
         }
+        // Set to the state that a value is.
+        Expr::Choose {
+            then, otherwise, ..
+        } => parts_changed(then, root, path, out) && parts_changed(otherwise, root, path, out),
         _ => false,
     }
 }

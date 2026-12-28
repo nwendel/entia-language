@@ -273,7 +273,8 @@ fn over(every: bool, list: usize, each: impl Iterator<Item = (Tags, bool, Known)
 /// list how many entities it has, where the literal shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Literal {
-    tags: Tags,
+    /// Per dimension, those it may start in: one, or some for a value.
+    states: Vec<Vec<usize>>,
     sizes: Vec<Option<usize>>,
 }
 
@@ -655,8 +656,8 @@ impl<'p> Making<'p> {
                 made_in(&bodies.owner, &create.body, &mut made);
                 for one in made {
                     if let Expr::Entity { fields, start, .. } = one {
-                        let literal = making.literal(&bodies.owner, fields, start);
                         let name = create.name.rsplit('.').next().unwrap_or_default();
+                        let literal = making.literal(&bodies.owner, fields, start);
                         literals.push((name, literal));
                     }
                 }
@@ -689,14 +690,17 @@ impl<'p> Making<'p> {
         }
     }
 
-    /// The states `tags` of `entity`, as far as they are followed.
-    fn shown(&self, entity: &str, tags: &Tags) -> Tags {
+    /// The `states` of each dimension of `entity`, as far as they are followed.
+    fn shown(&self, entity: &str, states: &[Vec<usize>]) -> Vec<Vec<usize>> {
         let asked = |dim: usize| match &self.asked {
             Some(parts) => parts.contains(&Part::State(entity.to_string(), dim)),
             None => true,
         };
-        (tags.iter().enumerate())
-            .map(|(dim, state)| if asked(dim) { *state } else { HIDDEN })
+        (states.iter().enumerate())
+            .map(|(dim, states)| match asked(dim) {
+                true => states.clone(),
+                false => vec![HIDDEN],
+            })
             .collect()
     }
 
@@ -715,9 +719,9 @@ impl<'p> Making<'p> {
         self.owned.get(name).map_or(&[], |lists| lists)
     }
 
-    fn literal(&self, entity: &str, fields: &[Expr], start: &[(usize, Vec<Expr>)]) -> Literal {
+    fn literal(&self, entity: &str, fields: &[Expr], start: &[Expr]) -> Literal {
         Literal {
-            tags: start.iter().map(|(s, _)| *s).collect(),
+            states: start.iter().map(Expr::states).collect(),
             sizes: (self.owned(entity).iter())
                 .map(|(f, _)| match bare(&fields[*f]) {
                     Expr::List { items, .. } => Some(items.len()),
@@ -727,13 +731,23 @@ impl<'p> Making<'p> {
         }
     }
 
-    /// The states an entity made outside an aggregate may be in.
+    /// The states an entity made outside an aggregate may be in, one by one.
     pub fn starts(&self, entity: &str) -> Vec<Tags> {
-        let mut out: Vec<Tags> = Vec::new();
+        let mut seen: HashSet<Tags> = HashSet::new();
+        (self.ways(entity).iter())
+            .flat_map(|states| choices(states))
+            .filter(|tags| seen.insert(tags.clone()))
+            .collect()
+    }
+
+    /// The same by the literals that make one: for each, the states of every
+    /// dimension.
+    pub fn ways(&self, entity: &str) -> Vec<Vec<Vec<usize>>> {
+        let mut out: Vec<Vec<Vec<usize>>> = Vec::new();
         for (_, literal) in self.literals.get(entity).into_iter().flatten() {
-            let tags = self.shown(entity, &literal.tags);
-            if !out.contains(&tags) {
-                out.push(tags);
+            let states = self.shown(entity, &literal.states);
+            if !out.contains(&states) {
+                out.push(states);
             }
         }
         out
@@ -768,8 +782,9 @@ impl<'p> Making<'p> {
                     }
                 })
                 .collect();
-            for lists in choices(&counts) {
-                out.push((k, self.shown(name, &literal.tags), lists));
+            let lists = choices(&counts);
+            for tags in choices(&self.shown(name, &literal.states)) {
+                out.extend(lists.iter().map(|lists| (k, tags.clone(), lists.clone())));
             }
         }
         out
@@ -922,7 +937,7 @@ impl<'p> Making<'p> {
                 (self.literals.get(entity.as_str()))
                     .is_some_and(|known| known.iter().any(|(_, l)| *l == literal))
                     && fields.iter().all(sub)
-                    && start.iter().all(|(_, held)| held.iter().all(sub))
+                    && start.iter().all(sub)
             }
             Expr::ListMap { of, item, .. } | Expr::Once { of, item, .. } => {
                 let of = sub(of);
@@ -1296,6 +1311,17 @@ impl State {
                 .iter()
                 .flatten()
                 .any(|f| f.list == list && !f.done)
+    }
+}
+
+/// Whether `e` is a change of the root's own, in one way or another.
+fn changes_root(e: &Expr) -> bool {
+    match bare(e) {
+        Expr::Choose {
+            then, otherwise, ..
+        } => changes_root(then) && changes_root(otherwise),
+        Expr::EntityMove { .. } | Expr::EntityWith { .. } => true,
+        _ => false,
     }
 }
 
@@ -1684,6 +1710,27 @@ impl<'m, 'p> Checker<'m, 'p> {
         let root = |e: &Expr| self.eval(&state, params, e) == Known::Root;
         let value = bare(value);
         match value {
+            // One of several new values of the root.
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } if slot == 0 && changes_root(value) => {
+                let mut out = Vec::new();
+                for (state, known) in self.parts(state, params, cond) {
+                    for (e, not) in [(then, false), (otherwise, true)] {
+                        if known == Known::Bool(not) {
+                            continue;
+                        }
+                        for new in self.assign(act, state.clone(), params, slot, e)? {
+                            if !out.contains(&new) {
+                                out.push(new);
+                            }
+                        }
+                    }
+                }
+                return Ok(out);
+            }
             Expr::ListFind { of, .. } => {
                 if let Some(l) = self.list(&state, params, of) {
                     let mut out = state.picks(l, slot, self.few.is_some());
@@ -1774,14 +1821,22 @@ impl<'m, 'p> Checker<'m, 'p> {
                 let focus = state.foci[j].as_ref().filter(|f| f.list == field);
                 let mut inner = vec![Known::Entity(focus.ok_or(Lost::Unread)?.tags.clone())];
                 inner.extend_from_slice(params);
-                let known = self.eval(&state, &inner, item);
-                if let Known::Open(list, tags) = &known {
-                    return in_parts(*list, tags);
+                let mut ways = Vec::new();
+                self.ways(&state, &inner, item, &mut ways);
+                let mut out: Vec<State> = Vec::new();
+                for known in &ways {
+                    if let Known::Open(list, tags) = known {
+                        return in_parts(*list, tags);
+                    }
+                    let tags = (self.making.tags(&self.here(&state, &inner), known))
+                        .ok_or(Lost::Unread)?;
+                    let mut state = state.clone();
+                    state.foci[j].as_mut().expect("in focus").tags = tags;
+                    if !out.contains(&state) {
+                        out.push(state);
+                    }
                 }
-                let tags =
-                    (self.making.tags(&self.here(&state, &inner), &known)).ok_or(Lost::Unread)?;
-                state.foci[j].as_mut().expect("in focus").tags = tags;
-                Ok(vec![state])
+                Ok(out)
             }
             Expr::ListAppend { of, item, .. } if same(of) && !state.walked.contains(&field) => {
                 if self.few.is_some_and(|few| state.size(field) >= few) {
@@ -1827,6 +1882,23 @@ impl<'m, 'p> Checker<'m, 'p> {
                 Ok(vec![state])
             }
             _ => Err(Lost::Unread),
+        }
+    }
+
+    /// What is known of each new value that the entity `e` may be, where it is
+    /// one of several and not known which.
+    fn ways(&self, state: &State, params: &[Known], e: &Expr, out: &mut Vec<Known>) {
+        match (bare(e), self.eval(state, params, e)) {
+            (
+                Expr::Choose {
+                    then, otherwise, ..
+                },
+                Known::Nothing,
+            ) => {
+                self.ways(state, params, then, out);
+                self.ways(state, params, otherwise, out);
+            }
+            (_, known) => out.push(known),
         }
     }
 

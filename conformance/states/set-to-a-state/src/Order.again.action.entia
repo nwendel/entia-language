@@ -1,0 +1,7 @@
+action Order.again() {
+    for each seen in self.seen {
+        if self.life is Open or Paused and seen.was is Open or Paused {
+            self.life := seen.was
+        }
+    }
+}

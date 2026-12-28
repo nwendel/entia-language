@@ -71,16 +71,32 @@ fn decl<'p>(program: &'p Program, name: &str) -> Decl<'p> {
 /// of it, by their places.
 type States = BTreeSet<(usize, usize)>;
 
-/// The states in `all`; of a dimension that is not followed every one.
-fn each_state<'t>(dims: &[Dimension], all: impl IntoIterator<Item = &'t Tags>) -> States {
+/// The states in `all`, each with its dimension; of a dimension that is not
+/// followed every one.
+fn each_state(dims: &[Dimension], all: impl IntoIterator<Item = (usize, usize)>) -> States {
     let mut out = States::new();
-    for (dim, state) in all.into_iter().flat_map(|tags| tags.iter().enumerate()) {
-        match *state {
+    for (dim, state) in all {
+        match state {
             HIDDEN => out.extend((0..dims[dim].states.len()).map(|s| (dim, s))),
             state => _ = out.insert((dim, state)),
         }
     }
     out
+}
+
+/// Each state of these, with its dimension.
+fn placed<'t>(all: impl IntoIterator<Item = &'t Tags>) -> impl Iterator<Item = (usize, usize)> {
+    all.into_iter()
+        .flat_map(|tags| tags.iter().copied().enumerate())
+}
+
+/// The states that a new `name` may start in.
+fn each_start(making: &Making<'_>, name: &str) -> States {
+    let ways = making.ways(name);
+    let states = (ways.iter())
+        .flat_map(|way| way.iter().enumerate())
+        .flat_map(|(dim, states)| states.iter().map(move |s| (dim, *s)));
+    each_state(making.dims(name), states)
 }
 
 /// What the runs of one aggregate get to.
@@ -182,7 +198,7 @@ fn written(making: &Making<'_>, of: &Bodies, name: &str) -> States {
         }
         (e.children().into_iter()).for_each(|e| moves(name, e, out));
     }
-    let mut out = each_state(making.dims(name), &making.starts(name));
+    let mut out = each_start(making, name);
     for action in &of.actions {
         each(&action.body, &mut |s| {
             (s.exprs().into_iter()).for_each(|e| moves(name, e, &mut out));
@@ -221,7 +237,7 @@ impl Explored<'_, '_> {
             all.extend(node.state.present(list).into_iter().map(|(tags, _)| tags));
             all
         });
-        each_state(&self.decl.lists[list].2.dims, &all)
+        each_state(&self.decl.lists[list].2.dims, placed(&all))
     }
 }
 
@@ -613,7 +629,7 @@ impl Pass<'_> {
         let functions = bodies.actions.iter().chain(&bodies.deletions);
         let mut reached = Reached {
             aggregate: own.name,
-            states: each_state(own.dims, &below.all),
+            states: each_state(own.dims, placed(&below.all)),
             lists: Vec::new(),
             dead: (functions.zip(&found.live))
                 .filter(|(_, live)| !**live)
@@ -1088,7 +1104,7 @@ fn unreached(program: &Program, answers: &[Answers<'_>]) -> Vec<Diagnostic> {
                 .any(|(_, e)| *e == entity.name)
         };
         if !program.bodies.iter().any(owned) {
-            let states = each_state(&entity.dims, &making.starts(&entity.name));
+            let states = each_start(&making, &entity.name);
             let by = format!(" by a `{}`", entity.name);
             never(&decl(program, &entity.name), (&states, &states), &by);
         }

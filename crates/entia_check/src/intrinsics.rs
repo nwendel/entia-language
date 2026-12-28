@@ -388,6 +388,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         | Expr::EntityMove { .. }
         | Expr::StateField { .. }
         | Expr::Entity { .. }
+        | Expr::State { .. }
         | Expr::ListRemoveAt { .. }
         | Expr::ListMap { .. }
         | Expr::Once { .. }

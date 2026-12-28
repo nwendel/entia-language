@@ -1,0 +1,18 @@
+constructor Order.closed(id: Identity<Order>, life: Life) {
+    requires {
+        closed: life is Closed
+    }
+
+    return Order {
+        id := id
+        title := "t"
+        life := life
+        other := Paused {
+            by := "p"
+            days := 1
+        }
+        last := none
+        seen := []
+        lines := []
+    }
+}

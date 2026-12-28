@@ -37,9 +37,10 @@ structure Making where
   gives : Nat → Gives := fun _ => {}
   /-- The owned lists of an entity: the field, and the entity it holds. -/
   owned : Name → List (Nat × Name) := fun _ => []
-  /-- What the literals of an entity say: the states, and per owned list how
-  many entities it has, where the literal shows it. -/
-  starts : Name → List (List Nat × List (Option Nat)) := fun _ => []
+  /-- What the literals of an entity say: per dimension the states it may start
+  in, and per owned list how many entities it has, where the literal shows
+  it. -/
+  starts : Name → List (List (List Nat) × List (Option Nat)) := fun _ => []
   /-- The values and choices that never have an entity in them. -/
   dataNames : List Name := []
 
@@ -58,10 +59,32 @@ def shownSize : Expr → Option Nat
   | .list items => some items.length
   | _ => none
 
+/-- Whether an expression is a start state, or a choice between some. -/
+def isState : Expr → Bool
+  | .inCase _ _ _ (.record _ _) => true
+  | .choose _ a b => isState a && isState b
+  | _ => false
+
+/-- The states a start state may be, each once. -/
+def statesOf : Expr → List Nat
+  | .inCase _ i _ (.record _ _) => [i]
+  | .choose _ a b => statesOf a ++ (statesOf b).filter fun i => !(statesOf a).contains i
+  | _ => []
+
+/-- How many entities the literal of an entity shows in each owned list. -/
+def Making.sizes (M : Making) (name : Name) (fields : List Expr) : List (Option Nat) :=
+  (M.owned name).map fun o => shownSize (fields.getD o.1 .none)
+
 /-- What a literal of an entity says of it. -/
-def Making.literal (M : Making) (name : Name) (fields : List Expr) (dims : List (Nat × List Expr)) :
-    List Nat × List (Option Nat) :=
-  (dims.map (·.1), (M.owned name).map fun o => shownSize (fields.getD o.1 .none))
+def Making.literal (M : Making) (name : Name) (fields dims : List Expr) :
+    List (List Nat) × List (Option Nat) :=
+  (dims.map statesOf, M.sizes name fields)
+
+/-- Each is one of those at its place. -/
+def OneOfEach : List Nat → List (List Nat) → Prop
+  | [], [] => True
+  | i :: is, may :: rest => i ∈ may ∧ OneOfEach is rest
+  | _, _ => False
 
 /-- What the type checker knows where an expression stands: the types of its
 parameters and slots, and the slots that hold something. -/
@@ -101,7 +124,8 @@ def outside (M : Making) (T : Option Known) (okP okL : Nat → Bool) : Expr → 
   | .stateField e d s i => outside M T okP okL e || (typeIn T (.stateField e d s i)).any M.data
   | .itemAt e p => outside M T okP okL e || (typeIn T (.itemAt e p)).any M.data
   | .entity n fs ds =>
-    (M.starts n).contains (M.literal n fs ds) && outsideAll M T okP okL fs && outsideDims M T okP okL ds
+    ds.all isState && (M.starts n).contains (M.literal n fs ds) && outsideAll M T okP okL fs &&
+      outsideAll M T okP okL ds
   | .list es | .record _ es => outsideAll M T okP okL es
   | .call f es =>
     ((M.gives f).plain && (typeIn T (.call f es)).isSome && outsideKept M T okP okL (fun k => (M.gives f).keeps.contains k) es) ||
@@ -123,9 +147,6 @@ def outsideKept (M : Making) (T : Option Known) (okP okL keeps : Nat → Bool) :
 def outsideFields (M : Making) (T : Option Known) (okP okL : Nat → Bool) : List (Nat × Expr) → Bool
   | [] => true
   | (_, e) :: es => outside M T okP okL e && outsideFields M T okP okL es
-def outsideDims (M : Making) (T : Option Known) (okP okL : Nat → Bool) : List (Nat × List Expr) → Bool
-  | [] => true
-  | (_, es) :: ds => outsideAll M T okP okL es && outsideDims M T okP okL ds
 end
 
 theorem mapM_ok {α β : Type} {f : α → Except Failure β} :
@@ -183,9 +204,43 @@ theorem evalAll_get {params lets : List Value} : ∀ {es : List Expr} {vs : List
     | zero => simp at he; subst he; exact ⟨v, rfl, hv⟩
     | succ i => exact hall i e' (by simpa using he)
 
+/-- A start state is one of those it may be. -/
+theorem state_is {params lets : List Value} : ∀ {e : Expr} {v : Value}, isState e = true →
+    (eval call params lets e : Except Failure _) = .ok v → v.state.1 ∈ statesOf e
+  | .inCase _ i _ (.record _ es), v, _, h => by
+    simp only [eval] at h
+    obtain ⟨w, hw, h⟩ := bind_ok h
+    obtain ⟨vs, hvs, hw⟩ := bind_ok hw
+    cases hw; cases h
+    simp [statesOf, Value.state]
+  | .choose c a b, v, hs, h => by
+    simp only [isState, Bool.and_eq_true] at hs
+    simp only [eval] at h
+    obtain ⟨w, hw, h⟩ := bind_ok h
+    have : v.state.1 ∈ statesOf a ∨ v.state.1 ∈ statesOf b := by
+      split at h
+      · exact .inl (state_is hs.1 h)
+      · exact .inr (state_is hs.2 h)
+      · cases h
+    by_cases ha : v.state.1 ∈ statesOf a
+    · simp [statesOf, ha]
+    · simp [statesOf, ha, this.resolve_left ha]
+
+/-- A new entity starts in one of the ways its literal says. -/
+theorem starts_way {params lets : List Value} : ∀ {ds : List Expr} {ws : List Value}, ds.all isState = true →
+    (evalAll call params lets ds : Except Failure _) = .ok ws → OneOfEach (tagsOf (ws.map Value.state)) (ds.map statesOf)
+  | [], ws, _, h => by simp [evalAll, pure, Except.pure] at h; subst h; simp [OneOfEach, tagsOf]
+  | e :: es, ws, hs, h => by
+    simp only [List.all_cons, Bool.and_eq_true] at hs
+    simp only [evalAll] at h
+    obtain ⟨v, hv, h⟩ := bind_ok h
+    obtain ⟨vs, hvs, h⟩ := bind_ok h
+    cases h
+    exact ⟨state_is hs.1 hv, starts_way hs.2 hvs⟩
+
 /-- The entity is as one of the literals of its name says. -/
 def Making.Fresh (M : Making) (n : Name) (fs : List Value) (ds : List DimVal) : Prop :=
-  ∃ x ∈ M.starts n, tagsOf ds = x.1 ∧ x.2.length = (M.owned n).length ∧
+  ∃ x ∈ M.starts n, OneOfEach (tagsOf ds) x.1 ∧ x.2.length = (M.owned n).length ∧
     ∀ (l k : Nat) (o : Nat × Name), (M.owned n)[l]? = some o → x.2[l]? = some (some k) →
       (fs.getD o.1 .none).items.length = k
 
@@ -216,6 +271,11 @@ theorem Outside.dims {M : Making} {v : Value} (h : Outside M v) :
   cases h
   case entity h => exact h
   all_goals intro d hd; simp [Value.toEnt] at hd
+
+theorem Outside.state {M : Making} {v : Value} (h : Outside M v) : ∀ w ∈ v.state.2, Outside M w := by
+  cases h
+  case case h => cases h <;> simp_all [Value.state]
+  all_goals simp [Value.state]
 
 theorem pickFields_mem {fields : List Value} : ∀ {is : List Nat} {vs : List Value},
     pickFields fields is = some vs → ∀ w ∈ vs, w ∈ fields
@@ -551,10 +611,14 @@ theorem outside_eval (hd : M.dataOk env = true) (hcall : Hands env M call) :
     obtain ⟨vs, hvs, h⟩ := bind_ok h
     obtain ⟨ws, hws, h⟩ := bind_ok h
     cases h
-    obtain ⟨htags, hds⟩ := outside_dims hd hcall ds hP hL hT ho.2 hws
-    refine .entity ⟨_, by simpa using ho.1.1, htags, by simp [Making.literal], fun l k o hl hk => ?_⟩
-      (outside_all hd hcall fs hP hL hT ho.1.2 hvs) hds
-    simp only [Making.literal, List.getElem?_map, hl, Option.map_some, Option.some.injEq] at hk
+    have hds := outside_all hd hcall ds hP hL hT ho.2 hws
+    refine .entity ⟨M.literal n fs ds, by simpa using ho.1.1.2, starts_way ho.1.1.1 hws, by simp [Making.literal, Making.sizes], fun l k o hl hk => ?_⟩
+      (outside_all hd hcall fs hP hL hT ho.1.2 hvs) ?_
+    case refine_2 =>
+      intro x hx
+      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hx
+      exact (hds w hw).state
+    simp only [Making.literal, Making.sizes, List.getElem?_map, hl, Option.map_some, Option.some.injEq] at hk
     unfold shownSize at hk
     split at hk
     case h_2 => cases hk
@@ -794,26 +858,6 @@ theorem outside_fields (hd : M.dataOk env = true) (hcall : Hands env M call) :
     rcases List.mem_cons.mp hw with rfl | hw
     · exact outside_eval hd hcall e hP hL hT ho.1 hv
     · exact outside_fields hd hcall es hP hL hT ho.2 hws w hw
-
-theorem outside_dims (hd : M.dataOk env = true) (hcall : Hands env M call) :
-    ∀ (ds : List (Nat × List Expr)) {okP okL : Nat → Bool} {T : Option Known} {params lets : List Value}
-      {vs : List (Nat × List Value)},
-      Given M okP params → Given M okL lets →
-      Typed env call T params lets → outsideDims M T okP okL ds = true →
-      evalDims call params lets ds = .ok vs →
-      tagsOf vs = ds.map (·.1) ∧ ∀ d ∈ vs, ∀ w ∈ d.2, Outside M w
-  | [], okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by
-    simp [evalDims, pure, Except.pure] at h; subst h; simp [tagsOf]
-  | (s, es) :: ds, okP, okL, T, params, lets, vs, hP, hL, hT, ho, h => by
-    simp only [evalDims] at h; simp only [outsideDims, Bool.and_eq_true] at ho
-    obtain ⟨v, hv, h⟩ := bind_ok h
-    obtain ⟨ws, hws, h⟩ := bind_ok h
-    cases h
-    obtain ⟨h1, h2⟩ := outside_dims hd hcall ds hP hL hT ho.2 hws
-    refine ⟨by simpa [tagsOf] using h1, fun d hmem => ?_⟩
-    rcases List.mem_cons.mp hmem with rfl | hmem
-    · exact outside_all hd hcall es hP hL hT ho.1 hv
-    · exact h2 d hmem
 end
 
 /-- Whether a body gives a value made outside, and keeps only such values
@@ -1094,7 +1138,7 @@ mutual
 /-- The literals of entities called `n` in an expression, at any depth. -/
 def literals (n : Name) : Expr → List Expr
   | .entity m fs ds =>
-    (if m = n then [.entity m fs ds] else []) ++ literalsAll n fs ++ literalsDims n ds
+    (if m = n then [.entity m fs ds] else []) ++ literalsAll n fs ++ literalsAll n ds
   | .param _ | .letVal _ | .bool _ | .int _ | .text _ | .dec _ | .none => []
   | .some e | .shape e _ _ | .field e _ | .neg _ e | .not e | .length e | .trim e | .count e
   | .isInt e | .toInt e | .isNone e | .distinct _ e | .held e | .inCase _ _ _ e | .isCase _ e | .caseOf _ e
@@ -1112,9 +1156,6 @@ def literalsAll (n : Name) : List Expr → List Expr
 def literalsFields (n : Name) : List (Nat × Expr) → List Expr
   | [] => []
   | (_, e) :: es => literals n e ++ literalsFields n es
-def literalsDims (n : Name) : List (Nat × List Expr) → List Expr
-  | [] => []
-  | (_, es) :: ds => literalsAll n es ++ literalsDims n ds
 end
 
 /-- The literals of `n` a constructor writes, wherever it does. One that is

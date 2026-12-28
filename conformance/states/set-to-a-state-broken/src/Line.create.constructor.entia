@@ -1,0 +1,10 @@
+constructor Line.create(id: Identity<Line>, life: Life) {
+    requires {
+        fresh: life is Open or Paused
+    }
+
+    return Line {
+        id := id
+        life := life
+    }
+}

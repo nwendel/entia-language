@@ -299,12 +299,20 @@ pub enum Expr {
         index: usize,
     },
     /// A new aggregate or entity: its fields in declaration order, and per
-    /// dimension the state it starts in with that state's fields (SPEC.md
-    /// §7.25.1).
+    /// dimension the state it starts in (SPEC.md §7.25.1): a [`Expr::State`],
+    /// or a choice between some.
     Entity {
         entity: String,
         fields: Vec<Expr>,
-        start: Vec<(usize, Vec<Expr>)>,
+        start: Vec<Expr>,
+    },
+    /// The state `state` of the dimension `dim` of `entity` with its fields.
+    /// Only the `start` of an [`Expr::Entity`] has it.
+    State {
+        entity: String,
+        dim: usize,
+        state: usize,
+        fields: Vec<Expr>,
     },
     /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
@@ -423,10 +431,8 @@ macro_rules! children {
             Expr::EntityMove { of, fields, .. } => {
                 std::iter::once(of.$unbox()).chain(fields.$iter()).collect()
             }
-            Expr::Entity { fields, start, .. } => fields
-                .$iter()
-                .chain(start.$iter().flat_map(|(_, held)| held))
-                .collect(),
+            Expr::Entity { fields, start, .. } => fields.$iter().chain(start.$iter()).collect(),
+            Expr::State { fields, .. } => fields.$iter().collect(),
             Expr::EntityWith { of, fields, .. } => std::iter::once(of.$unbox())
                 .chain(fields.$iter().map(|(_, e)| e))
                 .collect(),
@@ -460,6 +466,26 @@ macro_rules! children {
 }
 
 impl Expr {
+    /// The states that one of the `start` of an [`Expr::Entity`] may be.
+    pub(crate) fn states(&self) -> Vec<usize> {
+        match self {
+            Expr::State { state, .. } => vec![*state],
+            Expr::At { of, .. } => of.states(),
+            Expr::Choose {
+                then, otherwise, ..
+            } => {
+                let mut all = then.states();
+                for state in otherwise.states() {
+                    if !all.contains(&state) {
+                        all.push(state);
+                    }
+                }
+                all
+            }
+            other => unreachable!("a start state: {other:?}"),
+        }
+    }
+
     /// The expressions directly inside this one.
     pub fn children(&self) -> Vec<&Expr> {
         children!(self, iter, as_ref)
@@ -495,12 +521,19 @@ impl Expr {
         parts: Vec<(K, Ty, Expr)>,
         made: impl FnOnce(Vec<Expr>) -> Expr,
     ) -> Expr {
-        // Those that do something, as they are written.
-        let mut turns: Vec<usize> = (0..parts.len()).filter(|k| !parts[*k].2.still()).collect();
-        turns.sort_by(|a, b| parts[*a].0.cmp(&parts[*b].0));
-        if turns.is_sorted() {
+        if turns(&parts).is_sorted() {
             return made(parts.into_iter().map(|(.., e)| e).collect());
         }
+        Expr::each_once(parts, made)
+    }
+
+    /// The same where `made` may read a part as often as it likes, and in any
+    /// order.
+    pub fn each_once<K: Ord>(
+        parts: Vec<(K, Ty, Expr)>,
+        made: impl FnOnce(Vec<Expr>) -> Expr,
+    ) -> Expr {
+        let turns = turns(&parts);
         let count = turns.len();
         let read = (parts.iter().enumerate()).map(|(k, (.., e))| {
             match turns.iter().position(|turn| *turn == k) {
@@ -827,7 +860,18 @@ impl Expr {
             } => Expr::Entity {
                 entity: entity.clone(),
                 fields: all(fields),
-                start: start.iter().map(|(s, held)| (*s, all(held))).collect(),
+                start: all(start),
+            },
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => Expr::State {
+                entity: entity.clone(),
+                dim: *dim,
+                state: *state,
+                fields: all(fields),
             },
             Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
                 of: m(of),
@@ -1538,6 +1582,12 @@ pub enum Needed {
         from: String,
         to: String,
     },
+    /// The dimension that is set to a state some value is, is in one with a
+    /// transition to it.
+    Set { dimension: String },
+    /// The state that a new aggregate or entity is given for this dimension
+    /// is a `start` state (SPEC.md §7.12.4).
+    Starts(String),
     /// An entity has the identity a list is asked for.
     Found,
     /// What is appended has an identity that is new.
@@ -1569,6 +1619,13 @@ pub enum Needed {
     },
 }
 
+/// Those of `parts` that do something, as they are written.
+fn turns<K: Ord>(parts: &[(K, Ty, Expr)]) -> Vec<usize> {
+    let mut turns: Vec<usize> = (0..parts.len()).filter(|k| !parts[*k].2.still()).collect();
+    turns.sort_by(|a, b| parts[*a].0.cmp(&parts[*b].0));
+    turns
+}
+
 /// The constructors, actions and deletions of an aggregate or an entity as
 /// bodies (SPEC.md §7.12.11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1585,10 +1642,10 @@ pub struct Bodies {
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
     pub invariants: Vec<OwnRule>,
-    /// The states its constructors make it in, one per dimension, each
-    /// once.
+    /// The states its constructors make it in: for each way they do, those of
+    /// every dimension, each way once.
     #[serde(skip)]
-    pub starts: Vec<Vec<usize>>,
+    pub starts: Vec<Vec<Vec<usize>>>,
     /// Where each constructor, action and deletion is declared, by name.
     #[serde(skip)]
     pub places: Vec<(String, Span)>,

@@ -1,0 +1,21 @@
+command d() {
+    let order := Order.create("O", Open {
+        by := "me"
+    })
+    order.add(Line.create("A", Open {
+        by := "me"
+    }))
+    order.setAll(Closed {
+        by := "me"
+        day := 1
+    })
+    order.setAll(Open {
+        by := "me"
+    })
+    order.setAll(Closed {
+        by := "me"
+        day := 1
+    })
+    order.setAll(Gone)
+    order.setAll(Gone)
+}

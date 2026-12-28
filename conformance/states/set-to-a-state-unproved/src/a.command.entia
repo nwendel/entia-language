@@ -1,0 +1,7 @@
+command a() {
+    let order := Order.create("O", Closed {
+        by := "me"
+        day := 1
+    })
+    order.set(Gone)
+}
