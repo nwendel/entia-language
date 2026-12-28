@@ -1,0 +1,16 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "An item looked up by the key of another item is that other one: what is known of the first doesn't hold of it, and the example shows two items.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "lookedUp.function.Shapes.Int.Int.Int.entia",
+      "line": 15,
+      "column": 67
+    }
+  ]
+}

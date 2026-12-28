@@ -1,0 +1,7 @@
+function need(v: Int, w: Int): Int {
+    requires {
+        lim: v <= w
+    }
+
+    return v
+}

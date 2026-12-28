@@ -1,0 +1,4 @@
+value Shape {
+    key: String
+    sizes: List<Int>
+}

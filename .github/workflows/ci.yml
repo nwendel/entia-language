@@ -57,6 +57,10 @@ jobs:
       - name: Z3 (the release's library, not compiled)
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
+        with:
+          # The action's own key leaves out the profiles, so without this a
+          # change of them would build every dependency anew in every run.
+          key: ${{ hashFiles('Cargo.toml') }}
       - name: cargo clippy -D warnings
         run: scripts/check.sh clippy
 
@@ -84,6 +88,7 @@ jobs:
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ hashFiles('Cargo.toml') }}
           # The parts share one cache; the tests need the most crates.
           save-if: ${{ matrix.part == 'reference-tests' }}
       - name: Lean toolchain (from proofs/lean-toolchain)
@@ -107,3 +112,26 @@ jobs:
       - name: Disk use
         if: always()
         run: df -h /
+<<<<<<< HEAD
+=======
+
+  conformance:
+    name: Conformance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust toolchain (from rust-toolchain.toml)
+        run: rustup toolchain install && rustup show active-toolchain
+      - name: Z3 (the release's library, not compiled)
+        run: scripts/z3.sh
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
+      - name: Build Rust workspace
+        run: cargo build --workspace
+      - name: Conformance suite (Rust implementation)
+        run: scripts/check.sh conformance
+      - name: Disk use
+        if: always()
+        run: df -h /
+>>>>>>> claude/project-thread-tfamso

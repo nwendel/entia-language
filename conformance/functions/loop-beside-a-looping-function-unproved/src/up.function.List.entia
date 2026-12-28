@@ -1,0 +1,9 @@
+function up(items: List<Int>): Bool {
+    var ok := true
+    for each i in 1 to count(items) - 1 {
+        if items |> at(i) < (items |> at(i - 1)) {
+            ok := false
+        }
+    }
+    return ok
+}

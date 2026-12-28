@@ -35,4 +35,32 @@ constant Form.habits := Form {
             skipped := ["howMany"]
         }
     ]
+    levels := [
+        Level {
+            name := "low"
+            steps := [
+                Step {
+                    name := "low"
+                    from := 1
+                },
+                Step {
+                    name := "high"
+                    from := 2
+                }
+            ]
+        },
+        Level {
+            name := "high"
+            steps := [
+                Step {
+                    name := "low"
+                    from := 3
+                },
+                Step {
+                    name := "high"
+                    from := 5
+                }
+            ]
+        }
+    ]
 }

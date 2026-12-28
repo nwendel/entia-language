@@ -392,6 +392,15 @@ pub(super) fn site_of<T: ?Sized>(of: &T) -> usize {
 /// the proof has it, so what a round does is known only where it is gone.
 pub(super) const MARK: &str = "|before the round ";
 
+/// The same for a list whose items a round picks.
+pub(super) const PICKED: &str = "|picked ";
+
+/// Whether `text` reads what a place held before the round that is read: nothing
+/// is known of that yet, and no script can name it.
+pub(super) fn of_a_round(text: &str) -> bool {
+    text.contains(MARK) || text.contains(PICKED)
+}
+
 /// What is read of one round of a loop: given the slots before and after it,
 /// and the name of the round.
 type ReadRound<'a, 'p, T> = dyn FnMut(&mut Unit<'p>, [&Env<'p>; 2], &str) -> Option<T> + 'a;

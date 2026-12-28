@@ -1,0 +1,4 @@
+/// Whether `size` is one of the sizes of a shape.
+function fits(shape: Shape, size: Int): Bool {
+    return shape.sizes |> any(lambda one => one = size)
+}

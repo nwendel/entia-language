@@ -1,0 +1,4 @@
+value Step {
+    name: String
+    from: Int
+}

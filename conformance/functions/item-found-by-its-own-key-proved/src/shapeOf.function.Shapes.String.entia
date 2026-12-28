@@ -1,0 +1,8 @@
+/// The shape with a key.
+function shapeOf(shapes: Shapes, key: String): Shape {
+    requires {
+        known: shapes.all |> any(lambda shape => shape.key = key)
+    }
+
+    return shapes.all |> first(lambda shape => shape.key = key)
+}
