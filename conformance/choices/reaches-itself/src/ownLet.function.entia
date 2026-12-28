@@ -1,0 +1,4 @@
+function ownLet(): Int {
+    let made: Own := true
+    return 1
+}

@@ -1,0 +1,3 @@
+function someListed(given: Some): Some {
+    return [given, [], true]
+}

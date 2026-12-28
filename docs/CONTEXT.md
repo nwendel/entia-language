@@ -6071,3 +6071,10 @@ causes: the proof had the fact and drowned in others, and one value had two name
 - **What a second reading of a call names is what the first named**, one name by one, so what is made of it is one value too.
 - **A list that is made empty has the items of what it was** in the prover (none is ever read) and only its count says so. Two places read the items without the count and
   took a loop with `if d { lines := [] }` for one that changes nothing; found by random programs. Whoever adds a reader of made lists must read the count.
+
+## A value may contain itself (decided 2026-12-25, built from 2026-12-28)
+
+A menu with submenus could be written through a `List`, but a tree with `left: Option<Tree>` was refused: a limit by place. Niklas: "queue it". SPEC §5.3, §7.29.4.
+
+- **Whether a choice takes a value is asked of each choice once** (Claude). A case that takes the value only by holding the same choice again is no answer to which case
+  it is. So the check ends, and `3` is a `Positive` in `value Note is Option<Note> or Positive`, with nothing to choose between.

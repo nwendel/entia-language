@@ -1,0 +1,3 @@
+function maybeFits(): Maybe {
+    return 3
+}

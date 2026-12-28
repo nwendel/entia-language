@@ -5271,7 +5271,8 @@ is proved to be one), an `Option<Bool>` takes `true`, `Decimal or String` takes
 `3` as a decimal, `Date or Int` takes `"2026-01-02"`, `[]` is of the one list,
 `Bag { of := 4 }` of the one `Bag<...>`, and what is a case of a choice that is
 itself a case, or a state of a `state` that is one, is in that. Where several take
-it, it is `E0226`, naming them: a `let` with the type of the case says which. `none` where an `Option` of the choice is
+it, it is `E0226`, naming them: a `let` with the type of the case says which. A case that would take it only by holding
+the choice itself again does not count (`Option<Note>` in `value Note is Option<Note> or Positive`, which `3` is not of). `none` where an `Option` of the choice is
 expected is that option's.
 
 `=` and `/=` compare two values of one choice: equal when they hold the same case

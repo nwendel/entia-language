@@ -1,0 +1,3 @@
+function wideListed(given: Wide): Wide {
+    return [given, [], true]
+}

@@ -191,9 +191,23 @@ pub(super) struct Search {
     /// The first of them that what is looked at now went back to: what it found holds
     /// only if that pair fits.
     back_to: Option<usize>,
+    /// The pairs of a type and a choice of which a case that takes it is looked
+    /// for now. One of them reached again, through a case that holds the choice
+    /// itself, takes it in no way of its own: the way there has an end.
+    open: Looked,
+    /// The first of those that what is looked at now went back to.
+    back_to_open: Option<usize>,
     /// What was found and hangs on no other pair, so that a type that is reached
     /// along many ways is looked at once.
     known: HashMap<(Ty, Ty), Option<Way>>,
+}
+
+/// The first of two places that a search went back to.
+fn first_of(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
 }
 
 impl Search {
@@ -201,7 +215,7 @@ impl Search {
     fn again(&mut self, pair: &(Ty, Ty)) -> bool {
         match self.pairs.iter().position(|p| p == pair) {
             Some(k) => {
-                self.back_to = Some(self.back_to.map_or(k, |b| b.min(k)));
+                self.back_to = first_of(self.back_to, Some(k));
                 true
             }
             None => {
@@ -258,6 +272,17 @@ impl<'a> Checker<'a> {
     /// expected, if need be with rules to prove (SPEC.md §7.23.3).
     pub(crate) fn becomes(&self, found: &Ty, target: &Ty) -> bool {
         self.way(found, target).is_some()
+    }
+
+    /// Whether it may in a way of its own beside these choices, of which a case
+    /// that takes it is looked for.
+    pub(super) fn becomes_beside(&self, found: &Ty, target: &Ty, choices: &[String]) -> bool {
+        let choices = choices.iter().map(|c| Ty::Choice(c.clone()));
+        let mut looked = Search {
+            open: choices.map(|choice| (found.clone(), choice)).collect(),
+            ..Search::default()
+        };
+        self.way_in(found, target, &mut looked).is_some()
     }
 
     /// Whether it may without anything to prove, as what a type holds must.
@@ -351,15 +376,15 @@ impl<'a> Checker<'a> {
             return known.clone();
         }
         let (before, around) = (looked.pairs.len(), looked.back_to.take());
+        let (opened, around_open) = (looked.open.len(), looked.back_to_open.take());
         let way = self.find_way(found, target, looked);
         let back_to = looked.back_to.filter(|k| *k < before);
-        if back_to.is_none() {
+        let back_to_open = looked.back_to_open.filter(|k| *k < opened);
+        if back_to.is_none() && back_to_open.is_none() {
             looked.known.insert(pair, way.clone());
         }
-        looked.back_to = match (around, back_to) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        looked.back_to = first_of(around, back_to);
+        looked.back_to_open = first_of(around_open, back_to_open);
         way
     }
 
@@ -458,12 +483,19 @@ impl<'a> Checker<'a> {
     /// The case of `choice` that a value of type `found` becomes, and how
     /// (SPEC.md §7.29.4) where it is of none: the only one that takes it.
     fn case_way(&self, found: &Ty, choice: &str, looked: &mut Search) -> Option<(usize, Way)> {
+        let pair = (found.clone(), Ty::Choice(choice.to_string()));
+        if let Some(k) = looked.open.iter().position(|p| *p == pair) {
+            looked.back_to_open = first_of(looked.back_to_open, Some(k));
+            return None;
+        }
+        looked.open.push(pair);
         let mut takes = Vec::new();
         for (case, ty) in self.choice_cases(choice).iter().enumerate() {
             if let Some(way) = ty.as_ref().and_then(|ty| self.way_in(found, ty, looked)) {
                 takes.push((case, way));
             }
         }
+        looked.open.pop();
         match takes.len() {
             1 => takes.pop(),
             _ => None,

@@ -1,0 +1,3 @@
+function wideGiven(given: Wide): Wide {
+    return true
+}
