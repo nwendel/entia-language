@@ -1063,7 +1063,8 @@ with the solver, in the order found, as every other run is (§7.47.1), which loo
 for a run by itself when none of them is.
 
 An invariant on states that a run breaks is `E0300 invariant-violated`, reported at the
-invariant's name, with that run as its **counterexample**: the constructor
+part of the last constructor or action of the run that breaks it (§10.4), with the invariant in `related`
+as `the invariant is here` (where there is no constructor yet and it is broken from the start, at the invariant's name), and with that run as its **counterexample**: the constructor
 the aggregate starts with (when it has constructors), change actions, and the
 state they end in. Every run shown is a run of the program, with the calls that make it
 (§7.47.1), whatever lists it goes through. When there is none, the error
@@ -2119,7 +2120,7 @@ owning aggregate: it means the same as a quantifier over the whole
 condition would in the aggregate. It is proved like every invariant of an
 entity (§7.45.3), for each constructor of the entity as well, so also for
 an entity that no aggregate owns. A violation that a run gets to
-is `E0300` at the invariant's name in the entity's file;
+is `E0300` at the part of the action or the constructor that breaks it, with the invariant in the entity's file in `related` (§7.8);
 its message names the invariant with the list (`lines.shippedMeansPaid`),
 and its path and `found` are the aggregate's (§7.8.1).
 
@@ -7288,7 +7289,7 @@ the same parts of a function are (§7.19.3).
 
 7.44.4 **Diagnostics.** An invariant on states that is not proved and that
 the state checker has a run to is `E0300` with that run (§7.8). Any other obligation that can be false is `E0310
-rule-broken`, at the name of the constructor or the action (after the
+rule-broken`, at the part of the constructor or the action that breaks it (§10.4; where that is not known at its name, after the
 dot, in its file), naming the invariant and the aggregate; for an
 action, with a run that gets there when one is found, or as `E0311`
 with the invariants that rule the example out (§7.47). `found` has
@@ -7296,7 +7297,7 @@ values that make it false: the fields the aggregate has before the
 action, its states as `dimension is State`, and the arguments (for a
 constructor the arguments alone); `rule` is `{ "kind": "invariant",
 "name", "of": <aggregate> }`. An obligation that is neither proved nor
-shown false is `E0311 cannot-prove`, at the same place. For an aggregate
+shown false is `E0311 cannot-prove`, at the name of the constructor or the action. For an aggregate
 or an entity without a constructor, the place is the invariant's name. Each rejects
 the program: there is no check at run time instead.
 
@@ -11133,7 +11134,11 @@ in the compiler knows what `all` or any other function does: their bodies are re
    which written parts it was made from, and which tests that came out true led to it; and, apart from those, which tests came
    out false where the other answer could have led to another result. The first are what the false answer was decided by; only where there are none
    the second. So where `any` finds nothing it is the value looked for, and where `all` finds one that is wrong it is that one, not
-   those before it that were right.
+   those before it that were right. Where an answer hangs on several conditions, this is said of each on its own: in
+   `closed implies ([1, 2] |> any(lambda each => each = size))` it is `size`, together with `closed`, as in `closed implies size = 1 or size = 2`,
+   and so it is where a loop with `if ... { return true }` or a `var` gives the answer. This is so of answers only: of an item of an ordered list,
+   the tests that put it there say which item it is, and the items it was compared with are not shown. What the statements of the body that is checked test
+   themselves is shown only where nothing else is.
 2. *Written here.* A part is something written in this body: a value, a field's value, an item, an argument. What a function or another constant
    made has its place at the call or the name in this body, since that is what is written here.
 3. *Which part.* From the whole value (or call) down, as long as one part alone decided it. Where several items of a list did, each is
@@ -11152,9 +11157,13 @@ in the compiler knows what `all` or any other function does: their bodies are re
    and then `ranges := ranges` points into the list, and an item that `ranges := ranges |> append(...)` put there is one of its items. Where all the places are in what names were set to, the place where the rule is checked is in `related` too, `the rule is asked here`.
    What is not known in the run (a value a store or the user gives) decides nothing; where a test is not known, the run goes the way that comes to the rule.
 6. *What is asked.* What a call needs is asked of its arguments, so the error is at those, also where the constructor or action that is called needs it for a
-   call of its own; what the rule itself writes, as the 100 of `amount < 100`, is no part of the call. A refinement that the items of a list become is asked of each item. A promise (`ensures`) is asked of what is returned: the error is there, with the name of the promise in `related` as `promised here`.
-7. *Not known.* Where the run cannot tell (the errors of one body together take more than 50 million steps, it nests more than 10,000 deep, or it reads something it does not follow, as an aggregate), the error is where the rule
-   is checked: the value that is made, or the call. This only places an error: whether there is one, and what
+   call of its own; what the rule itself writes, as the 100 of `amount < 100`, is no part of the call. So it is for what a line never has (§7.64.6), which any run that comes there shows. A refinement that the items of a list become is asked of each item. A promise (`ensures`) is asked of what is returned: the error is there, with the name of the promise in `related` as `promised here`.
+7. *After a change.* An invariant that an action or a constructor breaks (§7.44.4, §7.8), and one that does not hold where an action calls another
+   (§7.13.5), is asked of the aggregate as it is there. What was in it before is not written in the action, so the error is at what the action changes: what is given to a field
+   or a state, the entity or the item that is appended, or the `remove` or the deletion that takes one away. Of what was set more than once it is the
+   last. An `if` around the change is not shown, since the change is what breaks the rule, unless the change says nothing itself. What a called action changes counts as changed by the call, so it is at what the call is given, or at the call where that is not what breaks the rule. Two entities with one identity are both shown.
+8. *Not known.* Where the run cannot tell (the errors of one body together take more than 50 million steps, it nests more than 10,000 deep, or it reads something it does not follow), the error is where the rule
+   is checked: the value that is made, the call, or the name of the action or the constructor. This only places an error: whether there is one, and what
    it says, never depends on it.
 
 ```
@@ -11181,7 +11190,26 @@ scale.function.Int.entia:9:19: error[E0310] the invariant `atMost` of `Scale` do
     scale.function.Int.entia:14:17: together with this
 ```
 
-*Not yet:* an invariant that an action breaks, or that what a constructor makes breaks, is still where the rule is checked. Limits there will always be: an `E0311` has no
+```
+action Plan.replace(n: Int) {
+    self.steps := [
+        Step {
+            from := 1
+            to := 2
+        },
+        Step {
+            from := 3
+            to := n
+        }
+    ]
+}
+```
+
+```
+Plan.replace.action.entia:7:9: error[E0310] the invariant `forward` of `Plan` does not hold after `Plan.replace` when ...
+```
+
+Limits there will always be: an `E0311` has no
 values that break the rule, so it stays where the rule is checked; and a run ends at the first rule that is false, so of several mistakes that one rule
 finds one after another the first is reported.
 

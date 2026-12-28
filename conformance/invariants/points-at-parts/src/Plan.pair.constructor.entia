@@ -1,0 +1,11 @@
+constructor Plan.pair(key: Identity<Plan>, a: Identity<Row>, b: Identity<Row>) {
+    return Plan {
+        key := key
+        steps := []
+        marks := []
+        best := none
+        total := 3
+        rows := [Row.create(a, 1), Row.create("x", 2), Row.create(b, 3)]
+        status := Open
+    }
+}

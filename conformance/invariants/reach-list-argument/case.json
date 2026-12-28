@@ -14,8 +14,9 @@
     {
       "code": "E0310",
       "file": "Order.ship.action.entia",
-      "line": 1,
-      "calls": []
+      "line": 2,
+      "calls": [],
+      "column": 20
     }
   ]
 }

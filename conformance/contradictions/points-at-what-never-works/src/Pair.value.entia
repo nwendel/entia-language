@@ -1,0 +1,8 @@
+value Pair {
+    a: Int
+    b: Int
+
+    invariants {
+        up: a <= b
+    }
+}

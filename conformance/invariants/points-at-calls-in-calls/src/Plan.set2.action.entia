@@ -1,0 +1,9 @@
+action Plan.set2(n: Int, m: Int) {
+    requires {
+        ok: n <= m
+        ok2: n <= self.b
+    }
+
+    self.setA(n)
+    self.setB(m)
+}

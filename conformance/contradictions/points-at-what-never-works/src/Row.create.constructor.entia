@@ -1,0 +1,10 @@
+constructor Row.create(id: Identity<Row>, n: Int) {
+    requires {
+        small: n < 100
+    }
+
+    return Row {
+        id := id
+        n := n
+    }
+}

@@ -1,0 +1,5 @@
+action Plan.within(n: Int) {
+    if n > 100 {
+        self.raise(n, 500)
+    }
+}

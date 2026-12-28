@@ -1,0 +1,11 @@
+action Plan.swapped(n: Int) {
+    let made := Step {
+        from := n
+        to := 3
+    }
+    let all := [made, Step {
+        from := 1
+        to := 2
+    }]
+    self.steps := all
+}

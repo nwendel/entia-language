@@ -10,38 +10,59 @@
     {
       "code": "E0310",
       "file": "Order.addInIf.action.entia",
-      "line": 4,
-      "column": 9
+      "line": 3,
+      "column": 27,
+      "related": [
+        "Order.touch.action.entia:1:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.addInLoop.action.entia",
-      "line": 5,
-      "column": 9
+      "line": 4,
+      "column": 23,
+      "related": [
+        "Order.touch.action.entia:1:14",
+        "Order.addInLoop.action.entia:3:27"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.addThenInner.action.entia",
       "line": 3,
-      "column": 5
+      "column": 5,
+      "related": [
+        "Order.touch.action.entia:1:14",
+        "Order.inner.action.entia:2:5",
+        "Order.addThenInner.action.entia:2:23"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.addThenMaybe.action.entia",
-      "line": 3,
-      "column": 5
+      "line": 2,
+      "column": 23,
+      "related": [
+        "Order.maybeRecount.action.entia:1:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.addTouched.action.entia",
-      "line": 3,
-      "column": 5
+      "line": 2,
+      "column": 23,
+      "related": [
+        "Order.touch.action.entia:1:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.takeBack.action.entia",
-      "line": 3,
-      "column": 5
+      "line": 2,
+      "column": 21,
+      "related": [
+        "Order.touch.action.entia:1:14"
+      ]
     }
   ]
 }

@@ -1,0 +1,7 @@
+action Plan.setB(n: Int) {
+    requires {
+        ok: self.a <= n
+    }
+
+    self.b := n
+}

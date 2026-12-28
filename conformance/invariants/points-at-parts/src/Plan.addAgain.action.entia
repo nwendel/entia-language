@@ -1,0 +1,4 @@
+action Plan.addAgain(row: Row) {
+    self.rows.append(row)
+    self.total := self.total + 1
+}

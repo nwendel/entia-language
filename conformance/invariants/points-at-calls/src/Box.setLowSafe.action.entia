@@ -1,0 +1,5 @@
+action Box.setLowSafe(l: Int) {
+    if l <= self.high {
+        self.low := l
+    }
+}

@@ -1,0 +1,37 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4"
+  ],
+  "description": "A list that must be in order, with one item at the wrong place near the end: the error is at the two that differ, not at the items before them, though an ordered list has each item where it is because of all of those",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Steps.again.constant.entia",
+      "line": 2,
+      "column": 33,
+      "related": [
+        "Steps.again.constant.entia:2:24"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Steps.swapped.constant.entia",
+      "line": 2,
+      "column": 50,
+      "related": [
+        "Steps.swapped.constant.entia:2:46"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Steps.tooLarge.constant.entia",
+      "line": 2,
+      "column": 31,
+      "related": [
+        "Steps.tooLarge.constant.entia:2:27"
+      ]
+    }
+  ]
+}

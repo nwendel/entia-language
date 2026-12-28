@@ -1,0 +1,7 @@
+constructor Line.create(id: Identity<Line>, first: Part) {
+    return Line {
+        id := id
+        q := first.size
+        parts := [first]
+    }
+}

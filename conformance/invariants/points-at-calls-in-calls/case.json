@@ -1,0 +1,29 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.13.5"
+  ],
+  "description": "The same through several calls: what is given to a call inside a call is given by the outer one",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Plan.x1.action.entia",
+      "line": 3,
+      "column": 15,
+      "related": [
+        "Plan.x1.action.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.x2.action.entia",
+      "line": 4,
+      "column": 15,
+      "related": [
+        "Plan.x2.action.entia:3:15"
+      ]
+    }
+  ]
+}

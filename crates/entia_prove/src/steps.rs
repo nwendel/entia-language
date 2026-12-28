@@ -96,6 +96,15 @@ pub(super) fn has_rules(program: &Program, owner: usize) -> bool {
     !kept_by(program, owner).is_empty()
 }
 
+/// The example of a step that breaks a rule.
+struct Shown {
+    /// The names in it that are the state of a dimension.
+    states: Vec<String>,
+    values: Vec<ExampleValue>,
+    /// The script it breaks, and the model that does.
+    asked: (String, String),
+}
+
 /// An entity on the way to the one a goal is about, as an example shows it.
 struct Around {
     /// The names of the lists to it.
@@ -275,7 +284,7 @@ impl<'p> Unit<'p> {
         read: &Read,
         kept: &Kept<'_>,
         assumed: &[String],
-    ) -> Option<(Vec<String>, Vec<ExampleValue>)> {
+    ) -> Option<Shown> {
         let mut assumed = assumed.to_vec();
         // The entity at a position of the list, before and after.
         let (mut was, mut is) = (read.params[0].clone(), read.after.clone());
@@ -330,7 +339,7 @@ impl<'p> Unit<'p> {
         goal: String,
         around: Vec<Around>,
         counts: &[String],
-    ) -> Option<(Vec<String>, Vec<ExampleValue>)> {
+    ) -> Option<Shown> {
         // The constants the goal reads.
         let mut read: Vec<String> = names_in(&goal).into_iter().map(String::from).collect();
         let own_from = self.shown.len();
@@ -421,7 +430,11 @@ impl<'p> Unit<'p> {
             k += 1;
             order.contains(&(k - 1))
         });
-        Some((self.shown_states(), self.example(&model)))
+        Some(Shown {
+            states: self.shown_states(),
+            values: self.example(&model),
+            asked: (script, model),
+        })
     }
 }
 
@@ -529,6 +542,27 @@ fn prove_step_as<'p>(
     };
     let mut left = reach::Left::new();
     let mut runs = None;
+    let types = &step.function.refined.params;
+    // What finding the parts that break the rules may still take.
+    let mut steps = decided::STEPS;
+    // The error `diagnostic`, that `kept` is broken when the step is given `given`, at
+    // the part that breaks it (SPEC.md §10.4).
+    let mut pointed = |kept: &Kept<'_>, given: &[Given], diagnostic: Diagnostic| {
+        let Some(rule) = diagnostic.rule.clone().filter(|_| step.site.is_some()) else {
+            return diagnostic;
+        };
+        let asked = Asked {
+            site: usize::MAX,
+            of_call: false,
+            rule: &rule,
+            kept: Some(decided::Kept {
+                holds: &kept.rule.expr,
+                path: &kept.path,
+            }),
+        };
+        let body = decided::Body::Function(step.function);
+        decided::pointed(program, body, given, asked, diagnostic, &mut steps)
+    };
     let all = kept_by(program, step.owner);
     for kept in asked(program, step, &read) {
         let at = all.iter().position(|k| k.is(&kept)).expect("one of them");
@@ -603,7 +637,12 @@ fn prove_step_as<'p>(
                 })
                 .filter_map(|b| reach::replayed(program, b, step, &kept));
             if let Some(run) = tried.next() {
-                out.push(violated(program, &kept, rule, run));
+                let given = run.given.clone();
+                out.push(pointed(
+                    &kept,
+                    &given,
+                    violated(program, step, &kept, rule, run),
+                ));
                 continue;
             }
         }
@@ -642,6 +681,19 @@ fn prove_step_as<'p>(
                 continue;
             }
         };
+        // Where a run was looked for, the example is of that.
+        let (unit, read, script) = match &run {
+            None => (&unit, &read, script),
+            Some(run) => {
+                let script =
+                    (run.unit).script(usize::MAX, run.assumed.at(usize::MAX), &run.goals[at].1);
+                (
+                    &run.unit,
+                    run.step.as_ref().expect("a step was read"),
+                    script,
+                )
+            }
+        };
         let broken = |message: String, example: String, values: Vec<ExampleValue>| {
             let mut diagnostic = Diagnostic::new(Code::RuleBroken, path, site, message);
             if !example.is_empty() {
@@ -657,14 +709,20 @@ fn prove_step_as<'p>(
             let (values, example) = described(&unit.shown_states(), unit.example(&model));
             let ahead = ahead_of(&example);
             let message = format!("{what} does not hold {when}{ahead}");
-            out.push(broken(message, example, values));
+            let given = unit.values((&script, &model), types, &read.params);
+            out.push(pointed(&kept, &given, broken(message, example, values)));
             continue;
         }
         // An action's example starts from an aggregate no run may make:
         // show a run that breaks it, or what rules it out (SPEC.md §7.47).
         let search = match reach::search(program, step, &kept) {
             reach::Search::Run(run) if run.path.is_some() => {
-                out.push(violated(program, &kept, rule, run));
+                let given = run.given.clone();
+                out.push(pointed(
+                    &kept,
+                    &given,
+                    violated(program, step, &kept, rule, run),
+                ));
                 continue;
             }
             search => search,
@@ -686,23 +744,26 @@ fn prove_step_as<'p>(
                 Vec::new(),
             );
             diagnostic.calls = run.calls;
-            out.push(diagnostic);
+            out.push(pointed(&kept, &run.given, diagnostic));
             continue;
         }
         let shown = match kept.path.is_empty() {
             true => None,
             // Asked of a copy, so that the goals after this one are read as
             // if it had not been.
-            false => match &run {
-                None => (unit.clone()).entity_example(&read, &kept, &assumed),
-                Some(run) => {
-                    let read = run.step.as_ref().expect("a step was read");
-                    (run.unit.clone()).entity_example(read, &kept, run.assumed.at(usize::MAX))
-                }
-            },
+            false => {
+                let assumed = (run.as_ref()).map_or(&assumed[..], |run| run.assumed.at(usize::MAX));
+                (unit.clone()).entity_example(read, &kept, assumed)
+            }
         };
-        let (states, shown) = shown.unwrap_or_else(|| (unit.shown_states(), unit.example(&model)));
-        let (values, example) = described(&states, shown);
+        let shown = shown.unwrap_or_else(|| Shown {
+            states: unit.shown_states(),
+            values: unit.example(&model),
+            asked: (script, model),
+        });
+        let (script, model) = &shown.asked;
+        let given = || unit.values((script, model), types, &read.params);
+        let (values, example) = described(&shown.states, shown.values.clone());
         let ahead = ahead_of(&example);
         let (searched, never, lemmas) = match search {
             reach::Search::Run(run) => {
@@ -715,7 +776,7 @@ fn prove_step_as<'p>(
                 );
                 let mut diagnostic = broken(message, example, values);
                 diagnostic.calls = run.calls;
-                out.push(diagnostic);
+                out.push(pointed(&kept, &run.given, diagnostic));
                 continue;
             }
             reach::Search::Longer { complete } => {
@@ -732,7 +793,7 @@ fn prove_step_as<'p>(
                         reach::LONG + 2
                     ),
                 };
-                out.push(broken(message, example, values));
+                out.push(pointed(&kept, &given(), broken(message, example, values)));
                 continue;
             }
             reach::Search::None {
@@ -807,7 +868,12 @@ fn prove_step_as<'p>(
             diagnostic = diagnostic.with_found(example);
         }
         let example = std::mem::take(&mut diagnostic.example);
-        out.push(diagnostic.with_rule(rule, example));
+        diagnostic = diagnostic.with_rule(rule, example);
+        // What cannot be proved is said of the whole step.
+        if diagnostic.code == Code::RuleBroken.id() {
+            diagnostic = pointed(&kept, &given(), diagnostic);
+        }
+        out.push(diagnostic);
     }
 }
 
@@ -837,7 +903,6 @@ fn runs_of<'r, 'p>(
             .map(|(at, kept)| (usize::MAX, unit.kept_goal(program, kept, at, &read)))
             .collect();
         example::Run {
-            params: Vec::new(),
             goals,
             unit,
             assumed: Assumed::only(assumed),
@@ -957,7 +1022,13 @@ fn described(states: &[String], values: Vec<ExampleValue>) -> (Vec<ExampleValue>
 }
 
 /// `E0300` for a rule over states that `run` breaks (SPEC.md §7.8.1).
-fn violated(program: &Program, kept: &Kept<'_>, rule: Rule, run: reach::Run) -> Diagnostic {
+fn violated(
+    program: &Program,
+    step: &Step<'_>,
+    kept: &Kept<'_>,
+    rule: Rule,
+    run: reach::Run,
+) -> Diagnostic {
     let (path, found) = run.path.expect("read for a rule over states");
     let lists = (kept.path.iter()).scan(run.owner, |at, field| {
         let owner = Owner::of(program, *at);
@@ -973,16 +1044,20 @@ fn violated(program: &Program, kept: &Kept<'_>, rule: Rule, run: reach::Run) -> 
         (_, n) => format!("after {n} actions"),
     };
     let message = format!("invariant `{}` is violated {how}", name.join("."));
-    let mut diagnostic = Diagnostic::new(
-        Code::InvariantViolated,
-        &kept.rule.path,
-        kept.rule.at,
-        message,
-    )
-    .with_expected("holds in every reachable state")
-    .with_found(found)
-    .with_path(path)
-    .with_rule(rule, Vec::new());
+    // The step that breaks it is where a change is needed, if one is declared.
+    let (file, at) = match step.site {
+        Some(site) => (&step.function.path, site),
+        None => (&kept.rule.path, kept.rule.at),
+    };
+    let mut diagnostic = Diagnostic::new(Code::InvariantViolated, file, at, message)
+        .with_expected("holds in every reachable state")
+        .with_found(found)
+        .with_path(path)
+        .with_rule(rule, Vec::new());
+    if step.site.is_some() {
+        let at = kept.rule.at;
+        diagnostic = diagnostic.with_related(&kept.rule.path, at, "the invariant is here");
+    }
     diagnostic.calls = run.calls;
     diagnostic
 }

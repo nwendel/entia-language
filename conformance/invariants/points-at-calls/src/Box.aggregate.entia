@@ -1,0 +1,9 @@
+aggregate Box {
+    identity id: String
+    low: Int
+    high: Int
+
+    invariants {
+        ordered: low <= high
+    }
+}

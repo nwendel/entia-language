@@ -1,0 +1,7 @@
+constructor Plan.b(id: Identity<Plan>) {
+    return Plan {
+        id := id
+        rows := [Row.fixed(1)]
+        more := [Row.fixed(2)]
+    }
+}

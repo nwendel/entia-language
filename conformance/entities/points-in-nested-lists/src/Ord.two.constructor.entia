@@ -1,0 +1,8 @@
+constructor Ord.two(id: Identity<Ord>, a: Line, b: Line) {
+    return Ord {
+        id := id
+        done := false
+        lines := [a, b]
+        backs := []
+    }
+}

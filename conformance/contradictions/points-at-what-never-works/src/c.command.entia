@@ -1,0 +1,7 @@
+command c(n: Int) {
+    let p := Plan.create("a")
+    if n > 100 {
+        p.raise(n, 500)
+    }
+    p.raise(1, 1)
+}

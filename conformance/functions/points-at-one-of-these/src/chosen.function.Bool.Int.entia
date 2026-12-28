@@ -1,0 +1,6 @@
+function chosen(closed: Bool, size: Int): Chosen {
+    return Chosen {
+        closed := closed
+        size := size
+    }
+}

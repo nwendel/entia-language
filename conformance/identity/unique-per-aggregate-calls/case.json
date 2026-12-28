@@ -11,7 +11,11 @@
       "code": "E0310",
       "file": "demo.command.entia",
       "line": 7,
-      "column": 24
+      "column": 80,
+      "related": [
+        "Order.create.constructor.entia:7:12",
+        "demo.command.entia:7:54"
+      ]
     }
   ]
 }

@@ -137,7 +137,9 @@
       "file": "unknown.command.entia",
       "line": 12,
       "column": 43,
-      "related": []
+      "related": [
+        "unknown.command.entia:12:32"
+      ]
     },
     {
       "code": "E0311",

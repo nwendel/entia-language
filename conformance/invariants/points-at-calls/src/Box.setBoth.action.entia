@@ -1,0 +1,8 @@
+action Box.setBoth(l: Int, h: Int) {
+    requires {
+        ok: l <= h
+    }
+
+    self.low := l
+    self.high := h
+}

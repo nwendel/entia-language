@@ -1,0 +1,28 @@
+import standard {
+    value Int
+    operator "<="(Int, Int)
+    operator "-"(Int, Int)
+    operator ">"(Int, Int)
+    operator "+"(Int, Int)
+    type Option
+    operator "="(Item, Item)
+    value String
+    operator "/="(Item, Item)
+    operator "implies"(Bool, Bool)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    function append(List, Item)
+    function all(List, function)
+    type List
+    function sum(List, function)
+    function count(List)
+    function any(List, function)
+    function count(List, function)
+    function select(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

@@ -19,8 +19,8 @@
     {
       "code": "E0310",
       "file": "ended.function.List.entia",
-      "line": 12,
-      "column": 30,
+      "line": 14,
+      "column": 12,
       "related": [
         "ended.function.List.entia:4:9"
       ]

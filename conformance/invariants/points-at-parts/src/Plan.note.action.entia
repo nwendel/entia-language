@@ -1,0 +1,3 @@
+action Plan.note(a: Int, b: Int) {
+    self.total := self.total + a - b
+}

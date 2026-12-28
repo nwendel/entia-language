@@ -1,0 +1,3 @@
+action Plan.callsHalf(n: Int) {
+    self.total := half(n) + half(200)
+}

@@ -10,12 +10,13 @@
     {
       "code": "E0310",
       "file": "Account.close.action.entia",
-      "line": 1,
+      "line": 2,
       "calls": [
         "Account.open",
         "Account.freeze",
         "Account.close"
-      ]
+      ],
+      "column": 20
     }
   ]
 }

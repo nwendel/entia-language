@@ -9,9 +9,9 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Shipment.aggregate.entia",
-      "line": 7,
-      "column": 9,
+      "file": "Shipment.make.constructor.entia",
+      "line": 12,
+      "column": 24,
       "path": [
         {
           "action": "Shipment.make",
@@ -26,6 +26,10 @@
             }
           ]
         }
+      ],
+      "related": [
+        "Shipment.aggregate.entia:7:9",
+        "Shipment.make.constructor.entia:11:26"
       ]
     }
   ]

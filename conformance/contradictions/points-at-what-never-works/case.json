@@ -1,0 +1,95 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.64.6"
+  ],
+  "description": "What a line never has is pointed at in what the call is given, in actions and constructors as in commands",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Plan.addsRow.action.entia",
+      "line": 2,
+      "column": 38,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.callsHalf.action.entia",
+      "line": 2,
+      "column": 24,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.callsHalf.action.entia",
+      "line": 2,
+      "column": 34,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.callsOrder.action.entia",
+      "line": 2,
+      "column": 19,
+      "related": [
+        "Plan.raise.action.entia:4:9",
+        "Plan.callsOrder.action.entia:2:16"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.callsRaise.action.entia",
+      "line": 2,
+      "column": 16,
+      "related": [
+        "Plan.raise.action.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.makesPair.action.entia",
+      "line": 4,
+      "column": 14,
+      "related": [
+        "Plan.makesPair.action.entia:3:14"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.other.constructor.entia",
+      "line": 2,
+      "column": 30,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.within.action.entia",
+      "line": 3,
+      "column": 20,
+      "related": [
+        "Plan.raise.action.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "c.command.entia",
+      "line": 4,
+      "column": 17,
+      "related": [
+        "Plan.raise.action.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "c.command.entia",
+      "line": 6,
+      "column": 16,
+      "related": [
+        "Plan.raise.action.entia:4:9",
+        "c.command.entia:6:13"
+      ]
+    }
+  ]
+}

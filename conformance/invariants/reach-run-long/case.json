@@ -10,7 +10,7 @@
     {
       "code": "E0310",
       "file": "Big.bumpb.action.entia",
-      "line": 1,
+      "line": 6,
       "found": "b = 0, c = 0, d = 0, status is Done",
       "calls": [
         "Big.start",
@@ -18,7 +18,8 @@
         "Big.next2",
         "Big.finish",
         "Big.bumpb"
-      ]
+      ],
+      "column": 15
     }
   ]
 }

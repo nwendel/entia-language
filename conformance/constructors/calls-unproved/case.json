@@ -160,9 +160,10 @@
       "code": "E0310",
       "file": "twice.command.entia",
       "line": 2,
-      "column": 24,
+      "column": 77,
       "related": [
-        "Order.create.constructor.entia:2:12"
+        "Order.create.constructor.entia:2:12",
+        "twice.command.entia:2:52"
       ]
     }
   ]

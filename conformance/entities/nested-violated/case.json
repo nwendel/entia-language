@@ -8,9 +8,9 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "OrderLine.entity.entia",
-      "line": 8,
-      "column": 9,
+      "file": "Order.addParcel.action.entia",
+      "line": 2,
+      "column": 37,
       "calls": [
         "Parcel.create",
         "OrderLine.create",
@@ -19,6 +19,9 @@
         "Order.ship",
         "Parcel.create",
         "Order.addParcel"
+      ],
+      "related": [
+        "OrderLine.entity.entia:8:9"
       ]
     }
   ]

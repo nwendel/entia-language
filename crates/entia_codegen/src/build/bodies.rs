@@ -174,6 +174,7 @@ impl Gen<'_> {
                 entity,
                 fields,
                 start,
+                ..
             } => {
                 let shape = self.shape_of(entity).clone();
                 for (field, value) in shape.fields.iter().zip(fields) {
@@ -197,6 +198,7 @@ impl Gen<'_> {
                 dim,
                 state,
                 fields,
+                ..
             } => {
                 let base = self.shape_of(entity).dim_base[*dim];
                 for value in fields {
@@ -204,7 +206,9 @@ impl Gen<'_> {
                 }
                 f.op(I::StructNew(base + 1 + *state as u32));
             }
-            Expr::EntityWith { of, entity, fields } => {
+            Expr::EntityWith {
+                of, entity, fields, ..
+            } => {
                 let shape = self.shape_of(entity).clone();
                 let held = self.held(f, function, lets, of);
                 let with: Vec<(u32, u32)> = fields
@@ -225,6 +229,7 @@ impl Gen<'_> {
                 dim,
                 target,
                 fields,
+                ..
             } => {
                 let shape = self.shape_of(entity).clone();
                 let held = self.held(f, function, lets, of);
@@ -293,7 +298,7 @@ impl Gen<'_> {
                 f.op(I::ArraySet(array));
                 f.get(new);
             }
-            Expr::ListRemoveAt { of, position } => {
+            Expr::ListRemoveAt { of, position, .. } => {
                 let ty = self.expr_ty(function, of);
                 let ValType::Ref(_) = self.rep(&ty) else {
                     unreachable!("a list")

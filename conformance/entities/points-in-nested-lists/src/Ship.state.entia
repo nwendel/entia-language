@@ -1,0 +1,10 @@
+state Ship {
+    start Waiting {
+    }
+    Shipped {
+    }
+
+    transitions {
+        Waiting to Shipped
+    }
+}

@@ -8,14 +8,17 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Board.aggregate.entia",
-      "line": 8,
-      "column": 9,
+      "file": "Board.finish.action.entia",
+      "line": 6,
+      "column": 19,
       "calls": [
         "Board.create",
         "Task.create",
         "Board.add",
         "Board.finish"
+      ],
+      "related": [
+        "Board.aggregate.entia:8:9"
       ]
     },
     {

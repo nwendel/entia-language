@@ -43,9 +43,10 @@
       "code": "E0310",
       "file": "sameLine.command.entia",
       "line": 13,
-      "column": 24,
+      "column": 47,
       "related": [
-        "Order.create.constructor.entia:6:12"
+        "Order.create.constructor.entia:6:12",
+        "sameLine.command.entia:13:40"
       ]
     },
     {
@@ -69,19 +70,22 @@
     {
       "code": "E0310",
       "file": "sameParcel.command.entia",
-      "line": 15,
-      "column": 24,
+      "line": 14,
+      "column": 56,
       "related": [
-        "Order.create.constructor.entia:6:12"
+        "Order.create.constructor.entia:6:12",
+        "sameParcel.command.entia:13:55",
+        "sameParcel.command.entia:15:24"
       ]
     },
     {
       "code": "E0310",
       "file": "twiceInLine.command.entia",
       "line": 13,
-      "column": 27,
+      "column": 63,
       "related": [
-        "OrderLine.create.constructor.entia:13:12"
+        "OrderLine.create.constructor.entia:13:12",
+        "twiceInLine.command.entia:13:54"
       ]
     },
     {
@@ -96,10 +100,12 @@
     {
       "code": "E0310",
       "file": "twiceInLine.command.entia",
-      "line": 14,
-      "column": 24,
+      "line": 13,
+      "column": 63,
       "related": [
-        "Order.create.constructor.entia:6:12"
+        "Order.create.constructor.entia:6:12",
+        "twiceInLine.command.entia:13:54",
+        "twiceInLine.command.entia:14:24"
       ]
     }
   ]

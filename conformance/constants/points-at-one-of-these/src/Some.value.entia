@@ -1,0 +1,8 @@
+value Some {
+    closed: Bool
+    sizes: List<Int>
+
+    invariants {
+        known: closed implies (sizes |> any(lambda size => size = 4))
+    }
+}

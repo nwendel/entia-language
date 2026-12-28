@@ -1,0 +1,4 @@
+constant Kept.wrong := Kept {
+    closed := true
+    size := 7
+}

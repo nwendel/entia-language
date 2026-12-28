@@ -2212,6 +2212,7 @@ fn errors_with_an_example_point_within_budget() {
             items.join(",\n            ")
         ),
     );
+    // The `return` may come in any round, so they are run as far as the budget goes.
     let after: String = (0..8)
         .map(|k| format!("    let codes{k} := Codes {{\n        codes := [n, {k}, {k}]\n    }}\n"))
         .collect();
@@ -2219,7 +2220,8 @@ fn errors_with_an_example_point_within_budget() {
         "after.function.Int.entia",
         &format!(
             "function after(n: Int): Int {{\n    var total := 0\n    for each k in 1 to \
-             1000000000 {{\n        total := total + 1\n    }}\n{after}    return total\n}}\n"
+             1000000000 {{\n        if total = n {{\n            return 0\n        }}\n        \
+             total := total + 1\n    }}\n{after}    return total\n}}\n"
         ),
     );
     let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
@@ -2227,5 +2229,68 @@ fn errors_with_an_example_point_within_budget() {
     let wrong = "many.function.Int.entia:154:13: error[E0310]";
     assert!(out.contains(wrong), "{out}");
     assert_eq!(out.matches("after.function.Int.entia:").count(), 8, "{out}");
+    assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
+}
+
+/// The same in an action (SPEC.md §7.44.4): the one of 300 items it sets, and the
+/// change that breaks each of eight invariants, after 60 calls and a loop that takes
+/// too long.
+#[test]
+fn errors_of_an_action_point_within_budget() {
+    let dir = scratch("action-parts");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"+\"(Int, Int)\n    operator \"=\"(Item, Item)\n    \
+         operator \"<=\"(Int, Int)\n}\nimport standard.collections {\n    type List\n    function \
+         all(List, function)\n    function count(List, function)\n}\nimport standard.entities \
+         {\n    type Identity\n}\n",
+    );
+    let limits: String = (0..8)
+        .map(|k| format!("        most{k}: total <= {k} + 10\n"))
+        .collect();
+    write(
+        "Codes.aggregate.entia",
+        &format!(
+            "aggregate Codes {{\n    identity id: Int\n    codes: List<Int>\n    total: Int\n    last: Int\n\n    \
+             invariants {{\n        once: codes |> all(lambda code => (codes |> count(lambda other \
+             => other = code)) = 1)\n{limits}    }}\n}}\n"
+        ),
+    );
+    write(
+        "Codes.create.constructor.entia",
+        "constructor Codes.create(id: Identity<Codes>) {\n    return Codes {\n        id := id\n        \
+         codes := []\n        total := 0\n        last := 0\n    }\n}\n",
+    );
+    let items: Vec<String> = (0..300)
+        .map(|k| match k {
+            150 => "n".to_string(),
+            k => k.to_string(),
+        })
+        .collect();
+    write(
+        "Codes.fill.action.entia",
+        &format!(
+            "action Codes.fill(n: Int) {{\n    self.codes := [\n        {}\n    ]\n}}\n",
+            items.join(",\n        ")
+        ),
+    );
+    write(
+        "Codes.note.action.entia",
+        "action Codes.note(k: Int) {\n    self.last := k\n}\n",
+    );
+    write(
+        "Codes.add.action.entia",
+        &format!(
+            "action Codes.add(n: Int) {{\n{}    var rounds := 0\n    for each k in 1 to 1000000000 \
+             {{\n        rounds := rounds + 1\n    }}\n    self.total := self.total + n\n}}\n",
+            "    self.note(1)\n".repeat(60)
+        ),
+    );
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    let wrong = "Codes.fill.action.entia:153:9: error[E0310]";
+    assert!(out.contains(wrong), "{out}");
+    assert_eq!(out.matches("Codes.add.action.entia:").count(), 8, "{out}");
     assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
 }

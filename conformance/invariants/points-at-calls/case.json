@@ -1,0 +1,46 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.13.5",
+    "7.13.6"
+  ],
+  "description": "What an action that is called changes counts as changed by the call: the error is at what the call is given, together with a change of its own. What the called action does wrong by itself (setLow) is said there only, whichever part its own error is at",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Box.callFirst.action.entia",
+      "line": 3,
+      "column": 17,
+      "related": [
+        "Box.callFirst.action.entia:2:21"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Box.helperTwice.action.entia",
+      "line": 4,
+      "column": 18,
+      "related": [
+        "Box.helperTwice.action.entia:3:18"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Box.mid.action.entia",
+      "line": 3,
+      "column": 18,
+      "related": [
+        "Box.setLowSafe.action.entia:1:12"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Box.setLow.action.entia",
+      "line": 2,
+      "column": 17,
+      "related": []
+    }
+  ]
+}

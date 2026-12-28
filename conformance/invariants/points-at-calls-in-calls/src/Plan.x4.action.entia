@@ -1,0 +1,5 @@
+action Plan.x4(n: Int) {
+    self.b := 0
+    self.setA(0)
+    self.b := 9
+}

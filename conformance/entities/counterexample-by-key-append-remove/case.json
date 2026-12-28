@@ -9,15 +9,21 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Order.aggregate.entia",
-      "line": 9,
-      "column": 9
+      "file": "Order.pickLine.action.entia",
+      "line": 2,
+      "column": 34,
+      "related": [
+        "Order.aggregate.entia:9:9"
+      ]
     },
     {
       "code": "E0300",
-      "file": "Order.aggregate.entia",
-      "line": 10,
-      "column": 9
+      "file": "Order.removeLine.action.entia",
+      "line": 6,
+      "column": 24,
+      "related": [
+        "Order.aggregate.entia:10:9"
+      ]
     },
     {
       "code": "W0301",

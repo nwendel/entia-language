@@ -168,6 +168,7 @@ impl<'p> Belongs<'p> {
                 entity,
                 fields,
                 start,
+                ..
             } => self.is_aggregate(entity) || fields.iter().any(has) || start.iter().any(has),
             Expr::State { fields, .. } => fields.iter().any(has),
             Expr::EntityWith { of, fields, .. } => has(of) || fields.iter().any(|(_, e)| has(e)),
@@ -253,6 +254,7 @@ impl<'p> Belongs<'p> {
                 dim,
                 state,
                 fields,
+                ..
             } => {
                 for (field, e) in states(entity, *dim, *state).zip(fields) {
                     put(&field.ty, e);

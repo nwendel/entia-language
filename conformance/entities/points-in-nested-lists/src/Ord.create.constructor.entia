@@ -1,0 +1,8 @@
+constructor Ord.create(id: Identity<Ord>) {
+    return Ord {
+        id := id
+        done := false
+        lines := []
+        backs := []
+    }
+}

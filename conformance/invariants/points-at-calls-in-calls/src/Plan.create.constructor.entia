@@ -1,0 +1,7 @@
+constructor Plan.create(id: Identity<Plan>) {
+    return Plan {
+        id := id
+        a := 1
+        b := 2
+    }
+}

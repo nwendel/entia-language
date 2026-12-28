@@ -1,0 +1,6 @@
+action Plan.makesPair() {
+    self.pair := Pair {
+        a := 5
+        b := 3
+    }
+}

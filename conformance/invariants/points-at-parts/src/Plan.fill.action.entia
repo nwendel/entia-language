@@ -1,0 +1,7 @@
+action Plan.fill(n: Int) {
+    for each row in self.rows {
+        if row.size > 2 {
+            row.cells := [1, n]
+        }
+    }
+}

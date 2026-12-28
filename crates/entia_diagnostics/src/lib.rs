@@ -423,6 +423,10 @@ pub struct Diagnostic {
     /// §7.64.4). Never shown.
     #[serde(skip)]
     pub rests_on: Vec<Rule>,
+    /// Where the rule is asked, where the error is at the part that breaks it instead
+    /// (SPEC.md §10.4). Never shown.
+    #[serde(skip)]
+    pub asked_at: Option<(String, Span)>,
 }
 
 impl Diagnostic {
@@ -449,6 +453,7 @@ impl Diagnostic {
             calls: Vec::new(),
             suggested: Vec::new(),
             rests_on: Vec::new(),
+            asked_at: None,
         }
     }
 

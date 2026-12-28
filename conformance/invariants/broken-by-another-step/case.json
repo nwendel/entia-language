@@ -9,13 +9,16 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Box.aggregate.entia",
-      "line": 7,
-      "column": 9,
+      "file": "Box.remove.action.entia",
+      "line": 6,
+      "column": 20,
       "calls": [
         "Line.create",
         "Box.create",
         "Box.remove"
+      ],
+      "related": [
+        "Box.aggregate.entia:7:9"
       ]
     },
     {

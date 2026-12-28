@@ -9,12 +9,9 @@
     {
       "code": "E0310",
       "file": "firstKey.function.List.entia",
-      "line": 12,
-      "column": 23,
-      "related": [
-        "firstKey.function.List.entia:12:12",
-        "firstKey.function.List.entia:7:9"
-      ]
+      "line": 7,
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0310",

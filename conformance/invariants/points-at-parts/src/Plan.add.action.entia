@@ -1,0 +1,7 @@
+action Plan.add(row: Row) {
+    requires {
+        fresh: self.rows |> all(lambda other => other.id /= row.id)
+    }
+
+    self.rows.append(row)
+}

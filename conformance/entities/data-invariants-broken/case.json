@@ -10,22 +10,32 @@
     {
       "code": "E0310",
       "file": "Order.changeQuantity.action.entia",
-      "line": 1
+      "line": 2,
+      "column": 34,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.ship.action.entia",
-      "line": 1
+      "line": 4,
+      "column": 28,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.weighParcel.action.entia",
-      "line": 1
+      "line": 2,
+      "column": 48,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "everyday.command.entia",
-      "line": 7
+      "line": 7,
+      "column": 46,
+      "related": [
+        "OrderLine.create.constructor.entia:3:9"
+      ]
     }
   ]
 }

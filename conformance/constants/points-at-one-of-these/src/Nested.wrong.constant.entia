@@ -1,0 +1,4 @@
+constant Nested.wrong := Nested {
+    closed := true
+    size := 7
+}
