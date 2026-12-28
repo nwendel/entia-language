@@ -1,0 +1,13 @@
+/// What a command gives back is one it, or its caller, gave the store by
+/// another name.
+command givenBack() {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    let same := keepOne(order, order)
+    same.add(1)
+    let made := keepByAnother()
+    made.add(1)
+}

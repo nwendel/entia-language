@@ -1,0 +1,161 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.2",
+    "7.28.3",
+    "7.60.4",
+    "7.52.1"
+  ],
+  "description": "`FileDb.save(order)` is the only way a change is kept: without it every read still gives what was stored (`forgotten`), and each save keeps what the order is at that line (`saved`). It takes an order wherever it is: a loop's name, a `var`, what is in an `Option`, what a command gives, one a command was given (`everywhere`). It replaces the order the store has with that identity, one the command made or one of another store too (`replaced`, `otherStore`), and fails with `NotFound` when there is none, so it neither adds an order (`missing`) nor brings a deleted one back (`deleted`). What a caught command saved is undone (`undone`), and a command that fails keeps nothing (`failing`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "forgotten",
+      "stdout": "mine 15, stored 10\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 10
+          }
+        ]
+      }
+    },
+    {
+      "command": "saved",
+      "stdout": "1: 15\n1: 15\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 215
+          }
+        ]
+      }
+    },
+    {
+      "command": "everywhere",
+      "stdout": "1: 111\n2: 221\n3: 31\n4: 41\n5: 52\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 215
+          }
+        ]
+      }
+    },
+    {
+      "command": "replaced",
+      "stdout": "1: 30\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 215
+          }
+        ]
+      }
+    },
+    {
+      "command": "missing",
+      "arguments": [
+        "true"
+      ],
+      "stdout": "none with number 7\n{\"command\":\"missing\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":7,\"total\":10}]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 215
+          }
+        ]
+      }
+    },
+    {
+      "command": "missing",
+      "arguments": [
+        "false"
+      ],
+      "stdout": "{\"command\":\"missing\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":7}},\"aggregates\":[]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 215
+          }
+        ]
+      },
+      "exit": 1
+    },
+    {
+      "command": "otherStore",
+      "stdout": "1: 216\n1: 215\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 215
+          }
+        ]
+      }
+    },
+    {
+      "command": "deleted",
+      "stdout": "{\"command\":\"deleted\",\"result\":\"failed\",\"failure\":{\"name\":\"NotFound\",\"fields\":{\"id\":1}},\"aggregates\":[]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 215
+          }
+        ]
+      },
+      "exit": 1
+    },
+    {
+      "command": "undone",
+      "arguments": [
+        "1000"
+      ],
+      "stdout": "raised\n1: 217\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 217
+          }
+        ]
+      }
+    },
+    {
+      "command": "undone",
+      "arguments": [
+        "10"
+      ],
+      "stdout": "refused at 219, still 218\n1: 218\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 218
+          }
+        ]
+      }
+    },
+    {
+      "command": "failing",
+      "stdout": "{\"command\":\"failing\",\"result\":\"failed\",\"failure\":{\"name\":\"Refused\",\"fields\":{\"total\":219}},\"aggregates\":[]}\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 218
+          }
+        ]
+      },
+      "exit": 1
+    }
+  ]
+}

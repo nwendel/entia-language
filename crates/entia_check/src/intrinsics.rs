@@ -408,6 +408,7 @@ pub fn of_statement(statement: &FnStmt) -> Option<String> {
         FnStmt::Store { store, op, .. } => {
             let (name, params): (&str, &[&str]) = match op {
                 StoreOp::Insert => ("insert", &["Aggregate"]),
+                StoreOp::Save => ("save", &["Aggregate"]),
                 StoreOp::Assign => ("insert", &["Unidentified"]),
                 StoreOp::Get => ("get", &["Identity"]),
                 StoreOp::Exists => ("exists", &["Identity"]),
@@ -552,6 +553,7 @@ mod tests {
         for store in crate::standard::STORES {
             for op in [
                 StoreOp::Insert,
+                StoreOp::Save,
                 StoreOp::Assign,
                 StoreOp::Get,
                 StoreOp::Exists,

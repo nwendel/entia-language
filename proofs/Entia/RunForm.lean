@@ -375,6 +375,7 @@ partial def blockIn (names : Names) (hook : AtHook) : List Json → Except Strin
       let id := do exprIn names hook (← field c "id")
       let s ← match ← str (← field c "op") with
         | "insert" => pure (AggStmt.insert store k o)
+        | "save" => pure (.save store k o)
         | "assign" => match ← id with
           | .letVal source => pure (.assign store k source o)
           | _ => throw "`assign` takes a `let`"

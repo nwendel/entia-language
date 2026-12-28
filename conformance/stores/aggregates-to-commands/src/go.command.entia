@@ -8,6 +8,7 @@ command go() {
     bump(MemoryDb.get(oid(1)))
     let order := bumped(MemoryDb.get(oid(2)))
     order.add(1)
+    MemoryDb.save(order)
     show(MemoryDb.all())
     remove(order)
     remove(MemoryDb.get(oid(1)))

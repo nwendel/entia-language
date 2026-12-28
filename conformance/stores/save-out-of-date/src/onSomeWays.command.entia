@@ -1,0 +1,15 @@
+/// The command gives a store what it gives back only on some of its ways.
+command onSomeWays(which: Bool) {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    let same := order
+    FileDb.save(order)
+    let kept := maybeKept(same, which)
+    kept.add(1)
+    let two := Order.create(oid(2), 10)
+    let other := maybeBoth(two, two, which)
+    other.add(1)
+}

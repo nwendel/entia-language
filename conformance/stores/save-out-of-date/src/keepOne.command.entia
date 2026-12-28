@@ -1,0 +1,8 @@
+command keepOne(one: Order, other: Order): Order {
+    uses {
+        FileDb
+    }
+
+    FileDb.save(one)
+    return other
+}

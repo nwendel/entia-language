@@ -1,0 +1,8 @@
+command inLambda() {
+    uses {
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    let saved := orders |> all(lambda o => FileDb.save(o))
+}

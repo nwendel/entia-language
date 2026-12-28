@@ -488,7 +488,11 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   `FileDb.insert(Order.create(...))`, `return Order.create(...)` in a function.
   A command holds an aggregate by any name, as every value: a `let`, a `var`,
   an item of a list, an `Option`, a loop's name, a parameter or what another
-  command gives. `x.action(args)` calls an action on it;
+  command gives. `x.action(args)` calls an action on it, which changes what `x`
+  holds and nothing in a store: a stored aggregate keeps its change only by
+  `FileDb.save(x)`, after the last action on it. Nothing reports a `save` that
+  is missing. `save` replaces the aggregate the store has with that identity
+  and fails with `NotFound` when there is none; a new one is given to `insert`;
   `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
   an aggregate a store holds is deleted through that store,
   `FileDb.delete(x.purge())` (`E0299` for either form in the wrong place), or
@@ -498,7 +502,8 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   hold the same aggregate is out of date (`E0303`). So change the items of a
   list in a loop over it, and read what you need of the list before or inside
   that loop. A command that changes what it is given gives it back:
-  `let order := confirm(draft)`.
+  `let order := confirm(draft)`, and `FileDb.save(order)` where a store has it
+  (or the command saves it itself, with the store in its `uses`).
   An aggregate is passed to an action by its identity: `order.assign(ann.key)`.
 - Arguments are any expressions of the parameter's type. A `Date` is
   written `"2026-11-30"`, an `Instant` `"2026-11-30T10:00:00Z"`; a plain
@@ -522,6 +527,7 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
       fail NothingToPick
   }
   order.pickLine(line)
+  FileDb.save(order)
   ```
 
   For a new identity: `if order.lines |> any(lambda l => l.lineId = line) {
@@ -657,7 +663,8 @@ command play(seed: Int) {
   for a negative `a`; `b` must be proved above zero. Use it to bring a
   number into a range: `remainder(seed * 37 + 11, 100) + 1` is a number
   from 1 to 100, and the prover knows it.
-- The stores `FileDb` and `MemoryDb` are effects too (SPEC.md §7.28).
+- The stores `FileDb` and `MemoryDb` are effects too (SPEC.md §7.28): `insert`,
+  `save`, `get`, `exists`, `all` and `delete`.
 
 ### Failures: `fail` and `try`
 

@@ -1,0 +1,11 @@
+command keepFirst(orders: List<Order>): Order {
+    uses {
+        MemoryDb
+    }
+
+    if count(orders) < 2 {
+        fail TooFew
+    }
+    MemoryDb.save(orders |> at(0))
+    return orders |> at(1)
+}

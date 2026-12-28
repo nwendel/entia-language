@@ -1,0 +1,3 @@
+command raise(order: Order) {
+    order.add(1)
+}

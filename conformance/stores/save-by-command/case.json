@@ -1,0 +1,21 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.2",
+    "7.28.3",
+    "7.52.1"
+  ],
+  "description": "A save by a command that is called is one like a save in place: of an order the command made, twice, by another name of it and on every turn of a loop (`made`); of one a store gave, given twice at once, in a list or to two parameters, and what the command gives back is gone on with (`stored`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "made",
+      "stdout": "1: 21\n"
+    },
+    {
+      "command": "stored",
+      "stdout": "1: 13\n"
+    }
+  ]
+}

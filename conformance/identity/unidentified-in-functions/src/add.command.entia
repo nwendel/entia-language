@@ -9,6 +9,7 @@ command add(note: String) {
     Console.write("{n}")
     let order := FileDb.insert(d)
     order.confirm()
+    FileDb.save(order)
     let again := FileDb.insert(draft("x"))
     let third := withIdentity(draft("y"), 9)
     FileDb.insert(third)

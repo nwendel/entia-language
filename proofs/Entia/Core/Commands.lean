@@ -24,9 +24,8 @@ them (`AggStmt`), run here:
   identity.
 - An operation of a store (§7.28.3) works on what the run has of that store,
   read when it is first used (`opened`); what `get` and `all` give is checked
-  against every invariant of its type (§7.37). An aggregate knows which store
-  holds it (`Holder`): an action on a stored one goes to its store
-  (`keepChanged`), and a store that no longer has it is `NotFound`.
+  against every invariant of its type (§7.37). An action changes the aggregate
+  in its slot only; a store gets it when it is given to `save`.
 
 An aggregate in a let slot is a `Value.entity` with the aggregate's name,
 its fields and its dimensions, the shape of `AggVal`
@@ -37,8 +36,8 @@ What is proved besides `fail_unchanged` and effect soundness
 store as it was.
 
 TRUSTED DEFINITIONS: `Owner`, `AggProgram`, `isNow`, `aggStep`, `opened`,
-`used`, `keep`, `asked`, `notFound`, `alreadyStored`, `brokenDatabase`,
-`brokenInvariant`, `given`, `storeStep`, `keepChanged` and `aggRun`.
+`keep`, `asked`, `notFound`, `alreadyStored`, `brokenDatabase`,
+`brokenInvariant`, `given`, `storeStep` and `aggRun`.
 They are the meaning of §12.2 for statements about aggregates and entities, and
 of §7.28 and §7.34; review them like spec text.
 -/
@@ -166,23 +165,16 @@ def opened (host : Host m) (store : Name) : ExceptT Failure m Store := do
     keep host store s
     return s
 
-/-- What a store the run has used holds now. An aggregate that a store holds
-came from there. -/
-def used (host : Host m) (store : Name) : ExceptT Failure m Store := do
-  match (← liftM host.now).stores.lookup store with
-  | some s => return s
-  | none => throw stuck
-
 /-- How a store is asked for the aggregates of a type (SPEC §7.33.6). -/
 def asked (p : AggProgram) (r : Owner) : Asked :=
   ⟨written r.name, ((p.kinds.shape r.name).fields.getD r.key ⟨"", .bool⟩).name⟩
 
 /-- The value of an aggregate's type that a store gives (SPEC §7.28.6), which
 the store holds. -/
-def given (p : AggProgram) (r : Owner) (store : Name) (d : Data) : Except String Value := do
+def given (p : AggProgram) (r : Owner) (d : Data) : Except String Value := do
   let path := (asked p r).type ++ "/" ++ ((asked p r).of d).compact
   let v := (← read p.kinds (.entityRef r.name) path d).toEnt
-  return .entity r.name v.fields v.dims (.store store)
+  return .entity r.name v.fields v.dims .store
 
 /-- One operation of a store (SPEC §7.28.3): the let slots after it. What it is
 given is worked out first. -/
@@ -192,17 +184,25 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let r := p.owners.getD o {}
     let v := (lets.getD k .none).toEnt
     let identity := v.fields.getD r.key .none
-    if let .store _ := v.holder then throw (alreadyStored r identity)
+    if v.holder = .store then throw (alreadyStored r identity)
     let s ← opened host store
     if ← orBroken (s.has (asked p r) (write p.kinds identity)) then throw (alreadyStored r identity)
-    stored store r s k { v with holder := .store store } v.holder lets
+    stored store r s k { v with holder := .store } v.holder lets
+  | .save store k o, _, lets => do
+    let r := p.owners.getD o {}
+    let v := (lets.getD k .none).toEnt
+    let identity := v.fields.getD r.key .none
+    let s ← opened host store
+    if ← orBroken (s.has (asked p r) (write p.kinds identity)) then
+      stored store r s k { v with holder := .store } v.holder lets
+    else throw (notFound r identity)
   | .assign store k source o, _, lets => do
     let r := p.owners.getD o {}
     let v := (lets.getD source .none).toEnt
     let s ← opened host store
     let n ← orBroken (s.next (asked p r))
     let fields := v.fields.set r.key (.int n)
-    stored store r s k { v with name := r.name, fields, holder := .store store } v.holder lets
+    stored store r s k { v with name := r.name, fields, holder := .store } v.holder lets
   | .get store k o e, params, lets => do
     let r := p.owners.getD o {}
     let identity ← lift host (eval call params lets e)
@@ -210,7 +210,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     match ← orBroken (s.find (asked p r) (write p.kinds identity)) with
     | none => throw (notFound r identity)
     | some d =>
-      let v ← orBroken (given p r store d)
+      let v ← orBroken (given p r d)
       checked s!"{store}.get" (.named r.name) v
       return setSlot lets k v
   | .exist store k o e, params, lets => do
@@ -222,7 +222,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let r := p.owners.getD o {}
     let s ← opened host store
     let ds ← orBroken (s.all (asked p r))
-    let vs ← orBroken (ds.mapM (given p r store))
+    let vs ← orBroken (ds.mapM (given p r))
     checked s!"{store}.all" (.list (.named r.name)) (.list vs)
     return setSlot lets k (.list vs)
   | .delete store k o, _, lets => do
@@ -238,7 +238,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
   | _, _, _ => throw stuck
 where
   call := callFn fns (callDepth - 1)
-  /-- The new aggregate `v` is the store's from here on, and in no result. -/
+  /-- The store holds `v` as it is now, and it is in no result. -/
   stored (store : Name) (r : Owner) (s : Store) (k : Nat) (v : Ent) (before : Holder)
       (lets : List Value) : ExceptT Failure m (List Value) := do
     lift host (isNow before none)
@@ -251,35 +251,16 @@ where
     | .ok es => throw (brokenInvariant operation es)
     | .error f => throw f
 
-/-- The aggregate in slot `k` after an action: one a store holds is kept there
-(SPEC §7.28.3), which must still have it, so that a deletion through another
-let of the same identity is not undone. -/
-def keepChanged (host : Host m) (p : AggProgram) : AggStmt → List Value → ExceptT Failure m Unit
-  | .act k o .., lets => do
-    let v := (lets.getD k .none).toEnt
-    if let .store store := v.holder then
-      let r := p.owners.getD o {}
-      let identity := v.fields.getD r.key .none
-      let s ← used host store
-      if ← orBroken (s.has (asked p r) (write p.kinds identity)) then
-        keep host store (← orBroken (s.put (asked p r) (write p.kinds v.toValue)))
-      else throw (notFound r identity)
-  | _, _ => return ()
-
 /-- One statement about aggregates, entities or a store of a command: the let
 slots after it. `step` is how each is run: as it is, or with a record of it
 (the trace, §12.4, and the audit, §12.7). -/
 def aggRun (host : Host m) (fns : List RFunction) (p : AggProgram)
     (step : AggStmt → List Value → ExceptT Failure m (List Value) → ExceptT Failure m (List Value))
     (s : AggStmt) (params lets : List Value) : ExceptT Failure m (List Value) := do
-  let own := lift host (aggStep (callFn fns (callDepth - 1)) p s params lets)
-  match s with
-  | .make .. | .act .. =>
-    let lets ← step s lets own
-    keepChanged host p s lets
-    return lets
-  | .identify .. => step s lets own
-  | _ => step s lets (storeStep host fns p s params lets)
+  step s lets (match s with
+    | .make .. | .act .. | .identify .. =>
+      lift host (aggStep (callFn fns (callDepth - 1)) p s params lets)
+    | _ => storeStep host fns p s params lets)
 
 end
 
@@ -323,12 +304,6 @@ theorem sound_opened {uses : List String} {store : Name} (h : store ∈ uses) :
       sound_bind uses _ _ (sound_orBroken _) fun _ =>
         sound_bind uses _ _ (sound_keep _ _) fun _ => sound_pure uses _
 
-theorem sound_used {uses : List String} (store : Name) : Sound uses (used worldHost store) := by
-  refine sound_bind uses _ _ sound_now fun run => ?_
-  split
-  · exact sound_pure uses _
-  · exact sound_throw uses _
-
 /-- `Sound`, from the parts of a computation. -/
 macro "sound" : tactic => `(tactic| repeat' with_reducible first
   | exact sound_pure _ _
@@ -336,7 +311,6 @@ macro "sound" : tactic => `(tactic| repeat' with_reducible first
   | exact sound_lift _ _
   | exact sound_orBroken _
   | exact sound_keep _ _
-  | exact sound_used _
   | exact sound_opened (by simp)
   | refine sound_bind _ _ _ ?_ fun _ => ?_
   | split)
@@ -348,8 +322,29 @@ theorem aggWorld_sound (fns : List RFunction) (p : AggProgram) :
   intro s ps ls
   unfold aggWorld aggRun
   cases s <;>
-    simp only [storeStep, storeStep.stored, storeStep.checked, keepChanged, AggStmt.effects] <;>
+    simp only [storeStep, storeStep.stored, storeStep.checked, AggStmt.effects] <;>
     sound
+
+/-- What a computation on the aggregates of the run does to no store. -/
+theorem lift_keeps_stores {α : Type} (e : Keeping α) (w : World) :
+    (runIn (lift worldHost e) w).2.run.stores = w.run.stores := by
+  have : runIn (lift worldHost e) w = match e w.run.held with
+      | .ok (v, held) => (.ok v, { w with run := { w.run with held } })
+      | .error f => (.error f, w) := by
+    show (match e w.run.held with
+      | .ok (v, held) => _
+      | .error f => throw f : ExceptT Failure (StateM World) α).run w = _
+    cases e w.run.held <;> rfl
+  rw [this]
+  cases e w.run.held <;> rfl
+
+/-- An action, a constructor and `withIdentity` change what a `let` holds and
+no store: a change is kept by the store's `save` alone (§7.28.3). -/
+theorem act_keeps_stores (fns : List RFunction) (p : AggProgram) (s : AggStmt)
+    (params lets : List Value) (w : World) (h : s.effects = []) :
+    (runIn (aggWorld fns p s params lets) w).2.run.stores = w.run.stores := by
+  cases s <;> simp only [AggStmt.effects, List.cons_ne_nil] at h
+  all_goals exact lift_keeps_stores _ w
 
 /-- `fail_unchanged`, for a command (§12.2): when its body fails, the run
 ends with that failure and nothing else: no aggregate is kept (the outcome

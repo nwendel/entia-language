@@ -1,0 +1,14 @@
+command bumpBadInFile(order: Order, bad: Bool): Order {
+    uses {
+        FileDb
+    }
+
+    order.add(1)
+    FileDb.save(order)
+    if bad {
+        fail Bad {
+            n := 1
+        }
+    }
+    return order
+}

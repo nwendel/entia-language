@@ -5,7 +5,10 @@ command change(k: Identity<Order>, from: Int) {
     }
 
     if FileDb.exists(k) and FileDb.get(k).total = from {
-        FileDb.get(k).setTotal(from + 1)
+        FileDb.get(k).setTotal(from + 5)
+        let order := FileDb.get(k)
+        order.setTotal(from + 1)
+        FileDb.save(order)
         let now := FileDb.get(k).total
         Console.write("now {now}")
     }

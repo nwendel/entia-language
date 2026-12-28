@@ -1,0 +1,8 @@
+command asValue() {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    let saved := FileDb.save(order)
+}

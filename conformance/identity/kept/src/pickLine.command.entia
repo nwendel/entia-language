@@ -9,6 +9,7 @@ command pickLine(id: Identity<Order>, line: Identity<OrderLine>) {
         return
     }
     order.pick(line)
+    FileDb.save(order)
     let text := line.value
     Console.write("picked {text}")
     Console.write(describe(line))
@@ -17,6 +18,7 @@ command pickLine(id: Identity<Order>, line: Identity<OrderLine>) {
     }
     if line = "L2" and (order.lines |> any(lambda l => l.lineId = "L1" and l.status is Open)) {
         order.pick("L1")
+        FileDb.save(order)
         Console.write("and L1 too")
     }
     let again := Identity<OrderLine> {

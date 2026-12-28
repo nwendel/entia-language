@@ -7,5 +7,6 @@ command save(day: Date, price: Price) {
     FileDb.insert(Day.create(day, price))
     let got := FileDb.get(Identity<Day> { value := day })
     got.raise(0.50)
+    FileDb.save(got)
     Console.write("{got.label}, {got.id.value} {got.price}")
 }

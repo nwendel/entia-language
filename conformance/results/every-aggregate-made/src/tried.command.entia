@@ -9,10 +9,6 @@ command tried() {
             let said37 := 0
             Console.write("{said37}")
         }
-        is NotFound<Identity<Order>> {
-            let said38 := 1
-            Console.write("{said38}")
-        }
         is Order {
             let said39 := 2
             Console.write("{said39}")
@@ -24,10 +20,6 @@ command tried() {
             let said40 := 0
             Console.write("{said40}")
         }
-        is NotFound<Identity<Order>> {
-            let said41 := 1
-            Console.write("{said41}")
-        }
         is Order {
             let said42 := 2
             Console.write("{said42}")
@@ -38,10 +30,6 @@ command tried() {
         is Bad {
             let said43 := 0
             Console.write("{said43}")
-        }
-        is NotFound<Identity<Order>> {
-            let said44 := 1
-            Console.write("{said44}")
         }
         is Order {
             let said45 := 2

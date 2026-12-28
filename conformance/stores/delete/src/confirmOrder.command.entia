@@ -8,4 +8,5 @@ command confirmOrder(id: Identity<Order>, by: String) {
         return
     }
     order.confirm(by)
+    FileDb.save(order)
 }

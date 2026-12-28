@@ -283,7 +283,7 @@ fn acts<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<(&'a str, &'a str)>)
         }
         // The store takes it as it is.
         FnStmt::Store {
-            op: StoreOp::Insert | StoreOp::Delete,
+            op: StoreOp::Insert | StoreOp::Save | StoreOp::Delete,
             ..
         } => Some(()),
         FnStmt::If {

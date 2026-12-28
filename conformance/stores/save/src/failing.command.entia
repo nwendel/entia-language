@@ -1,0 +1,9 @@
+/// The command fails after its save: nothing of it is kept.
+command failing() {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    raiseOrFail(order, 0)
+}

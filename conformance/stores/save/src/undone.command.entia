@@ -1,0 +1,24 @@
+/// What a caught command saved is undone; what was saved before it stays.
+command undone(limit: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    order.add(1)
+    FileDb.save(order)
+    let done := try raiseOrFail(order, limit)
+    when done {
+        is Done {
+            Console.write("raised")
+        }
+        is Refused {
+            Console.write("refused at {done.total}, still {order.total}")
+        }
+        is NotFound {
+            Console.write("gone")
+        }
+    }
+    show(FileDb.all())
+}

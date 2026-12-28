@@ -1,0 +1,9 @@
+command keepBoth(one: Order, other: Order): Order {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.save(one)
+    MemoryDb.save(other)
+    return other
+}

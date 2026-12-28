@@ -1,5 +1,10 @@
 command bumpBad(order: Order, bad: Bool): Order {
+    uses {
+        MemoryDb
+    }
+
     order.add(1)
+    MemoryDb.save(order)
     if bad {
         fail Bad {
             n := 1

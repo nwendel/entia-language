@@ -1,0 +1,7 @@
+/// Keeps an aggregate as it is now, in place of the one the store has with
+/// its identity; the command fails with `NotFound` when there is none.
+intrinsic atomic operation MemoryDb.save(changed: Aggregate) {
+    fails {
+        NotFound
+    }
+}

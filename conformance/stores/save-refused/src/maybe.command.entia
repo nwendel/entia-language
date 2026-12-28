@@ -1,0 +1,12 @@
+command maybe() {
+    uses {
+        FileDb
+    }
+
+    var found: Option<Order> := none
+    let orders: List<Order> := FileDb.all()
+    for each order in orders {
+        found := order
+    }
+    FileDb.save(found)
+}

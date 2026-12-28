@@ -1,0 +1,4 @@
+command raised(order: Order): Order {
+    order.add(100)
+    return order
+}

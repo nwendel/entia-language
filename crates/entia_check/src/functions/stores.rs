@@ -607,8 +607,8 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// `FileDb.insert(x)` or `FileDb.delete(x.purge())` as a statement of
-    /// its own (SPEC.md §7.28.3).
+    /// `FileDb.insert(x)`, `FileDb.save(x)` or `FileDb.delete(x.purge())` as a
+    /// statement of its own (SPEC.md §7.28.3).
     pub(super) fn store_statement(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -642,7 +642,7 @@ impl<'a> Checker<'a> {
             };
             return self.store_delete(cx, scope, effect, &operation, given);
         }
-        if op != StoreOp::Insert {
+        if !matches!(op, StoreOp::Insert | StoreOp::Save) {
             self.report(
                 Diagnostic::new(
                     Code::TypeMismatch,
@@ -667,6 +667,23 @@ impl<'a> Checker<'a> {
         // An `Unidentified<...>` comes back as the aggregate, which is
         // named (SPEC.md §7.34.3).
         if let Some(Ty::Unidentified(name)) = self.peek(cx, scope, aggregate) {
+            if op == StoreOp::Save {
+                self.report(
+                    Diagnostic::new(
+                        Code::TypeMismatch,
+                        scope.path,
+                        aggregate.span,
+                        format!(
+                            "`{operation}` keeps the `{name}` the store has with the same \
+                             identity, and an `Unidentified<{name}>` has none: give it to `insert`"
+                        ),
+                    )
+                    .with_expected(format!("`{name}`"))
+                    .with_found(format!("`Unidentified<{name}>`")),
+                );
+                skip(self);
+                return None;
+            }
             if self.cannot_give(scope.path, aggregate.span, effect, &operation, &name) {
                 skip(self);
                 return None;
@@ -909,7 +926,7 @@ impl<'a> Checker<'a> {
             {
                 (None, declared.flatten())
             }
-            StoreOp::Insert | StoreOp::Assign | StoreOp::Delete => {
+            StoreOp::Insert | StoreOp::Save | StoreOp::Assign | StoreOp::Delete => {
                 self.report(
                     Diagnostic::new(
                         Code::TypeMismatch,

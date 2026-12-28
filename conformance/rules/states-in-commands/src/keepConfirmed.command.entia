@@ -7,5 +7,6 @@ command keepConfirmed(note: String) {
     let order := Order.place(note)
     let kept := FileDb.insert(order)
     kept.confirm()
+    FileDb.save(kept)
     defer Console.write("kept")
 }

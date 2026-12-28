@@ -1,0 +1,8 @@
+command raise(order: Order) {
+    uses {
+        MemoryDb
+    }
+
+    order.add(200)
+    MemoryDb.save(order)
+}

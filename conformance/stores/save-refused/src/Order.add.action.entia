@@ -1,0 +1,3 @@
+action Order.add(n: Int) {
+    self.total := self.total + n
+}

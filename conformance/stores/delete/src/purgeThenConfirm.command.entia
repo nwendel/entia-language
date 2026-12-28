@@ -13,4 +13,5 @@ command purgeThenConfirm(id: Identity<Order>, by: String) {
         return
     }
     second.confirm(by)
+    FileDb.save(second)
 }

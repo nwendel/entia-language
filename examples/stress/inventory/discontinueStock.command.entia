@@ -13,4 +13,5 @@ command discontinueStock(sku: Identity<StockItem>) {
         }
     }
     item.discontinue()
+    FileDb.save(item)
 }

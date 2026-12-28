@@ -1,3 +1,8 @@
 command bump(order: Order) {
+    uses {
+        MemoryDb
+    }
+
     order.add(1)
+    MemoryDb.save(order)
 }

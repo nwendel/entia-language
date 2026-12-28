@@ -49,6 +49,8 @@ type Stores = BTreeSet<Store>;
 /// is left to do with this one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Done {
+    /// A store's `save` took it: as `Stored`, where no store held it.
+    Saved,
     /// A store took it: it is still what it was.
     Stored,
     Changed,
@@ -63,7 +65,7 @@ enum Done {
 
 impl Done {
     fn readable(self) -> bool {
-        self == Done::Stored
+        matches!(self, Done::Saved | Done::Stored)
     }
 }
 
@@ -104,6 +106,11 @@ impl Held {
         if let Some((done, at)) = other.done {
             self.mark(done, at);
         }
+    }
+
+    /// Whether a store holds it on every way it came here.
+    fn stored(&self) -> bool {
+        self.store.iter().all(|store| *store == Store::Yes)
     }
 
     /// Without what is not known where it came from.
@@ -420,7 +427,7 @@ impl<'p> Body<'_, 'p> {
         let name = (self.of.read_names.get(&at)).map_or("what is given here", String::as_str);
         let again = at == before;
         let (code, message, what) = match done {
-            Done::Stored => (
+            Done::Saved | Done::Stored => (
                 Code::OutOfDate,
                 format!(
                     "a store was given {name} by another name: go on with that one, or with the \
@@ -645,6 +652,10 @@ impl<'p> Body<'_, 'p> {
     /// `done` with what `by` holds, at `at`, by the name of the slot `but`:
     /// no other name holds the one to go on with.
     fn take(&mut self, known: &mut Known, by: &Held, done: Done, at: usize, but: Option<usize>) {
+        // What a store holds stays as it was: the others go on too.
+        if done == Done::Saved && by.stored() {
+            return;
+        }
         for k in 0..known.slots.len() {
             let gone = matches!(self.ty(k), Ty::Deleted(_));
             if Some(k) == but
@@ -971,12 +982,16 @@ impl<'p> Body<'_, 'p> {
                 for known in ways.values_mut() {
                     match op {
                         // A second `insert` of one fails when it is run.
-                        StoreOp::Insert => {
+                        StoreOp::Insert | StoreOp::Save => {
+                            let done = match op {
+                                StoreOp::Save => Done::Saved,
+                                _ => Done::Stored,
+                            };
                             let mut held = known.slots[*slot].clone();
-                            if let Some(done) = held.done.take_if(|(done, _)| !done.readable()) {
-                                self.not_the_one(*at, done);
+                            if let Some(before) = held.done.take_if(|(done, _)| !done.readable()) {
+                                self.not_the_one(*at, before);
                             }
-                            self.take(known, &held, Done::Stored, *at, Some(*slot));
+                            self.take(known, &held, done, *at, Some(*slot));
                             known.slots[*slot].store = Stores::from([Store::Yes]);
                             known.slots[*slot].done = None;
                         }
@@ -1031,16 +1046,11 @@ impl<'p> Body<'_, 'p> {
                     known.slots[*slot] = known.another(place(statement), Store::No);
                 }
             }
-            FnStmt::Command {
-                slot,
-                command,
-                args,
-                ..
-            } => {
+            FnStmt::Command { command, .. } => {
                 let does = self.all.commands.get(command.as_str()).cloned();
                 let does = does.unwrap_or_default();
                 for known in ways.values_mut() {
-                    self.call(known, &params, statement, slot.as_ref(), args, &does);
+                    self.call(known, &params, statement, &does);
                 }
             }
             FnStmt::Let { slot, value } | FnStmt::Make { slot, value, .. } => {
@@ -1072,15 +1082,16 @@ impl<'p> Body<'_, 'p> {
     }
 
     /// A call of a command that does `does`.
-    fn call(
-        &mut self,
-        known: &mut Known,
-        params: &[Held],
-        statement: &'p FnStmt,
-        slot: Option<&usize>,
-        args: &'p [Expr],
-        does: &Does,
-    ) {
+    fn call(&mut self, known: &mut Known, params: &[Held], statement: &'p FnStmt, does: &Does) {
+        let FnStmt::Command {
+            slot,
+            args,
+            at: site,
+            ..
+        } = statement
+        else {
+            unreachable!("a call of a command");
+        };
         let at = |k: usize| match &args[k] {
             Expr::At { site, .. } => *site,
             _ => unreachable!("an argument with an aggregate has a place"),
@@ -1106,13 +1117,17 @@ impl<'p> Body<'_, 'p> {
             let Some(done) = does.takes.get(k).copied().flatten() else {
                 continue;
             };
-            if let Some(before) = given[k].done.take() {
+            // As the command would ask in this one's body: a store is given one
+            // it was given before, by any name.
+            let saved = done == Done::Saved;
+            let old = |(done, _): &mut (Done, usize)| !(saved && done.readable());
+            if let Some(before) = given[k].done.take_if(old) {
                 self.not_the_one(at(k), before);
             }
             let twice = given[k].twice.then_some(k).or_else(|| {
                 (0..given.len()).find(|j| *j != k && known.overlap(&given[*j], &given[k], None))
             });
-            if let Some(other) = twice {
+            if let Some(other) = twice.filter(|_| !saved) {
                 let message = "the command changes or stores what it is given here, and is given \
                                it more than once"
                     .to_string();
@@ -1127,9 +1142,32 @@ impl<'p> Body<'_, 'p> {
             let held = given[k].clone();
             self.take(known, &held, done, at(k), None);
         }
+        // One given by two names, and saved by one of them.
+        for k in 0..given.len() {
+            let other = |j: &usize| {
+                *j != k
+                    && does.takes.get(*j) == Some(&Some(Done::Saved))
+                    && !given[*j].stored()
+                    && known.overlap(&given[*j], &given[k], None)
+            };
+            if let Some(j) = (0..given.len()).find(other) {
+                given[k].mark(Done::Saved, at(j));
+            }
+        }
         if let Some(slot) = slot {
             let held = match self.all.holds(self.ty(*slot)) {
-                true => self.given(known, place(statement), &does.gives, given),
+                true => {
+                    let mut held = self.given(known, place(statement), &does.gives, given);
+                    // A store was given it by another name, before the call or in
+                    // it. Where the command gave it by this one on every way, this
+                    // is the one to go on with.
+                    if held.stored() {
+                        held.done.take_if(|(done, _)| done.readable());
+                    } else if let Some((done, _)) = does.gives.done {
+                        held.mark(done, *site);
+                    }
+                    held
+                }
                 false => Held::default(),
             };
             known.slots[*slot] = held;
