@@ -11085,6 +11085,8 @@ in the compiler knows what `all` or any other function does: their bodies are re
    pointed at, but where all the items did it is the list (too few of them, or a sum that is too large), unless they are two that the rule
    compares. Where several fields of one value did, it is that value; if one of them lies further in, or it is
    the value whose own rule it is, each of the fields. Below one of several items it stops at the first value where more than one part decided.
+   A text or a call that is wrong by itself, and not only by the one name or argument in it, is where the error is:
+   in `"far too long a text {Int.n}"` the text is too long, not `Int.n`. Only where a field or an item of that argument decided is it there.
 4. *Several places.* The error is at the one deepest in lists, and of those at the last one written; the others are in `related`
    (§10.1), with the message `together with this`.
 5. *Not known.* Where the run cannot tell (it takes more than 50 million steps, nests more than 10,000 deep, or reads something it does not follow, as an aggregate), the error is where the rule

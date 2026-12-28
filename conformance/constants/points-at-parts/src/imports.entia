@@ -22,4 +22,5 @@ import standard.collections {
 
 import standard.text {
     function toInt(String)
+    function length(String)
 }

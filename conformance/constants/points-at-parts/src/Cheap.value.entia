@@ -1,0 +1,7 @@
+value Cheap {
+    fees: List<Int>
+
+    invariants {
+        low: fees |> all(lambda fee => fee < 100)
+    }
+}

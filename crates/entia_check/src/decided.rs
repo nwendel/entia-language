@@ -355,8 +355,9 @@ impl<'p> Run<'p> {
         for part in parts {
             let mut at = &mut tree;
             for step in self.around(*part) {
-                at = at.0.entry(step).or_default();
+                at = at.parts.entry(step).or_default();
             }
+            at.itself = true;
         }
         let mut out = Vec::new();
         self.show(None, &tree, sure, false, &mut out);
@@ -366,24 +367,28 @@ impl<'p> Run<'p> {
     /// `apart`: these are the parts of one of several items.
     fn show(&self, at: Option<usize>, tree: &Tree, sure: bool, apart: bool, out: &mut Vec<usize>) {
         let (mut at, mut tree) = (at, tree);
-        while tree.0.len() == 1 {
-            let (part, inner) = tree.0.iter().next().expect("one");
+        while tree.parts.len() == 1 {
+            let (part, inner) = tree.parts.iter().next().expect("one");
+            // It and what it was worked out from are more than one part.
+            if tree.itself && self.parts[*part].is == Is::Used && !self.goes_on(inner) {
+                break;
+            }
             (at, tree) = (Some(*part), inner);
         }
         let mut each = |apart| {
-            for (part, inner) in &tree.0 {
+            for (part, inner) in &tree.parts {
                 self.show(Some(*part), inner, sure, apart, out);
             }
         };
-        let first = tree.0.keys().next().map(|part| self.parts[*part].is);
-        let many = tree.0.len();
+        let first = tree.parts.keys().next().map(|part| self.parts[*part].is);
+        let many = tree.parts.len();
         let shown_apart = match first {
             _ if apart => false,
             Some(Is::Item(all)) => many < all || (sure && many == 2),
             Some(_) => {
-                self.asked_of
-                    .is_some_and(|whole| at.is_none_or(|at| self.around(whole).contains(&at)))
-                    || tree.0.values().any(|inner| self.goes_on(inner))
+                let around_asked = (self.asked_of)
+                    .is_some_and(|whole| at.is_none_or(|at| self.around(whole).contains(&at)));
+                around_asked && !tree.itself || tree.parts.values().any(|inner| self.goes_on(inner))
             }
             None => false,
         };
@@ -395,7 +400,8 @@ impl<'p> Run<'p> {
 
     /// Whether a value or a list in it has a part that decided.
     fn goes_on(&self, tree: &Tree) -> bool {
-        (tree.0.iter()).any(|(part, inner)| self.parts[*part].is != Is::Used || self.goes_on(inner))
+        (tree.parts.iter())
+            .any(|(part, inner)| self.parts[*part].is != Is::Used || self.goes_on(inner))
     }
 
     // The run.
@@ -409,6 +415,10 @@ impl<'p> Run<'p> {
     ) -> Got<Option<Val>> {
         for statement in block {
             let given = match statement {
+                FnStmt::Let { slot, value } if appends_to(value, *slot) => {
+                    self.append(*slot, value, names, here, way.by)?;
+                    None
+                }
                 FnStmt::Let { slot, value } => {
                     let value = self.operand(value, names, here)?;
                     self.set(names, *slot, value, way.by);
@@ -555,6 +565,41 @@ impl<'p> Run<'p> {
             names.lets.resize_with(slot + 1, || None);
         }
         names.lets[slot] = Some(value);
+    }
+
+    /// `items := items |> append(item)`: what [`Self::set`] makes of it, without a
+    /// copy of the list, which nothing else may hold.
+    fn append(
+        &mut self,
+        slot: usize,
+        value: &'p Expr,
+        names: &mut Names,
+        here: Here,
+        by: By,
+    ) -> Got<()> {
+        let Expr::ListAppend { item, written, .. } = value else {
+            unreachable!("an `append`");
+        };
+        let here = self.inside(here, &Places::default(), 0, Is::Used);
+        let here = self.inside(here, written, 0, Is::Used);
+        let mut item = self.expr(item, names, here)?;
+        item.by = self.by_both(item.by, by);
+        let list = names.lets.get_mut(slot).and_then(Option::as_mut);
+        let Some(Val {
+            what: What::List(items),
+            by: list_by,
+            shape,
+        }) = list
+        else {
+            return Err(Stop::Unknown);
+        };
+        if Rc::strong_count(items) > 1 {
+            self.steps += items.len();
+        }
+        Rc::make_mut(items).push(item);
+        *shape = self.both(*shape, by.sure);
+        list_by.else_ = self.both(list_by.else_, by.else_);
+        Ok(())
     }
 
     /// Sets a name where `by` decided that the run comes here. The items that
@@ -886,6 +931,9 @@ impl<'p> Run<'p> {
                 let What::List(items) = &mut list.what else {
                     return Err(Stop::Unknown);
                 };
+                if Rc::strong_count(items) > 1 {
+                    self.steps += items.len();
+                }
                 Rc::make_mut(items).push(item);
                 list
             }
@@ -1257,7 +1305,11 @@ impl<'p> Run<'p> {
 
 /// The parts that decided, by the way to each from the whole.
 #[derive(Default)]
-struct Tree(std::collections::BTreeMap<usize, Tree>);
+struct Tree {
+    /// It decided itself, and not only by what is in it.
+    itself: bool,
+    parts: std::collections::BTreeMap<usize, Tree>,
+}
 
 /// Whether it is the same value, not only an equal one.
 fn is_same((a, b): (&Val, &Val)) -> bool {
@@ -1273,6 +1325,11 @@ fn is_same((a, b): (&Val, &Val)) -> bool {
         _ => false,
     };
     what && a.by == b.by && a.shape == b.shape
+}
+
+/// Whether `e` is the list in `slot` with one more item.
+fn appends_to(e: &Expr, slot: usize) -> bool {
+    matches!(e, Expr::ListAppend { of, .. } if **of == Expr::Let(slot))
 }
 
 /// The names a block may set, and what it may return.

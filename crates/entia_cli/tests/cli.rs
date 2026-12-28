@@ -2001,3 +2001,36 @@ fn a_deep_rule_points_at_its_part() {
     let wrong = "Deep.wrong.constant.entia:3:13: error[E0310]";
     assert!(out.contains(wrong), "{out}");
 }
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §10.4): a rule that makes a
+/// long list item by item is followed without a copy of the list each round.
+#[test]
+fn a_rule_that_makes_a_long_list_points_within_budget() {
+    let dir = scratch("long-list-rule");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"<\"(Int, Int)\n}\nimport \
+         standard.collections {\n    type List\n    function append(List, Item)\n    function \
+         count(List)\n}\n",
+    );
+    write(
+        "Size.value.entia",
+        "value Size {\n    n: Int\n    of: Int\n\n    invariants {\n        low: made(n) < of\n    \
+         }\n}\n",
+    );
+    write(
+        "made.function.Int.entia",
+        "function made(n: Int): Int {\n    var items: List<Int> := []\n    for each k in 1 to n \
+         {\n        items := items |> append(k)\n    }\n    return count(items)\n}\n",
+    );
+    write(
+        "Size.big.constant.entia",
+        "constant Size.big := Size {\n    n := 30000\n    of := 5\n}\n",
+    );
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    let wrong = "Size.big.constant.entia:3:11: error[E0310]";
+    assert!(out.contains(wrong), "{out}");
+    assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
+}

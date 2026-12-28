@@ -4,9 +4,16 @@
     "10.4",
     "7.42.6.2"
   ],
-  "description": "A rule on a constant points at the field, option, case, argument or copied field that makes it false, for an invariant, a refinement, `requires`, `at`, `remainder` and `toInt`; two fields of one value are both named.",
+  "description": "A rule on a constant points at the field, option, case, argument or copied field that makes it false, for an invariant, a refinement, `requires`, `at`, `remainder` and `toInt`; two fields of one value are both named; a text or a call that is wrong with what is in it, not only because of that, is named itself.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Cheap.called.constant.entia",
+      "line": 2,
+      "column": 17,
+      "related": []
+    },
     {
       "code": "E0310",
       "file": "Int.divided.constant.entia",
@@ -135,6 +142,20 @@
       "related": [
         "Range.both.constant.entia:2:13"
       ]
+    },
+    {
+      "code": "E0310",
+      "file": "Texts.long.constant.entia",
+      "line": 2,
+      "column": 20,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Texts.said.constant.entia",
+      "line": 2,
+      "column": 20,
+      "related": []
     }
   ]
 }
