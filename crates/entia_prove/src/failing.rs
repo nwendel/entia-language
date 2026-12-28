@@ -27,6 +27,10 @@ const LEAVES: usize = 4_000;
 /// The resource limit of the search for one run that ends well.
 const QUICK: u32 = BUDGET / 25;
 
+/// How often it may use them up where rules for all positions are read: together half
+/// of what one proof may take, however many branches a body has.
+const STOPS: u32 = BUDGET / QUICK / 2;
+
 /// A `Decimal` that is known, as a run counts it: `units` of its last digit
 /// (SPEC.md §12.8). `3` has none after the point and is `(to_real 3)`, `3.0`
 /// has one.
@@ -978,6 +982,7 @@ impl Unit<'_> {
                     .then_some(solver)
             };
             let Some(mut solver) = ready() else { return };
+            let mut stops = 0;
             for index in (0..end).rev() {
                 let obligation = &obligations[index];
                 if settled[index] || obligation.term == "false" {
@@ -1000,11 +1005,20 @@ impl Unit<'_> {
                         for (other, settled) in obligations.iter().zip(&mut settled) {
                             *settled |= other.path.iter().all(|g| obligation.path.contains(g));
                         }
-                        // One that was stopped while it looked may crash when it is asked
-                        // again (Z3 5.4.1): the next question gets a new one.
-                        match ready() {
-                            Some(new) => solver = new,
-                            None => return,
+                        // One that was stopped while it looked at rules for all positions may
+                        // crash when it is asked again (Z3 5.4.1): the next question gets a new
+                        // one. Without such rules what it has learned is kept, which with many
+                        // branches is worth a lot.
+                        if script.contains("(forall ") {
+                            stops += 1;
+                            match ready() {
+                                Some(new) if stops < STOPS => solver = new,
+                                // Nothing says that no run comes to the others either.
+                                _ => {
+                                    settled.fill(true);
+                                    return;
+                                }
+                            }
                         }
                     }
                 }
