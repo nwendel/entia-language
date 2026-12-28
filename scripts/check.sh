@@ -7,8 +7,10 @@
 #   scripts/check.sh STEP...    run only the named steps
 #
 # Steps: format clippy test conformance lean reference certify; `reference` is
-# reference-tests, reference-states and reference-conformance.
-# CI runs these steps, also without `certify`, in parallel jobs
+# reference-tests, reference-replays and reference-conformance, and the last is
+# reference-conformance-1 and reference-conformance-2. `test` and `conformance`
+# are what of `reference` needs no Lean, for a machine without it.
+# CI runs format, clippy, lean and the parts of `reference` in parallel jobs
 # (.github/workflows/ci.yml). `certify` is on hold (Niklas 2026-12-27; PLAN.md,
 # "Left with `--certify` on hold"): it is run by hand only, takes most of an
 # hour, and may refuse correct programs that use newer features.
@@ -76,7 +78,7 @@ step_lean() {
 # `entia-ref` from the `lean` step.
 step_reference() {
   step_reference-tests
-  step_reference-states
+  step_reference-replays
   step_reference-conformance
 }
 
@@ -88,39 +90,66 @@ need_reference() {
   cargo build --workspace --quiet
 }
 
-# The longest test: generated programs with states, whose errors show runs
-# that the Lean executor runs again.
-states_test=every_run_shown_breaks_its_rule
+# The two tests in which the Lean executor runs again every run that an error
+# shows, of generated programs with states and of the conformance cases: the
+# file and the name of each.
+replay_tests=(
+  "state_differential every_run_shown_breaks_its_rule"
+  "reach_rerun runs_that_break_rules_break_them_in_the_executor"
+)
 
 # The tests with ENTIA_REF set, so that the differential ones compare with
-# Lean: all but the one `reference-states` runs.
+# Lean: all but those `reference-replays` runs.
 step_reference-tests() {
-  # `--exact`: a longer name that holds this one is not skipped. A second test
-  # of the very same name would be, and run nowhere.
-  if [ "$(grep -rwF --include='*.rs' "fn $states_test" crates | wc -l)" != 1 ]; then
-    echo "$states_test must be the name of one test: this step leaves it to reference-states" >&2
-    exit 1
-  fi
+  local skip=() file name
+  for test in "${replay_tests[@]}"; do
+    read -r file name <<<"$test"
+    # `--exact`: a longer name that holds this one is not skipped. A second test
+    # of the very same name would be, and run nowhere.
+    if [ "$(grep -rwF --include='*.rs' "fn $name" crates | wc -l)" != 1 ]; then
+      echo "$name must be the name of one test: this step leaves it to reference-replays" >&2
+      exit 1
+    fi
+    skip+=(--skip "$name")
+  done
   need_reference
-  ENTIA_REF="$reference" cargo test --workspace --quiet -- --exact --skip "$states_test"
+  ENTIA_REF="$reference" cargo test --workspace --quiet -- --exact "${skip[@]}"
 }
 
-step_reference-states() {
+step_reference-replays() {
   need_reference
-  local out
-  out=$(ENTIA_REF="$reference" cargo test -p entia_cli --test state_differential --quiet -- --exact "$states_test" | tee >(cat >&2))
-  # A test under another name would be skipped here without a word.
-  if ! grep -q ' 1 passed' <<<"$out"; then
-    echo "no test $states_test in state_differential.rs" >&2
-    exit 1
-  fi
+  local file name out
+  for test in "${replay_tests[@]}"; do
+    read -r file name <<<"$test"
+    out=$(ENTIA_REF="$reference" cargo test -p entia_cli --test "$file" --quiet -- --exact "$name" | tee >(cat >&2))
+    # A test under another name would be skipped here without a word.
+    if ! grep -q ' 1 passed' <<<"$out"; then
+      echo "no test $name in $file.rs" >&2
+      exit 1
+    fi
+  done
 }
 
-# The conformance suite with the Lean executor.
+# Every conformance case: checked once, and its commands run by the compiled
+# code and by the Lean executor with its audit.
+conformance_with_lean() {
+  need_reference
+  echo "conformance: the compiled code and the Lean reference executor (audited)"
+  target/debug/entia-conformance --impl target/debug/entia \
+    --impl "target/debug/entia --audit --executor $reference" "$@"
+}
+
 step_reference-conformance() {
-  need_reference
-  echo "conformance: Rust front end + Lean reference executor (audited)"
-  target/debug/entia-conformance --impl "target/debug/entia --audit --executor $reference"
+  conformance_with_lean
+}
+
+# Its two halves, for CI. Together they are every case.
+step_reference-conformance-1() {
+  conformance_with_lean --part 1/2
+}
+
+step_reference-conformance-2() {
+  conformance_with_lean --part 2/2
 }
 
 # Lean re-checks every proof of the solver (SPEC.md §7.48): the suite with
@@ -144,9 +173,9 @@ step_certify() {
 if [ $# -gt 0 ]; then
   for step in "$@"; do
     case "$step" in
-      format | clippy | test | conformance | lean | reference | reference-tests | reference-states | reference-conformance | certify) "step_$step" ;;
+      format | clippy | test | conformance | lean | reference | reference-tests | reference-replays | reference-conformance | reference-conformance-1 | reference-conformance-2 | certify) "step_$step" ;;
       *)
-        echo "unknown step: $step (format clippy test conformance lean reference reference-tests reference-states reference-conformance certify)" >&2
+        echo "unknown step: $step (format clippy test conformance lean reference reference-tests reference-replays reference-conformance reference-conformance-1 reference-conformance-2 certify)" >&2
         exit 2
         ;;
     esac
@@ -155,9 +184,8 @@ elif command -v lake >/dev/null 2>&1; then
   step_format
   step_clippy
   step_lean
-  # With the reference built, one test run covers the differential tests too.
+  # With the reference built, this covers `test` and `conformance` too.
   step_reference
-  step_conformance
   echo "not run: certify (on hold, PLAN.md); scripts/check.sh certify runs it" >&2
 else
   echo "lake not found: skipping the Lean build and the Lean conformance run (CI runs them)" >&2
