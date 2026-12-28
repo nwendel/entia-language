@@ -6,9 +6,9 @@ name: ci
 # compares with Lean, a job for each of its parts: the tests, the test of
 # programs with states, the audited conformance run) and `conformance` (the
 # conformance suite on the Rust implementation). Each long job builds the
-# Rust workspace and keeps every processor of its machine busy, so the checks
-# get shorter only by giving a part a job of its own: do that when one takes
-# more than about ten minutes.
+# Rust workspace and keeps every processor of its machine busy. When one takes
+# more than about ten minutes, look first for what makes it slow (PLAN.md,
+# "Speed up the GitHub checks"), and only then give a part a job of its own.
 # Every job that builds Rust first runs `scripts/z3.sh`, so none compiles Z3,
 # also when a changed `Cargo.toml` or `Cargo.lock` empties the Rust cache.
 # Lean re-checking every proof (`scripts/check.sh certify`) is on hold
@@ -32,7 +32,8 @@ env:
   CARGO_TERM_COLOR: always
   # No debug info: the test binaries build and link faster, and the Rust
   # cache and the target directory are a fraction of the size. Debug
-  # assertions and overflow checks stay on (they are separate settings).
+  # assertions and overflow checks stay on in our own crates (separate
+  # settings; `Cargo.toml` turns them off in the dependencies).
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
@@ -56,6 +57,10 @@ jobs:
       - name: Z3 (the release's library, not compiled)
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
+        with:
+          # The action's own key leaves out the profiles, so without this a
+          # change of them would build every dependency anew in every run.
+          key: ${{ hashFiles('Cargo.toml') }}
       - name: cargo clippy -D warnings
         run: scripts/check.sh clippy
 
@@ -83,6 +88,7 @@ jobs:
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ hashFiles('Cargo.toml') }}
           # The parts share one cache; the tests need the most crates.
           save-if: ${{ matrix.part == 'reference-tests' }}
       - name: Lean toolchain (from proofs/lean-toolchain)
@@ -117,6 +123,8 @@ jobs:
       - name: Z3 (the release's library, not compiled)
         run: scripts/z3.sh
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ hashFiles('Cargo.toml') }}
       - name: Build Rust workspace
         run: cargo build --workspace
       - name: Conformance suite (Rust implementation)

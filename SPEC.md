@@ -11697,7 +11697,11 @@ function with the command's name of type `(trace: i32) -> i32`. Calling it
 runs the command and returns 0 when there is nothing to print (§12.4), and
 otherwise the length in bytes of the UTF-8 JSON result, which then lies in
 the memory from address 0. Each
-call is a fresh run.
+call is a fresh run. The module holds only the functions that its exports
+use, through any number of calls. `entia run` makes one that exports
+only what it runs, and working out the constants (§7.42.6) one that exports
+only those, so machine code is made only for what a run uses; what the run
+gives is the same. The program is checked whole either way.
 
 How Entia data is represented (not normative for hosts, which see only
 the JSON):
