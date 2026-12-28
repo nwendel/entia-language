@@ -1,0 +1,15 @@
+/// No item is lost and none is new.
+function all(rows: List<List<Int>>): List<Int> {
+    ensures {
+        b: not (result |> any(lambda y => not (rows |> any(lambda row => row |> any(lambda x => x = y)))))
+        a: not (rows |> any(lambda row => row |> any(lambda x => not (result |> any(lambda y => y = x)))))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

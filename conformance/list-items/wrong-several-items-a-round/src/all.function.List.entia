@@ -1,0 +1,14 @@
+/// Any number may be there.
+function all(rows: List<List<Int>>): List<Int> {
+    ensures {
+        a: not (result |> any(lambda y => y > 100))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

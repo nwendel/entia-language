@@ -1,0 +1,10 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.2",
+    "7.46.12"
+  ],
+  "description": "Some of the items of lists in lists add up to at most all of them, however deep (SPEC.md §7.46.2): in the innermost of three and of four lists, counted by functions or by loops, and where the middle list is the one that is picked from.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

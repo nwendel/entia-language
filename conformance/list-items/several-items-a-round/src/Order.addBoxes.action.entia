@@ -1,0 +1,11 @@
+/// Every line of every box, and a line for the box itself.
+action Order.addBoxes(boxes: List<List<Line>>, fee: Int) {
+    for each box in boxes {
+        self.lines.append(Line { price := fee, quantity := 1 })
+        self.total := self.total + fee
+        for each line in box {
+            self.lines.append(line)
+            self.total := self.total + line.price * line.quantity
+        }
+    }
+}

@@ -1,0 +1,17 @@
+/// A list for each row.
+function eachRow(rows: List<List<Int>>): Int {
+    ensures {
+        sum: result = 2 * (rows |> sum(lambda row => row |> sum(lambda x => x)))
+    }
+
+    var total := 0
+    for each row in rows {
+        var out: List<Int> := []
+        for each x in row {
+            out := out |> append(x)
+            out := out |> append(x)
+        }
+        total := total + (out |> sum(lambda x => x))
+    }
+    return total
+}

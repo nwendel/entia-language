@@ -1,0 +1,7 @@
+function joined<Item: Type>(a: List<Item>, b: List<Item>): List<Item> {
+    var out := a
+    for each x in b {
+        out := out |> append(x)
+    }
+    return out
+}

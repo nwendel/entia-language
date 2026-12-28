@@ -1,0 +1,14 @@
+/// The items of all rows.
+function flat(rows: List<List<Int>>): List<Int> {
+    ensures {
+        count: count(result) = count(rows)
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

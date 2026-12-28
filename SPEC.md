@@ -7414,7 +7414,8 @@ one round adds, as a term in the round's number, by the facts of
   proofs are given this only when they do not succeed without it: first the sums of a proof
   against each other, at most 12 pairs with those of what is to be proved first, then each
   against 0, and that a count for each item of a list is at least 1 where one of its rounds counts
-  (`sumRange_one`). A sum that was worked out with what the lines before the loop tell (`k <= n` in an `if`) is
+  (`sumRange_one`), and last with each sum as a number about which only this is known. A sum in a sum, as of the rows of a
+  list of lists, is compared for each round around it, so this holds in lists of lists of any depth. A sum that was worked out with what the lines before the loop tell (`k <= n` in an `if`) is
   compared only where that holds.
 
 The items of a list are read as in §7.43.5 and §7.45.9, so what a change
@@ -7564,11 +7565,12 @@ make a new count for every round it finds, without end.
 
 7.46.7 **Lists a loop appends to (Y2c, 2026-12-20).** Niklas,
 2026-12-19: "countBy over input lists and 'every item at least once'
-still can't be proved". Nothing new is written. A loop with no
-invariants of its own whose rounds only append to one list declared
-before it, at most one item a round, where neither the item nor whether
-it is appended reads that list, is read exactly (as a loop that only
-adds is, §7.46.1):
+still can't be proved". Nothing new is written. A loop
+whose rounds only append to one list declared
+before it, where neither the items nor whether they are appended read what
+that list holds, is read exactly (as a loop that only adds is, §7.46.1).
+Here a round appends at most one item; one that appends several is
+§7.46.13:
 
 ```entia
 function positives(items: List<Int>): List<Int> {
@@ -7598,8 +7600,8 @@ that count less one are one to one, and that the
 item at place `j` is what round `rank(j)` appends. They do not state in
 which order (no proof has needed it), so two calls on the same
 arguments are taken to give one result (§7.43.5). Where every round appends, the
-item at place `j` is that of round `first + j`: no functions are named, and the order is known. A loop with
-invariants of its own keeps what they say and is read as before.
+item at place `j` is that of round `first + j`: no functions are named, and the order is known. What a loop's
+own invariants say is known after it as well (§7.46.13).
 **[Lean: `Entia.Sums.picked_ranks` proves that such `rank` and `place`
 exist for every condition, `place` being the count of the rounds that
 append before a round; that the prover writes these facts is trusted,
@@ -7912,11 +7914,52 @@ numbers that may be below 0, that it adds up to at most as much.
 Of a list that a proof reads, how many rounds appended is given only when the proof does not succeed without it
 (§7.46.2): most need not read it.
 
-Not yet, each a step of its own in PLAN.md: a round that appends several items, or a list of lists made one
-(the next pieces of this build); that two lists are equal, item by item; and loops that change a list they read, as in `orderBy`
-("Prove loops one step at a time"). **[Lean: the facts named here are proved in `proofs/Entia/Core/Sums.lean` for every
+Not yet, each a step of its own in PLAN.md: that two lists are equal, item by item (the next piece of this build);
+and loops that change a list they read, as in `orderBy` ("Prove loops one step at a time"). **[Lean: the facts named here are proved in `proofs/Entia/Core/Sums.lean` for every
 commutative ring, for every `rank` and `place` of which the prover states what `picked_ranks` proves; that the
 prover writes them is trusted, §7.19.4.]**
+
+7.46.13 **Rounds that append several items (G16, 2026-12-28).** Nothing new is written. A round of a loop read by
+§7.46.7 appends a *part*: any number of items, one after another. It may append twice, a second time only
+under a test, on both sides of an `if`, or in a loop of its own, at any depth; a list of lists made one is such a loop:
+
+```entia
+function flat(rows: List<List<Int>>): List<Int> {
+    ensures {
+        count: count(result) = (rows |> sum(lambda row => count(row)))
+        sum: (result |> sum(lambda item => item)) = (rows |> sum(lambda row => row |> sum(lambda item => item)))
+        nothingNew: result |> all(lambda item => rows |> any(lambda row => row |> any(lambda one => one = item)))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each item in row {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+```
+
+How many items round `p` appends, `size(p)`, is a sum of what its body appends: 1 for an `append`, 0 where a test
+does not hold, and for a loop inside how many that loop appends. Beside `rank(j)`, the round that appended the item at place `j`, the proofs
+name `spot(j)`, which of its round's items that is (from 0), and `place(p, k)` is the place of the item at spot `k` of
+round `p`: the pairs of a round and a spot below its size, and the places, are one to one. The item at place `j` is the one
+that round `rank(j)` appends at spot `spot(j)`. A round of at most one item is the same rule with a size of 0 or 1: it has one spot, which is not named.
+
+So §7.46.12 holds as it is: a sum over the items is the sum over the rounds of the sum over the spots of a round
+(`sumRange_parts`), and as many were appended as the sizes add up to. Where the spots are those of a loop inside or of a list, that inner sum is again one over
+what made them.
+
+A round may read how many items the list has so far (`count(out)`), not which: `distinct`, which reads them, is "Prove loops one step at a time".
+Two loops that append alike are taken to make the same list (§7.46.9) only where each round appends at most one item; for
+several that is the next piece of this build (PLAN.md), as is comparing the lists item by item.
+
+What a loop's own `invariants` say of it is known after the loop, also of a loop that is read exactly: it is proved where the loop is,
+and reported there when it is not, and what follows from it is then not reported a second time (`rows/line-of-a-loop-wrong`).
+
+**[Lean: `Entia.Sums.part_ranks` proves that such `rank`, `spot` and `place` exist for every size from 0 on, and `sumRange_parts` that
+a sum over the items is the sum over the rounds of the sums over their spots; that the prover writes these facts is trusted, §7.19.4.]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

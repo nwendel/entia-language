@@ -1,0 +1,47 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.4",
+    "7.46.13"
+  ],
+  "description": "What is not so of the items that rounds appended several of is refused with an example (SPEC.md §7.46.13): two of each item do not add up to three times as much, a second item is one more, a list of lists made one has not as many items as there are lists, what follows each row is not there once, and pairs are not as many as both lists together.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "all.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "ended.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "flat.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "marked.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "pairs.function.List.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "twice.function.List.entia",
+      "line": 4,
+      "column": 9
+    }
+  ]
+}

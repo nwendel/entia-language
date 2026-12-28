@@ -1,0 +1,18 @@
+/// The same, by loops.
+function byLoops(rows: List<List<List<Int>>>): Int {
+    ensures {
+        count: result <= (rows |> sum(lambda a => a |> sum(lambda b => count(b))))
+    }
+
+    var n := 0
+    for each a in rows {
+        for each b in a {
+            for each x in b {
+                if x > 7 {
+                    n := n + 1
+                }
+            }
+        }
+    }
+    return n
+}

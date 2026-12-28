@@ -1,0 +1,8 @@
+/// Lists with more than two above 7.
+function middle(rows: List<List<List<Int>>>): Int {
+    ensures {
+        count: result <= (rows |> sum(lambda a => count(a)))
+    }
+
+    return rows |> sum(lambda a => a |> count(lambda b => (b |> count(lambda x => x > 7)) > 2))
+}

@@ -1,0 +1,16 @@
+/// Three lists in each other.
+function unpacked(boxes: List<List<List<Int>>>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda x => x)) = (boxes |> sum(lambda rows => rows |> sum(lambda row => row |> sum(lambda x => x))))
+    }
+
+    var out: List<Int> := []
+    for each rows in boxes {
+        for each row in rows {
+            for each x in row {
+                out := out |> append(x)
+            }
+        }
+    }
+    return out
+}

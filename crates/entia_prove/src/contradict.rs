@@ -566,7 +566,7 @@ fn contradict(program: &Program, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Opt
         Answer::Proved(..) => true,
         // What is known of sums is told apart from the rest only there.
         _ if !unit.sums.prefixes.is_empty() => {
-            matches!(solve_sums(&script, &unit.sums), Answer::Proved(..))
+            matches!(solve_proof(&script, &unit.sums), Answer::Proved(..))
         }
         _ => false,
     };

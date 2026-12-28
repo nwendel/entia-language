@@ -23,8 +23,10 @@
 //! - a term that reads only `p + k`, `p - k` or `k - p` is summed over the
 //!   range moved by `k`, or turned round (`sumRange_move`, `sumRange_back`);
 //! - a sum over the items a loop appended to a list is one over the rounds
-//!   that appended them (`sumRange_made`), and one over a list that had items
-//!   before is a sum for each part (`sumRange_split`) (SPEC.md §7.46.12);
+//!   that appended them (`sumRange_made`), of the sum over the items of a round
+//!   where one may append several (`sumRange_parts`, SPEC.md §7.46.13), and one
+//!   over a list that had items before is a sum for each part
+//!   (`sumRange_split`) (SPEC.md §7.46.12);
 //! - a sum is at most another over the same rounds where each term is
 //!   (`sumRange_le`), and what a goal adds up of several is one such sum
 //!   (`sumRange_add`, `sumRange_mul`); given only when a proof fails without
@@ -757,8 +759,15 @@ fn simple_places(term: &str, round: &str) -> String {
 /// binds) put as an argument: `|sum arg i|` for the `i`th of `args`. So
 /// a monomial is the same `P` whatever it is read for: `[f(t) = x]` and
 /// `[f(t) = f(p)]` are `P(x, t)` and `P(f(p), t)`, equal where `x =
-/// f(p)` (SPEC.md §7.46.6).
-fn abstracted(s: &S, round: &str, bound: &mut Vec<String>, args: &mut Vec<String>) -> S {
+/// f(p)` (SPEC.md §7.46.6). `truth`: `s` is where a truth value is; one is put
+/// as 1 or 0, as the arguments are numbers.
+fn abstracted(
+    s: &S,
+    round: &str,
+    truth: bool,
+    bound: &mut Vec<String>,
+    args: &mut Vec<String>,
+) -> S {
     let text = print(s);
     let reads_bound = |t: &str| bound.iter().any(|b| t.contains(b.as_str()));
     let fixed = match s {
@@ -766,6 +775,10 @@ fn abstracted(s: &S, round: &str, bound: &mut Vec<String>, args: &mut Vec<String
         S::List(_) => false,
     };
     if !text.contains(round) && !fixed && !reads_bound(&text) {
+        let text = match truth {
+            true => format!("(ite {text} 1 0)"),
+            false => text,
+        };
         let i = match args.iter().position(|a| *a == text) {
             Some(i) => i,
             None => {
@@ -773,7 +786,12 @@ fn abstracted(s: &S, round: &str, bound: &mut Vec<String>, args: &mut Vec<String
                 args.len() - 1
             }
         };
-        return S::Atom(arg(i + 1));
+        let arg = S::Atom(arg(i + 1));
+        let one = S::Atom("1".to_string());
+        return match truth {
+            true => S::List(vec![S::Atom("=".to_string()), arg, one]),
+            false => arg,
+        };
     }
     let S::List(items) = s else {
         return s.clone();
@@ -800,12 +818,19 @@ fn abstracted(s: &S, round: &str, bound: &mut Vec<String>, args: &mut Vec<String
         let depth = bound.len();
         bound.extend(names);
         // A `let` binds its values outside it: they are read as they are.
-        let body = abstracted(body, round, bound, args);
+        let body = abstracted(body, round, true, bound, args);
         bound.truncate(depth);
         return S::List(vec![items[0].clone(), S::List(vars.clone()), body]);
     }
     let mut out = vec![items[0].clone()];
-    out.extend(items[1..].iter().map(|i| abstracted(i, round, bound, args)));
+    let connects = matches!(head.as_str(), "and" | "or" | "not" | "=>");
+    for (i, part) in items[1..].iter().enumerate() {
+        let truth = match head.as_str() {
+            "ite" => i == 0 || truth,
+            _ => connects,
+        };
+        out.push(abstracted(part, round, truth, bound, args));
+    }
     S::List(out)
 }
 
@@ -930,6 +955,12 @@ pub enum More {
 /// How many pairs of sums a proof is told to compare at most.
 const MOST_COMPARED: usize = 12;
 
+/// A sum over less than so many numbers that are known is written out.
+const MOST_WRITTEN: i64 = 16;
+
+/// And only of a term that is not longer.
+const LONGEST_WRITTEN: usize = 1_000;
+
 /// How many conditions that do not read the round a sum is split by at
 /// most: each may double it.
 const MOST_ASKED: usize = 8;
@@ -982,6 +1013,60 @@ fn splits(s: &S, round: &str, out: &mut Vec<(S, String)>) {
     if !matches!(items.first(), Some(S::Atom(h)) if binds(h)) {
         items.iter().for_each(|i| splits(i, round, out));
     }
+}
+
+/// `s` with each comparison of the round with a place that does not read it (`(=
+/// round place)`, `(< round place)`) put as `is` says of it, where it does.
+fn places(s: &S, round: &str, is: &dyn Fn(&str, String) -> Option<String>) -> S {
+    let S::List(items) = s else { return s.clone() };
+    if let [S::Atom(op), S::Atom(at), place] = items.as_slice()
+        && (op == "=" || op == "<")
+        && at == round
+        && let place = print(place)
+        && !place.contains(round)
+        && let Some(said) = is(op, place).and_then(|said| parse(&said))
+    {
+        return said;
+    }
+    S::List(items.iter().map(|i| places(i, round, is)).collect())
+}
+
+/// [`less`], of terms: what `count` is more than `k`, 0 where it is `k`.
+pub(super) fn more_than(count: &str, k: &str) -> Option<String> {
+    match k {
+        _ if count == k => Some("0".to_string()),
+        "0" => Some(count.to_string()),
+        _ => {
+            let (count, k) = (parse(count)?, parse(k)?);
+            match (linear(&count), linear(&k)) {
+                (Some((x, i)), Some((y, j))) if x == y && i >= j => Some((i - j).to_string()),
+                _ => less(&count, &k),
+            }
+        }
+    }
+}
+
+/// What `count` adds to `k`; `None` where `k` is no part of it.
+fn less(count: &S, k: &S) -> Option<String> {
+    fn added<'a>(s: &'a S, out: &mut Vec<&'a S>) {
+        match s {
+            S::List(items) if matches!(&items[..], [S::Atom(op), _, ..] if op == "+") => {
+                items[1..].iter().for_each(|i| added(i, out));
+            }
+            _ => out.push(s),
+        }
+    }
+    let (mut all, mut of) = (Vec::new(), Vec::new());
+    added(count, &mut all);
+    added(k, &mut of);
+    for part in of {
+        let at = all.iter().position(|one| *one == part)?;
+        all.remove(at);
+    }
+    Some(match all.is_empty() {
+        true => "0".to_string(),
+        false => sum_text(all.into_iter().map(print).collect(), Sort::Int),
+    })
 }
 
 /// The conditions in `s` that do not read the round, the outermost first.
@@ -1159,8 +1244,13 @@ pub struct Made {
     pub from: String,
     pub to: String,
     pub round: String,
-    /// Whether `round` appends.
-    pub cond: String,
+    /// The function that gives the spot of a place among the items of its
+    /// round, quoted, where a round may append several (SPEC.md §7.46.13).
+    pub spot: Option<String>,
+    /// How many items `round` appends.
+    pub size: String,
+    /// Whether it appends one, where that is at most one.
+    pub cond: Option<String>,
     /// How many did, as it is written and by the name in it.
     pub added: String,
     pub name: String,
@@ -1180,6 +1270,94 @@ struct Whole {
     sum: String,
     /// What must hold for it to be that sum ([`Sums::leaned`]).
     given: Vec<String>,
+}
+
+/// Whether `s` is `of` with a term for each of its names `holes`, the ones `is`
+/// says where it says one already.
+fn matched(of: &S, s: &S, holes: &[String], is: &mut Vec<Option<S>>) -> bool {
+    if let S::Atom(a) = of
+        && let Some(i) = holes.iter().position(|h| h == a)
+    {
+        return match &is[i] {
+            Some(there) => there == s,
+            None => {
+                is[i] = Some(s.clone());
+                true
+            }
+        };
+    }
+    match (of, s) {
+        (S::Atom(a), S::Atom(b)) => a == b,
+        (S::List(a), S::List(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| matched(a, b, holes, is))
+        }
+        _ => false,
+    }
+}
+
+/// Whether `s` reads `of`, for any outer positions.
+fn is_in(of: &S, s: &S, holes: &[String]) -> bool {
+    matched(of, s, holes, &mut vec![None; holes.len()])
+        || matches!(s, S::List(items) if items.iter().any(|i| is_in(of, i, holes)))
+}
+
+/// `script` with a name for each of `sums`, a function of the outer positions
+/// it reads: nothing is left of how they are written, so what is said of them
+/// is compared at any depth. `None` when it reads none of them.
+fn named_apart(sums: &[&Whole], script: &str) -> Option<String> {
+    struct Named {
+        sum: S,
+        holes: Vec<String>,
+        name: String,
+        read: bool,
+    }
+    fn put(s: &S, all: &mut [Named]) -> S {
+        let S::List(items) = s else { return s.clone() };
+        for i in 0..all.len() {
+            let mut is = vec![None; all[i].holes.len()];
+            if !matched(&all[i].sum, s, &all[i].holes, &mut is) {
+                continue;
+            }
+            all[i].read = true;
+            let name = S::Atom(all[i].name.clone());
+            let args: Vec<S> = is.into_iter().flatten().map(|a| put(&a, all)).collect();
+            return match args.is_empty() {
+                true => name,
+                false => S::List([vec![name], args].concat()),
+            };
+        }
+        S::List(items.iter().map(|i| put(i, all)).collect())
+    }
+    // One that is a part of another after it.
+    let mut sums = sums.to_vec();
+    sums.sort_by_key(|whole| std::cmp::Reverse(whole.sum.len()));
+    let mut all = Vec::new();
+    for (i, whole) in sums.iter().enumerate() {
+        all.push(Named {
+            sum: parse(&whole.sum)?,
+            holes: outer(&whole.sum),
+            name: format!("|the sum {i}|"),
+            read: false,
+        });
+    }
+    let mut out = String::new();
+    for line in script.lines() {
+        match line.starts_with("(assert ") {
+            true => out.push_str(&print(&put(&parse(line)?, &mut all))),
+            false => out.push_str(line),
+        }
+        out.push('\n');
+    }
+    let mut declared = String::new();
+    for (named, whole) in all.iter().zip(&sums).filter(|(named, _)| named.read) {
+        let sort = match whole.sort {
+            Sort::Int => "Int",
+            Sort::Real => "Real",
+        };
+        let args = vec!["Int"; named.holes.len()].join(" ");
+        declared.push_str(&format!("(declare-fun {} ({args}) {sort})\n", named.name));
+    }
+    (!declared.is_empty()).then(|| declared + &out)
 }
 
 /// The name of a round that a fact about a sum binds.
@@ -1255,87 +1433,127 @@ struct Names<'a> {
     counts: &'a HashSet<String>,
 }
 
-/// `text` as a number for each of some sums over the same rounds, and one for
-/// each round (its last), with what else it adds left out.
-fn as_sums(
-    text: &S,
-    times: Rat,
-    sums: &[&Whole],
-    names: &Names<'_>,
-    out: &mut [Rat],
-) -> Option<()> {
-    let own = print(text);
-    let one = match sums.iter().position(|whole| whole.sum == own) {
-        None if sums[0]
-            .rounds(names.counts)
-            .is_some_and(|rounds| rounds == own) =>
-        {
-            Some(sums.len())
+/// Sums over the same rounds.
+struct Alike<'a> {
+    sums: Vec<&'a Whole>,
+    /// How many rounds that is, where it is the places of a list.
+    rounds: Option<String>,
+    /// Each as it is written, and last the rounds.
+    written: Vec<S>,
+    /// The outer positions they read.
+    holes: Vec<String>,
+}
+
+/// `kept`, those over the same rounds together.
+fn alike<'a>(kept: &[&'a Whole], names: &Names<'_>) -> Option<Vec<Alike<'a>>> {
+    let mut out: Vec<Alike<'a>> = Vec::new();
+    for one in kept {
+        let same = |w: &Whole| (&w.lo, &w.hi, w.sort) == (&one.lo, &one.hi, one.sort);
+        match out.iter_mut().find(|alike| same(alike.sums[0])) {
+            Some(alike) => alike.sums.push(one),
+            None => out.push(Alike {
+                sums: vec![one],
+                rounds: one.rounds(names.counts),
+                written: Vec::new(),
+                holes: Vec::new(),
+            }),
         }
-        found => found,
-    };
-    if let Some(k) = one {
-        out[k] = out[k].add(times)?;
-        return Some(());
     }
-    if let Some((_, is)) = names.is.iter().find(|(name, _)| *name == own) {
-        return as_sums(&parse(is)?, times, sums, names, out);
-    }
-    let S::List(items) = text else {
-        return Some(());
-    };
-    let minus = times.mul(Rat::int(-1))?;
-    match items.as_slice() {
-        [S::Atom(op), all @ ..] if op == "+" => {
-            (all.iter()).try_for_each(|x| as_sums(x, times, sums, names, out))
-        }
-        [S::Atom(op), x] if op == "-" => as_sums(x, minus, sums, names, out),
-        [S::Atom(op), x, rest @ ..] if op == "-" => {
-            as_sums(x, times, sums, names, out)?;
-            (rest.iter()).try_for_each(|x| as_sums(x, minus, sums, names, out))
-        }
-        [S::Atom(op), x, y] if op == "*" => {
-            let number = |s: &S| numeral(&print(s));
-            match (number(x), number(y)) {
-                (Some(n), _) => as_sums(y, times.mul(n)?, sums, names, out),
-                (_, Some(n)) => as_sums(x, times.mul(n)?, sums, names, out),
-                _ => Some(()),
+    for alike in &mut out {
+        for text in alike.sums.iter().map(|w| &w.sum).chain(&alike.rounds) {
+            alike.written.push(parse(text)?);
+            for name in outer(text) {
+                if !alike.holes.contains(&name) {
+                    alike.holes.push(name);
+                }
             }
         }
-        [S::Atom(op), x] if op == "to_real" => as_sums(x, times, sums, names, out),
-        _ => Some(()),
+    }
+    Some(out)
+}
+
+/// What a comparison adds up of sums over the same rounds.
+struct Added<'a> {
+    names: &'a Names<'a>,
+    of: &'a Alike<'a>,
+    /// What each outer position is in the comparison.
+    is: Vec<Option<S>>,
+    /// How many times each of `Alike::written` is added.
+    times: Vec<Rat>,
+}
+
+impl Added<'_> {
+    /// Adds what `text` has of each, `times` times, with what else it adds left
+    /// out.
+    fn add(&mut self, text: &S, times: Rat) -> Option<()> {
+        for (k, sum) in self.of.written.iter().enumerate() {
+            let mut is = self.is.clone();
+            if matched(sum, text, &self.of.holes, &mut is) {
+                self.is = is;
+                self.times[k] = self.times[k].add(times)?;
+                return Some(());
+            }
+        }
+        if let S::Atom(own) = text
+            && let Some((_, is)) = self.names.is.iter().find(|(name, _)| name == own)
+        {
+            return self.add(&parse(is)?, times);
+        }
+        let S::List(items) = text else {
+            return Some(());
+        };
+        let minus = times.mul(Rat::int(-1))?;
+        match items.as_slice() {
+            [S::Atom(op), all @ ..] if op == "+" => all.iter().try_for_each(|x| self.add(x, times)),
+            [S::Atom(op), x] if op == "-" => self.add(x, minus),
+            [S::Atom(op), x, rest @ ..] if op == "-" => {
+                self.add(x, times)?;
+                rest.iter().try_for_each(|x| self.add(x, minus))
+            }
+            [S::Atom(op), x, y] if op == "*" => {
+                let number = |s: &S| numeral(&print(s));
+                match (number(x), number(y)) {
+                    (Some(n), _) => self.add(y, times.mul(n)?),
+                    (_, Some(n)) => self.add(x, times.mul(n)?),
+                    _ => Some(()),
+                }
+            }
+            [S::Atom(op), x] if op == "to_real" => self.add(x, times),
+            _ => Some(()),
+        }
     }
 }
 
 /// The sums over the same rounds that a comparison in `goal` adds up, each
 /// some times, and a number for each round, as one sum of what a round adds
 /// to them (`sumRange_add`, `sumRange_mul`): so it is compared with 0.
-fn added_up(goal: &S, kept: &[&Whole], names: &Names<'_>, out: &mut Vec<Whole>) {
+fn added_up(goal: &S, kept: &[Alike<'_>], names: &Names<'_>, out: &mut Vec<Whole>) {
     let S::List(items) = goal else { return };
     if let [S::Atom(op), l, r] = items.as_slice()
         && matches!(op.as_str(), "=" | "<=" | ">=" | "<" | ">")
     {
-        let mut done: Vec<&Whole> = Vec::new();
-        for one in kept {
-            let same = |w: &Whole| (&w.lo, &w.hi, w.sort) == (&one.lo, &one.hi, one.sort);
-            if done.iter().any(|w| same(w)) {
-                continue;
-            }
-            done.push(one);
-            let sums: Vec<&Whole> = kept.iter().copied().filter(|w| same(w)).collect();
-            out.extend(together(l, r, &sums, names));
-        }
+        out.extend(kept.iter().filter_map(|alike| together(l, r, alike, names)));
     }
     items.iter().for_each(|i| added_up(i, kept, names, out));
 }
 
-/// `l` less `r` as one sum over the rounds of `sums`; `None` where it is one of
+/// `l` less `r` as one sum over the rounds of `of`; `None` where it is one of
 /// them, or the difference of two, which are compared as they are.
-fn together(l: &S, r: &S, sums: &[&Whole], names: &Names<'_>) -> Option<Whole> {
-    let mut times = vec![Rat::int(0); sums.len() + 1];
-    as_sums(l, Rat::int(1), sums, names, &mut times)?;
-    as_sums(r, Rat::int(-1), sums, names, &mut times)?;
-    let each = times.pop().expect("the rounds");
+fn together(l: &S, r: &S, of: &Alike<'_>, names: &Names<'_>) -> Option<Whole> {
+    let sums = &of.sums;
+    let mut added = Added {
+        names,
+        of,
+        is: vec![None; of.holes.len()],
+        times: vec![Rat::int(0); of.written.len()],
+    };
+    added.add(l, Rat::int(1))?;
+    added.add(r, Rat::int(-1))?;
+    let mut times = added.times;
+    let each = match of.rounds {
+        Some(_) => times.pop().expect("the rounds"),
+        None => Rat::int(0),
+    };
     let read: Vec<(&Whole, Rat)> = (sums.iter().copied().zip(times))
         .filter(|(_, n)| !n.is_zero())
         .collect();
@@ -1499,6 +1717,10 @@ pub(crate) fn simple_rounds(script: &str) -> Option<String> {
 /// `t` as a name plus a number (`x`, `(+ x 2)`, `(- x 1)`, `3`; the name
 /// empty for a number).
 fn linear(t: &S) -> Option<(String, i128)> {
+    let whole = |s: &S| match s {
+        S::Atom(a) => numeral(a).filter(|n| n.1 == 1).map(|n| n.0),
+        S::List(_) => None,
+    };
     match t {
         S::Atom(a) => Some(match numeral(a) {
             Some(Rat(n, 1)) => (String::new(), n),
@@ -1506,15 +1728,14 @@ fn linear(t: &S) -> Option<(String, i128)> {
             None => (a.clone(), 0),
         }),
         S::List(items) => match items.as_slice() {
-            [S::Atom(op), x, S::Atom(c)] if op == "+" || op == "-" => {
-                let Rat(c, 1) = numeral(c)? else { return None };
+            [S::Atom(op), x, c] if (op == "+" || op == "-") && whole(c).is_some() => {
                 let (x, k) = linear(x)?;
+                let c = whole(c)?;
                 Some((x, if op == "+" { k + c } else { k - c }))
             }
-            [S::Atom(op), S::Atom(c), x] if op == "+" => {
-                let Rat(c, 1) = numeral(c)? else { return None };
+            [S::Atom(op), c, x] if op == "+" && whole(c).is_some() => {
                 let (x, k) = linear(x)?;
-                Some((x, k + c))
+                Some((x, k + whole(c)?))
             }
             _ => Some((print(t), 0)),
         },
@@ -1644,6 +1865,24 @@ impl Sums {
                 let _ = writeln!(out, "(assert {fact})");
             }
         }
+    }
+
+    /// Forgets what was worked out of a round, since there were `facts` and
+    /// `points`, that names what is not `known` after its loop.
+    pub fn known_after(&mut self, facts: usize, points: usize, known: &dyn Fn(&str) -> bool) {
+        let since = self.facts.split_off(facts);
+        self.facts.extend(since.into_iter().filter(|f| known(f)));
+        // A point is named by its place among them.
+        for (_, t) in &mut self.points[points..] {
+            if !known(t) {
+                *t = "0".to_string();
+            }
+        }
+        self.counted.retain(|(_, fact)| known(fact));
+        self.wholes.retain(|whole| {
+            let texts = [&whole.lo, &whole.hi, &whole.term, &whole.sum];
+            texts.into_iter().all(|t| known(t)) && whole.given.iter().all(|t| known(t))
+        });
     }
 
     /// Whether `script` reads a sum.
@@ -1834,7 +2073,14 @@ impl Sums {
             .map(|(one, other)| (*one, *other))
             .collect();
         // Those of what is to be proved first.
-        let asked = |whole: &Whole| body[start..].contains(&whole.sum);
+        let goal = parse(body[start..].trim())?;
+        let mut asked: Vec<&str> = Vec::new();
+        for whole in &kept {
+            if is_in(&parse(&whole.sum)?, &goal, &outer(&whole.sum)) {
+                asked.push(&whole.sum);
+            }
+        }
+        let asked = |whole: &Whole| asked.contains(&whole.sum.as_str());
         pairs.sort_by_key(|(one, other)| [one, other].iter().filter(|w| !asked(w)).count());
         pairs.truncate(MOST_COMPARED);
         said.extend(
@@ -1858,9 +2104,7 @@ impl Sums {
             counts: &self.counts,
         };
         let mut together = Vec::new();
-        if let Some(goal) = parse(body[start..].trim()) {
-            added_up(&goal, &kept, &named, &mut together);
-        }
+        added_up(&goal, &alike(&kept, &named)?, &named, &mut together);
         together.truncate(MOST_COMPARED);
         said.extend(together.iter().map(Whole::alone));
         said.extend(
@@ -1878,25 +2122,7 @@ impl Sums {
         }
         let mut out = format!("{}{facts}{}\n", &body[..start], &body[start..]);
         if more == More::Opaque {
-            let mut declared = String::new();
-            // One that is a part of another after it.
-            let mut kept: Vec<&&Whole> = kept
-                .iter()
-                .filter(|whole| whole.outer().is_empty())
-                .collect();
-            kept.sort_by_key(|whole| std::cmp::Reverse(whole.sum.len()));
-            for (i, Whole { sum, sort, .. }) in kept.into_iter().enumerate() {
-                let sort = match sort {
-                    Sort::Int => "Int",
-                    Sort::Real => "Real",
-                };
-                out = out.replace(sum, &format!("|the sum {i}|"));
-                declared.push_str(&format!("(declare-const |the sum {i}| {sort})\n"));
-            }
-            if declared.is_empty() {
-                return None;
-            }
-            out = declared + &out;
+            out = named_apart(&kept, &out)?;
         }
         Some(out)
     }
@@ -1904,8 +2130,11 @@ impl Sums {
     /// Keeps what rounds appended to a list, and that its items are as many
     /// as the rounds that did.
     pub fn made(&mut self, made: Made) {
-        if made.cond != "true" {
-            let one = format!("(ite {} 1 0)", made.cond);
+        if made.cond.as_deref() != Some("true") {
+            let one = match &made.cond {
+                Some(cond) => format!("(ite {cond} 1 0)"),
+                None => made.size.clone(),
+            };
             if let Some(sum) = self.sum(&made.from, &made.to, &made.round, &one, Sort::Int) {
                 let fact = for_every(format!("(= {} {sum})", made.added));
                 self.counted.push((made.name.clone(), fact));
@@ -1919,24 +2148,34 @@ impl Sums {
     /// theirs, each a sum from 0 (`sumRange_split`, `sumRange_move`). `None`
     /// where the range is not that of such a list.
     fn joined(&mut self, hi: &str, round: &str, term: &str, sort: Sort) -> Option<String> {
-        if self.as_one || !(self.made.iter()).any(|made| hi.contains(&made.added)) {
+        if self.as_one || !term.contains(&format!("(< {round} ")) {
             return None;
         }
         let read = parse(term)?;
         let mut tests = Vec::new();
         splits(&read, round, &mut tests);
+        let count = parse(&simplest(&format!("(+ {hi} 1)")))?;
         let (test, k, added) = tests.into_iter().find_map(|(test, k)| {
-            let made = (self.made.iter()).find(|made| {
-                test_op(&test) == "<" && simplest(&format!("(- (+ {k} {}) 1)", made.added)) == hi
-            })?;
-            Some((test, k, made.added.clone()))
+            let added = less(&count, &parse(&k)?).filter(|_| test_op(&test) == "<")?;
+            crate::is_count(&added, &self.counts).then_some((test, k, added))
         })?;
         const HERE: &str = "|sum here|";
-        let theirs = print(&given(&read, &test, false))
+        // A place after the `k`: no round before is there, and theirs are read
+        // from the first of them.
+        let later = |s: &S, theirs: bool| {
+            places(s, round, &|op, place| {
+                let past = more_than(&place, &k)?;
+                match theirs {
+                    true => Some(format!("({op} {HERE} {past})")),
+                    false => crate::is_count(&past, &self.counts).then(|| (op == "<").to_string()),
+                }
+            })
+        };
+        let theirs = print(&later(&given(&read, &test, false), true))
             .replace(&format!("(- {round} {k})"), HERE)
             .replace(round, &format!("(+ {round} {k})"))
             .replace(HERE, round);
-        let had = print(&given(&read, &test, true));
+        let had = print(&folded(&later(&given(&read, &test, true), false)));
         let had = self.sum("0", &before(&k), round, &had, sort)?;
         let theirs = self.sum("0", &before(&added), round, &theirs, sort)?;
         let split = format!("(+ {had} {theirs})");
@@ -1960,10 +2199,12 @@ impl Sums {
             return None;
         }
         let zero = rat_text(Rat::int(0), sort).expect("0");
-        let given = (self.given_by(round, text)).filter(|given| given.last == simplest(hi))?;
+        let given =
+            (self.given_by(round, text, sort)).filter(|given| given.last == simplest(hi))?;
         // Of a list made of one that rounds made, whether both appended is one
         // condition: a row of them does not double what is read.
         let one = match parse(&given.text) {
+            _ if given.cond == "true" => given.text.clone(),
             Some(S::List(items)) => match items.as_slice() {
                 [S::Atom(ite), c, x, S::Atom(z)] if ite == "ite" && *z == zero => {
                     format!(
@@ -1983,7 +2224,7 @@ impl Sums {
         if !self.of_all {
             let mut all = given;
             while all.from == "0"
-                && let Some(before) = self.given_by(&all.round, &all.text)
+                && let Some(before) = self.given_by(&all.round, &all.text, sort)
                 && before.last == simplest(&all.to)
             {
                 all = before;
@@ -2002,7 +2243,7 @@ impl Sums {
         if self.by_place {
             return None;
         }
-        let last = self.given_by(round, text)?.last;
+        let last = self.given_by(round, text, sort)?.last;
         let sum = self.over_rounds(&last, round, text, sort)?;
         let wholes = self.wholes.len();
         self.by_place = true;
@@ -2022,7 +2263,7 @@ impl Sums {
 
     /// What `text`, read for `round` over every place of the items that
     /// rounds appended to a list, is for the round that gave the item.
-    fn given_by(&mut self, round: &str, text: &str) -> Option<Given> {
+    fn given_by(&mut self, round: &str, text: &str, sort: Sort) -> Option<Given> {
         /// The rounds outside that `rank` is applied to at `round`.
         fn outside(s: &S, rank: &str, round: &str) -> Option<Vec<S>> {
             let S::List(items) = s else { return None };
@@ -2040,7 +2281,9 @@ impl Sums {
         let read = parse(text)?;
         let (made, around, last) = self.made.iter().find_map(|made| {
             let rank = made.rank.as_ref()?;
-            let around = text.contains(rank).then(|| outside(&read, rank, round))??;
+            let of = [Some(rank), made.spot.as_ref()];
+            let of = of.into_iter().flatten().find(|of| text.contains(*of))?;
+            let around = outside(&read, of, round)?;
             let around: Vec<String> = around.iter().map(print).collect();
             // The places of the list those outer rounds made, not of another.
             let added = in_rounds(&made.added, &made.outer, &around);
@@ -2049,15 +2292,28 @@ impl Sums {
         self.renamed += 1;
         let new = format!("{EACH}made {}|", self.renamed);
         let head = [&[made.rank?], &around[..]].concat().join(" ");
-        let text = text.replace(&format!("({head} {round})"), &new);
+        let mut text = text.replace(&format!("({head} {round})"), &new);
+        let there = |t: &str| in_rounds(&t.replace(&made.round, &new), &made.outer, &around);
+        let spot = format!("{EACH}spot {}|", self.renamed);
+        if let Some(of) = &made.spot {
+            let head = [std::slice::from_ref(of), &around[..]].concat().join(" ");
+            text = text.replace(&format!("({head} {round})"), &spot);
+        }
         if text.contains(round) {
             return None;
         }
-        let there = |t: &str| in_rounds(&t.replace(&made.round, &new), &made.outer, &around);
+        // Of a round that may append several, the sum over its spots
+        // (`sumRange_parts`).
+        if made.spot.is_some() {
+            let last = before(&there(&made.size));
+            let sum = self.sum("0", &last, &spot, &text, sort)?;
+            self.whole(("0", &last), &spot, &text, sort, &sum);
+            text = sum;
+        }
         Some(Given {
             from: there(&made.from),
             to: there(&made.to),
-            cond: there(&made.cond),
+            cond: there(made.cond.as_deref().unwrap_or("true")),
             round: new,
             last,
             text,
@@ -2085,13 +2341,24 @@ impl Sums {
         if !sum.starts_with('(') {
             return;
         }
+        let given = self.leans();
+        let term = term.replace(round, ROUND);
+        // It holds for every outer position it reads: they are named by where
+        // they first come, so that two such sums are read for the same ones.
+        let names = outer(&format!("{lo} {hi} {sum} {term} {}", given.join(" ")));
+        let named = |text: &str| {
+            let names = names.iter().enumerate();
+            names.fold(text.to_string(), |text, (i, name)| {
+                text.replace(name, &format!("{EACH}outer {}|", i + 1))
+            })
+        };
         let whole = Whole {
-            lo: lo.to_string(),
-            hi: hi.to_string(),
-            term: term.replace(round, ROUND),
+            lo: named(lo),
+            hi: named(hi),
+            term: named(&term),
             sort,
-            sum: sum.to_string(),
-            given: self.leans(),
+            sum: named(sum),
+            given: given.iter().map(|g| named(g)).collect(),
         };
         if !self.wholes.contains(&whole) {
             self.wholes.push(whole);
@@ -2236,6 +2503,21 @@ impl Sums {
         };
         if term.len() > longest {
             return None;
+        }
+        // Over a few numbers that are known, one after another (`sumRange_last`).
+        if let (Some(first), Some(last)) = (crate::literal(lo), crate::literal(hi))
+            && last.saturating_sub(first) < MOST_WRITTEN
+            && term.len() < LONGEST_WRITTEN
+        {
+            let all: Vec<String> = (first..=last)
+                .map(|i| {
+                    term.replace(
+                        round,
+                        &rat_text(Rat::int(i.into()), Sort::Int).expect("a number"),
+                    )
+                })
+                .collect();
+            return Some(sum_text(all, sort));
         }
         if lo == "0"
             && let Some(sum) = self.joined(hi, round, term, sort)
@@ -2517,7 +2799,7 @@ impl Sums {
         // of its `P` (SPEC.md §7.46.6): so the same monomial read for
         // another position or value is the same `P`.
         let mut args: Vec<String> = Vec::new();
-        let abstracted = abstracted(&parse(&text)?, round, &mut Vec::new(), &mut args);
+        let abstracted = abstracted(&parse(&text)?, round, false, &mut Vec::new(), &mut args);
         let template = print(&abstracted).replace(round, PLACE);
         let k = self.prefix(template, sort, args.len());
         let top = self.at(k, &args, &hi);
@@ -3214,7 +3496,9 @@ mod tests {
             from: "0".to_string(),
             to: "(- |count(a)| 1)".to_string(),
             round: "|each 1|".to_string(),
-            cond: cond.to_string(),
+            spot: None,
+            size: format!("(ite {cond} 1 0)"),
+            cond: Some(cond.to_string()),
             added: "|appended 1|".to_string(),
             name: "|appended 1|".to_string(),
         }
@@ -3242,6 +3526,70 @@ mod tests {
         );
         assert_eq!(theirs, rounds);
         assert!(!rounds.expect("a sum").contains("rank"));
+    }
+
+    #[test]
+    fn a_sum_over_what_rounds_appended_several_of_is_one_over_their_spots() {
+        let mut sums = Sums::default();
+        // A list of lists made one: a round appends each item of a row.
+        sums.made(Made {
+            spot: Some("|spot 1|".to_string()),
+            size: "(|count(a[])| |each 1|)".to_string(),
+            cond: None,
+            ..made("true")
+        });
+        let item = "(|a[][]| (|rank 1| |each 9|) (|spot 1| |each 9|))";
+        let theirs = sums.sum("0", "(- |appended 1| 1)", "|each 9|", item, Sort::Int);
+        let row = sums.sum(
+            "0",
+            "(- (|count(a[])| |each 8|) 1)",
+            "|each 7|",
+            "(|a[][]| |each 8| |each 7|)",
+            Sort::Int,
+        );
+        let rows = sums.sum(
+            "0",
+            "(- |count(a)| 1)",
+            "|each 8|",
+            &row.expect("a sum"),
+            Sort::Int,
+        );
+        assert_eq!(theirs, rows);
+        assert!(theirs.is_some_and(|sum| !sum.contains("rank") && !sum.contains("spot")));
+    }
+
+    #[test]
+    fn what_a_count_is_more_than_another() {
+        let more = |count: &str, k: &str| more_than(count, k);
+        assert_eq!(more("n", "0").as_deref(), Some("n"));
+        assert_eq!(more("n", "n").as_deref(), Some("0"));
+        assert_eq!(more("(+ n 3)", "(+ n 1)").as_deref(), Some("2"));
+        assert_eq!(more("(+ n m)", "n").as_deref(), Some("m"));
+        assert_eq!(more("(+ n m)", "(+ m n)").as_deref(), Some("0"));
+        for (count, k) in [("n", "m"), ("n", "(+ n m)"), ("(+ n 1)", "(+ n 3)")] {
+            assert_eq!(more(count, k), None, "{count} {k}");
+        }
+    }
+
+    #[test]
+    fn a_sum_in_a_sum_is_named_for_each_position_around_it() {
+        let whole = |sum: &str| Whole {
+            lo: "0".to_string(),
+            hi: "n".to_string(),
+            term: "0".to_string(),
+            sort: Sort::Int,
+            sum: sum.to_string(),
+            given: Vec::new(),
+        };
+        let (inner, all) = (whole("(- (|P| |each outer 1| n) 0)"), whole("(|Q| n)"));
+        let script = "(assert (= (- (|P| a n) 0) (- (|P| (+ b 1) n) 0)))\n(assert (|Q| n))\n";
+        let named = named_apart(&[&inner, &all], script).expect("sums");
+        assert_eq!(
+            named,
+            "(declare-fun |the sum 0| (Int) Int)\n(declare-fun |the sum 1| () Int)\n(assert (= \
+             (|the sum 0| a) (|the sum 0| (+ b 1))))\n(assert |the sum 1|)\n"
+        );
+        assert_eq!(named_apart(&[&all], "(assert true)\n"), None);
     }
 
     #[test]

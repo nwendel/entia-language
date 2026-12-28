@@ -1,0 +1,14 @@
+/// Each item two times.
+function twice(xs: List<Int>): List<Int> {
+    ensures {
+        count: count(result) = 2 * count(xs)
+        sum: (result |> sum(lambda x => x)) = 2 * (xs |> sum(lambda x => x))
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(x)
+        out := out |> append(x)
+    }
+    return out
+}

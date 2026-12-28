@@ -1,0 +1,9 @@
+aggregate Order {
+    identity number: Int
+    total: Int
+    lines: List<Line>
+
+    invariants {
+        total: total = lines |> sum(lambda line => line.price * line.quantity)
+    }
+}
