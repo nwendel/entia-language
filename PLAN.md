@@ -79,9 +79,10 @@ Running:
      so it took longer for each command, action and function in the program; working out the constants did the same. A built module holds only what its commands
      and functions use (SPEC §12.5). The checks use a build with some optimization, and Wasmtime no longer checks itself at every step in it.
      The tests still ask of every program they run that the module of the whole program is valid.
-  2. Open: the solver is set up anew for every question, which is a large part of a small check, and a question that has no answer is asked more than once. To be
-     agreed with the two builds that are in the prover.
-  3. Open: measure again, and take the test programs that are then the slowest.
+  2. Open: two jobs run the whole conformance suite, one with the compiled code and one with Lean, and each proves every program again. Check each program once
+     and run it both ways, start the programs that take longest first, and divide the jobs evenly.
+  Left to the builds in the prover: most of what remains is the solver looking for proofs that do not exist. Remembering proofs between runs belongs to the
+  incremental build (Niklas 2026-12-17).
 
 Done before it, the newest first:
 

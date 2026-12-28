@@ -171,10 +171,9 @@ fn run_core(args: &[String]) -> Result<bool, String> {
 
 // ---- build and run (SPEC.md §12) -----------------------------------------
 
-/// Checks the program like `entia check` and compiles it, with what the
-/// check took on faith (SPEC.md §7.59). `Ok(None)` when it is rejected
+/// Checks the program like `entia check` and gives its run form, with what
+/// the check took on faith (SPEC.md §7.59). `Ok(None)` when it is rejected
 /// (the diagnostics are printed).
-#[allow(clippy::type_complexity)]
 fn accepted(
     dir: &Path,
     certify: bool,
@@ -1846,6 +1845,15 @@ mod tests {
         // Only `cancelConfirmed` calls it: its name is left in the texts of
         // the traces, which every module has.
         assert!(times(&one, "Order.cancel") < times(&whole, "Order.cancel"));
+        // So does the module that works out the constants.
+        let constants = constants::indices(&program);
+        let (worked_out, _) = entia_codegen::compile_checked(&program, &constants);
+        let name = format!("function {}", program.functions[constants[0]].name);
+        assert_eq!(times(&worked_out, &name), 1, "{name}");
+        for name in ["command shipOrder", "function Order.create"] {
+            assert_eq!(times(&whole, name), 1, "{name}");
+            assert_eq!(times(&worked_out, name), 0, "{name}");
+        }
         // No host function that the command does not use.
         let imports = |module: &[u8]| {
             let engine = wasmtime::Engine::new(&config()).expect("an engine");

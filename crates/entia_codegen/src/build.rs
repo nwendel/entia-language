@@ -458,9 +458,8 @@ pub fn compile(program: &Program) -> Vec<u8> {
     compile_with(program, &[], None).0
 }
 
-/// The module of `program` to run the exports `run` only: it holds what those
-/// use, so it is made into machine code in the time that takes, however large
-/// the program is.
+/// The module of `program` to run the exports `run` only: it holds the functions
+/// those use, so machine code is made for no others.
 pub fn compile_to_run(program: &Program, run: &[&str]) -> Vec<u8> {
     compile_with(program, &[], Some(run)).0
 }
