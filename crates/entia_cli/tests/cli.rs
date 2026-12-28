@@ -1649,7 +1649,7 @@ fn loops_with_many_ways_stay_within_budget() {
     let ways = |step: usize| {
         let way = |s: usize| {
             let to = (s + step) % 4;
-            format!("if line.status is S{s} {{\nline.status: S{s} to S{to}\n}}")
+            format!("if line.status is S{s} {{\nline.status := S{to}\n}}")
         };
         (0..4).map(way).collect::<Vec<_>>().join(" else ")
     };
