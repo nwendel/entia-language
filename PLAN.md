@@ -82,7 +82,7 @@ Running:
   2. Open: two jobs run the whole conformance suite, one with the compiled code and one with Lean, and each proves every program again. Check each program once
      and run it both ways, start the programs that take longest first, and divide the jobs evenly.
   Left to the builds in the prover: most of what remains is the solver looking for proofs that do not exist. Remembering proofs between runs belongs to the
-  incremental build (Niklas 2026-12-17).
+  incremental build (Niklas 2026-12-15 and 2026-12-25).
 
 Done before it, the newest first:
 
