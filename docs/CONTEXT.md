@@ -6018,3 +6018,11 @@ and was not happy with. Shown `self.lifecycle := Confirmed { ... }`: "yes this i
 - **The state before is read as it is anywhere**, `self.by`, and `self.lifecycle.by` where the aggregate or another dimension has a field `by` (Claude). Nothing new was needed: the
   braces are worked out before the state is set.
 - **The name after `:=` is a state of the dimension first** (Claude), also where a value or an entity has that name: the place says what is expected.
+
+## The same call gives the same (built from 2026-12-28)
+
+The AUDIT app was refused in four places where the proof needed only that a function gives the same for the same values. Looked at in small programs, there were two
+causes: the proof had the fact and drowned in others, and one value had two names. SPEC §7.43.5; mechanics chosen by Claude, nothing changes in what is written.
+
+- **One value has one name** wherever it is read. A list made from others is known by what it is made of, so two readings of `sheet.life.answers` are one list. A list of
+  which some items are not known, or that one reading of a loop made, keeps a name of its own.

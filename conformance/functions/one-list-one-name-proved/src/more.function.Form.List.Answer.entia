@@ -1,0 +1,9 @@
+/// The list with one item more, made twice in the same way.
+function more(form: Form, answers: List<Answer>, last: Answer): List<String> {
+    requires {
+        follow: follow(form, answers |> append(last))
+        pickOptions: pickOptions(form, answers |> append(last))
+    }
+
+    return picked(form, answers |> append(last))
+}

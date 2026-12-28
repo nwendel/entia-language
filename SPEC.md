@@ -7047,6 +7047,14 @@ by its name.
   proofs stay fast. Arguments count as the same where the proofs read
   them as the same terms (the same parameter, field or `let`), a `Decimal` with
   the same digits (§7.30.5).
+  A list made in the same way from the same parts is one list wherever it
+  is read (G19): the list a state or a case of a choice holds
+  (`sheet.life.answers`), an item appended, set or taken out, the list one
+  `if` or `else` picks. So with an aggregate's invariant `life is Closed implies
+  follow(form, life.answers)`, a function that `requires` that `sheet.life is
+  Closed` may call one that asks for `follow(sheet.form, sheet.life.answers)`.
+  Two lists made by a function that is given a `lambda` are not yet one where
+  the `lambda` is written twice.
   Where the earlier call was read under no condition (outside every
   `if` branch and every round of a loop the proofs read round by round,
   §7.46.9), what its reading says holds wherever the proof goes on: a

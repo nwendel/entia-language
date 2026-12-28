@@ -1,0 +1,4 @@
+function pickOptions(form: Form, answers: List<Answer>): Bool {
+    return answers |> allPaired(askedQuestions(form, answers), lambda answer, question =>
+        question.options |> any(lambda option => option = answer.option))
+}

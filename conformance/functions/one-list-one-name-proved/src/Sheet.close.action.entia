@@ -1,0 +1,10 @@
+action Sheet.close(answers: List<Answer>) {
+    requires {
+        follow: follow(self.form, answers)
+        pickOptions: pickOptions(self.form, answers)
+    }
+
+    self.life := Closed {
+        answers := answers
+    }
+}

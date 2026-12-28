@@ -1,0 +1,3 @@
+function isAsked(question: Question, answers: List<Answer>): Bool {
+    return answers |> all(lambda answer => answer.option /= question.skipAfter)
+}

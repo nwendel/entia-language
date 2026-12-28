@@ -98,6 +98,18 @@ Running:
      and got "does not hold" with a third); and refusals that took over 10 seconds take less (of 170 random programs that compare what two loops made 15 did, of 210 now none).
      Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
+- "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G19, SPEC §7.43.5). The rule for the whole build:
+  the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
+  because the body can be read or because more is known. No name of a function or a type in the prover. In three pull requests:
+  1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
+     `[]`), so a call on it is the same call. A function that `requires` `sheet.life is Closed` may use what the aggregate's invariants say of `sheet.life.answers`.
+  2. Open: what a call gave is first taken as a plain value, and its body is read only where that is not enough. Today a proof drowns in how the called functions'
+     loops made their lists: `firstOrNone` in a round of a loop, a rule beside the one that matters added or taken away, and
+     `definitionOf(key)`, which finds one of the program's constants. With it: time that does not grow with the number or size of constants a proof does not need (the app
+     with 2 definitions takes 19 s and with 18 100 s), with a test program of many large constants and one of many definitions; and why an action that
+     changes nothing of the answers takes 15 s and more to check.
+  3. Open: a call is one value of its arguments also where a command's loop is compared with a function's, for any test (`answers |> any(...)`), so skip rules can be
+     data; and the same `lambda` written twice is one function, so `where` with it gives one list.
 - "Change states with an assignment", beside it (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
   build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
   expression that gives a state; `transitions` say which changes are allowed, and the build proves that. In two pull requests:
@@ -191,10 +203,7 @@ before saving and changing states. In a trial steps 1 and 3 had most of what is 
 intrinsic.
 
 1. (Running, see above: "Know where a list's items come from".)
-2. "Prove that the same call gives the same" (found by the AUDIT app, 2026-12-28, which waits for it): the same function called on the same values gives the
-    same result, however its body and its loops are read, and what is known of a loop's result does not depend on how a round finds its item. Today a
-    round of a loop that calls `firstOrNone(answers, ...)` for each question does not know of the result what the same call tells elsewhere. The programs are in the
-    project's files, `firstOrNone-repro.tgz` and `skip-rules-repro.tgz` in `questionnaire/app/current-language/`; the cause is not looked at in a small program yet.
+2. (Running, see above: "Prove that the same call gives the same".)
 3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that

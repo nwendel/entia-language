@@ -1,0 +1,9 @@
+/// The rules speak of the list with `last` at the end, not of the one with `other`.
+function other(form: Form, answers: List<Answer>, last: Answer, other: Answer): List<String> {
+    requires {
+        follow: follow(form, answers |> append(last))
+        pickOptions: pickOptions(form, answers |> append(last))
+    }
+
+    return picked(form, answers |> append(other))
+}
