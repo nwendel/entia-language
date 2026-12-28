@@ -1,0 +1,21 @@
+/// Rounds over more places than the list has: `more` first, then its items.
+function counted(k: Int, xs: List<Int>): Int {
+    requires {
+        pos: k >= 0
+    }
+
+    ensures {
+        c: result = 2 * count(xs |> where(lambda x => x > 5)) + k
+    }
+
+    let kept := xs |> where(lambda x => x > 5)
+    var total := 0
+    for each i in 0 to k + count(kept) - 1 {
+        if i < k {
+            total := total + 1
+        } else {
+            total := total + 2
+        }
+    }
+    return total
+}

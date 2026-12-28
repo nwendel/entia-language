@@ -1,0 +1,35 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.2",
+    "7.46.4"
+  ],
+  "description": "What several sums over the same items do not say is refused (SPEC.md \u00a77.46.2, \u00a77.46.4): items of at most 10 add up to more than 9 times how many there are, items counted as at least 3 need not add up to 4 times, two parts that leave an item out are not all, and an item that passes both tests is counted twice.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "atLeast.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "capped.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "either.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "three.function.List.entia",
+      "line": 4,
+      "column": 9
+    }
+  ]
+}

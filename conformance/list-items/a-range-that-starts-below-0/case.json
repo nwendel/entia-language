@@ -1,0 +1,28 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.12"
+  ],
+  "description": "A loop from 0 to `k + count(kept) - 1` that adds one number up to `k` and another from it on is a sum for each part only where `k` is not below 0 (SPEC.md §7.46.12: a list never had fewer than no items; `sumRange_split`). With `k = -1` and one item kept it has no round at all, so each of these promises is false. Found in the review of pull request 105: two of them were accepted.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "either.function.Int.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "kept.function.Int.List.entia",
+      "line": 8,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "made.function.Int.List.entia",
+      "line": 8,
+      "column": 9
+    }
+  ]
+}

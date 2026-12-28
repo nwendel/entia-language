@@ -1,0 +1,16 @@
+/// Each number, or 3 where it is lower.
+function atLeast(numbers: List<Int>): Int {
+    ensures {
+        least: result >= 4 * count(numbers)
+    }
+
+    var total := 0
+    for each number in numbers {
+        if number > 3 {
+            total := total + number
+        } else {
+            total := total + 3
+        }
+    }
+    return total
+}

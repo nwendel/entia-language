@@ -1,0 +1,8 @@
+/// How often one item is there.
+function both(first: List<Int>, second: List<Int>, wanted: Int): List<Int> {
+    ensures {
+        times: (result |> count(lambda item => item = wanted)) = (first |> count(lambda item => item = wanted)) + (second |> count(lambda item => item = wanted))
+    }
+
+    return reversed(joined(first, second))
+}

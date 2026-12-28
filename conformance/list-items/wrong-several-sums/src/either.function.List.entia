@@ -1,0 +1,8 @@
+/// Those from 4 to 5 pass both.
+function either(numbers: List<Int>): List<Int> {
+    ensures {
+        adds: (result |> sum(lambda item => item)) = (numbers |> where(lambda item => item > 3) |> sum(lambda item => item)) + (numbers |> where(lambda item => item < 6) |> sum(lambda item => item))
+    }
+
+    return numbers |> where(lambda item => item > 3 or item < 6)
+}

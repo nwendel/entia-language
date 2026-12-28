@@ -1,0 +1,8 @@
+/// Two lists of decimals.
+function both(first: List<Decimal>, second: List<Decimal>): List<Decimal> {
+    ensures {
+        sum: (result |> sum(lambda item => item)) = (first |> sum(lambda item => item)) + (second |> sum(lambda item => item))
+    }
+
+    return joined(first, second)
+}

@@ -1,0 +1,5 @@
+action Order.raise(percent: Int) {
+    self.lines := self.lines
+        |> select(lambda line => Line { price := line.price * percent, quantity := line.quantity })
+    self.total := self.total * percent
+}

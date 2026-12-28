@@ -1,0 +1,10 @@
+/// The first `most` items, or all where there are fewer.
+function firsts<Item: Type>(items: List<Item>, most: Int): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        if i < most {
+            out := out |> append(items |> at(i))
+        }
+    }
+    return out
+}

@@ -1,0 +1,10 @@
+/// Several in a row.
+function chained(first: List<Int>, second: List<Int>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda item => item)) = (first |> where(lambda item => item > 0) |> sum(lambda item => item + 1)) + (second |> where(lambda item => item > 0) |> sum(lambda item => item + 1))
+    }
+
+    return reversed(joined(first, second))
+        |> where(lambda item => item > 0)
+        |> select(lambda item => item + 1)
+}

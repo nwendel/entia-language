@@ -1,0 +1,3 @@
+action Order.keepNamed() {
+    self.tags := self.tags |> where(lambda tag => not (tag = ""))
+}

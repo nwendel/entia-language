@@ -1,0 +1,17 @@
+/// Each item into one of two lists.
+function split(numbers: List<Int>): Int {
+    ensures {
+        all: result = (numbers |> sum(lambda item => item))
+    }
+
+    var small: List<Int> := []
+    var large: List<Int> := []
+    for each number in numbers {
+        if number > 9 {
+            large := large |> append(number)
+        } else {
+            small := small |> append(number)
+        }
+    }
+    return (large |> sum(lambda item => item)) + (small |> sum(lambda item => item))
+}

@@ -1,0 +1,9 @@
+/// What is kept.
+function some(numbers: List<Positive>): List<Positive> {
+    ensures {
+        atMost: (result |> sum(lambda item => item + 0)) <= (numbers |> sum(lambda item => item + 0))
+        fewer: count(result) <= count(numbers)
+    }
+
+    return numbers |> where(lambda item => item > 5)
+}

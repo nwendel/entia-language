@@ -1,0 +1,8 @@
+/// What is kept and what is not add up to all.
+function large(numbers: List<Int>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda item => item)) + (numbers |> where(lambda item => not (item > 5)) |> sum(lambda item => item)) = (numbers |> sum(lambda item => item))
+    }
+
+    return numbers |> where(lambda item => item > 5)
+}

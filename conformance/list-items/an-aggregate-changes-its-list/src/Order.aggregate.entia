@@ -1,0 +1,11 @@
+aggregate Order {
+    identity key: Int
+    total: Int
+    lines: List<Line>
+    tags: List<String>
+
+    invariants {
+        totalMatches: total = lines |> sum(lambda line => line.price * line.quantity)
+        once: tags |> all(lambda tag => tags |> count(lambda other => other = tag) = 1)
+    }
+}

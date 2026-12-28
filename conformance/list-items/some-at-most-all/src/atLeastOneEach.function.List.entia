@@ -1,0 +1,8 @@
+/// Each is at least 1.
+function atLeastOneEach(numbers: List<Positive>): Int {
+    ensures {
+        least: result >= count(numbers)
+    }
+
+    return numbers |> sum(lambda item => item + 0)
+}

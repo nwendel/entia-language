@@ -1111,7 +1111,8 @@ enum ListDef {
     /// `of` (`None`: no items, or items not known) and after its `count`
     /// items, in order, `item` for each round of a loop that appended it
     /// (SPEC.md §7.46.7): the one at place `j` (from 0) is `item` with
-    /// `round` the round `rank(j)`. `since`: the lists made before the loop.
+    /// `round` the round `rank(j)` ([`round_at`]). `since`: the lists made
+    /// before the loop.
     Picked {
         of: Option<usize>,
         count: String,
@@ -1146,6 +1147,43 @@ struct PickedList {
     since: usize,
     /// The loop's body, by where it is: the same loop read again.
     body: usize,
+}
+
+/// The round that appended the item at place `j` of a list (from 0): `rank`
+/// applied to it. Where every round appends, `rank` is `+ from`.
+fn round_at(rank: &str, j: &str) -> String {
+    match rank {
+        "+ 0" => j.to_string(),
+        _ => format!("({rank} {j})"),
+    }
+}
+
+/// Whether `term` is how many of something there are, so not below 0, by how
+/// it is written: a number of the program may be below 0. `counts`: names
+/// that stand for such a term.
+fn is_count(term: &str, counts: &HashSet<String>) -> bool {
+    let also = |term: &str| is_count(term, counts);
+    match parts(term).as_deref() {
+        None => {
+            let kinds = ["|count(", "|appended "];
+            kinds.iter().any(|kind| term.starts_with(kind))
+                || counts.contains(term)
+                || literal(term).is_some_and(|n| n >= 0)
+        }
+        Some(["+", all @ ..]) => all.iter().all(|term| also(term)),
+        Some(["ite", _, a, b]) => also(a) && also(b),
+        Some([head, ..]) => head.starts_with('|') && also(head),
+        _ => false,
+    }
+}
+
+/// How many items the list has that the rounds from 0 to `to` go through
+/// (`count - 1`); `None` where that may be a number below 0.
+fn counted_to(to: &str, counts: &HashSet<String>) -> Option<String> {
+    match parts(to)?.as_slice() {
+        ["-", count, "1"] if is_count(count, counts) => Some(count.to_string()),
+        _ => None,
+    }
 }
 
 /// The names a proof declares, in order, each once.
@@ -1760,7 +1798,7 @@ impl<'p> Unit<'p> {
                     "0" => position.to_string(),
                     _ => format!("(- {position} {count})"),
                 };
-                let picked = self.renamed(item, &round, &format!("({rank} {j})"), since);
+                let picked = self.renamed(item, &round, &round_at(&rank, &j), since);
                 if count == "0" {
                     return picked;
                 }
@@ -4821,9 +4859,12 @@ impl<'p> Unit<'p> {
             // A sum of a long term is as much to read as the term is.
             self.reading(each.len() / 4);
             let sum = self.sums.sum(&first, &last, &round, &each, sort);
+            if let Some(sum) = &sum {
+                self.sums.whole((&first, &last), &round, &each, sort, sum);
+            }
             self.sums.known.clear();
+            self.sums.leaned = false;
             let sum = sum?;
-            self.sums.signed((from, to), &round, &delta, sort, &sum);
             values.push((
                 markers[at].0,
                 match before[at].clone() {
@@ -5061,11 +5102,19 @@ impl<'p> Unit<'p> {
             self.fresh += 1;
             let rank = quoted(&format!("rank {}", self.fresh));
             let place = quoted(&format!("place {}", self.fresh));
-            self.funs.add(rank.clone(), outer.len() + 1, "Int");
-            self.funs.add(place.clone(), outer.len() + 1, "Int");
+            // Where every round appends, a place says which round it is.
+            let each = cond == "true";
+            if !each {
+                self.funs.add(rank.clone(), outer.len() + 1, "Int");
+                self.funs.add(place.clone(), outer.len() + 1, "Int");
+            }
             self.fresh += 1;
             let added_name = quoted(&format!("appended {}", self.fresh));
+            // One item for each of a list is as many as that has.
+            let all = self.spelled(to, true);
+            let all = counted_to(&all, &self.sums.counts).filter(|_| each && from == "0");
             let added = match outer.is_empty() {
+                _ if let Some(all) = &all => all.clone(),
                 true => self.constant(&format!("appended {}", self.fresh), "Int", None),
                 false => {
                     self.funs.add(added_name.clone(), outer.len(), "Int");
@@ -5098,44 +5147,52 @@ impl<'p> Unit<'p> {
                     settled: Vec::new(),
                 });
             };
-            let (rank_h, place_h) = (head(&rank), head(&place));
+            let rank_h = match each {
+                true => format!("+ {from}"),
+                false => head(&rank),
+            };
+            let place_h = head(&place);
             // How many: at least 0 and at most the rounds; every round
             // when each appends.
             let rounds = format!("(ite (<= {from} {to}) (+ (- {to} {from}) 1) 0)");
-            state(self, format!("(and (<= 0 {added}) (<= {added} {rounds}))"));
-            if cond == "true" {
-                state(self, format!("(= {added} {rounds})"));
+            if all.is_none() {
+                state(self, format!("(and (<= 0 {added}) (<= {added} {rounds}))"));
+                if each {
+                    state(self, format!("(= {added} {rounds})"));
+                }
             }
             // The rounds that append and the places 0 to that count less
             // one are one to one: `rank` gives the round of a place, `place` the
             // place of a round.
-            let j = self.each_name();
-            let at = format!("({rank_h} {j})");
-            state(
-                self,
-                format!(
-                    "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {added} 1))) (and (<= \
-                     {from} {at}) (<= {at} {to}) {} (= ({place_h} {at}) {j}))) :pattern ({at})))",
-                    cond.replace(&round, &at)
-                ),
-            );
-            let p = self.each_name();
-            let when = cond.replace(&round, &p);
-            let of_p = format!("({place_h} {p})");
-            let pattern = sums::handle(&when, &p).unwrap_or_else(|| of_p.clone());
-            state(
-                self,
-                format!(
-                    "(forall (({p} Int)) (! (=> (and (<= {from} {p}) (<= {p} {to}) {when}) (and \
-                     (<= 0 {of_p}) (<= {of_p} (- {added} 1)) (= ({rank_h} {of_p}) {p}))) :pattern \
-                     ({pattern})))"
-                ),
-            );
+            if !each {
+                let j = self.each_name();
+                let at = format!("({rank_h} {j})");
+                state(
+                    self,
+                    format!(
+                        "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {added} 1))) (and (<= \
+                         {from} {at}) (<= {at} {to}) {} (= ({place_h} {at}) {j}))) :pattern ({at})))",
+                        cond.replace(&round, &at)
+                    ),
+                );
+                let p = self.each_name();
+                let when = cond.replace(&round, &p);
+                let of_p = format!("({place_h} {p})");
+                let pattern = sums::handle(&when, &p).unwrap_or_else(|| of_p.clone());
+                state(
+                    self,
+                    format!(
+                        "(forall (({p} Int)) (! (=> (and (<= {from} {p}) (<= {p} {to}) {when}) (and \
+                         (<= 0 {of_p}) (<= {of_p} (- {added} 1)) (= ({rank_h} {of_p}) {p}))) :pattern \
+                         ({pattern})))"
+                    ),
+                );
+            }
             // The round that appended the last item, named: so a list
             // known to have items has a round that appended one. For a
             // list of one reading, only once its rounds are read in order
             // ([`Unit::ordered`]): other proofs need not read it.
-            if !outer.is_empty() {
+            if !outer.is_empty() && !each {
                 let last = format!("(=> (<= 1 {added}) (<= {from} ({rank_h} (- {added} 1))))");
                 self.round_facts.push(Stated {
                     said: format!("(forall ({binders}) (! {last} :pattern ({added})))"),
@@ -5167,6 +5224,16 @@ impl<'p> Unit<'p> {
                 since: l.since,
                 body: parts.body.as_ptr() as usize,
             };
+            self.sums.made(sums::Made {
+                rank: (!each).then(|| rank.clone()),
+                outer: outer.clone(),
+                from: self.spelled(from, true),
+                to: self.spelled(to, true),
+                round: round.clone(),
+                cond: cond.clone(),
+                added: added.clone(),
+                name: added_name.clone(),
+            });
             self.family_loops.push(reading);
             self.families.push(vec![
                 rank.clone(),
@@ -5325,7 +5392,8 @@ impl<'p> Unit<'p> {
         }
         let l = self.picked_lists[k].clone();
         let (before, from, to, count) = (&l.before, &l.from, &l.to, &l.count);
-        if !l.added.starts_with('(') {
+        let each = l.cond == "true";
+        if !l.added.starts_with('(') && !each {
             let (rank, added) = (&l.rank, &l.added);
             self.state(format!(
                 "(=> (<= 1 {added}) (<= {from} ({rank} (- {added} 1))))"
@@ -5351,6 +5419,9 @@ impl<'p> Unit<'p> {
             "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to})) (= {next} (+ \
              ({before} {q}) (ite {step} 1 0)))) :pattern ({pattern})))"
         ));
+        if each {
+            return;
+        }
         let q = self.each_name();
         let step = l.cond.replace(&l.round, &q);
         let of_q = format!("({} {q})", l.place);
@@ -5405,18 +5476,30 @@ impl<'p> Unit<'p> {
             let q = self.each_name();
             // So the same rounds append the items at each place.
             let j = self.each_name();
+            let (r1, r2) = (round_at(&me.rank, &j), round_at(&them.rank, &j));
+            let ranks = match r1 == r2 {
+                true => "true".to_string(),
+                false => {
+                    // Only a function is a term to match on.
+                    let patterns: String = ([&r1, &r2].into_iter())
+                        .filter(|at| at.starts_with("(|"))
+                        .map(|at| format!(" :pattern ({at})"))
+                        .collect();
+                    format!(
+                        "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {} 1))) (= {r1} \
+                         {r2})){patterns}))",
+                        me.added
+                    )
+                }
+            };
             let same_counts = format!(
                 "(and (= {} {}) (forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} (+ {to} \
                  1))) (= ({b1} {q}) ({b2} {q}))) :pattern (({b1} {q})) :pattern (({b2} {q})))) \
-                 (forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {} 1))) (= ({r1} {j}) ({r2} \
-                 {j}))) :pattern (({r1} {j})) :pattern (({r2} {j})))))",
+                 {ranks})",
                 me.added,
                 them.added,
-                me.added,
                 b1 = me.before,
-                b2 = them.before,
-                r1 = me.rank,
-                r2 = them.rank
+                b2 = them.before
             );
             // What the lemma may read: what is said of these lists, and of
             // the lists their conditions and items read.
@@ -7418,6 +7501,9 @@ impl<'p> Unit<'p> {
                 this.named_decimal(&name, &term);
             }
             if sort == "Int" {
+                if is_count(&term, &this.sums.counts) {
+                    this.sums.counts.insert(name.clone());
+                }
                 this.named_ints.insert(name.clone(), term);
             }
             name
@@ -7994,15 +8080,18 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
 }
 
 fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
-    // The signs of the sums only when it is not proved without them.
-    if let Some(more) = sums.with_signs(script, false) {
+    // More of the sums only when it is not proved without that.
+    let all = sums.with_more(script, sums::More::All);
+    let tried = all.is_some();
+    if let Some(all) = all {
         if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
             return answer;
         }
-        for more in [Some(more), sums.with_signs(script, true)]
-            .into_iter()
-            .flatten()
-        {
+        // Comparing them proves in few steps what it proves.
+        let compared = sums.with_more(script, sums::More::Compared);
+        let compared = compared.filter(|more| proved_within(more, BUDGET / 20));
+        let opaque = sums.with_more(script, sums::More::Opaque);
+        for more in [compared, Some(all), opaque].into_iter().flatten() {
             if let Answer::Proved(used, proved) = solve_sums_once(&more, sums, false) {
                 return Answer::Proved(used, Some(proved.unwrap_or(more)));
             }
@@ -8015,7 +8104,7 @@ fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
     let Some(more) = sums.with_firsts(script) else {
         return solve_sums_once(script, sums, true);
     };
-    if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
+    if !tried && let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
         return answer;
     }
     // The first rounds alone, then also two rounds that count (SPEC.md
@@ -8397,21 +8486,28 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
             if let Some(used) = solved_directly(&full, budget) {
                 return Answer::Proved(used, None);
             }
-            return match sums::simple_rounds(&full) {
-                Some(simple) if examples && sums.prefixes.is_empty() => {
-                    let solver = z3::Solver::new();
-                    if solver.set_params(&params).is_err() || !load(&solver, simple) {
-                        return Answer::Unknown;
-                    }
-                    match (solver.check(), solver.get_model()) {
-                        (z3::SatResult::Sat, Some(model)) => Answer::Broken(model.to_string()),
-                        _ => Answer::Unknown,
-                    }
+            if !examples || sums.are_in(&full) {
+                return Answer::Unknown;
+            }
+            // Then one of short lists, which is quick to find where there is one.
+            let more = [
+                (sums::simple_rounds(&full), budget),
+                (short_lists(&full), budget / 10),
+            ];
+            for (script, budget) in more {
+                let Some(script) = script else { continue };
+                let solver = z3::Solver::new();
+                if solver.set_params(&limits_of(budget)).is_ok()
+                    && load(&solver, script)
+                    && solver.check() == z3::SatResult::Sat
+                    && let Some(model) = solver.get_model()
+                {
+                    return Answer::Broken(model.to_string());
                 }
-                _ => Answer::Unknown,
-            };
+            }
+            return Answer::Unknown;
         }
-        z3::SatResult::Sat if sums.prefixes.is_empty() => {
+        z3::SatResult::Sat if !sums.are_in(&full) => {
             return match solver.get_model() {
                 Some(model) => Answer::Broken(model.to_string()),
                 None => Answer::Unknown,
@@ -8434,6 +8530,19 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
         }
     }
     Answer::Unknown
+}
+
+/// `script` where every list counted on its own has at most 3 items: a model
+/// of that is one of `script`. `None` where it counts none.
+fn short_lists(script: &str) -> Option<String> {
+    let short: String = (script.lines())
+        .filter_map(|line| {
+            let name = line.strip_prefix("(declare-const ")?;
+            let count = name.strip_suffix(" Int)")?;
+            (count.starts_with("|count(")).then(|| format!("(assert (<= {count} 3))\n"))
+        })
+        .collect();
+    (!short.is_empty()).then(|| format!("{script}{short}"))
 }
 
 /// The steps of a proof of `script`, with `budget` of them at most, by the

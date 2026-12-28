@@ -1,0 +1,8 @@
+/// The small ones.
+function capped(numbers: List<Int>): List<Int> {
+    ensures {
+        atMost: (result |> sum(lambda item => item)) <= 9 * count(result)
+    }
+
+    return numbers |> where(lambda item => item <= 10)
+}

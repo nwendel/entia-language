@@ -1,0 +1,10 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.2",
+    "7.46.12"
+  ],
+  "description": "An aggregate's rules about its list are proved through an action that sets the list to what is made of it (SPEC.md §7.46.12): `dropCheap` keeps some of the lines and takes the worth of the others from the total, `raise` makes each line one with another price, `merge` puts lines after those there are, `turn` turns them round, and `keepNamed` keeps some of the tags, each of which is still there once.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

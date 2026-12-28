@@ -1,0 +1,19 @@
+/// The first `most`, then the rest.
+function pages(numbers: List<Int>, most: Int): Int {
+    ensures {
+        all: result = (numbers |> where(lambda item => item > 5) |> sum(lambda item => item))
+    }
+
+    let kept := numbers |> where(lambda item => item > 5)
+    if most < 0 or most > count(kept) {
+        return kept |> sum(lambda item => item)
+    }
+    var total := 0
+    for each place in 0 to most - 1 {
+        total := total + (kept |> at(place))
+    }
+    for each place in most to count(kept) - 1 {
+        total := total + (kept |> at(place))
+    }
+    return total
+}

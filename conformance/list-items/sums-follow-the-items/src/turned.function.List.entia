@@ -1,0 +1,9 @@
+/// The other way round.
+function turned(numbers: List<Int>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda item => item)) = (numbers |> sum(lambda item => item))
+        squares: (result |> sum(lambda item => item * item)) = (numbers |> sum(lambda item => item * item))
+    }
+
+    return reversed(numbers)
+}

@@ -1,0 +1,11 @@
+/// Not 10 itself.
+function three(numbers: List<Int>): Int {
+    ensures {
+        all: result = (numbers |> sum(lambda item => item))
+    }
+
+    let low := numbers |> where(lambda item => item < 0)
+    let mid := numbers |> where(lambda item => item >= 0 and item < 10)
+    let high := numbers |> where(lambda item => item >= 11)
+    return (low |> sum(lambda item => item)) + (mid |> sum(lambda item => item)) + (high |> sum(lambda item => item))
+}

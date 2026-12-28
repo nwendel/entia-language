@@ -1,0 +1,7 @@
+function least(numbers: List<Int>): List<Int> {
+    ensures {
+        wrong: count(result) >= (numbers |> count(lambda item => item > 4))
+    }
+
+    return numbers |> where(lambda item => item > 5)
+}

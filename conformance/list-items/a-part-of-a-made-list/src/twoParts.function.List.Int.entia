@@ -1,0 +1,23 @@
+/// All, less the first `most`, less the rest.
+function twoParts(numbers: List<Int>, most: Int): Int {
+    ensures {
+        nothing: result = 0
+    }
+
+    let kept := numbers |> where(lambda item => item > 5)
+    var total := 0
+    for each place in 0 to count(kept) - 1 {
+        total := total + (kept |> at(place))
+    }
+    for each place in 0 to count(kept) - 1 {
+        if place < most {
+            total := total - (kept |> at(place))
+        }
+    }
+    for each place in 0 to count(kept) - 1 {
+        if place >= most {
+            total := total - (kept |> at(place))
+        }
+    }
+    return total
+}

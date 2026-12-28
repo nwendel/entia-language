@@ -1,0 +1,7 @@
+function atMost(numbers: List<Int>): List<Int> {
+    ensures {
+        wrong: (result |> sum(lambda item => item)) <= (numbers |> sum(lambda item => item))
+    }
+
+    return numbers |> where(lambda item => item > 5)
+}

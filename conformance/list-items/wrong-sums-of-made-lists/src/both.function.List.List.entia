@@ -1,0 +1,7 @@
+function both(first: List<Int>, second: List<Int>): List<Int> {
+    ensures {
+        wrong: (result |> sum(lambda item => item)) = (first |> sum(lambda item => item))
+    }
+
+    return joined(first, second)
+}

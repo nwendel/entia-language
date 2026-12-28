@@ -1,0 +1,10 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.7",
+    "7.46.12"
+  ],
+  "description": "How many items of a list pass a test, and how often one item is there, is known from what made the items (SPEC.md §7.46.12): `where` keeps as many as pass, two lists put after each other hold an item as often as both do together, a list turned round as often as before, and a list in which every item is there once still has each once after `where`, `reversed` and `firsts`.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

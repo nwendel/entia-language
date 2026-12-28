@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.12"
+  ],
+  "description": "A sum over a part of the places of a list that `where` made is known from the sum over all of them (SPEC.md \u00a77.46.12): the last item and the ones before it, the first ones and the rest, also taken away again; and all but the last add up to at most all of them, which are positive. A row of twelve `where` keeps at most all.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

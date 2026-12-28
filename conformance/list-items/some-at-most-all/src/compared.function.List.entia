@@ -1,0 +1,8 @@
+/// Each term is at most the other's.
+function compared(numbers: List<Int>): Bool {
+    ensures {
+        fits: result
+    }
+
+    return (numbers |> sum(lambda item => item)) <= (numbers |> sum(lambda item => item + 1))
+}
