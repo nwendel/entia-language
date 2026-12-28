@@ -1,0 +1,10 @@
+function spent(n: Int): Budget {
+    var amounts: List<Int> := []
+    for each k in 1 to 3 {
+        amounts := amounts |> append(k)
+    }
+    let all := amounts |> append(n)
+    return Budget {
+        amounts := all
+    }
+}

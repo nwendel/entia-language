@@ -35,6 +35,13 @@
     },
     {
       "code": "E0310",
+      "file": "budget.function.Int.entia",
+      "line": 5,
+      "column": 20,
+      "related": []
+    },
+    {
+      "code": "E0310",
       "file": "filled.command.entia",
       "line": 10,
       "column": 23,
@@ -141,6 +148,13 @@
       "related": [
         "shifted.function.Range.Int.entia:3:17"
       ]
+    },
+    {
+      "code": "E0310",
+      "file": "spent.function.Int.entia",
+      "line": 8,
+      "column": 20,
+      "related": []
     }
   ]
 }

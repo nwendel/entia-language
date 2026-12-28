@@ -11086,7 +11086,8 @@ in the compiler knows what `all` or any other function does: their bodies are re
    made has its place at the call or the name in this body, since that is what is written here.
 3. *Which part.* From the whole value (or call) down, as long as one part alone decided it. Where several items of a list did, each is
    pointed at, but where all the items did it is the list (too few of them, or a sum that is too large), unless they are two that the rule
-   compares. Where several fields of one value did, it is that value; if one of them lies further in, or it is
+   compares and that are written each. These are the items the list has when it is used, whether they were written out, appended or added in a
+   loop; one that was built over several lines is the list at the name that reads it. Where several fields of one value did, it is that value; if one of them lies further in, or it is
    the value whose own rule it is, each of the fields. Below one of several items it stops at the first value where more than one part decided.
    A text or a call that is wrong by itself, and not only by the one name or argument in it, is where the error is:
    in `"far too long a text {Int.n}"` the text is too long, not `Int.n`. Only where a field or an item of that argument decided is it there.

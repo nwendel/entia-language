@@ -20,9 +20,8 @@
       "code": "E0310",
       "file": "both.function.List.List.entia",
       "line": 6,
-      "column": 26,
+      "column": 12,
       "related": [
-        "both.function.List.List.entia:6:19",
         "both.function.List.List.entia:3:9"
       ]
     },
@@ -39,9 +38,8 @@
       "code": "E0310",
       "file": "once.function.List.List.entia",
       "line": 6,
-      "column": 26,
+      "column": 12,
       "related": [
-        "once.function.List.List.entia:6:19",
         "once.function.List.List.entia:3:9"
       ]
     },

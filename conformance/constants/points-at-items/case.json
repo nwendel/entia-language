@@ -18,6 +18,13 @@
     },
     {
       "code": "E0310",
+      "file": "Budget.appended.constant.entia",
+      "line": 2,
+      "column": 16,
+      "related": []
+    },
+    {
+      "code": "E0310",
       "file": "Enough.tooFew.constant.entia",
       "line": 2,
       "column": 13,

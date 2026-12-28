@@ -19,6 +19,9 @@ use std::rc::Rc;
 /// seconds and at most some hundred megabytes. A run that needs more finds
 /// nothing.
 pub const STEPS: usize = 50_000_000;
+/// How many items the lists have together of which it is known whether all their
+/// items decided. What is past that shows its items.
+const LISTED: usize = 200_000;
 /// How deep expressions and calls may nest.
 const DEPTH: usize = 10_000;
 /// What a run may use of the stack; only what it needs is taken.
@@ -124,16 +127,13 @@ struct Part {
 /// What a part is of what it is in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Is {
-    /// An item of a list of so many.
-    Item(usize),
+    /// An item of a list.
+    Item,
     /// A field of a value.
     Field,
     /// An argument, or something that is worked out for it.
     Used,
 }
-
-/// An item that is appended: never all that the list has.
-const APPENDED: Is = Is::Item(usize::MAX);
 
 /// What something was decided by.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -337,6 +337,10 @@ struct Run<'p> {
     rule: &'p Rule,
     causes: Vec<Causes>,
     parts: Vec<Part>,
+    /// The lists that the body makes or reads, each as it is there, and the part that
+    /// does; and how many items they have together.
+    lists: Vec<(usize, Rc<Vec<Val>>)>,
+    listed: usize,
     /// What the body is given, and what it promises of what it gives.
     arguments: Vec<Val>,
     ensures: &'p [Ensures],
@@ -361,6 +365,8 @@ impl<'p> Run<'p> {
             rule,
             causes: vec![Causes::Nothing],
             parts: Vec::new(),
+            lists: Vec::new(),
+            listed: 0,
             arguments: Vec::new(),
             ensures: &[],
             asked_of: None,
@@ -404,8 +410,8 @@ impl<'p> Run<'p> {
         };
         let sure = self.all_parts(by.sure);
         let found = match sure.is_empty() {
-            false => self.shown(&sure, true),
-            true => self.shown(&self.all_parts(by.else_), false),
+            false => self.shown(sure, true),
+            true => self.shown(self.all_parts(by.else_), false),
         };
         // The deepest in lists first; of two as deep the one in the value that is
         // asked about, and then the last written, as the second of two doubles is
@@ -583,7 +589,7 @@ impl<'p> Run<'p> {
     }
 
     fn items_around(&self, part: usize) -> usize {
-        let is_item = |part: &&usize| matches!(self.parts[**part].is, Is::Item(_));
+        let is_item = |part: &&usize| self.parts[**part].is == Is::Item;
         self.around(part).iter().filter(is_item).count()
     }
 
@@ -597,27 +603,85 @@ impl<'p> Run<'p> {
     /// the whole as long as it is one, and then
     ///
     /// - several items of a list each, or the list where it is all of them
-    ///   (but two that are `sure`, such as two doubles, each);
+    ///   ([`Self::whole_lists`]);
     /// - several fields of one value, as `from` and `to`: that value; but
     ///   each where they are further apart (one is in an item of a list, or a
     ///   field of a value in a field), or where it is the value whose rule it
     ///   is, as that is known.
-    fn shown(&self, parts: &[usize], sure: bool) -> Vec<usize> {
+    fn shown(&mut self, parts: Vec<usize>, sure: bool) -> Vec<usize> {
         let mut tree = Tree::default();
-        for part in parts {
+        for part in self.whole_lists(parts, sure) {
             let mut at = &mut tree;
-            for step in self.around(*part) {
+            for step in self.around(part) {
                 at = at.parts.entry(step).or_default();
             }
             at.itself = true;
         }
         let mut out = Vec::new();
-        self.show(None, &tree, sure, false, &mut out);
+        self.show(None, &tree, false, &mut out);
         out
     }
 
+    /// `parts`, with the list for its items where all that it has in the run are among
+    /// them, however it was made: no item is then more at fault than the others. But two
+    /// that are `sure`, such as two doubles, are each, where each is written.
+    fn whole_lists(&mut self, parts: Vec<usize>, sure: bool) -> Vec<usize> {
+        let mut parts: BTreeSet<usize> = parts.into_iter().collect();
+        // What one of them is in says nothing of the others there.
+        let around: HashSet<usize> = (parts.iter())
+            .flat_map(|part| self.around(*part).into_iter().filter(move |a| a != part))
+            .collect();
+        let mut known = HashMap::new();
+        // What the items of each such list are, as far as that is among `parts`.
+        let mut whole = Vec::new();
+        for (list, items) in std::mem::take(&mut self.lists) {
+            if items.len() < 2 || self.site_of(list).is_none() {
+                continue;
+            }
+            let mut of_items = BTreeSet::new();
+            let all = items.iter().all(|item| {
+                let mut by = By::default();
+                self.whole(item, &mut by);
+                let cause = match sure {
+                    true => by.sure,
+                    false => self.both(by.sure, by.else_),
+                };
+                let item = self.parts_of(cause, &mut known);
+                let mut found = item
+                    .iter()
+                    .filter(|part| parts.contains(part) && !around.contains(part))
+                    .peekable();
+                let is_one = found.peek().is_some();
+                of_items.extend(found.copied());
+                is_one
+            });
+            let inside = self.items_around(list);
+            let is_own = |part: &usize| self.items_around(*part) > inside;
+            let each = sure && items.len() == 2 && of_items.iter().all(is_own);
+            if all && !each {
+                whole.push((list, of_items));
+            }
+        }
+        // The one that has the most first; of those one in the value that is asked about,
+        // and then the one that was made first.
+        whole.sort_by_key(|(list, items)| (std::cmp::Reverse(items.len()), !self.is_asked(*list)));
+        let mut lists = BTreeSet::new();
+        for (list, items) in whole {
+            if items.is_subset(&parts) {
+                parts.retain(|part| !items.contains(part));
+                lists.insert(list);
+            }
+        }
+        // What names were set to counts where they are read.
+        let read = |list: &usize| !self.is_asked(*list) && !self.is_inside(*list);
+        if lists.iter().any(read) && (parts.iter().chain(&lists)).any(|part| self.is_asked(*part)) {
+            lists.retain(|list| !read(list));
+        }
+        parts.union(&lists).copied().collect()
+    }
+
     /// `apart`: these are the parts of one of several items.
-    fn show(&self, at: Option<usize>, tree: &Tree, sure: bool, apart: bool, out: &mut Vec<usize>) {
+    fn show(&self, at: Option<usize>, tree: &Tree, apart: bool, out: &mut Vec<usize>) {
         let (mut at, mut tree) = (at, tree);
         while tree.parts.len() == 1 {
             let (part, inner) = tree.parts.iter().next().expect("one");
@@ -630,16 +694,15 @@ impl<'p> Run<'p> {
         }
         let mut each = |apart| {
             for (part, inner) in &tree.parts {
-                self.show(Some(*part), inner, sure, apart, out);
+                self.show(Some(*part), inner, apart, out);
             }
         };
         // An appended item stands beside the list it is appended to.
         let mut kinds = tree.parts.keys().map(|part| self.parts[*part].is);
-        let first = (kinds.clone().find(|is| matches!(is, Is::Item(_)))).or_else(|| kinds.next());
-        let many = tree.parts.len();
+        let first = (kinds.clone().find(|is| *is == Is::Item)).or_else(|| kinds.next());
         let shown_apart = match first {
             _ if apart => false,
-            Some(Is::Item(all)) => many < all || (sure && many == 2),
+            Some(Is::Item) => true,
             Some(_) => {
                 let around_asked = (self.asked_of)
                     .is_some_and(|whole| at.is_none_or(|at| self.around(whole).contains(&at)));
@@ -649,7 +712,7 @@ impl<'p> Run<'p> {
             None => false,
         };
         match shown_apart {
-            true => each(matches!(first, Some(Is::Item(_)))),
+            true => each(first == Some(Is::Item)),
             false => out.extend(at),
         }
     }
@@ -975,7 +1038,7 @@ impl<'p> Run<'p> {
             unreachable!("an `append`");
         };
         let here = self.inside(here, &Places::default(), 0, Is::Used);
-        let here = self.inside(here, written, 0, APPENDED);
+        let here = self.inside(here, written, 0, Is::Item);
         let mut item = self.expr(item, names, here)?;
         item.by = self.by_both(item.by, by);
         let Some((items, list_by, shape)) = names.list(slot) else {
@@ -1092,6 +1155,12 @@ impl<'p> Run<'p> {
             value => value?,
         };
         self.depth -= 1;
+        if let (true, Some(part), What::List(items)) = (here.own, here.part, &value.what)
+            && self.listed + items.len() <= LISTED
+        {
+            self.listed += items.len();
+            self.lists.push((part, items.clone()));
+        }
         Ok(value)
     }
 
@@ -1143,10 +1212,9 @@ impl<'p> Run<'p> {
                 self.shape(What::Case(*case, Rc::new(inner)), here)
             }
             Expr::List { items, written, .. } => {
-                let count = Is::Item(items.len());
                 let items = (items.iter().enumerate())
                     .map(|(k, item)| {
-                        let here = self.inside(here, written, k, count);
+                        let here = self.inside(here, written, k, Is::Item);
                         self.expr(item, names, here)
                     })
                     .collect::<Got<_>>()?;
@@ -1358,7 +1426,7 @@ impl<'p> Run<'p> {
                 ..
             } => {
                 let mut list = self.operand(list, names, here)?;
-                let here = self.inside(here, written, 0, APPENDED);
+                let here = self.inside(here, written, 0, Is::Item);
                 let item = self.expr(item, names, here)?;
                 let What::List(items) = &mut list.what else {
                     return Err(Stop::Unknown);

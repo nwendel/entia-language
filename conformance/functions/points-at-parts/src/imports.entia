@@ -13,4 +13,5 @@ import standard.collections {
     function all(List, function)
     type List
     function select(List, function)
+    function sum(List, function)
 }
