@@ -3,6 +3,7 @@
 //! becomes the value it gave. The proofs and the code then see that value.
 
 use entia_check::core::Ty;
+use entia_check::decided::pointed;
 use entia_check::run::{
     Expr, FnStmt, Function, Program, Role, declared_name, function_text, state_of_case,
 };
@@ -71,6 +72,7 @@ pub fn fold(
     span_of: impl Fn(&str) -> Span,
 ) -> Result<Folded, String> {
     let mut out: Vec<Diagnostic> = Vec::new();
+    let mut found = Vec::new();
     let mut as_written = Vec::new();
     let mut trapped = Vec::new();
     let mut values = Vec::new();
@@ -99,7 +101,11 @@ pub fn fold(
                 .map(str::to_string)
                 .unwrap_or_else(|| json["failure"].to_string());
             let diagnostic = match (failure.as_str(), json["failure"]["check"].as_u64()) {
+                // A rule of a constant that another uses is found by the
+                // runs of both: it is reported once.
+                ("BrokenRule", Some(number)) if found.contains(&number) => continue,
                 ("BrokenRule", Some(number)) => {
+                    found.push(number);
                     let check = checks.get(number as usize).ok_or_else(|| {
                         format!("the run of `{}` names no check {number}", function.name)
                     })?;
@@ -117,11 +123,7 @@ pub fn fold(
                 .with_expected("a value")
                 .with_found(failure),
             };
-            // A rule of a constant that another uses is found by the runs
-            // of both: it is reported once.
-            if !out.contains(&diagnostic) {
-                out.push(diagnostic);
-            }
+            out.push(diagnostic);
             continue;
         }
         if checks.iter().any(|check| check.function == index) {
@@ -153,7 +155,7 @@ pub fn fold(
 
 /// The `E0310` of a check whose rule the run found false: worded as the
 /// proofs word it (SPEC.md §7.19.3), without an example, since a constant
-/// has no inputs.
+/// has no inputs, at the part of the value that breaks it (§10.4).
 fn broken(program: &Program, check: &Check) -> Diagnostic {
     let function = &program.functions[check.function];
     let (what, rule) = match &check.rule {
@@ -174,13 +176,13 @@ fn broken(program: &Program, check: &Check) -> Diagnostic {
             },
         ),
     };
-    Diagnostic::new(
+    let diagnostic = Diagnostic::new(
         Code::RuleBroken,
         function.path.clone(),
         function.sites[check.site],
         format!("{what} does not hold here"),
-    )
-    .with_rule(rule, Vec::new())
+    );
+    pointed(program, function, check.site, &rule, diagnostic).with_rule(rule, Vec::new())
 }
 
 /// The literal of the run form for a value of type `ty` as a run wrote
@@ -204,6 +206,7 @@ fn literal(program: &Program, ty: &Ty, json: &Value) -> Option<Expr> {
                 .iter()
                 .map(|item| literal(program, element, item))
                 .collect::<Option<_>>()?,
+            written: Default::default(),
         },
         Ty::ValueRef(name) => {
             let value = program.values.iter().position(|v| &v.name == name)?;
@@ -215,6 +218,7 @@ fn literal(program: &Program, ty: &Ty, json: &Value) -> Option<Expr> {
                     .iter()
                     .map(|field| literal(program, &field.ty, object.get(&field.name)?))
                     .collect::<Option<_>>()?,
+                written: Default::default(),
             }
         }
         // `{"Case": value}` (SPEC.md §7.29.6).

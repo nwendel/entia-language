@@ -1,0 +1,3 @@
+constant Cheap.called := Cheap {
+    fees := [3, fee(1), 5]
+}

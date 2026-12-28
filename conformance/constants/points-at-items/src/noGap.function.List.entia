@@ -1,0 +1,11 @@
+/// Whether each row begins right after the one before it.
+function noGap(rows: List<Row>): Bool {
+    var next := 1
+    for each row in rows {
+        if not (row.low = next) {
+            return false
+        }
+        next := row.high + 1
+    }
+    return true
+}

@@ -1,0 +1,3 @@
+function swappedRows(): List<Row> {
+    return [swapped("a"), swapped("b")]
+}

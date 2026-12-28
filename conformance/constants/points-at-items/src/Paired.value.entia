@@ -1,0 +1,8 @@
+value Paired {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        paired: rows |> allPaired(names, lambda row, name => row.name = name)
+    }
+}

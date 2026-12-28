@@ -1564,7 +1564,12 @@ impl Gen<'_> {
             Ty::List(element) => {
                 let element = (**element).clone();
                 let items = Vec::new();
-                return self.expr(f, function, lets, &Expr::List { element, items });
+                let list = Expr::List {
+                    element,
+                    items,
+                    written: Default::default(),
+                };
+                return self.expr(f, function, lets, &list);
             }
             Ty::Option(of) => {
                 let of = (**of).clone();
@@ -1878,7 +1883,7 @@ impl Gen<'_> {
             | Expr::Length(_)
             | Expr::ListCount(_)
             | Expr::Remainder(..)
-            | Expr::ToInt(_) => Ty::Int,
+            | Expr::ToInt(..) => Ty::Int,
             Expr::ListAt { element, .. } => element.clone(),
             Expr::ListAppend { element, .. } => Ty::List(Box::new(element.clone())),
             Expr::Text(_) | Expr::Trim(_) | Expr::Join(_) => Ty::String,
@@ -2018,7 +2023,7 @@ impl Gen<'_> {
             // A long list is filled item by item: with every item on the
             // stack at once, each allocation would list them all as live,
             // and compiling grows with the square of the count.
-            Expr::List { element, items } if items.len() > LIST_ON_STACK => {
+            Expr::List { element, items, .. } if items.len() > LIST_ON_STACK => {
                 let rep = self.rep(element);
                 let array = self.array_of(rep);
                 let list = f.local(rf(array));
@@ -2034,7 +2039,7 @@ impl Gen<'_> {
                 }
                 f.get(list);
             }
-            Expr::List { element, items } => {
+            Expr::List { element, items, .. } => {
                 for item in items {
                     self.expr(f, function, lets, item);
                 }
@@ -2044,7 +2049,7 @@ impl Gen<'_> {
                     array_size: items.len() as u32,
                 });
             }
-            Expr::Record { value, fields } => {
+            Expr::Record { value, fields, .. } => {
                 for field in fields {
                     self.expr(f, function, lets, field);
                 }
@@ -2054,6 +2059,7 @@ impl Gen<'_> {
                 base,
                 value,
                 fields,
+                ..
             } => {
                 let ty = self.values[*value];
                 let old = f.local(rf(ty));
@@ -2274,6 +2280,7 @@ impl Gen<'_> {
             Expr::Call {
                 function: callee,
                 args,
+                ..
             } => {
                 for arg in args {
                     self.expr(f, function, lets, arg);
@@ -2404,13 +2411,16 @@ impl Gen<'_> {
                 element,
                 of,
                 position,
+                ..
             } => {
                 self.expr(f, function, lets, of);
                 self.expr(f, function, lets, position);
                 self.list_at(f, element);
             }
             // A new array one longer: the items copied, then the item.
-            Expr::ListAppend { element, of, item } => {
+            Expr::ListAppend {
+                element, of, item, ..
+            } => {
                 let rep = self.rep(element);
                 let array = self.array_of(rep);
                 let old = f.local(rf(array));
@@ -2451,7 +2461,7 @@ impl Gen<'_> {
             // Whether the text without the white space around it reads as
             // an `Int`, and the number it reads as (SPEC.md §7.27.2). The
             // number is asked for only where the text is proved to say one.
-            Expr::IsInt(of) | Expr::ToInt(of) => {
+            Expr::IsInt(of) | Expr::ToInt(of, _) => {
                 let ok = f.local(ValType::I32);
                 self.expr(f, function, lets, of);
                 f.op(I::Call(rt::TEXT_TRIM));
@@ -2535,7 +2545,7 @@ impl Gen<'_> {
             // The divisor is above zero (proved at the call): the remainder
             // of `i64.rem_s`, moved up by it when below zero (SPEC.md
             // §7.26.7).
-            Expr::Remainder(a, b) => {
+            Expr::Remainder(a, b, _) => {
                 self.expr(f, function, lets, a);
                 self.expr(f, function, lets, b);
                 self.remainder(f);
@@ -2647,7 +2657,7 @@ impl Gen<'_> {
         }
         match of {
             // `isInt` is true of the text (SPEC.md §7.27.2).
-            Expr::ToInt(text) => {
+            Expr::ToInt(text, _) => {
                 let ok = f.local(ValType::I32);
                 let number = f.local(ValType::I64);
                 self.expr(f, function, lets, text);
@@ -2670,6 +2680,7 @@ impl Gen<'_> {
                 element,
                 of: list,
                 position,
+                ..
             } => {
                 let rep = self.rep(&Ty::List(Box::new(element.clone())));
                 let items = f.local(rep);
@@ -2693,7 +2704,7 @@ impl Gen<'_> {
                 self.list_at(f, element);
             }
             // The divisor is above zero (SPEC.md §7.26.7).
-            Expr::Remainder(a, b) => {
+            Expr::Remainder(a, b, _) => {
                 let left = f.local(ValType::I64);
                 let divisor = f.local(ValType::I64);
                 self.expr(f, function, lets, a);
@@ -2717,6 +2728,7 @@ impl Gen<'_> {
             Expr::Call {
                 function: callee,
                 args,
+                ..
             } if !program.functions[*callee].requires.is_empty() => {
                 let called = &program.functions[*callee];
                 let locals: Vec<u32> = called

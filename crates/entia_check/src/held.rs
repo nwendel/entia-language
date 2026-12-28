@@ -1040,7 +1040,7 @@ impl<'p> Body<'_, 'p> {
                 known.hand.pop();
                 made
             }
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 let args = self.values(known, params, args, at);
                 let of = &self.all.program.functions[*function];
                 if !self.all.holds(&of.result) {

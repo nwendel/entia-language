@@ -1,0 +1,8 @@
+value Known {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        known: names |> all(lambda name => rows |> any(lambda row => row.name = name))
+    }
+}

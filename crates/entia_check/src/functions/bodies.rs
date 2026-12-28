@@ -11,7 +11,7 @@ use crate::commands::action_stem;
 use crate::core::{Field, Ty};
 use crate::generics::type_text;
 use crate::run::{
-    Bodies, LoopInvariant, Need, Needed, OrderOp, OwnRule, Pasted, Refined, Role, Written,
+    Bodies, LoopInvariant, Need, Needed, OrderOp, OwnRule, Pasted, Places, Refined, Role, Written,
 };
 use crate::{steps, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span, written};
@@ -595,6 +595,7 @@ impl<'a> Checker<'a> {
             element: Ty::EntityRef(item.entity.clone()),
             of: Box::new(self.field_of(of, &item.owner, item.field)),
             position: Box::new(let_(item.position)),
+            written: Places::default(),
         })
     }
 
@@ -791,6 +792,7 @@ impl<'a> Checker<'a> {
                 Expr::Record {
                     value: self.value_index(&value),
                     fields: (0..decl.fields.len()).map(field).collect(),
+                    written: Places::default(),
                 }
             };
             let values = (0..dimension.states.len()).map(|state| {
@@ -2185,6 +2187,7 @@ impl<'a> Checker<'a> {
                         element: element.erased(),
                         of: Box::new(self.field_of(of.clone(), &owner, field)),
                         item: Box::new(item.clone()),
+                        written: Places(vec![at]),
                     },
                 )],
                 of: Box::new(of),

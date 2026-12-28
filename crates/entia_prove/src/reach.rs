@@ -1992,7 +1992,7 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
                 of => format!("{of}.{name}"),
             }
         }
-        Expr::Call { function, args } => {
+        Expr::Call { function, args, .. } => {
             let callee = &program.functions[*function];
             let name = &callee.name;
             // As a call writes it: `describe` for `describe.function.Money`.

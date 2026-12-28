@@ -5,8 +5,8 @@
 
 use super::known::{Fact, Facts, Said, either, has, is_place, is_read, reads};
 use super::{
-    Added, Checker, Cx, Expr, IDENTITY_VALUE, Scope, Signature, Stmt, Typed, by_identity, returns,
-    ty_text,
+    Added, Checker, Cx, Expr, IDENTITY_VALUE, Places, Scope, Signature, Stmt, Typed, by_identity,
+    returns, ty_text,
 };
 use crate::core::Ty;
 use crate::enumeration::case_value;
@@ -467,7 +467,7 @@ impl<'a> Checker<'a> {
                 };
                 part(held, of, told);
             }
-            Expr::Record { value, fields } => {
+            Expr::Record { value, fields, .. } => {
                 for (field, of) in fields.iter().enumerate() {
                     let read = Expr::Field {
                         of: at(),
@@ -481,6 +481,7 @@ impl<'a> Checker<'a> {
                 base,
                 value,
                 fields,
+                ..
             } => {
                 let read = |field: usize| Expr::Field {
                     of: at(),
@@ -529,12 +530,13 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            Expr::List { element, items } => {
+            Expr::List { element, items, .. } => {
                 for (position, of) in items.iter().enumerate() {
                     let item = Expr::ListAt {
                         element: element.clone(),
                         of: at(),
                         position: Box::new(Expr::Int(position as i64)),
+                        written: Places::default(),
                     };
                     part(item, of, told);
                 }
@@ -650,6 +652,7 @@ impl<'a> Checker<'a> {
         let call = Expr::Call {
             function: signature.index,
             args: args.into_iter().map(|(_, arg)| arg).collect(),
+            written: Places::default(),
         };
         Some((signature.result.clone()?, call))
     }

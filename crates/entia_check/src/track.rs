@@ -14,7 +14,7 @@
 //! level, and `seen(k)` that the loop in slot `k` has been at it.
 
 use crate::core::Ty;
-use crate::run::{Expr, FnStmt, Need, Needed};
+use crate::run::{Expr, FnStmt, Need, Needed, Places};
 use crate::states::{entity_field, walks};
 use std::collections::HashSet;
 
@@ -221,6 +221,7 @@ impl<'t> Track<'t> {
                 element: Ty::EntityRef(self.path[level].entity.clone()),
                 of: Box::new(self.list_of(level, &of)),
                 position: Box::new(Expr::Let(at(*k))),
+                written: Places::default(),
             })
     }
 
@@ -304,6 +305,7 @@ impl<'t> Track<'t> {
             element: Ty::EntityRef(d.entity.clone()),
             of: Box::new(list),
             position: Box::new(position),
+            written: Places::default(),
         };
         self.inside(level + 1, cond, item)
     }

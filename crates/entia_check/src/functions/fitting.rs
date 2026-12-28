@@ -10,7 +10,7 @@ use super::kept::Written;
 use super::{Given, Instance, Take, take_sides, widens};
 use crate::Checker;
 use crate::core::{Field, Ty};
-use crate::run::{Expr, FnStmt, Function as RunFunction, Refined, Role};
+use crate::run::{Expr, FnStmt, Function as RunFunction, Places, Refined, Role};
 use entia_diagnostics::Span;
 use std::collections::HashMap;
 
@@ -716,6 +716,7 @@ impl<'a> Checker<'a> {
         let call = Expr::Call {
             function,
             args: vec![of],
+            written: Places::default(),
         };
         match place.proves {
             true => self.at(place.span, call),
@@ -811,7 +812,12 @@ impl<'a> Checker<'a> {
                             c.follow(place, way, of)
                         })
                         .collect();
-                    c.at(span, Expr::Record { value: to, fields })
+                    let record = Expr::Record {
+                        value: to,
+                        fields,
+                        written: Places::default(),
+                    };
+                    c.at(span, record)
                 });
                 function
             }
@@ -851,6 +857,7 @@ impl<'a> Checker<'a> {
                     let called = Expr::Call {
                         function: through,
                         args,
+                        written: Places::default(),
                     };
                     let called = c.at(span, called);
                     c.follow(place, &result, called)
@@ -914,6 +921,7 @@ impl<'a> Checker<'a> {
                     let call = Expr::Call {
                         function: given.function,
                         args,
+                        written: Places::default(),
                     };
                     let call = c.at(span, call);
                     c.follow(place, &result, call)

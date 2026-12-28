@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::core::Ty;
-use crate::run::{Bodies, Expr, FnStmt, Function, Need, Needed, Refined, Role};
+use crate::run::{Bodies, Expr, FnStmt, Function, Need, Needed, Places, Refined, Role};
 use crate::states::reads;
 
 /// What an expression needs where it is worked out, with what says that it
@@ -463,7 +463,7 @@ fn call_of(e: &Expr) -> Option<(usize, usize, Vec<Expr>)> {
     let Expr::At { site, of } = e else {
         return None;
     };
-    let Expr::Call { function, args } = &**of else {
+    let Expr::Call { function, args, .. } = &**of else {
         return None;
     };
     let args = args.iter().map(Expr::without_places).collect();
@@ -489,7 +489,12 @@ fn ask(body: Vec<FnStmt>, asking: &HashMap<usize, Asking>) -> Vec<FnStmt> {
                 };
                 let args = args.clone();
                 let function = *function;
-                (need, Expr::Call { function, args })
+                let call = Expr::Call {
+                    function,
+                    args,
+                    written: Places::default(),
+                };
+                (need, call)
             })
             .collect()
     })
@@ -522,6 +527,11 @@ fn ask_once(
             },
         };
         let function = asks.all;
-        vec![(need, Expr::Call { function, args })]
+        let call = Expr::Call {
+            function,
+            args,
+            written: Places::default(),
+        };
+        vec![(need, call)]
     })
 }

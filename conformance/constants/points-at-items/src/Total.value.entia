@@ -1,0 +1,8 @@
+value Total {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        atMostTen: (rows |> sum(lambda row => row.low)) <= 10
+    }
+}
