@@ -1289,6 +1289,8 @@ pub struct Sums {
     /// Whether only what is worked out in a moment is wanted
     /// ([`LONGEST_QUICK`]).
     pub quick: bool,
+    /// Whether it was not proved before, with fewer facts (`Proving::again`).
+    pub again: bool,
     pub prefixes: Vec<Prefix>,
     /// Facts that hold of the functions `P` by how they are chosen (they
     /// assume nothing about the program).
@@ -1949,6 +1951,13 @@ fn below(a: &str, b: &str, known: &[String]) -> bool {
 }
 
 impl Sums {
+    pub fn of(again: bool) -> Self {
+        Sums {
+            again,
+            ..Sums::default()
+        }
+    }
+
     fn prefix(&mut self, template: String, sort: Sort, arity: usize) -> usize {
         if let Some(k) = self
             .prefixes

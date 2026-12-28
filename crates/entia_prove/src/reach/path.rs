@@ -152,7 +152,13 @@ fn dims_text(dims: &[Dimension], tags: &[usize], joined: &str) -> String {
 /// What a state is, as text (SPEC.md §7.8.1): each dimension, and per owned
 /// list how many entities are in each combination of states.
 fn state_text(program: &Proving<'_>, owner: usize, seen: &Seen) -> String {
-    fn lists(program: &Proving<'_>, owner: usize, name: &str, all: &[&Seen], out: &mut Vec<String>) {
+    fn lists(
+        program: &Proving<'_>,
+        owner: usize,
+        name: &str,
+        all: &[&Seen],
+        out: &mut Vec<String>,
+    ) {
         let of = Owner::of(program, owner);
         for (l, (field, entity)) in of.lists(program).into_iter().enumerate() {
             let name = format!("{name}{}", of.fields[field].name);

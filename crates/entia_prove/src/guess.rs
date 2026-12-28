@@ -14,7 +14,13 @@ use entia_check::run::ArithOp;
 pub(super) struct Proving<'a> {
     program: &'a Program,
     pub(super) kept: Rounds,
+    /// Whether what is proved was not proved without guesses: most of the
+    /// proofs that they give are short.
+    pub(super) again: bool,
 }
+
+/// The guesses for each loop of a body, by the slot of its name.
+type OfLoops = Vec<(usize, Vec<Guess>)>;
 
 /// What the rounds of the loops keep that are proved to: by the function a
 /// loop is in and the slot of its name.
@@ -25,6 +31,7 @@ impl<'a> Proving<'a> {
         Proving {
             program,
             kept: Rounds::new(),
+            again: false,
         }
     }
 
@@ -32,6 +39,7 @@ impl<'a> Proving<'a> {
         Proving {
             program: self.program,
             kept,
+            again: self.again,
         }
     }
 
@@ -86,11 +94,26 @@ pub(super) struct First {
     count: Expr,
 }
 
+impl Guess {
+    /// Whether it reads the number of the round, `slot`, also by the items walked
+    /// so far.
+    pub(super) fn says_the_round(&self, slot: usize) -> bool {
+        let such = |k: usize| k == slot;
+        reads_let(&self.expr, &such)
+            || (self.firsts.iter())
+                .any(|first| reads_let(&first.of, &such) || reads_let(&first.count, &such))
+    }
+}
+
 /// How many guesses there are for one loop at most.
 const MOST: usize = 60;
 
 /// How many things that are asked are read back through a body at most.
 const MOST_ASKED: usize = 40;
+
+/// How large each of them is at most: what is asked before a long row of
+/// statements says what each of them does.
+const MOST_PARTS: usize = 500;
 
 /// How many numbers of a loop are compared with each other at most.
 const MOST_NUMBERS: usize = 6;
@@ -144,7 +167,7 @@ pub(super) enum At {
 }
 
 impl At {
-    pub(super) fn function<'p>(self, program: &'p Program) -> &'p Function {
+    pub(super) fn function(self, program: &Program) -> &Function {
         match self {
             At::Function(k) => &program.functions[k],
             At::Command(k) => &program.commands[k],
@@ -221,25 +244,21 @@ fn has_loop(block: &[FnStmt]) -> bool {
 }
 
 /// `program` where the loops that the proofs `reads` read have guesses of their
-/// own, those that are proved to be kept; what was proved of them.
+/// own, those that are proved to be kept; for each of the proofs whether it
+/// reads such a loop; what was proved of the guesses.
 pub(super) fn guessed<'a>(
     program: &Proving<'a>,
     reads: &[Reads<'_>],
-) -> (Proving<'a>, Vec<certify::Proved>) {
+) -> (Proving<'a>, Vec<bool>, Vec<certify::Proved>) {
     let mut found = Found::new(program);
     for read in reads {
-        for body in &read.bodies {
-            found.enter(body);
-        }
-        for rule in &read.rules {
-            found.called_in(rule);
-        }
+        found.all(read);
     }
     // Those that call others before those they call: what is asked of a result
     // is asked of the function that gives it.
     let order: Vec<At> = found.after.iter().rev().copied().collect();
     let mut asked: HashMap<usize, Vec<Expr>> = HashMap::new();
-    let mut guesses: HashMap<At, Vec<(usize, Vec<Guess>)>> = HashMap::new();
+    let mut guesses: HashMap<At, OfLoops> = HashMap::new();
     for &at in &order {
         let function = at.function(program);
         let asked_of = match at {
@@ -276,7 +295,24 @@ pub(super) fn guessed<'a>(
         now = now.with(kept);
         proved.extend(more);
     }
-    (now, proved)
+    // A proof that reads none of the loops something is kept in stays as it is.
+    let helped = |at: &At| {
+        let function = place_in_memory(at.function(program));
+        (now.kept.iter()).any(|((of, slot), kept)| {
+            *of == function
+                && !kept.is_empty()
+                && (program.kept.get(&(function, *slot))).is_none_or(|b| b.len() < kept.len())
+        })
+    };
+    let helps = (reads.iter())
+        .map(|read| {
+            let mut found = Found::new(program);
+            found.all(read);
+            found.after.iter().any(helped)
+        })
+        .collect();
+    now.again = true;
+    (now, helps, proved)
 }
 
 /// The bodies some proofs read.
@@ -303,6 +339,15 @@ impl<'p> Found<'p> {
             after: Vec::new(),
             heights: HashMap::new(),
             commands,
+        }
+    }
+
+    fn all(&mut self, reads: &Reads<'p>) {
+        for body in &reads.bodies {
+            self.enter(body);
+        }
+        for rule in &reads.rules {
+            self.called_in(rule);
         }
     }
 
@@ -368,7 +413,7 @@ struct Guesser<'p> {
     base: usize,
     firsts: Vec<First>,
     /// For each loop, by its slot.
-    found: Vec<(usize, Vec<Guess>)>,
+    found: OfLoops,
     /// What is asked of the results of functions that are called: on
     /// `Param(n)` for the result of one with `n` parameters.
     of_callees: Vec<(usize, Expr)>,
@@ -599,9 +644,24 @@ fn simple(e: &Expr) -> Expr {
     }
 }
 
+/// Whether `e` has more than `most` parts.
+fn larger(e: &Expr, most: usize) -> bool {
+    fn left(e: &Expr, most: usize) -> Option<usize> {
+        let mut most = most.checked_sub(1)?;
+        for part in e.children() {
+            most = left(part, most)?;
+        }
+        Some(most)
+    }
+    left(e, most).is_none()
+}
+
 fn put(out: &mut Vec<Expr>, e: Expr) {
+    if out.len() >= MOST_ASKED || larger(&e, 10 * MOST_PARTS) {
+        return;
+    }
     let e = simple(&e);
-    if !matches!(e, Expr::Bool(_)) && !out.contains(&e) && out.len() < MOST_ASKED {
+    if !matches!(e, Expr::Bool(_)) && !larger(&e, MOST_PARTS) && !out.contains(&e) {
         out.push(e);
     }
 }
@@ -1052,7 +1112,7 @@ impl<'p> Guesser<'p> {
     }
 
     /// What `e`, asked after the loop, is said of the rounds so far: every way.
-    fn so_far(&mut self, walk: &Walk<'_>, e: &Expr) -> Vec<Expr> {
+    fn so_far(&mut self, walk: &Walk<'_>, live: &Live, e: &Expr) -> Vec<Expr> {
         let mut out = vec![e.clone()];
         let round = Expr::Let(walk.slot);
         let to = walk.to.without_places();
@@ -1065,8 +1125,18 @@ impl<'p> Guesser<'p> {
             let first = Expr::Param(self.first(first));
             // How many there are, of what is said of those so far, is how many
             // those are.
-            let all = Expr::ListCount(boxed(list.clone()));
-            firsts = with_for(&with_for(&firsts, &all, count), list, &first);
+            let mut called = vec![list.clone()];
+            // The list may have a name of its own, and what is asked say what it is.
+            if let Expr::Let(k) = list
+                && let Some(Some(is)) = live.get(k)
+                && !reads_let(is, &|k| walk.changed.contains(&k))
+            {
+                called.push(is.clone());
+            }
+            for list in called {
+                let all = Expr::ListCount(boxed(list.clone()));
+                firsts = with_for(&with_for(&firsts, &all, count), &list, &first);
+            }
         }
         put(&mut out, firsts.clone());
         // The number after the last one, too.
@@ -1179,7 +1249,7 @@ impl<'p> Guesser<'p> {
         }
         let mut guesses: Vec<Expr> = Vec::new();
         for e in &apart {
-            for e in self.so_far(walk, e) {
+            for e in self.so_far(walk, live, e) {
                 self.guess(walk, &mut guesses, e);
             }
         }
@@ -1199,7 +1269,15 @@ impl<'p> Guesser<'p> {
         ends.extend(written.iter().cloned());
         ends.truncate(MOST_ASKED);
         let asked = guesses.len();
-        let begin = self.back(walk.body, ends.clone(), &inside);
+        let of_each = match (walk.body.iter()).any(|s| s.blocks().into_iter().any(has_loop))
+            || walk.body.iter().any(|s| matches!(s, FnStmt::For { .. }))
+        {
+            true => self.of_each_part(walk, &ends),
+            false => Vec::new(),
+        };
+        let mut inner = ends.clone();
+        inner.extend(of_each);
+        let begin = self.back(walk.body, inner, &inside);
         // What a round needs where it begins, the round before it is to leave.
         let next = arith(ArithOp::Add, Expr::Let(walk.slot), Expr::Int(1));
         let mut needed = Vec::new();
@@ -1266,6 +1344,40 @@ impl<'p> Guesser<'p> {
             .collect();
         self.found.push((walk.slot, guesses));
         before
+    }
+
+    /// What `ends` say of the items walked so far, said of those before the last
+    /// one and of the last one alone: a loop in a round is about that one.
+    fn of_each_part(&mut self, walk: &Walk<'_>, ends: &[Expr]) -> Vec<Expr> {
+        let mut out = Vec::new();
+        for e in ends {
+            let mut read = BTreeSet::new();
+            params_read(e, 0, &mut read);
+            let base = self.base;
+            for k in read.into_iter().filter(|k| *k >= base) {
+                let First { of, count } = self.firsts[k - self.base].clone();
+                let walked = (walk.walked.iter()).find(|(list, n, _)| *list == of && *n == count);
+                let Some((_, _, element)) = walked else {
+                    continue;
+                };
+                let before = arith(ArithOp::Sub, count, Expr::Int(1));
+                let last = Expr::List {
+                    element: element.clone(),
+                    items: vec![Expr::ListAt {
+                        element: element.clone(),
+                        of: boxed(of.clone()),
+                        position: boxed(before.clone()),
+                        written: Default::default(),
+                    }],
+                    written: Default::default(),
+                };
+                let before = Expr::Param(self.first(First { of, count: before }));
+                for part in [before, last] {
+                    put(&mut out, with_for(e, &Expr::Param(k), &part));
+                }
+            }
+        }
+        out
     }
 
     /// Those of `guesses` that say nothing of what is walked so far.
@@ -1438,9 +1550,7 @@ fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
         guesses.extend(kept.iter().map(|guess| decided::tried::Guessed {
             slot: *slot,
             holds: &guess.expr,
-            firsts: (guess.firsts.iter())
-                .map(|f| (&f.of, &f.count))
-                .collect(),
+            firsts: (guess.firsts.iter()).map(|f| (&f.of, &f.count)).collect(),
         }));
     }
     for (guess, is) in (guesses.iter()).zip(decided::tried::wrong(program, function, &guesses)) {
@@ -1456,10 +1566,7 @@ fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
 /// Of the guesses for the loops of each body of `asked`, those that are proved
 /// to be kept, with what the rounds of the loops of `program` keep already, and
 /// what was proved.
-fn keep_proved(
-    program: &Proving<'_>,
-    asked: Vec<(At, Vec<(usize, Vec<Guess>)>)>,
-) -> (Rounds, Vec<certify::Proved>) {
+fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfLoops)>) -> (Rounds, Vec<certify::Proved>) {
     let found: Vec<_> = (asked.iter())
         .map(|_| std::sync::Mutex::new(None))
         .collect();
@@ -1476,39 +1583,26 @@ fn keep_proved(
                         let kept = now.kept.entry((function, *slot)).or_default();
                         kept.iter_mut().for_each(|kept| kept.proved = true);
                         for guess in guesses {
-                            let known = |k: &Guess| k.expr == guess.expr && k.firsts == guess.firsts;
+                            let known =
+                                |k: &Guess| k.expr == guess.expr && k.firsts == guess.firsts;
                             if (needed || guess.from != From::Needed) && !kept.iter().any(known) {
                                 kept.push(guess.clone());
                             }
                         }
                     }
                 };
-                let show = |now: &Proving<'_>, what: &str| {
-                    if std::env::var("GUESS").is_ok() {
-                        eprintln!("== {what} {}", at.function(program).name);
-                        for ((of, slot), g) in &now.kept {
-                            if *of == function {
-                                for g in g {
-                                    eprintln!("  {slot} {} {:?} {:?}", g.name, short(&g.expr), g.firsts.iter().map(|f| (short(&f.of), short(&f.count))).collect::<Vec<_>>());
-                                }
-                            }
-                        }
-                    }
-                };
                 for needed in [false, true] {
                     let all = |now: &Proving<'_>| {
-                        (loops.iter()).map(|(slot, _)| now.kept[&(function, *slot)].len()).sum::<usize>()
+                        (loops.iter())
+                            .map(|(slot, _)| now.kept[&(function, *slot)].len())
+                            .sum::<usize>()
                     };
                     add(&mut now, needed);
-                    let (b, t) = (all(&now), std::time::Instant::now());
                     leave_out_wrong(&mut now, *at);
-                    if std::env::var("GUESS").is_ok() { eprintln!("runs {b} to {} in {:?}", all(&now), t.elapsed()); }
                     let guessed = all(&now);
-                    show(&now, "guesses");
                     while let Some(fewer) = drop_unkept(&now, *at, &mut tries) {
                         now = now.with(fewer);
                     }
-                    show(&now, "kept");
                     if all(&now) == guessed {
                         break;
                     }
@@ -1573,9 +1667,6 @@ struct Tries {
     /// does not read leaves the script as it was.
     known: HashMap<u64, Option<u32>>,
     steps: u64,
-    hits: usize,
-    t: [u64; 4],
-    size: usize,
 }
 
 impl Tries {
@@ -1583,7 +1674,6 @@ impl Tries {
     /// are wrong.
     fn proved(&mut self, unit: &Unit<'_>, script: String) -> Option<(u32, String)> {
         let sums = &unit.sums;
-        let t = std::time::Instant::now();
         let scripts = [
             (near::nearest(&script), Models::None),
             (sums.with_near_firsts(&script, false), Models::None),
@@ -1592,23 +1682,18 @@ impl Tries {
             (near::nearest(&script), Models::Few),
             (Some(script), Models::Few),
         ];
-        self.t[1] += t.elapsed().as_micros() as u64;
         for (script, models) in scripts {
             let Some(script) = script else { continue };
-            let t = std::time::Instant::now();
             let script = grounded(&script).unwrap_or(script);
-            self.t[2] += t.elapsed().as_micros() as u64;
             let mut hasher = DefaultHasher::new();
             (&script, models == Models::None).hash(&mut hasher);
             let key = hasher.finish();
-            if self.known.contains_key(&key) { self.hits += 1; }
             let found = match self.known.get(&key) {
                 Some(found) => *found,
                 None if self.steps > MOST_STEPS => return None,
                 None => {
                     let (found, used) = solved_in(&script, BUDGET / 10, models);
                     self.steps += u64::from(used);
-                    self.t[3] += t.elapsed().as_micros() as u64;
                     let found = matches!(found, Direct::Proved(_)).then_some(used);
                     self.known.insert(key, found);
                     found
@@ -1625,7 +1710,6 @@ impl Tries {
 /// What the rounds of the loops of `at` keep without the guesses that are not
 /// proved to be kept when all that are left are; `None` where all are.
 fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Rounds> {
-    let t0 = std::time::Instant::now();
     let settled = Settled::default();
     let subject = at.subject(program);
     let (mut unit, mut env, assumed) = begun(Constants::Read, program, &subject, &settled);
@@ -1635,7 +1719,6 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
     if let (false, Some(span)) = (unit.compares_none(), subject.sites.first()) {
         unit.settle_merges(&|from| assumed.at(from), subject.path, *span);
     }
-    let read = t0.elapsed();
     let function = place_in_memory(at.function(program));
     let guess = |slot: usize, k: usize| &program.kept[&(function, slot)][k];
     // What is asked nowhere is not proved.
@@ -1646,18 +1729,13 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
         .flat_map(|((_, slot), guesses)| (0..guesses.len()).map(|k| (*slot, k)))
         .filter(|asked| !known.contains(asked))
         .collect();
-    let mut slow = Vec::new();
     let mut proofs = Vec::new();
     for (slot, k, index) in asked {
         if unkept.contains(&(slot, k)) || guess(slot, k).proved {
             continue;
         }
         let obligation = &unit.obligations[index];
-        let t = std::time::Instant::now();
         let script = unit.script(index, assumed.at(index), obligation);
-        tries.t[0] += t.elapsed().as_micros() as u64;
-        tries.size = tries.size.max(script.len());
-        let t = std::time::Instant::now();
         let proof = match guess(slot, k).from {
             From::Written => match solve_lemma(&script, &unit.sums) {
                 Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
@@ -1665,17 +1743,12 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
             },
             From::Asked | From::Needed => tries.proved(&unit, script),
         };
-        slow.push((t.elapsed().as_millis(), k, slot, proof.as_ref().map(|p| p.0)));
         match proof {
             Some((used, script)) if !fragile(used) => proofs.push((obligation, script)),
             _ => {
                 unkept.insert((slot, k));
             }
         }
-    }
-    if std::env::var("GUESS").is_ok() {
-        slow.sort(); slow.reverse();
-        eprintln!("-- t {:?} size {} {} read {:?} all {:?} n {} unkept {} steps {} hits {} slow {:?}", tries.t, tries.size, at.function(program).name, read, t0.elapsed(), slow.len(), unkept.len(), tries.steps, tries.hits, &slow[..slow.len().min(8)]);
     }
     if unkept.is_empty() {
         for (obligation, script) in proofs {
@@ -1696,24 +1769,4 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
         }
     }
     Some(kept)
-}
-
-fn short(e: &Expr) -> String {
-    let a = |e: &Expr| short(e);
-    match e {
-        Expr::Param(k) => format!("p{k}"),
-        Expr::Let(k) => format!("v{k}"),
-        Expr::Int(k) => format!("{k}"),
-        Expr::Order { op, left, right, .. } => format!("({} {op:?} {})", a(left), a(right)),
-        Expr::Arith { op, left, right, .. } => format!("({} {op:?} {})", a(left), a(right)),
-        Expr::Equal { left, right, .. } => format!("({} = {})", a(left), a(right)),
-        Expr::Implies(x, y) => format!("({} => {})", a(x), a(y)),
-        Expr::And(x, y) => format!("({} and {})", a(x), a(y)),
-        Expr::Or(x, y) => format!("({} or {})", a(x), a(y)),
-        Expr::Not(x) => format!("not {}", a(x)),
-        Expr::ListCount(x) => format!("#{}", a(x)),
-        Expr::ListAt { of, position, .. } => format!("{}[{}]", a(of), a(position)),
-        Expr::Call { function, args, .. } => format!("f{function}({})", args.iter().map(short).collect::<Vec<_>>().join(",")),
-        e => { let t = format!("{e:?}"); let n = t.find(|c| "({ ".contains(c)).unwrap_or(t.len()); format!("{}<{}>", &t[..n], e.children().into_iter().map(short).collect::<Vec<_>>().join(",")) }
-    }
 }

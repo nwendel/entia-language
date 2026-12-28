@@ -166,18 +166,17 @@ impl<'p> Made<'p> {
 
     fn entity(&mut self, name: &str, depth: usize) -> Option<Given> {
         let program = self.program;
-        let (fields, dims, shape) =
-            match program.aggregates.iter().position(|a| a.name == *name) {
-                Some(k) => {
-                    let of = &program.aggregates[k];
-                    (&of.fields, &of.dims, program.aggregate_shapes.get(k)?)
-                }
-                None => {
-                    let k = program.entities.iter().position(|e| e.name == *name)?;
-                    let of = &program.entities[k];
-                    (&of.fields, &of.dims, program.entity_shapes.get(k)?)
-                }
-            };
+        let (fields, dims, shape) = match program.aggregates.iter().position(|a| a.name == *name) {
+            Some(k) => {
+                let of = &program.aggregates[k];
+                (&of.fields, &of.dims, program.aggregate_shapes.get(k)?)
+            }
+            None => {
+                let k = program.entities.iter().position(|e| e.name == *name)?;
+                let of = &program.entities[k];
+                (&of.fields, &of.dims, program.entity_shapes.get(k)?)
+            }
+        };
         // The type of a field with its refinements.
         fn typed<'t>(given: Option<&'t Vec<Option<Ty>>>, k: usize, plain: &'t Ty) -> &'t Ty {
             (given.and_then(|given| given.get(k)?.as_ref())).unwrap_or(plain)
@@ -203,7 +202,9 @@ impl<'p> Made<'p> {
             },
             &|given| {
                 let rules = rules.iter().flat_map(|b| &b.invariants);
-                rules.map(|rule| (&rule.expr, vec![given.clone()])).collect()
+                rules
+                    .map(|rule| (&rule.expr, vec![given.clone()]))
+                    .collect()
             },
         )
     }
@@ -242,7 +243,13 @@ impl<'p> Made<'p> {
         };
         let holds = run.expr(rule, &mut names, NOWHERE);
         *left -= steps - run.steps;
-        matches!(holds, Ok(Val { what: What::Bool(true), .. }))
+        matches!(
+            holds,
+            Ok(Val {
+                what: What::Bool(true),
+                ..
+            })
+        )
     }
 
     /// Runs `function` on `given`: which of `guesses` are wrong, with those that are

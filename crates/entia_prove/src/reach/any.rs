@@ -166,7 +166,11 @@ pub(in crate::reach) fn fresh_state(
 
 /// Asks whether some run of any length ends with `target` breaking the
 /// invariant of `goal`.
-pub(in crate::reach) fn any_length(program: &Proving<'_>, target: &Step<'_>, goal: &Kept<'_>) -> Any {
+pub(in crate::reach) fn any_length(
+    program: &Proving<'_>,
+    target: &Step<'_>,
+    goal: &Kept<'_>,
+) -> Any {
     if !goal.path.is_empty() {
         return Any::Unknown;
     }

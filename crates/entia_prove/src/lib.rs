@@ -2087,7 +2087,7 @@ impl<'p> Unit<'p> {
             found: Vec::new(),
             own: Vec::new(),
             definitions: Vec::new(),
-            sums: sums::Sums::default(),
+            sums: sums::Sums::of(program.again),
             unrolled: 0,
             rounded: HashMap::new(),
             named_ints: HashMap::new(),
@@ -8817,7 +8817,13 @@ impl<'p> Unit<'p> {
                 self.unkept = unkept;
                 if let Some(ret) = read {
                     let keeps = self.rounds_kept(parts.keeps);
-                    self.kept_after(env, keeps, ret.as_ref().map(|ret| &ret.cond));
+                    self.kept_after(
+                        env,
+                        slot,
+                        (&from, &to),
+                        keeps,
+                        ret.as_ref().map(|ret| &ret.cond),
+                    );
                     return ret;
                 }
             }
@@ -8891,7 +8897,7 @@ impl<'p> Unit<'p> {
             }
             env.lets[slot] = None;
             self.passed.extend(passes);
-            self.kept_after(env, keeps, ended.as_ref().map(|ret| &ret.cond));
+            self.kept_after(env, slot, range, keeps, ended.as_ref().map(|ret| &ret.cond));
             return ended;
         }
         let read = self.ended.len();
@@ -9037,7 +9043,7 @@ impl<'p> Unit<'p> {
                 self.learn(format!("(=> {reached} {term})"));
             }
         }
-        self.kept_after(env, keeps, returns.as_ref());
+        self.kept_after(env, slot, (&from, &to), keeps, returns.as_ref());
         env.lets[slot] = None;
         if all {
             self.approximate = approximate;
@@ -9113,17 +9119,36 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// States after a loop, also one of no rounds, the invariants `keeps`
-    /// that its rounds keep; `returns` says when it returned.
-    fn kept_after(&mut self, env: &Env<'p>, keeps: &[Guess], returns: Option<&String>) {
+    /// States after a loop what its rounds keep, `keeps`; `returns` says when it
+    /// returned. What says something of the number of the round, or of the items
+    /// walked so far, is about the last one, `to`: where no round ran there is
+    /// none, and what the loop changes is what it was.
+    fn kept_after(
+        &mut self,
+        env: &mut Env<'p>,
+        slot: usize,
+        (from, to): (&str, &str),
+        keeps: &[Guess],
+        returns: Option<&String>,
+    ) {
+        if keeps.is_empty() {
+            return;
+        }
+        let mut here = format!("(and true {})", self.guards.join(" "));
+        if let Some(returns) = returns {
+            here = and(&here, &self.not_ended(returns));
+        }
+        let ran = and(&here, &format!("(<= {from} {to})"));
+        let name = env.lets[slot].replace(Sym::Int(to.to_string()));
         for kept in keeps {
             let term = self.quietly(|unit| unit.guessed(env, kept));
-            let mut here = format!("(and true {})", self.guards.join(" "));
-            if let Some(returns) = returns {
-                here = and(&here, &self.not_ended(returns));
-            }
-            self.learn(format!("(=> {here} {term})"));
+            let where_known = match kept.says_the_round(slot) {
+                true => &ran,
+                false => &here,
+            };
+            self.learn(format!("(=> {where_known} {term})"));
         }
+        env.lets[slot] = name;
     }
 
     /// Reads a loop whose numbers are literals, as a call on known values
@@ -10564,7 +10589,14 @@ fn solve_script(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // check comes after.
     let budget = match want {
         Want::Quick => BUDGET / 10,
+        // What was not proved without guesses has a short proof with them, or none;
+        // an example was looked for.
+        Want::Proof | Want::Example if sums.again => BUDGET / 5,
         Want::Proof | Want::Example => whole_budget(script),
+    };
+    let want = match want {
+        Want::Example if sums.again => Want::Proof,
+        want => want,
     };
     let tried = (sums.unproved.lock().ok()).and_then(|tried| tried.get(script).copied());
     if want != Want::Example && tried.is_some_and(|tried| tried >= budget) {
@@ -11050,7 +11082,11 @@ impl<'p> Subject<'p> {
 }
 
 /// The function `index`, as what is proved of it is read.
-fn function_subject<'p>(program: &'p Proving<'p>, index: usize, without_rules: bool) -> Subject<'p> {
+fn function_subject<'p>(
+    program: &'p Proving<'p>,
+    index: usize,
+    without_rules: bool,
+) -> Subject<'p> {
     let function = &program.functions[index];
     Subject {
         without_rules,
@@ -12238,8 +12274,12 @@ fn proved_with_guesses(
     if reads.is_empty() {
         return Vec::new();
     }
-    let (program, proved) = guess::guessed(program, &reads);
-    if proved.is_empty() {
+    let (program, helps, proved) = guess::guessed(program, &reads);
+    let mut helps = helps.into_iter();
+    for open in &mut left {
+        open.retain(|_| helps.next().expect("one for each proof"));
+    }
+    if left.iter().all(Vec::is_empty) {
         return proved;
     }
     let turns = proofs(&program, part, settled);
