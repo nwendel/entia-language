@@ -73,8 +73,8 @@
     {
       "code": "E0310",
       "file": "tree.function.Int.entia",
-      "line": 7,
-      "column": 17,
+      "line": 13,
+      "column": 33,
       "related": [
         "tree.function.Int.entia:24:12"
       ]
@@ -83,7 +83,7 @@
       "code": "E0310",
       "file": "where0.function.List.entia",
       "line": 2,
-      "column": 12,
+      "column": 23,
       "related": []
     }
   ]

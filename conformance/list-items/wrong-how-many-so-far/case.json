@@ -19,8 +19,8 @@
     {
       "code": "E0310",
       "file": "countedUp.function.List.entia",
-      "line": 10,
-      "column": 12,
+      "line": 8,
+      "column": 30,
       "related": [
         "countedUp.function.List.entia:3:9"
       ]
@@ -28,8 +28,8 @@
     {
       "code": "E0310",
       "file": "secondOfTwo.function.List.entia",
-      "line": 13,
-      "column": 12,
+      "line": 11,
+      "column": 43,
       "related": [
         "secondOfTwo.function.List.entia:6:9"
       ]

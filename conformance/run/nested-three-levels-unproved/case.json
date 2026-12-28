@@ -11,19 +11,28 @@
       "code": "E0310",
       "file": "sameItemElsewhere.command.entia",
       "line": 10,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Store.stock.action.entia:2:48"
+      ]
     },
     {
       "code": "E0310",
       "file": "unknownBin.command.entia",
       "line": 9,
-      "column": 11
+      "column": 16,
+      "related": [
+        "Store.pick.action.entia:2:30"
+      ]
     },
     {
       "code": "E0310",
       "file": "unknownBin.command.entia",
       "line": 9,
-      "column": 11
+      "column": 16,
+      "related": [
+        "Store.pick.action.entia:2:41"
+      ]
     }
   ]
 }

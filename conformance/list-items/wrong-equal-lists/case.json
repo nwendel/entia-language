@@ -46,8 +46,8 @@
     {
       "code": "E0310",
       "file": "otherWayRound.function.List.entia",
-      "line": 10,
-      "column": 12,
+      "line": 8,
+      "column": 30,
       "related": [
         "otherWayRound.function.List.entia:3:9"
       ]

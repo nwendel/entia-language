@@ -11,43 +11,64 @@
       "code": "E0310",
       "file": "dropSent.command.entia",
       "line": 10,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Parcel.drop.deletion.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "sameParcelInLine.command.entia",
       "line": 8,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.addParcel.action.entia:2:37"
+      ]
     },
     {
       "code": "E0310",
       "file": "sameParcelTwice.command.entia",
       "line": 8,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.addParcel.action.entia:2:37"
+      ]
     },
     {
       "code": "E0310",
       "file": "sendTwice.command.entia",
       "line": 10,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.sendParcel.action.entia:2:38"
+      ]
     },
     {
       "code": "E0310",
       "file": "unknownLine.command.entia",
       "line": 7,
-      "column": 11
+      "column": 22,
+      "related": [
+        "Order.sendParcel.action.entia:2:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "unknownLine.command.entia",
       "line": 7,
-      "column": 11
+      "column": 22,
+      "related": [
+        "Order.sendParcel.action.entia:2:30"
+      ]
     },
     {
       "code": "E0310",
       "file": "unknownParcel.command.entia",
       "line": 7,
-      "column": 11
+      "column": 22,
+      "related": [
+        "Order.sendParcel.action.entia:2:30"
+      ]
     }
   ]
 }

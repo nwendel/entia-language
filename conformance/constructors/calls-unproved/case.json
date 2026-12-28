@@ -52,7 +52,7 @@
       "code": "E0310",
       "file": "afterAnIf.command.entia",
       "line": 3,
-      "column": 11,
+      "column": 22,
       "related": [
         "Order.addIf.action.entia:3:32"
       ]
@@ -133,7 +133,7 @@
       "code": "E0310",
       "file": "inAnAction.command.entia",
       "line": 3,
-      "column": 11,
+      "column": 23,
       "related": [
         "Order.addNew.action.entia:2:28"
       ]
@@ -142,7 +142,7 @@
       "code": "E0310",
       "file": "inAnAction.command.entia",
       "line": 3,
-      "column": 11,
+      "column": 23,
       "related": [
         "Order.addNew.action.entia:2:28"
       ]

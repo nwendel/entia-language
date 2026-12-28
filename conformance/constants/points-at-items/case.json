@@ -102,6 +102,13 @@
     },
     {
       "code": "E0310",
+      "file": "Positive.appended.constant.entia",
+      "line": 1,
+      "column": 64,
+      "related": []
+    },
+    {
+      "code": "E0310",
       "file": "Right.wrong.constant.entia",
       "line": 9,
       "column": 9,

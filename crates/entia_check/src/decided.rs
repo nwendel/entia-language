@@ -132,6 +132,9 @@ enum Is {
     Used,
 }
 
+/// An item that is appended: never all that the list has.
+const APPENDED: Is = Is::Item(usize::MAX);
+
 /// What something was decided by.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 struct By {
@@ -630,7 +633,9 @@ impl<'p> Run<'p> {
                 self.show(Some(*part), inner, sure, apart, out);
             }
         };
-        let first = tree.parts.keys().next().map(|part| self.parts[*part].is);
+        // An appended item stands beside the list it is appended to.
+        let mut kinds = tree.parts.keys().map(|part| self.parts[*part].is);
+        let first = (kinds.clone().find(|is| matches!(is, Is::Item(_)))).or_else(|| kinds.next());
         let many = tree.parts.len();
         let shown_apart = match first {
             _ if apart => false,
@@ -747,7 +752,12 @@ impl<'p> Run<'p> {
                 FnStmt::Check { cond, need } => {
                     let rule = (self.rule.kind, self.rule.name.as_str());
                     if self.asks_needs && need.what.rule() == Some(rule) {
-                        let holds = self.operand(cond, names, here)?;
+                        // What the rule itself writes is no part of the call.
+                        let of_rule = Here {
+                            part: None,
+                            own: false,
+                        };
+                        let holds = self.operand(cond, names, of_rule)?;
                         self.holds(&self.rule.name, &holds)?;
                     }
                     None
@@ -776,7 +786,7 @@ impl<'p> Run<'p> {
                             value.unwrap_or_else(|| Val::of(What::Unknown, By::default()))
                         });
                         if let Some(called) = called {
-                            self.needs(called, params.collect(), here)?;
+                            self.needs(called, params.collect(), call)?;
                         }
                     }
                     self.put(names, *slot, Val::of(What::Unknown, By::default()));
@@ -965,7 +975,7 @@ impl<'p> Run<'p> {
             unreachable!("an `append`");
         };
         let here = self.inside(here, &Places::default(), 0, Is::Used);
-        let here = self.inside(here, written, 0, Is::Used);
+        let here = self.inside(here, written, 0, APPENDED);
         let mut item = self.expr(item, names, here)?;
         item.by = self.by_both(item.by, by);
         let Some((items, list_by, shape)) = names.list(slot) else {
@@ -1154,7 +1164,7 @@ impl<'p> Run<'p> {
                 written,
                 ..
             } => {
-                let mut base = self.operand(base, names, here)?;
+                let mut base = self.argument(base, (written, fields.len()), names, here)?;
                 let What::Record(has) = &mut base.what else {
                     return Err(Stop::Unknown);
                 };
@@ -1348,7 +1358,7 @@ impl<'p> Run<'p> {
                 ..
             } => {
                 let mut list = self.operand(list, names, here)?;
-                let here = self.inside(here, written, 0, Is::Used);
+                let here = self.inside(here, written, 0, APPENDED);
                 let item = self.expr(item, names, here)?;
                 let What::List(items) = &mut list.what else {
                     return Err(Stop::Unknown);
@@ -1453,6 +1463,22 @@ impl<'p> Run<'p> {
                 }
                 list.what = What::List(Rc::new(made));
                 list
+            }
+            Expr::ListAll { of: list, item, .. } => {
+                let list = self.operand(list, names, here)?;
+                let mut all = of(What::Bool(true), By::default());
+                all.by = self.shaped(&list);
+                for part in self.items(&list)?.clone().iter() {
+                    names.params.insert(0, part.clone());
+                    let holds = self.operand(item, names, here)?;
+                    names.params.remove(0);
+                    match holds.what {
+                        What::Bool(true) => all.by = self.by_both(all.by, holds.by),
+                        What::Bool(false) => return Ok(holds),
+                        _ => all.what = What::Unknown,
+                    }
+                }
+                all
             }
             Expr::Choose {
                 cond,

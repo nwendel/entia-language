@@ -25,16 +25,17 @@
       "code": "E0310",
       "file": "absent.command.entia",
       "line": 4,
-      "column": 11,
+      "column": 24,
       "related": [
-        "Order.takeIf.action.entia:2:19"
+        "Order.takeIf.action.entia:2:19",
+        "absent.command.entia:4:18"
       ]
     },
     {
       "code": "E0310",
       "file": "either.command.entia",
       "line": 10,
-      "column": 15,
+      "column": 21,
       "related": [
         "Order.weigh.action.entia:3:16"
       ]
@@ -52,7 +53,7 @@
       "code": "E0310",
       "file": "noParcel.command.entia",
       "line": 5,
-      "column": 11,
+      "column": 17,
       "related": [
         "Order.weigh.action.entia:3:16"
       ]
@@ -70,7 +71,7 @@
       "code": "E0310",
       "file": "two.command.entia",
       "line": 4,
-      "column": 11,
+      "column": 22,
       "related": [
         "Order.even.action.entia:2:16"
       ]
@@ -79,7 +80,7 @@
       "code": "E0310",
       "file": "two.command.entia",
       "line": 4,
-      "column": 11,
+      "column": 22,
       "related": [
         "Order.even.action.entia:2:32"
       ]

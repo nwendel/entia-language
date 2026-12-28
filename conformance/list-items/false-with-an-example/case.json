@@ -31,15 +31,19 @@
       "code": "E0310",
       "file": "needsUp.function.List.Int.entia",
       "line": 6,
-      "column": 16,
-      "related": []
+      "column": 29,
+      "related": [
+        "needsUp.function.List.Int.entia:6:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "oneMore.function.Row.Int.entia",
       "line": 3,
-      "column": 18,
-      "related": []
+      "column": 66,
+      "related": [
+        "oneMore.function.Row.Int.entia:3:31"
+      ]
     },
     {
       "code": "E0310",

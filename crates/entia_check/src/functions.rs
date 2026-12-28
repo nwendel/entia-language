@@ -8336,7 +8336,8 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 };
                 let given = self.field_values(cx, scope, &name, decl, fields);
-                let written = self.fields_written(decl, fields);
+                let mut written = self.fields_written(decl, fields);
+                written.0.push(self.site(base.span));
                 // In the order of the value, each with its place in the
                 // braces; the base is written before them.
                 let fields: Option<Vec<_>> = (given.into_iter().enumerate())

@@ -43,7 +43,7 @@
       "code": "E0310",
       "file": "a.command.entia",
       "line": 6,
-      "column": 11,
+      "column": 15,
       "found": "",
       "related": [
         "Order.set.action.entia:2:10"
@@ -53,7 +53,7 @@
       "code": "E0310",
       "file": "b.command.entia",
       "line": 5,
-      "column": 11,
+      "column": 15,
       "found": "",
       "related": [
         "Order.set.action.entia:2:10"
@@ -83,7 +83,7 @@
       "code": "E0310",
       "file": "e.command.entia",
       "line": 5,
-      "column": 11,
+      "column": 15,
       "found": "to = Gone",
       "related": [
         "Order.set.action.entia:2:10"

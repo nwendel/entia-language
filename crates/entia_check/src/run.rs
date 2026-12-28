@@ -138,7 +138,7 @@ pub enum Expr {
         base: Box<Expr>,
         value: usize,
         fields: Vec<(usize, Expr)>,
-        /// Where each is written.
+        /// Where each is written, and then `base`.
         #[serde(skip)]
         written: Places,
     },

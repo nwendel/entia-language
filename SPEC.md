@@ -11096,10 +11096,10 @@ in the compiler knows what `all` or any other function does: their bodies are re
    (`found`, §7.19.3). The body is run on those: what it is given is what the example says, and
    the first place that comes to the rule with a false answer is the one that is read. What a parameter holds is not written in the body, so it is pointed at where
    it is read: `scale` in `scale with { ... }`. So is what a name was set to, except an item or a field that is written there: `let ranges := [ ... ]`
-   and then `ranges := ranges` points into the list. Where all the places are in what names were set to, the place where the rule is checked is in `related` too, `the rule is asked here`.
+   and then `ranges := ranges` points into the list, and an item that `ranges := ranges |> append(...)` put there is one of its items. Where all the places are in what names were set to, the place where the rule is checked is in `related` too, `the rule is asked here`.
    What is not known in the run (a value a store or the user gives) decides nothing; where a test is not known, the run goes the way that comes to the rule.
 6. *What is asked.* What a call needs is asked of its arguments, so the error is at those, also where the constructor or action that is called needs it for a
-   call of its own. A promise (`ensures`) is asked of what is returned: the error is there, with the name of the promise in `related` as `promised here`.
+   call of its own; what the rule itself writes, as the 100 of `amount < 100`, is no part of the call. A refinement that the items of a list become is asked of each item. A promise (`ensures`) is asked of what is returned: the error is there, with the name of the promise in `related` as `promised here`.
 7. *Not known.* Where the run cannot tell (the errors of one body together take more than 50 million steps, it nests more than 10,000 deep, or it reads something it does not follow, as an aggregate), the error is where the rule
    is checked: the value that is made, or the call. This only places an error: whether there is one, and what
    it says, never depends on it.

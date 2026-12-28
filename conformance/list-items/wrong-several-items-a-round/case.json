@@ -10,8 +10,8 @@
     {
       "code": "E0310",
       "file": "all.function.List.entia",
-      "line": 13,
-      "column": 12,
+      "line": 10,
+      "column": 34,
       "related": [
         "all.function.List.entia:4:9"
       ]
@@ -19,8 +19,8 @@
     {
       "code": "E0310",
       "file": "ended.function.List.entia",
-      "line": 14,
-      "column": 12,
+      "line": 12,
+      "column": 30,
       "related": [
         "ended.function.List.entia:4:9"
       ]
@@ -55,9 +55,10 @@
     {
       "code": "E0310",
       "file": "twice.function.List.entia",
-      "line": 12,
-      "column": 12,
+      "line": 10,
+      "column": 30,
       "related": [
+        "twice.function.List.entia:9:30",
         "twice.function.List.entia:4:9"
       ]
     }

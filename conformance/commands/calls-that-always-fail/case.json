@@ -11,7 +11,7 @@
       "code": "E0310",
       "file": "computed.command.entia",
       "line": 3,
-      "column": 11,
+      "column": 17,
       "related": [
         "Order.raise.action.entia:3:9"
       ]
@@ -92,7 +92,7 @@
       "code": "E0310",
       "file": "missing.command.entia",
       "line": 5,
-      "column": 11,
+      "column": 20,
       "related": [
         "Order.dropLine.action.entia:2:16"
       ]
@@ -119,7 +119,7 @@
       "code": "E0310",
       "file": "sometimes.command.entia",
       "line": 3,
-      "column": 11,
+      "column": 17,
       "related": [
         "Order.raise.action.entia:3:9"
       ]

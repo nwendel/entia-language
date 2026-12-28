@@ -10,9 +10,10 @@
     {
       "code": "E0310",
       "file": "edge.function.List.Int.entia",
-      "line": 18,
-      "column": 12,
+      "line": 11,
+      "column": 35,
       "related": [
+        "edge.function.List.Int.entia:18:12",
         "edge.function.List.Int.entia:8:9"
       ]
     }

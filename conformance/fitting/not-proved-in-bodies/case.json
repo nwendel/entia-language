@@ -10,31 +10,38 @@
       "code": "E0310",
       "file": "Holder.value.entia",
       "line": 5,
-      "column": 18
+      "column": 18,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.setAll.action.entia",
       "line": 2,
-      "column": 20
+      "column": 20,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "go.command.entia",
-      "line": 7,
-      "column": 32
+      "line": 6,
+      "column": 17,
+      "related": [
+        "go.command.entia:7:32"
+      ]
     },
     {
       "code": "E0310",
       "file": "inLambda.function.List.entia",
       "line": 2,
-      "column": 52
+      "column": 52,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "promise.function.List.entia",
       "line": 3,
-      "column": 15
+      "column": 15,
+      "related": []
     }
   ]
 }
