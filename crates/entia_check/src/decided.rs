@@ -29,8 +29,9 @@ pub const STEPS: usize = 50_000_000;
 const LISTED: usize = 200_000;
 /// How deep expressions and calls may nest.
 const DEPTH: usize = 10_000;
-/// What a run may use of the stack; only what it needs is taken.
-const STACK: usize = 512 << 20;
+/// What a run may use of the stack: about twice what one of that depth takes in a build that is not
+/// optimized. Only what it needs is taken.
+const STACK: usize = 1 << 30;
 
 /// A body in which rules are checked.
 #[derive(Clone, Copy)]
@@ -1188,6 +1189,14 @@ impl<'p> Run<'p> {
             self.put(names, slot, Given::Unknown.known());
             return self.one_of(&[body], names, here, way);
         };
+        let (mut set, mut given) = (Vec::new(), Vec::new());
+        leaves(body, &mut set, &mut given);
+        // Each round takes a step, and only a `return` or the rule itself ends them
+        // before the last.
+        let to_the_end = given.is_empty() && !self.asks_needs && !may_ask(body, self.site);
+        if to_the_end && i128::from(*last) - i128::from(*first) >= self.steps as i128 {
+            return Err(Stop::TooLong);
+        }
         for round in *first..=*last {
             self.step()?;
             let number = Val {
@@ -1203,8 +1212,6 @@ impl<'p> Run<'p> {
         // With more rounds more would have been set or given.
         let ends = self.by_both(from.by, to.by);
         let by = self.otherwise(ends, here);
-        let (mut set, mut given) = (Vec::new(), Vec::new());
-        leaves(body, &mut set, &mut given);
         for (slot, _) in set {
             self.perhaps(names, slot, None, by);
         }
@@ -2513,6 +2520,18 @@ fn leaves<'p>(
             leaves(inner, set, given);
         }
     }
+}
+
+/// Whether the rule may be asked in `block`, at the place `site` or of what it calls.
+fn may_ask(block: &[FnStmt], site: usize) -> bool {
+    has_site(block, site)
+        || block.iter().any(|statement| {
+            let asks = matches!(
+                statement,
+                FnStmt::Check { .. } | FnStmt::Act { .. } | FnStmt::Make { .. }
+            );
+            asks || (statement.blocks().into_iter()).any(|block| may_ask(block, site))
+        })
 }
 
 /// Whether the place `site` is in `block`.

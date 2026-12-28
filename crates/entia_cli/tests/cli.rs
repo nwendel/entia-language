@@ -2212,6 +2212,7 @@ fn errors_with_an_example_point_within_budget() {
             items.join(",\n            ")
         ),
     );
+    // The `return` may come in any round, so they are run as far as the budget goes.
     let after: String = (0..8)
         .map(|k| format!("    let codes{k} := Codes {{\n        codes := [n, {k}, {k}]\n    }}\n"))
         .collect();
@@ -2219,7 +2220,8 @@ fn errors_with_an_example_point_within_budget() {
         "after.function.Int.entia",
         &format!(
             "function after(n: Int): Int {{\n    var total := 0\n    for each k in 1 to \
-             1000000000 {{\n        total := total + 1\n    }}\n{after}    return total\n}}\n"
+             1000000000 {{\n        if total = n {{\n            return 0\n        }}\n        \
+             total := total + 1\n    }}\n{after}    return total\n}}\n"
         ),
     );
     let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
