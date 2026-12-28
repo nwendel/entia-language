@@ -11,7 +11,7 @@ constructor Order.place(key: Identity<Order>, quantity: Int, price: Int, today: 
         price := price
         total := total
         note := none
-        lifecycle: Open {
+        lifecycle := Open {
             day := today + 1
         }
     }

@@ -1,0 +1,6 @@
+action Ticket.pause() {
+    self.phase := Paused {
+        at := self.at
+        weight := self.weight
+    }
+}

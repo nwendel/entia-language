@@ -5,7 +5,7 @@ action Ticket.close(day: Int) {
         let since := day
     }
 
-    self.status: Open or Assigned to Closed {
+    self.status := Closed {
         summary := owner
         took := day - self.since
     }

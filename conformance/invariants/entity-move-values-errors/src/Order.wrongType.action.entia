@@ -1,7 +1,9 @@
 action Order.wrongType() {
     for each line in self.lines {
-        line.status: Open to Closed {
-            note := line.price > 0
+        if line.status is Open {
+            line.status := Closed {
+                note := line.price > 0
+            }
         }
     }
 }

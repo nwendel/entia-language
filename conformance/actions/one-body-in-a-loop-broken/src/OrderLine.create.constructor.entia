@@ -7,6 +7,6 @@ constructor OrderLine.create(code: String, quantity: Int, parcels: List<Parcel>)
         lineId := Identity<OrderLine> { value := "{code}-1" }
         quantity := quantity
         parcels := parcels
-        status: Open
+        status := Open
     }
 }

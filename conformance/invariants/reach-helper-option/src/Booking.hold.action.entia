@@ -1,4 +1,4 @@
 action Booking.hold(chosen: Int) {
     self.seat := chosen
-    self.status: Requested to Held
+    self.status := Held
 }

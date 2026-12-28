@@ -1,3 +1,0 @@
-action Order.cancelConfirmed(closedOn: Option<Date>) {
-    self.lifecycle: Draft or Confirmed to Cancelled { closedOn := closedOn }
-}

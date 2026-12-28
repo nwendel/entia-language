@@ -2,6 +2,6 @@ action Order.finishInsideLet() {
     let done := self.lifecycle is Done
     let ready := self.lines |> all(lambda line => done or (line.status is Picked and not (self.lifecycle is Done)))
     if ready and not done {
-        self.lifecycle: Draft to Done
+        self.lifecycle := Done
     }
 }

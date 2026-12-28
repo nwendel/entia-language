@@ -4,5 +4,5 @@ action Order.close() {
         isClosed: self.status is Closed
     }
 
-    self.status: Open to Closed
+    self.status := Closed
 }

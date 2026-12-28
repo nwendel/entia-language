@@ -1,3 +1,5 @@
 action Order.recordVoid() {
-    self.billing: Authorized to Voided
+    self.billing := Voided {
+        payment := self.payment
+    }
 }

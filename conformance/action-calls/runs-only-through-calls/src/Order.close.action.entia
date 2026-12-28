@@ -3,7 +3,7 @@ action Order.close(by: Int) {
         o: self.status is Open and self.pay is Paid
     }
 
-    self.status: Open to Closed {
+    self.status := Closed {
         by := by
     }
 }

@@ -3,5 +3,5 @@ action Order.pick(line: Identity<OrderLine>) {
         isConfirmed: self.lifecycle is Confirmed
     }
 
-    self.lines[line].status: Open to Picked
+    self.lines[line].status := Picked
 }

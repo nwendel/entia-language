@@ -1,6 +1,6 @@
 action Order.cancel(reason: String) {
     self.stopFulfillment(reason)
-    self.lifecycle: Placed to Cancelled {
+    self.lifecycle := Cancelled {
         reason := reason
     }
 }

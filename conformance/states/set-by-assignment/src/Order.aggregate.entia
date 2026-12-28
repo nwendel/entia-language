@@ -1,0 +1,7 @@
+aggregate Order {
+    identity number: String
+    day: Int
+    lines: List<Line>
+    life: Life
+    pay: Pay
+}

@@ -1,3 +1,3 @@
 action Order.wrongKeyType(lineId: Int) {
-    self.lines[lineId].status: Open to Picked
+    self.lines[lineId].status := Picked
 }

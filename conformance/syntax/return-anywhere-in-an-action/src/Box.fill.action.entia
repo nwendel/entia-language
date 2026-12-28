@@ -25,14 +25,14 @@ action Box.fill(line: Identity<Line>, other: Identity<Line>, by: Int) {
     self.lines[line].quantity, self.lines[other].quantity := self.lines[other].quantity + 10, self.lines[line].quantity
     self.note, self.tags := "both", ["x", "y"]
     if self.lines[line].status is Open {
-        self.lines[line].status: Open to Picked
+        self.lines[line].status := Picked
         if by = 2 {
             return
         }
     } else {
         self.note := "was picked"
     }
-    self.lifecycle: Draft to Sent
+    self.lifecycle := Sent
     self.settle(by)
     self.settle(by + 1)
 }

@@ -10,6 +10,6 @@ constructor Order.create(key: Identity<Order>) {
             pay := Cash
         }
         lines := []
-        status: Open
+        status := Open
     }
 }

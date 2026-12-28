@@ -1,6 +1,6 @@
 action Account.review() {
     if self.status is Open and self.balance > 1000 {
-        self.status: Open to Frozen
+        self.status := Frozen
     } else {
         self.reviews := self.reviews + 1
     }

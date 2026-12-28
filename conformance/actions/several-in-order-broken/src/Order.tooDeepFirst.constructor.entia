@@ -1,0 +1,9 @@
+constructor Order.tooDeepFirst(key: Identity<Order>, n: Int) {
+    return Order {
+        key := key
+        life := Open {
+            hint := deep(n + 5000)
+        }
+        total := 9223372036854775807 + n
+    }
+}

@@ -1,6 +1,6 @@
 constructor Order.place(number: String) {
     return Unidentified<Order> {
         number := number
-        status: Draft
+        status := Draft
     }
 }

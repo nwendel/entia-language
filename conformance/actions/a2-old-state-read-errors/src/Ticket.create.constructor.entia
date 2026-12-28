@@ -2,7 +2,7 @@ constructor Ticket.create(key: Identity<Ticket>, title: String, owner: Option<St
     return Ticket {
         key := key
         title := title
-        status: Open {
+        status := Open {
             owner := owner
         }
     }

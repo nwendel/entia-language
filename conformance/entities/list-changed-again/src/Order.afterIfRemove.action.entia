@@ -1,8 +1,10 @@
 action Order.afterIfRemove(lineId: Identity<OrderLine>) {
     if self.lifecycle is Draft {
-        self.lines[lineId].status: Open to Picked
+        self.lines[lineId].status := Picked
     } else {
         self.lines[lineId].drop()
     }
-    self.lines[lineId].status: Picked to Shipped
+    if self.lines[lineId].status is Picked {
+        self.lines[lineId].status := Shipped
+    }
 }

@@ -3,6 +3,6 @@ constructor OrderLine.noted(lineId: Identity<OrderLine>, quantity: Int, note: St
         lineId := lineId
         quantity := quantity
         note := note
-        status: Open
+        status := Open
     }
 }

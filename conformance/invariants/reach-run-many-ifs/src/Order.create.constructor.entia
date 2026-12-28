@@ -8,6 +8,6 @@ constructor Order.create(key: Identity<Order>, total: Int, tags: List<Int>, line
         total := total
         tags := tags
         lines := lines
-        phase: Draft
+        phase := Draft
     }
 }

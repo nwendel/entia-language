@@ -2122,25 +2122,6 @@ fn pattern_ahead(p: &Parser<'_>) -> bool {
 
 // ---- action bodies (SPEC.md §3, §7.12) -------------------------------------
 
-/// `: From or Other to To { field := e }` after a place (SPEC.md §7.12.3).
-fn move_rest(p: &mut Parser<'_>) {
-    p.expect(TokenKind::Colon, "`:`");
-    state_set(p);
-    expect_to(p);
-    p.expect_name(NameClass::Upper);
-    if p.at(TokenKind::LeftBrace) {
-        supplies(p);
-    }
-}
-
-fn supplies(p: &mut Parser<'_>) {
-    p.start_node(SyntaxKind::Supplies);
-    p.bump();
-    p.list(field_value);
-    p.close_brace();
-    p.finish_node();
-}
-
 // ---- effects (SPEC.md §7.26) ---------------------------------------------------
 
 /// `supports { kinds }`, the one member of an effect (SPEC.md §7.26.1, §13.4).
@@ -2553,28 +2534,25 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
         }
         return SyntaxKind::FunctionDefer;
     }
-    match next {
-        // `place: From to To` (SPEC.md §7.12.3).
-        Some((TokenKind::Colon, _)) => {
+    // `place := expression`; several at once are `a, b := x, y`: as many
+    // expressions as places (SPEC.md §7.17.2).
+    if matches!(
+        next,
+        Some((
+            TokenKind::ColonEquals | TokenKind::Colon | TokenKind::Comma | TokenKind::Equals,
+            _,
+        ))
+    ) {
+        let mut places = 1;
+        place(p);
+        while !p.failed() && p.at(TokenKind::Comma) {
+            p.bump();
             place(p);
-            move_rest(p);
-            return SyntaxKind::Move;
+            places += 1;
         }
-        // `place := expression`; several at once are `a, b := x, y`: as
-        // many expressions as places (SPEC.md §7.17.2).
-        Some((TokenKind::ColonEquals | TokenKind::Comma | TokenKind::Equals, _)) => {
-            let mut places = 1;
-            place(p);
-            while !p.failed() && p.at(TokenKind::Comma) {
-                p.bump();
-                place(p);
-                places += 1;
-            }
-            p.expect_fill();
-            values(p, places);
-            return SyntaxKind::FunctionAssign;
-        }
-        _ => {}
+        p.expect_fill();
+        values(p, places);
+        return SyntaxKind::FunctionAssign;
     }
     // A call as a statement of its own, and nothing after it on the line:
     // what is made of its value has no use.
@@ -2623,7 +2601,7 @@ fn statement(p: &mut Parser<'_>) -> SyntaxKind {
     if !p.gives {
         p.error_unexpected(
             "a statement: `let`, `var`, `if`, `for each`, `when`, `return`, `fail`, a change `place := \
-             value` or `dimension: From to To`, or a call",
+             value`, or a call",
         );
         return SyntaxKind::Error;
     }
@@ -3150,22 +3128,6 @@ fn expressions(p: &mut Parser<'_>, close: TokenKind, expected: &str) {
     }
 }
 
-/// A member of `Name { ... }`: a field, or of an aggregate or entity the
-/// state a dimension starts in, `status: Draft { note := n }` (SPEC.md
-/// §7.25.1).
-fn record_member(p: &mut Parser<'_>) -> SyntaxKind {
-    if p.nth_kind(1) == Some(TokenKind::Colon) && p.nth_kind(2) == Some(TokenKind::UpperName) {
-        p.expect_name(NameClass::Lower);
-        p.bump(); // :
-        p.bump(); // State
-        if p.at(TokenKind::LeftBrace) {
-            supplies(p);
-        }
-        return SyntaxKind::StartState;
-    }
-    field_value(p)
-}
-
 fn primary(p: &mut Parser<'_>) {
     if p.failed() {
         return;
@@ -3251,7 +3213,7 @@ fn primary(p: &mut Parser<'_>) {
             p.expect(TokenKind::RightAngle, "`>`");
             p.finish_node();
             p.bump();
-            p.list(record_member);
+            p.list(field_value);
             p.close_brace();
             p.finish_node();
         }
@@ -3278,7 +3240,7 @@ fn primary(p: &mut Parser<'_>) {
                 TokenKind::LeftBrace,
                 "`{` (a value is written `Name { field := ... }`)",
             ) {
-                p.list(record_member);
+                p.list(field_value);
                 p.close_brace();
             }
             p.finish_node();
@@ -3652,7 +3614,7 @@ mod tests {
 
     #[test]
     fn actions() {
-        let text = "action Order.confirm(by: User, n: List<Int>,) {\n    requires {\n        isA: s is A\n    }\n\n    s: A or B to C { f := by }\n    t: X to Y\n    n := m\n    lines.append(line)\n}\n";
+        let text = "action Order.confirm(by: User, n: List<Int>,) {\n    requires {\n        isA: s is A\n    }\n\n    s := C { f := by }\n    t := Y\n    n := m\n    lines.append(line)\n}\n";
         let (root, diagnostics) = parse_text(text);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(root.text().to_string(), text);
@@ -3664,8 +3626,7 @@ mod tests {
             Param,
             Requires,
             RequiresRule,
-            Move,
-            Supplies,
+            RecordExpr,
             FieldValue,
             FunctionAssign,
             FunctionDo,
@@ -3674,7 +3635,7 @@ mod tests {
         }
         assert_eq!(
             codes(
-                "constructor O.p(c: C) {\n    return O {\n        c := c\n        s: A { x := y }\n        t: B\n    }\n}"
+                "constructor O.p(c: C) {\n    return O {\n        c := c\n        s := A { x := y }\n        t := B\n    }\n}"
             ),
             []
         );
@@ -3697,7 +3658,7 @@ mod tests {
             codes("constructor O.p() when s is A {}"),
             [("E0100", 1, 19)]
         );
-        assert_eq!(codes("deletion O.d() { s: A to B }"), []);
+        assert_eq!(codes("deletion O.d() { s := B }"), []);
         assert_eq!(
             codes("constructor O.p() {\n    let x := 1\n    return O {}\n}"),
             []
@@ -3723,24 +3684,29 @@ mod tests {
             ),
             [("E0100", 3, 9)]
         );
+        assert_eq!(codes("action O.d() {\n    s :=\n}"), [("E0100", 2, 9)]);
+        // A state is set as any place is: `s: A to B` and, in what a
+        // constructor makes, `s: A` are no form (SPEC.md §7.12.3).
         assert_eq!(
-            codes("action O.d() {\n    s: A to\n    t := u\n}"),
-            [("E0100", 2, 12)]
+            codes("action O.d() {\n    s: A to B\n    t := u\n}"),
+            [("E0100", 2, 6)]
         );
-        // `->` is no longer a form (SPEC.md §7.1.1).
         assert_eq!(
-            codes("action O.d() {\n    s: A -> B\n}"),
-            [("E0100", 2, 10)]
+            codes("constructor O.p() {\n    return O {\n        s: A\n        t := B\n    }\n}"),
+            [("E0100", 3, 10)]
         );
     }
 
     #[test]
     fn action_header_error_drops_action() {
-        let (root, _) = parse_text("action O.D() { s: A to B }");
+        let (root, _) = parse_text("action O.D() { s := B }");
         let decl = root.children().next().unwrap();
         assert_eq!(decl.kind(), SyntaxKind::ActionDecl);
         assert!(decl.children().any(|n| n.kind() == SyntaxKind::Error));
-        assert!(decl.children().any(|n| n.kind() == SyntaxKind::Move));
+        assert!(
+            decl.children()
+                .any(|n| n.kind() == SyntaxKind::FunctionAssign)
+        );
     }
 
     #[test]

@@ -2,6 +2,6 @@ constructor Item.create(itemId: Identity<Item>, weight: Int) {
     return Item {
         itemId := itemId
         weight := weight
-        shipping: Packed
+        shipping := Packed
     }
 }

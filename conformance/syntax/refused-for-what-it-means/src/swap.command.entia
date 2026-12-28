@@ -5,7 +5,7 @@ command swap() {
     a.x := 2
     let line := Line.create("a", [], [])
     line.quantity := 2
-    line.status: Open to Picked
+    line.status := Picked
     line.drop()
     let boxed := Box.create("a", [line])
     boxed.total := 1

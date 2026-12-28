@@ -3,6 +3,6 @@ constructor Pair.start(key: Identity<Pair>, name: Decimal) {
         key := key
         left := name
         right := name
-        status: Open
+        status := Open
     }
 }

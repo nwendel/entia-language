@@ -3,6 +3,6 @@ constructor Order.create(key: Identity<Order>, number: String, quantity: Int) {
         key := key
         number := number
         quantity := quantity
-        status: Draft
+        status := Draft
     }
 }

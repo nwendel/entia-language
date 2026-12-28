@@ -3,5 +3,5 @@ action Box.close() {
         packed: self.lines |> all(lambda line => line.status is Packed)
     }
 
-    self.status: Filling to Closed
+    self.status := Closed
 }

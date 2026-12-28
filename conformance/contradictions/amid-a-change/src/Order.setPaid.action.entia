@@ -3,5 +3,5 @@ action Order.setPaid() {
         un: self.pay is Unpaid
     }
 
-    self.pay: Unpaid to Paid
+    self.pay := Paid
 }

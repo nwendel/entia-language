@@ -1,3 +1,0 @@
-action Order.reopen() {
-    self.lifecycle: Confirmed to Reopened
-}

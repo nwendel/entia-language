@@ -39,12 +39,6 @@
     },
     {
       "code": "E0310",
-      "file": "Order.closeAgain.action.entia",
-      "line": 6,
-      "column": 10
-    },
-    {
-      "code": "E0310",
       "file": "Order.eitherWay.action.entia",
       "line": 6,
       "column": 5

@@ -7,7 +7,7 @@ action Order.each() {
 
             line.qty := 1
             if self.status is Held {
-                self.status: Held to Open {
+                self.status := Open {
                     hint := none
                 }
             }

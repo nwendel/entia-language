@@ -4,9 +4,11 @@ action Order.hold(n: Int) {
     }
 
     for each line in self.lines {
-        line.status: Open to Held {
-            reason := line.price + n
-            note := none
+        if line.status is Open {
+            line.status := Held {
+                reason := line.price + n
+                note := none
+            }
         }
     }
 }

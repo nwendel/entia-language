@@ -1,0 +1,14 @@
+state Pay {
+    start Unpaid {
+        by: String
+    }
+    Paid {
+        by: String
+        day: Int
+    }
+
+    transitions {
+        Unpaid to Paid
+        Paid to Unpaid
+    }
+}

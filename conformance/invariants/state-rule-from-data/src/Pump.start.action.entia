@@ -3,6 +3,6 @@ action Pump.start() {
         off: self.power is Off
     }
 
-    self.power: Off to On
+    self.power := On
     self.pressure := 1
 }

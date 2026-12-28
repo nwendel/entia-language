@@ -5,6 +5,6 @@ constructor Order.one(key: Identity<Order>, qty: Int) {
         total := qty
         lines := [line, Line.make("L2", qty + 1)]
         spare := []
-        st: Draft
+        st := Draft
     }
 }

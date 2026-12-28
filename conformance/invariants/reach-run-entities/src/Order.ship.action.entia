@@ -4,8 +4,10 @@ action Order.ship(price: Int) {
     }
 
     for each line in self.lines {
-        line.status: Open to Shipped
+        if line.status is Open {
+            line.status := Shipped
+        }
         line.price := price
     }
-    self.status: Open to Shipped
+    self.status := Shipped
 }

@@ -1,0 +1,9 @@
+action Cart.finishItems() {
+    for each item in self.items where item.status is Open or Held {
+        if item.status is Held {
+            item.status := Done {
+                reason := item.reason
+            }
+        }
+    }
+}

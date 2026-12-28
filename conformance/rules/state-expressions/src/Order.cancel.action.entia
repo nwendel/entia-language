@@ -4,6 +4,6 @@ action Order.cancel() {
     }
 
     if self.lifecycle is Draft or Confirmed and (true or false) {
-        self.lifecycle: Draft or Confirmed to Cancelled
+        self.lifecycle := Cancelled
     }
 }

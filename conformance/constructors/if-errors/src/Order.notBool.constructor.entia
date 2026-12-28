@@ -3,12 +3,12 @@ constructor Order.notBool(key: Identity<Order>, n: Int) {
         return Order {
             key := key
             total := n
-            lifecycle: Rush
+            lifecycle := Rush
         }
     }
     return Order {
         key := key
         total := n
-        lifecycle: Rush
+        lifecycle := Rush
     }
 }

@@ -1,0 +1,11 @@
+action Order.shipPicked() {
+    requires {
+        isConfirmed: self.lifecycle is Confirmed
+    }
+
+    for each line in self.lines {
+        if line.status is Picked {
+            line.status := Shipped
+        }
+    }
+}

@@ -1,7 +1,7 @@
 constructor Task.create(id: Identity<Task>) {
     return Task {
         id := id
-        a: Busy
-        b: Idle
+        a := Busy
+        b := Idle
     }
 }

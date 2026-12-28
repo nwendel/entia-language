@@ -3,6 +3,6 @@ constructor Scope.create(id: Identity<Scope>, lines: List<Parcel>) {
         id := id
         lines := lines
         parcel := "none"
-        packing: Open
+        packing := Open
     }
 }

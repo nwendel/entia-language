@@ -3,6 +3,6 @@ constructor Board.create(id: Identity<Board>) {
         id := id
         n := 0
         tasks := []
-        phase: Open
+        phase := Open
     }
 }

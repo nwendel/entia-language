@@ -1,0 +1,28 @@
+{
+  "milestone": "W1",
+  "spec": [
+    "7.12.3"
+  ],
+  "description": "Setting a state names every field of the new state, also those that the state before has too: a missing one is E0223, whatever its type and whatever the state before has (`cancel`, `cancelDraft`, `reopen`). `cancelConfirmed` writes them all out.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0223",
+      "file": "Order.cancel.action.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0223",
+      "file": "Order.cancelDraft.action.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0223",
+      "file": "Order.reopen.action.entia",
+      "line": 2,
+      "column": 23
+    }
+  ]
+}

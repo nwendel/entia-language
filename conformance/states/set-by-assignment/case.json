@@ -1,0 +1,232 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.12.3",
+    "7.12.4",
+    "7.12.12"
+  ],
+  "description": "A state is set as any field is, `self.life := Confirmed { ... }`: of the aggregate, of an entity by its identity, in a loop and in a loop in it, several places at once (`confirm`, `settle`: every value is worked out before the first change), and in what a constructor makes. Every field of the new state is written; one that the state before has is read as `self.life.day`, also where another dimension or the aggregate has a field of that name, and as an option where only some of the states before have it (`cancel`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Pick.state.entia",
+      "line": 5,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "trace": false,
+      "output": {
+        "command": "a",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "number": "o1",
+            "day": 8,
+            "lines": [
+              {
+                "id": "a",
+                "parcels": [
+                  {
+                    "code": 1,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 3
+                    }
+                  },
+                  {
+                    "code": 21,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 23
+                    }
+                  }
+                ],
+                "pick": {
+                  "state": "Picked",
+                  "box": 1,
+                  "by": "one"
+                }
+              },
+              {
+                "id": "b",
+                "parcels": [
+                  {
+                    "code": 2,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 5
+                    }
+                  },
+                  {
+                    "code": 22,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 25
+                    }
+                  }
+                ],
+                "pick": {
+                  "state": "Picked",
+                  "box": 2,
+                  "by": "me"
+                }
+              }
+            ],
+            "life": {
+              "state": "Cancelled",
+              "by": "nobody",
+              "day": 7,
+              "confirmedBy": "you"
+            },
+            "pay": {
+              "state": "Paid",
+              "by": "they",
+              "day": 7
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "b",
+      "trace": false,
+      "output": {
+        "command": "b",
+        "result": "ok",
+        "aggregates": [
+          {
+            "aggregate": "Order",
+            "number": "o2",
+            "day": 7,
+            "lines": [
+              {
+                "id": "a",
+                "parcels": [
+                  {
+                    "code": 1,
+                    "pick": {
+                      "state": "Open",
+                      "box": 2
+                    }
+                  },
+                  {
+                    "code": 21,
+                    "pick": {
+                      "state": "Open",
+                      "box": 22
+                    }
+                  }
+                ],
+                "pick": {
+                  "state": "Open",
+                  "box": 1
+                }
+              },
+              {
+                "id": "b",
+                "parcels": [
+                  {
+                    "code": 2,
+                    "pick": {
+                      "state": "Open",
+                      "box": 3
+                    }
+                  },
+                  {
+                    "code": 22,
+                    "pick": {
+                      "state": "Open",
+                      "box": 23
+                    }
+                  }
+                ],
+                "pick": {
+                  "state": "Open",
+                  "box": 2
+                }
+              }
+            ],
+            "life": {
+              "state": "Cancelled",
+              "by": "x",
+              "day": null,
+              "confirmedBy": null
+            },
+            "pay": {
+              "state": "Unpaid",
+              "by": "nobody"
+            }
+          },
+          {
+            "aggregate": "Order",
+            "number": "o3",
+            "day": 8,
+            "lines": [
+              {
+                "id": "a",
+                "parcels": [
+                  {
+                    "code": 1,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 3
+                    }
+                  },
+                  {
+                    "code": 21,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 23
+                    }
+                  }
+                ],
+                "pick": {
+                  "state": "Shipped",
+                  "box": 1
+                }
+              },
+              {
+                "id": "b",
+                "parcels": [
+                  {
+                    "code": 2,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 5
+                    }
+                  },
+                  {
+                    "code": 22,
+                    "pick": {
+                      "state": "Shipped",
+                      "box": 25
+                    }
+                  }
+                ],
+                "pick": {
+                  "state": "Shipped",
+                  "box": 2
+                }
+              }
+            ],
+            "life": {
+              "state": "Cancelled",
+              "by": "z",
+              "day": 7,
+              "confirmedBy": "y"
+            },
+            "pay": {
+              "state": "Unpaid",
+              "by": "nobody"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

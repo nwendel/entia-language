@@ -3,11 +3,11 @@ constructor Line.second(code: Identity<Line>, quantity: Int) {
     let both := [Line {
         code := "none"
         quantity := 0
-        status: Open
+        status := Open
     }, Line {
         code := code
         quantity := quantity
-        status: Open
+        status := Open
     }]
     return both |> at(1)
 }

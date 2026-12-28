@@ -9,7 +9,7 @@ action Box.b(line: Identity<Line>) {
     self.lines.remove(line)
     self.total.append(1)
     self.lifecycle.append(1)
-    self.total: Draft to Sent
-    self.lifecycle.x: Draft to Sent
+    self.total := Sent
+    self.lifecycle.x := Sent
     defer Console.write("x")
 }

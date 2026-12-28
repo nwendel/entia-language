@@ -8,7 +8,7 @@ constructor Order.create(key: Identity<Order>, total: Int) {
         total := self.total
         title := "new"
         lines := []
-        status: Open {
+        status := Open {
             note := "none yet"
         }
     }

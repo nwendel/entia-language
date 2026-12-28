@@ -2,6 +2,6 @@ constructor Booking.request(key: Identity<Booking>) {
     return Booking {
         key := key
         seat := none
-        status: Requested
+        status := Requested
     }
 }

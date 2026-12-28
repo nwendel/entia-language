@@ -3,6 +3,6 @@ constructor Customer.register(email: Identity<Customer>, name: String, consent: 
         email := email
         name := name
         marketingConsent := consent
-        status: Active
+        status := Active
     }
 }

@@ -1,7 +1,7 @@
 action Board.turn23() {
     if self.flag23 is Off {
-        self.flag23: Off to On
+        self.flag23 := On
     } else {
-        self.flag23: On to Off
+        self.flag23 := Off
     }
 }

@@ -5,6 +5,6 @@ import standard.entities {
 constructor Parcel.create(id: Identity<Parcel>) {
     return Parcel {
         id := id
-        mark: Fresh
+        mark := Fresh
     }
 }

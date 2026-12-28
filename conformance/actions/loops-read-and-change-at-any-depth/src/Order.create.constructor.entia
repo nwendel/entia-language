@@ -3,6 +3,6 @@ constructor Order.create(key: Identity<Order>, lines: List<Line>) {
         key := key
         lines := lines
         pieces := 0
-        stage: Draft
+        stage := Draft
     }
 }

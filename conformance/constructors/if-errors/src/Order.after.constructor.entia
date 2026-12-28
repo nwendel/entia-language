@@ -3,13 +3,13 @@ constructor Order.after(key: Identity<Order>, a: Bool) {
         return Order {
             key := key
             total := 1
-            lifecycle: Rush
+            lifecycle := Rush
         }
         let x := 2
     }
     return Order {
         key := key
         total := 1
-        lifecycle: Rush
+        lifecycle := Rush
     }
 }

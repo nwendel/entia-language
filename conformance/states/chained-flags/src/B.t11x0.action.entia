@@ -4,5 +4,5 @@ action B.t11x0() {
         b: self.f10 is S2
     }
 
-    self.f11: S1 to S2
+    self.f11 := S2
 }

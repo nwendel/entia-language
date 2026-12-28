@@ -149,7 +149,7 @@ def failureOf : Except Failure (Option AggVal) → Option Name
 #guard fieldsOf (run fun r => set 0 (.int 5)
     (.check (.equal (.field (.param 0) 0) (.int 1)) r)) ==
   some [5, 2]
--- A move carries its state's field, and the next line reads it.
+-- A state that is set holds the field it is given, and the next line reads it.
 #guard fieldsOf (run (fun r => .letS 0 (.entityMove (.letVal 0) 0 1 [.param 1])
     (set 0 (.stateField (.letVal 0) 0 1 0) r)) [.int 9]) == some [9, 2]
 -- The fields of a state it is not in are never read.

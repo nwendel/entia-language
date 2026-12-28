@@ -3,6 +3,6 @@ constructor Order.create(key: Identity<Order>, lines: List<OrderLine>, parcels: 
         key := key
         lines := lines
         parcels := parcels
-        lifecycle: Draft
+        lifecycle := Draft
     }
 }

@@ -1,5 +1,5 @@
 action Order.stopFulfillment(newNote: String) {
-    self.fulfillment: Picking or Packed to Stopped {
+    self.fulfillment := Stopped {
         note := newNote
     }
 }

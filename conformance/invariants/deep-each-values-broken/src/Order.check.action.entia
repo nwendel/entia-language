@@ -3,8 +3,10 @@ action Order.check(limit: Int) {
         for each parcel in line.parcels {
             if parcel.weight > limit {
                 for each item in parcel.items {
-                    item.status: Packed to Checked {
-                        note := item.cost + line.quantity
+                    if item.status is Packed {
+                        item.status := Checked {
+                            note := item.cost + line.quantity
+                        }
                     }
                 }
             }

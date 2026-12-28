@@ -88,10 +88,10 @@
       "column": 24
     },
     {
-      "code": "E0224",
+      "code": "E0226",
       "file": "Box.a.action.entia",
       "line": 18,
-      "column": 10
+      "column": 23
     },
     {
       "code": "E0312",
@@ -148,10 +148,10 @@
       "column": 10
     },
     {
-      "code": "E0226",
+      "code": "E0249",
       "file": "Box.b.action.entia",
       "line": 12,
-      "column": 10
+      "column": 19
     },
     {
       "code": "E0224",
@@ -211,7 +211,7 @@
       "code": "E0291",
       "file": "Line.make.constructor.entia",
       "line": 7,
-      "column": 17
+      "column": 19
     },
     {
       "code": "E0252",

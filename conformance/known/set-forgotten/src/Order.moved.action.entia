@@ -3,12 +3,13 @@ action Order.moved(n: Option<Int>) {
         open: self.status is Open
     }
 
-    self.status: Open to Closed {
+    self.status := Closed {
         by := 3
         how := Cash
     }
-    self.status: Closed to Closed {
+    self.status := Closed {
         by := n
+        how := self.how
     }
     self.size := self.by + 1
 }

@@ -1,6 +1,6 @@
 action Order.whole(order: Identity<Order>) {
     self := self
-    self: Open to Closed
+    self := Closed
     let same := self = self
     let status := self.status
     let nothing := self.nothing

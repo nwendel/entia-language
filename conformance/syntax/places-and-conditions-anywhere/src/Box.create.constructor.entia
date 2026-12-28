@@ -8,6 +8,6 @@ constructor Box.create(code: Identity<Box>, lines: List<Line>) {
         size := Small {
             grams := 1
         }
-        lifecycle: Draft
+        lifecycle := Draft
     }
 }

@@ -4,6 +4,6 @@ constructor Big.start(key: Identity<Big>) {
         b := 0
         c := 0
         d := 0
-        status: S1
+        status := S1
     }
 }

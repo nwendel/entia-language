@@ -1,6 +1,8 @@
 action Order.ship() {
     for each line in self.lines {
-        line.status: Open to Shipped
+        if line.status is Open {
+            line.status := Shipped
+        }
     }
-    self.status: Open to Shipped
+    self.status := Shipped
 }

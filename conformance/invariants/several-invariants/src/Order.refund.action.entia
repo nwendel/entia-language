@@ -3,5 +3,7 @@ action Order.refund() {
         isCancelled: self.lifecycle is Cancelled
     }
 
-    self.payment: Captured to Refunded
+    if self.payment is Captured {
+        self.payment := Refunded
+    }
 }

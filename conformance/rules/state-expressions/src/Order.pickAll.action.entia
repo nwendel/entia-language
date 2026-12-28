@@ -4,6 +4,6 @@ action Order.pickAll() {
     }
 
     for each line in self.lines where line.status is Open {
-        line.status: Open to Picked
+        line.status := Picked
     }
 }

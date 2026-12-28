@@ -1,6 +1,6 @@
 action Order.changes(line: Identity<Line>) {
     lines[line].quantity := 1
-    lines[line].status: Waiting to Picked {
+    lines[line].status := Picked {
         by := 1
     }
     lines[line].drop()
@@ -9,7 +9,7 @@ action Order.changes(line: Identity<Line>) {
         entry.price := total
     }
     if status is Open {
-        status: Open to Closed {
+        status := Closed {
             day := 1
             note := note
         }

@@ -3,6 +3,6 @@ constructor Order.place(number: Identity<Order>, quantity: Int, tags: List<Strin
         number := number
         quantity := quantity
         tags := tags
-        status: Draft
+        status := Draft
     }
 }

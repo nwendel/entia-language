@@ -1,0 +1,18 @@
+action Cart.decide(note: String) {
+    requires {
+        noneHeld: not (self.items |> any(lambda item => item.status is Held))
+    }
+
+    if self.items |> all(lambda item => item.status is Done) {
+        self.phase := Approved {
+            note := note
+            reviewer := self.reviewer
+            at := self.at
+        }
+    } else {
+        self.phase := Rejected {
+            reviewer := self.reviewer
+            at := self.at
+        }
+    }
+}

@@ -8,6 +8,6 @@ constructor Order.create(key: Identity<Order>, total: Int) {
         key := key
         lines := []
         total := total
-        status: Open
+        status := Open
     }
 }

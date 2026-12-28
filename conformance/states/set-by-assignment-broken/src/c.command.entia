@@ -1,0 +1,8 @@
+command c() {
+    let order := Order.create("o4")
+    order.confirm("a")
+    order.confirm("b")
+    order.shipAll()
+    order.pickOne("a")
+    order.pickOne("a")
+}

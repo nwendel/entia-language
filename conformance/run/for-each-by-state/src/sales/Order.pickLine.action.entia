@@ -1,0 +1,7 @@
+action Order.pickLine(lineId: Identity<OrderLine>) {
+    requires {
+        isConfirmed: self.lifecycle is Confirmed
+    }
+
+    self.lines[lineId].status := Picked
+}

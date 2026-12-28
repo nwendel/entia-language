@@ -3,6 +3,6 @@ constructor Slot.create(slotId: Identity<Slot>, count: Int, spare: Int) {
         slotId := slotId
         count := count
         spare := spare
-        status: Open
+        status := Open
     }
 }

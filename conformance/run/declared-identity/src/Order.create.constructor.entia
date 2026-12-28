@@ -2,6 +2,6 @@ constructor Order.create(number: Identity<Order>, customer: Identity<Customer>) 
     return Order {
         number := number
         customer := customer
-        status: Draft
+        status := Draft
     }
 }

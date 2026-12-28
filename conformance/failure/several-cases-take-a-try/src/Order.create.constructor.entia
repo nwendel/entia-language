@@ -3,6 +3,6 @@ constructor Order.create(key: Identity<Order>) {
         key := key
         was := []
         last := none
-        status: Open
+        status := Open
     }
 }

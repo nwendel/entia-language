@@ -1,6 +1,6 @@
 action Order.hold(why: String) {
     self.halt(why)
-    self.lifecycle: Placed to Cancelled {
+    self.lifecycle := Cancelled {
         reason := why
     }
 }

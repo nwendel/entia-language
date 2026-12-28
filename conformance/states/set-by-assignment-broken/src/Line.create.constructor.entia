@@ -1,0 +1,16 @@
+constructor Line.create(id: Identity<Line>, box: Int) {
+    return Line {
+        pick := Open {
+            box := box
+        }
+        id := id
+        parcels := [
+            Parcel.create(Identity<Parcel> {
+                value := box
+            }),
+            Parcel.create(Identity<Parcel> {
+                value := box + 20
+            })
+        ]
+    }
+}

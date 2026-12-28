@@ -1,3 +1,0 @@
-action Ticket.close(reason: String) {
-    self.phase: Draft or Confirmed or Paused to Closed { reason := reason }
-}

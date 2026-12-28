@@ -6,7 +6,7 @@ action Pick.next(line: Identity<OrderLine>) {
     self.last := self.current
     self.current := line
     self.done.append(line)
-    self.progress: Open to Stopped {
+    self.progress := Stopped {
         at := line
     }
 }

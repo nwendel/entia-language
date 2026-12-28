@@ -3,5 +3,5 @@ action Order.confirm() {
         saysWhy: length(self.note) > 0
     }
 
-    self.status: Draft to Confirmed
+    self.status := Confirmed
 }

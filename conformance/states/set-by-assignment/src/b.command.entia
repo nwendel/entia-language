@@ -1,0 +1,11 @@
+command b() {
+    let order := Order.create("o2")
+    order.cancel("x")
+    let other := Order.create("o3")
+    other.confirm("y")
+    other.cancel("z")
+    other.pickAll("me")
+    if other.lines |> all(lambda line => line.pick is Picked) {
+        other.shipAll()
+    }
+}

@@ -5,9 +5,11 @@ action Order.ship(shipment: Identity<Shipment>) {
     }
 
     for each line in self.lines {
-        line.status: Reserved to Shipped
+        if line.status is Reserved {
+            line.status := Shipped
+        }
     }
-    self.fulfillment: NotStarted to Shipped {
+    self.fulfillment := Shipped {
         shipment := shipment
     }
 }

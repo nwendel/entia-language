@@ -5,11 +5,11 @@ action Order.repack(old: Identity<Parcel>, new: Parcel) {
             line.parcels.append(new)
             for each parcel in line.parcels {
                 if parcel.packing is Packed {
-                    parcel.packing: Packed to Repacked
+                    parcel.packing := Repacked
                 }
             }
             if line.packing is Packed {
-                line.packing: Packed to Repacked
+                line.packing := Repacked
             }
         }
     }

@@ -1,0 +1,18 @@
+state Life {
+    start Draft {
+    }
+    Confirmed {
+        by: String
+        day: Int
+    }
+    Cancelled {
+        by: String
+        day: Option<Int>
+        confirmedBy: Option<String>
+    }
+
+    transitions {
+        Draft to Confirmed
+        Draft or Confirmed to Cancelled
+    }
+}

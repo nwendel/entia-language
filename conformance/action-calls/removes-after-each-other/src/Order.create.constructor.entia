@@ -5,7 +5,7 @@ constructor Order.create(key: Identity<Order>) {
         note := 0
         top := 0
         lines := []
-        status: Open
-        pay: Unpaid
+        status := Open
+        pay := Unpaid
     }
 }

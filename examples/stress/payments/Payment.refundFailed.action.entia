@@ -6,7 +6,7 @@ action Payment.refundFailed(refund: Identity<Refund>, error: String, refundAmoun
         held: refundAmount <= self.refunded
     }
 
-    self.refunds[refund].status: Requested to Failed {
+    self.refunds[refund].status := Failed {
         error := error
     }
     self.refunded := self.refunded - refundAmount

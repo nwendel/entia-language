@@ -3,5 +3,5 @@ action Order.complete() {
         isDelivered: self.fulfillment is Delivered
     }
 
-    self.lifecycle: Placed to Completed
+    self.lifecycle := Completed
 }

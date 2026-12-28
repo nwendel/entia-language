@@ -1,5 +1,5 @@
 action Order.toggle(n: Int) {
     if n > 0 {
-        self.status: Closed to Open
+        self.status := Open
     }
 }

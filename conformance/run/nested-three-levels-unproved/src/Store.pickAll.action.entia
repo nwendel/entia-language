@@ -2,7 +2,9 @@ action Store.pickAll() {
     for each shelf in self.shelves {
         for each bin in shelf.bins {
             for each item in bin.items {
-                item.stock: Stored to Picked
+                if item.stock is Stored {
+                    item.stock := Picked
+                }
             }
         }
     }
