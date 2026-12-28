@@ -2,10 +2,10 @@ name: ci
 
 # Each job runs steps of scripts/check.sh, so CI and a local
 # `scripts/check.sh` check the same things. The jobs run in parallel:
-# format (seconds), clippy (its own check-mode build), `reference` (what
-# compares with Lean, a job for each of its parts: the tests, the test of
-# programs with states, the audited conformance run) and `conformance` (the
-# conformance suite on the Rust implementation). Each long job builds the
+# format (seconds), clippy (its own check-mode build) and `reference`, a job for
+# each of its parts: the tests, the two tests that replay in Lean the runs that
+# errors show, and the two halves of the conformance suite, whose commands are
+# run by the compiled code and by Lean. Each long job builds the
 # Rust workspace and keeps every processor of its machine busy. When one takes
 # more than about ten minutes, look first for what makes it slow (PLAN.md,
 # "Speed up the GitHub checks"), and only then give a part a job of its own.
@@ -65,14 +65,14 @@ jobs:
         run: scripts/check.sh clippy
 
   reference:
-    name: Compared with Lean (${{ matrix.part }})
+    name: Tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     strategy:
       # What one part finds wrong does not hide what another does.
       fail-fast: false
       matrix:
         # The parts of `reference` in scripts/check.sh.
-        part: [reference-tests, reference-states, reference-conformance]
+        part: [reference-tests, reference-replays, reference-conformance-1, reference-conformance-2]
     steps:
       - uses: actions/checkout@v7
       # The test binaries and the Lean build can fill the runner's disk (the
@@ -109,26 +109,6 @@ jobs:
         run: cargo build --workspace
       - name: ${{ matrix.part }}
         run: scripts/check.sh ${{ matrix.part }}
-      - name: Disk use
-        if: always()
-        run: df -h /
-
-  conformance:
-    name: Conformance
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Rust toolchain (from rust-toolchain.toml)
-        run: rustup toolchain install && rustup show active-toolchain
-      - name: Z3 (the release's library, not compiled)
-        run: scripts/z3.sh
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ hashFiles('Cargo.toml') }}
-      - name: Build Rust workspace
-        run: cargo build --workspace
-      - name: Conformance suite (Rust implementation)
-        run: scripts/check.sh conformance
       - name: Disk use
         if: always()
         run: df -h /

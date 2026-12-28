@@ -1,7 +1,9 @@
 //! Conformance runner. Implementation-agnostic: it runs any command that
 //! implements `check <dir> --format json` (SPEC.md §10) and compares the
 //! report with each case's `case.json`; for a case with `run`, also
-//! `run <dir> <command> --compact [--trace]` (SPEC.md §12.1). Format: conformance/README.md.
+//! `run <dir> <command> --compact [--trace]` (SPEC.md §12.1). With `--impl` given
+//! more than once the first one checks the cases and each of them does the runs.
+//! Format: conformance/README.md.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -9,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--certify] [--jobs <n>] [--verbose] [<cases-dir>]";
+const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\"... [--through <milestone>] [--certify] [--jobs <n>] [--part <k>/<n>] [--verbose] [<cases-dir>]";
 const MILESTONES: [&str; 112] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
     "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1", "C1", "U3", "A1",
@@ -154,7 +156,8 @@ struct MoveStep {
 }
 
 struct Options {
-    implementation: Vec<String>,
+    /// The first checks the cases; every one does their runs.
+    implementations: Vec<Vec<String>>,
     through: Option<String>,
     verbose: bool,
     /// Every case is checked with `--certify`: what Lean re-checks must not
@@ -163,6 +166,8 @@ struct Options {
     /// How many cases run at once; each case is independent (its own
     /// program directory), and the report keeps the cases' sorted order.
     jobs: usize,
+    /// Which part of how many equal ones of the cases is run: `(0, 1)` is all.
+    part: (usize, usize),
     cases: PathBuf,
 }
 
@@ -185,24 +190,21 @@ fn main() -> ExitCode {
 }
 
 fn parse_args() -> Result<Options, String> {
-    let mut implementation = None;
+    let mut implementations: Vec<Vec<String>> = Vec::new();
     let mut through = None;
     let mut verbose = false;
     let mut certify = false;
     let mut jobs = None;
+    let mut part = (0, 1);
     let mut cases = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--impl" => {
-                implementation = Some(
-                    args.next()
-                        .ok_or(USAGE)?
-                        .split_whitespace()
-                        .map(String::from)
-                        .collect(),
-                )
+                let command = args.next().ok_or(USAGE)?;
+                implementations.push(command.split_whitespace().map(String::from).collect());
             }
+            "--part" => part = args.next().and_then(|p| parse_part(&p)).ok_or(USAGE)?,
             "--through" => through = Some(args.next().ok_or(USAGE)?),
             "--verbose" => verbose = true,
             "--certify" => certify = true,
@@ -218,18 +220,34 @@ fn parse_args() -> Result<Options, String> {
             _ => return Err(USAGE.to_string()),
         }
     }
-    let implementation: Vec<String> = implementation.ok_or(USAGE)?;
-    if implementation.is_empty() {
+    if implementations.is_empty() || implementations.iter().any(Vec::is_empty) {
         return Err(USAGE.to_string());
     }
     Ok(Options {
-        implementation,
+        implementations,
         through,
         verbose,
         certify,
         jobs: jobs.unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get())),
+        part,
         cases: cases.unwrap_or_else(|| PathBuf::from("conformance")),
     })
+}
+
+/// `2/3`, the second of three parts, as `(1, 3)`.
+fn parse_part(text: &str) -> Option<(usize, usize)> {
+    let (k, n) = text.split_once('/')?;
+    let (k, n): (usize, usize) = (k.parse().ok()?, n.parse().ok()?);
+    (1..=n).contains(&k).then(|| (k - 1, n))
+}
+
+/// The cases of one of `n` parts, `k` from 0. Each case is in exactly one of
+/// them, and cases beside each other, which often take alike, in different ones.
+fn part_of<T>(all: Vec<T>, (k, n): (usize, usize)) -> Vec<T> {
+    (all.into_iter().enumerate())
+        .filter(|(at, _)| at % n == k)
+        .map(|(_, case)| case)
+        .collect()
 }
 
 fn milestone_rank(m: &str) -> Result<usize, String> {
@@ -251,6 +269,13 @@ fn run(options: &Options) -> Result<bool, String> {
     let mut case_dirs = Vec::new();
     find_cases(&options.cases, &mut case_dirs).map_err(|e| e.to_string())?;
     case_dirs.sort();
+    let all = case_dirs.len();
+    let case_dirs = part_of(case_dirs, options.part);
+    let loaded: Vec<Result<Case, String>> = case_dirs.iter().map(|dir| load_case(dir)).collect();
+    // Those with the most runs first: one that is started last keeps one
+    // processor busy after the others are done.
+    let mut order: Vec<usize> = (0..case_dirs.len()).collect();
+    order.sort_by_key(|&k| std::cmp::Reverse(loaded[k].as_ref().map_or(0, |c| c.run.len())));
 
     let mut passed = 0;
     let mut failed = Vec::new();
@@ -261,7 +286,7 @@ fn run(options: &Options) -> Result<bool, String> {
 
     // The cases run `options.jobs` at a time; the outcomes are then read in
     // the cases' sorted order, so the report does not depend on timing.
-    type Outcome = Result<(Case, Result<(), String>), String>;
+    type Outcome = Result<Result<(), String>, String>;
     let next = std::sync::atomic::AtomicUsize::new(0);
     let outcomes: Vec<std::sync::Mutex<Option<Outcome>>> = case_dirs
         .iter()
@@ -271,29 +296,30 @@ fn run(options: &Options) -> Result<bool, String> {
         for _ in 0..options.jobs.min(case_dirs.len()) {
             scope.spawn(|| {
                 loop {
-                    let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(dir) = case_dirs.get(k) else { break };
-                    let outcome = load_case(dir).and_then(|case| {
-                        let result = run_case(options, dir, &case)?;
-                        Ok((case, result))
-                    });
+                    let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&k) = order.get(at) else { break };
+                    let outcome = match &loaded[k] {
+                        Ok(case) => run_case(options, &case_dirs[k], case),
+                        Err(why) => Err(why.clone()),
+                    };
                     *outcomes[k].lock().expect("not poisoned") = Some(outcome);
                 }
             });
         }
     });
 
-    for (dir, outcome) in case_dirs.iter().zip(outcomes) {
+    for ((dir, case), outcome) in case_dirs.iter().zip(&loaded).zip(outcomes) {
         let name = dir
             .strip_prefix(&options.cases)
             .unwrap_or(dir)
             .display()
             .to_string();
-        let (case, outcome) = outcome
+        let outcome = outcome
             .into_inner()
             .expect("not poisoned")
             .expect("every case ran")
             .map_err(|e| format!("{name}: {e}"))?;
+        let case = case.as_ref().map_err(|e| format!("{name}: {e}"))?;
         let rank = milestone_rank(&case.milestone).map_err(|e| format!("{name}: {e}"))?;
         *per_milestone.entry(case.milestone.clone()).or_default() += 1;
         without_lean += usize::from(case.certify && !options.certify);
@@ -327,6 +353,13 @@ fn run(options: &Options) -> Result<bool, String> {
         failed.len(),
         milestones.join(", ")
     );
+    if let (k, n @ 2..) = options.part {
+        println!(
+            "part {} of {n}: {} of the {all} cases",
+            k + 1,
+            case_dirs.len()
+        );
+    }
     if without_lean > 0 {
         println!(
             "{without_lean} of these cases are about `--certify` and were checked without it: \
@@ -427,11 +460,12 @@ fn expected(case: &Case, certify: bool) -> (&str, Vec<Expected>) {
 
 /// Ok(()) when the implementation's report matches; Err(explanation) otherwise.
 fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), String>, String> {
-    let program = program(dir)?;
-    let output = Command::new(&options.implementation[0])
-        .args(&options.implementation[1..])
+    let checked = program(dir)?;
+    let first = &options.implementations[0];
+    let output = Command::new(&first[0])
+        .args(&first[1..])
         .arg("check")
-        .arg(&program.dir)
+        .arg(&checked.dir)
         .args(["--format", "json"])
         .args(options.certify.then_some("--certify"))
         .output()
@@ -513,10 +547,44 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             output.status.code()
         ));
     }
+    let mut checked = Some(checked);
+    for implementation in &options.implementations {
+        if case.run.is_empty() {
+            break;
+        }
+        // Each starts without the `db.json` that the runs of another left.
+        let program = match checked.take() {
+            Some(program) => program,
+            None => program(dir)?,
+        };
+        let found = run_commands(implementation, &program, case)?;
+        problems.extend(
+            found
+                .into_iter()
+                .map(|problem| match options.implementations.len() {
+                    1 => problem,
+                    _ => format!("  with {}:\n{problem}", implementation.join(" ")),
+                }),
+        );
+    }
+    Ok(if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    })
+}
+
+/// What is wrong with the runs of a case's commands by `implementation`.
+fn run_commands(
+    implementation: &[String],
+    program: &Program,
+    case: &Case,
+) -> Result<Vec<String>, String> {
+    let mut problems = Vec::new();
     for run in &case.run {
-        let mut command = Command::new(&options.implementation[0]);
+        let mut command = Command::new(&implementation[0]);
         command
-            .args(&options.implementation[1..])
+            .args(&implementation[1..])
             .arg("run")
             .arg(&program.dir)
             .arg(&run.command)
@@ -526,7 +594,7 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             command.arg("--trace");
         }
         let output = feed(command, &run.stdin)?;
-        let refused = !run.external && options.implementation.iter().any(|a| a == "--executor");
+        let refused = !run.external && implementation.iter().any(|a| a == "--executor");
         if refused {
             if output.status.code() != Some(2) {
                 problems.push(format!(
@@ -597,11 +665,7 @@ fn run_case(options: &Options, dir: &Path, case: &Case) -> Result<Result<(), Str
             )),
         }
     }
-    Ok(if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(problems.join("\n"))
-    })
+    Ok(problems)
 }
 
 /// Runs the command with `stdin` as its standard input.
@@ -717,4 +781,29 @@ fn render(list: &[Expected]) -> String {
         })
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No case is left out of the parts, or in two of them.
+    #[test]
+    fn every_case_is_in_one_part() {
+        for n in 1..5 {
+            let all: Vec<usize> = (0..23).collect();
+            let mut parts: Vec<usize> = (0..n).flat_map(|k| part_of(all.clone(), (k, n))).collect();
+            parts.sort();
+            assert_eq!(parts, all, "{n} parts");
+        }
+    }
+
+    #[test]
+    fn a_part_is_one_of_those_there_are() {
+        assert_eq!(parse_part("1/1"), Some((0, 1)));
+        assert_eq!(parse_part("2/3"), Some((1, 3)));
+        for wrong in ["0/2", "3/2", "1", "1/0", "a/2", "1/2/3"] {
+            assert_eq!(parse_part(wrong), None, "{wrong}");
+        }
+    }
 }
