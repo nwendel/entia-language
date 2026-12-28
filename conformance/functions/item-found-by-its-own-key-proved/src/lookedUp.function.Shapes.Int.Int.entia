@@ -1,0 +1,15 @@
+/// The chosen shape is the one with its key, so what fits it is the same.
+function lookedUp(shapes: Shapes, chosen: Int, size: Int): Bool {
+    requires {
+        there: chosen >= 0 and chosen < count(shapes.all)
+        fits: chosen >= 0 and chosen < count(
+            shapes.all
+        ) implies shapes.all |> at(chosen) |> fits(size)
+    }
+
+    ensures {
+        yes: result
+    }
+
+    return shapeOf(shapes, (shapes.all |> at(chosen)).key) |> fits(size)
+}

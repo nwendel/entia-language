@@ -1,0 +1,4 @@
+value Level {
+    name: String
+    steps: List<Step>
+}

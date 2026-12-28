@@ -614,7 +614,7 @@ fn prove_step_as<'p>(
             answer => answer,
         };
         // The same function on equal values gives the same (SPEC.md §7.43.5).
-        let again = matches!(answer, Answer::Unknown).then(|| {
+        let again = (matches!(answer, Answer::Unknown) && unit.calls_again()).then(|| {
             let (compared, read) = compared.get_or_insert_with(|| {
                 let (unit, params, mut assumed) = begun();
                 let mut compared = Compared::new(unit, Assumed::only(Vec::new()));
@@ -623,7 +623,7 @@ fn prove_step_as<'p>(
                 (compared, read)
             });
             let obligation = compared.unit.kept_goal(program, &kept, at, read);
-            compared.proved(usize::MAX, &obligation)
+            compared.of(&obligation)
         });
         let answer = match again.flatten() {
             Some((used, proved)) => Answer::Proved(used, Some(proved)),

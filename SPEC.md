@@ -7137,7 +7137,18 @@ by its name.
   ys = zs`), and for a list, a number, a text, a value, an `Option` or a list of
   those. A `Decimal` that is equal and written with other digits is another
   argument (§7.30.5). What is alike in part only is not equal: as many items, or one field
-  of two. This is tried last, for what is not proved without it.
+  of two. Where a rule reads what a call gave of a function that was called before it, the
+  first thing asked is whether the two were given the same: that is a short proof of its own, and with it the rule is about one value. For
+  all other rules it is tried last, for what is not proved without it.
+- *What has nothing to do with it neither wins nor loses a proof (G20).* Of all that is known, what a
+  proof asks on its way (whether two calls were given the same, what an item of a list or a round of a loop holds), and a rule that reads what a repeated call gave, is
+  tried first with the facts nearest to it: those that say something of the names it reads, then those that say something of the names these read, and so
+  on, where a name that most facts read leads nowhere. All that is known comes after. So a rule about `form.questions` is proved in the same way
+  whether or not the form also has rules about its `levels`. Each try is a proof on its own, so what is left out can only cost a try.
+- *A return under what is required (G20).* Where a function returns on a condition that its `requires` states, that return is the only way out: `first` returns the item it found, and
+  what it returns is that item, not "that item, or else the one at position 0".
+- *A value's rules are asked where it is made (G20).* The `invariants` of a value are proved where it is written (`Form { ... }`, `form with { ... }`) and
+  known wherever it is read; what a function gives back is not asked for them again.
 
 So `any` (§7.41), written in Entia as a loop that returns `true` at the
 first item that passes, means to the proofs "there is a position from 0

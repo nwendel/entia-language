@@ -90,7 +90,7 @@ Running:
   Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
 - Before that: "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
   the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
-  because the body can be read or because more is known. No name of a function or a type in the prover. Done, in two pull requests (the second and the third piece were built as one: naming a call by its arguments needed both):
+  because the body can be read or because more is known. No name of a function or a type in the prover. Done, in three pull requests:
   1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
      `[]`), so a call on it is the same call. A function that `requires` `sheet.life is Closed` may use what the aggregate's invariants say of `sheet.life.answers`.
      With it an older mistake, found by the build's random programs: a loop that makes a list empty in some rounds (`if d { lines := [] }`) was read as one that leaves it as it
@@ -103,6 +103,10 @@ Running:
      each time; and under an `if` a call on what other calls gave is the same call. The cap of 64 remembered calls in a proof is gone.
      Equal values are the same arguments, whatever they are called and wherever the calls are written: `if xs = ys { return total(xs) = total(ys) }`.
      The four programs of the AUDIT app that were refused are accepted: skip rules as data, `firstOrNone`, `definitionOf(key)`, and a function over what a state holds.
+  3. Done, a follow-up: rules that have nothing to do with what is asked neither win nor lose a proof. The whole AUDIT app was still refused (each part of it was accepted alone), since a
+     rule on its cut-offs used up what a proof about its questions needed. Now it is asked first whether two calls were given the same, and that, and every step on the way of a proof, is tried
+     first with the facts nearest to it. The whole app is accepted in 25 seconds (it was refused after 60), with skip rules as data or as functions. With it: questions the solver could not read, which counted as
+     "cannot be proved", are gone, and a test build stops at one; and an action that sets a list of 300 items is as fast as before piece 2.
   Limits there will always be: a proof that needs more than "the same call" may still be too much work (`E0311`), such as a rule on a list of 320 texts written out in a
   function (`constants/known-past-budget`; the same list as a constant is accepted).
 - Before that: "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
