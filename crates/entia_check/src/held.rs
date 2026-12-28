@@ -1046,16 +1046,11 @@ impl<'p> Body<'_, 'p> {
                     known.slots[*slot] = known.another(place(statement), Store::No);
                 }
             }
-            FnStmt::Command {
-                slot,
-                command,
-                args,
-                at,
-            } => {
+            FnStmt::Command { command, .. } => {
                 let does = self.all.commands.get(command.as_str()).cloned();
                 let does = does.unwrap_or_default();
                 for known in ways.values_mut() {
-                    self.call(known, &params, statement, slot.as_ref(), args, *at, &does);
+                    self.call(known, &params, statement, &does);
                 }
             }
             FnStmt::Let { slot, value } | FnStmt::Make { slot, value, .. } => {
@@ -1087,16 +1082,16 @@ impl<'p> Body<'_, 'p> {
     }
 
     /// A call of a command that does `does`.
-    fn call(
-        &mut self,
-        known: &mut Known,
-        params: &[Held],
-        statement: &'p FnStmt,
-        slot: Option<&usize>,
-        args: &'p [Expr],
-        site: usize,
-        does: &Does,
-    ) {
+    fn call(&mut self, known: &mut Known, params: &[Held], statement: &'p FnStmt, does: &Does) {
+        let FnStmt::Command {
+            slot,
+            args,
+            at: site,
+            ..
+        } = statement
+        else {
+            unreachable!("a call of a command");
+        };
         let at = |k: usize| match &args[k] {
             Expr::At { site, .. } => *site,
             _ => unreachable!("an argument with an aggregate has a place"),
@@ -1170,7 +1165,7 @@ impl<'p> Body<'_, 'p> {
                     if let Some((done, _)) = does.gives.done
                         && !held.stored()
                     {
-                        held.mark(done, site);
+                        held.mark(done, *site);
                     }
                     held
                 }
