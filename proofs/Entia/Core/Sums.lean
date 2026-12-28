@@ -16,8 +16,12 @@ the integers and for the numbers the prover reads decimals as):
 - `sumRange_point`: `[i = k]` keeps the one number `k`;
 - `sumRange_atMost`, `sumRange_atLeast`: `[i <= k]`, `[k <= i]` narrow
   the range;
-- `sumRange_shift`: a sum that reads only `i + 1` is the sum over the
-  range moved by one;
+- `sumRange_move`, `sumRange_back`: a sum that reads only `i + k`, or only
+  `k - i`, is the sum over the range moved by `k`, or turned round;
+- `sumRange_split`: a sum over a list that a loop appended to is the sum over
+  what it had and the sum over what was appended;
+- `sumRange_made`, `made_count`: a sum over the items that rounds appended is
+  the sum over those rounds, and there are as many as rounds that did;
 - `sumRange_steps`: for ANY function `P` with `P t - P (t - 1) = f t` for
   every `t`, the sum from `lo` to `hi` is `P hi - P (lo - 1)`; and
   `prefix_step`: such a `P` exists for every `f`. So the prover may
@@ -26,7 +30,8 @@ the integers and for the numbers the prover reads decimals as):
 - `sumRange_indicator`: a sum of 0s and 1s is between 0 and the number
   of numbers (for the integers).
 - `sumRange_nonneg`, `sumRange_nonpos`: a sum has the sign all its terms
-  have (for every ordered ring).
+  have (for every ordered ring), and `sumRange_le`: it is at most another
+  over the same numbers where each of its terms is.
 - `ite_split`, `ind_not`, `ind_and`, `ind_sq`: an `if` is `b + [c] * (a -
   b)`, and how indicators of conditions combine; that is all the normal
   form of the prover uses besides the ring laws.
@@ -263,19 +268,123 @@ theorem sumRange_atLeast (f : Int → α) (k lo hi : Int) :
         (fun i h1 _ => by simp only; rw [if_pos h1])
       rw [this]; grind
 
-/-- A sum that reads only `i + 1` is the sum over the range moved by one. -/
-theorem sumRange_shift (f : Int → α) (lo hi : Int) :
-    sumRange (fun i => f (i + 1)) lo hi = sumRange f (lo + 1) (hi + 1) := by
+/-- A sum that reads only `i + k` is the sum over the range moved by `k`. -/
+theorem sumRange_move (f : Int → α) (k lo hi : Int) :
+    sumRange (fun i => f (i + k)) lo hi = sumRange f (lo + k) (hi + k) := by
   unfold sumRange
-  have e : hi + 1 - (lo + 1) + 1 = hi - lo + 1 := by omega
+  have e : hi + k - (lo + k) + 1 = hi - lo + 1 := by omega
   rw [e]
   generalize (hi - lo + 1).toNat = n
   induction n with
   | zero => rfl
   | succ n ih =>
     simp only [sumN, ih]
-    have : lo + (n : Int) + 1 = lo + 1 + n := by omega
+    have : lo + (n : Int) + k = lo + k + n := by omega
     rw [this]
+
+/-- A sum that reads only `k - i` is the sum over the range turned round. -/
+theorem sumRange_back (f : Int → α) (k lo hi : Int) :
+    sumRange (fun i => f (k - i)) lo hi = sumRange f (k - hi) (k - lo) := by
+  unfold sumRange
+  have e : k - lo - (k - hi) + 1 = hi - lo + 1 := by omega
+  rw [e]
+  by_cases h : lo ≤ hi
+  · have eh : k - hi = k - lo + 1 - ((hi - lo + 1).toNat : Int) := by omega
+    rw [eh]
+    generalize (hi - lo + 1).toNat = n
+    induction n with
+    | zero => rfl
+    | succ n ih =>
+      rw [sumN_front f, sumN, ih]
+      have a : k - lo + 1 - ((n + 1 : Nat) : Int) = k - (lo + n) := by omega
+      have b : k - (lo + (n : Int)) + 1 = k - lo + 1 - n := by omega
+      rw [a, b]; grind
+  · have : (hi - lo + 1).toNat = 0 := by omega
+    rw [this]; rfl
+
+/-- A sum over the `k` items a list had and the `m` a loop appended is the
+sum over each part, both from 0: `f` for those it had, `g` for theirs. -/
+theorem sumRange_split (f g : Int → α) (k m : Int) (hk : 0 ≤ k) (hm : 0 ≤ m) :
+    sumRange (fun i => if i < k then f i else g (i - k)) 0 (k + m - 1)
+      = sumRange f 0 (k - 1) + sumRange g 0 (m - 1) := by
+  have e (i : Int) : (if i < k then f i else g (i - k))
+      = (if i ≤ k - 1 then f i else 0) + (if k ≤ i then g (i - k) else 0) := by
+    by_cases h : i < k
+    · rw [if_pos h, if_pos (by omega), if_neg (by omega)]; grind
+    · rw [if_neg h, if_neg (by omega), if_pos (by omega)]; grind
+  simp only [e]
+  rw [sumRange_add, sumRange_atMost, sumRange_atLeast]
+  have a : (if k + m - 1 ≤ k - 1 then k + m - 1 else k - 1) = k - 1 := by split <;> omega
+  have b : (if (0 : Int) ≥ k then 0 else k) = k := by split <;> omega
+  rw [a, b]
+  have c := sumRange_move (fun i => g (i - k)) k 0 (m - 1)
+  have d : (fun i : Int => g (i + k - k)) = g := by
+    funext i; have : i + k - k = i := by omega
+    rw [this]
+  have e1 : 0 + k = k := by omega
+  have e2 : m - 1 + k = k + m - 1 := by omega
+  simp only [d, e1, e2] at c
+  rw [c]
+
+/-- Two sums, one in the other, either way round. -/
+theorem sumRange_swap (f : Int → Int → α) (a b c d : Int) :
+    sumRange (fun i => sumRange (fun j => f i j) c d) a b
+      = sumRange (fun j => sumRange (fun i => f i j) a b) c d := by
+  unfold sumRange
+  generalize (b - a + 1).toNat = n
+  generalize (d - c + 1).toNat = m
+  induction n with
+  | zero =>
+    simp only [sumN]
+    have := sumN_const (0 : α) c m
+    rw [this]; grind
+  | succ n ih => simp only [sumN, ih, sumN_add]
+
+theorem sumRange_congr (f g : Int → α) (lo hi : Int)
+    (h : ∀ i, lo ≤ i → i ≤ hi → f i = g i) : sumRange f lo hi = sumRange g lo hi :=
+  sumN_congr f g lo _ (fun i a b => h i a (by omega))
+
+/-- A sum over the `n` items that rounds `lo` to `hi` appended, of `g` of the
+round that gave each, is the sum over those rounds of `g` where one appended:
+for every `rank` and `place` of which the prover states what `picked_ranks`
+does (SPEC.md §7.46.12). -/
+theorem sumRange_made (c : Int → Prop) [DecidablePred c] (g : Int → α) (lo hi n : Int)
+    (rank place : Int → Int)
+    (there : ∀ j, 0 ≤ j → j ≤ n - 1 →
+      lo ≤ rank j ∧ rank j ≤ hi ∧ c (rank j) ∧ place (rank j) = j)
+    (back : ∀ p, lo ≤ p → p ≤ hi → c p →
+      0 ≤ place p ∧ place p ≤ n - 1 ∧ rank (place p) = p) :
+    sumRange (fun j => g (rank j)) 0 (n - 1)
+      = sumRange (fun p => if c p then g p else 0) lo hi := by
+  -- Each item's term is the one of its round; then the other way round.
+  have one : sumRange (fun j => g (rank j)) 0 (n - 1)
+      = sumRange (fun j => sumRange (fun p => if p = rank j then g p else 0) lo hi) 0 (n - 1) := by
+    apply sumRange_congr
+    intro j a b
+    have := there j a b
+    rw [sumRange_point, if_pos (by omega)]
+  rw [one, sumRange_swap]
+  apply sumRange_congr
+  intro p a b
+  by_cases h : c p
+  · have hp := back p a b h
+    rw [if_pos h]
+    have two : sumRange (fun j => if p = rank j then g p else 0) 0 (n - 1)
+        = sumRange (fun j => if j = place p then g p else 0) 0 (n - 1) := by
+      apply sumRange_congr
+      intro j a b
+      have hj := there j a b
+      by_cases e : p = rank j
+      · rw [if_pos e, if_pos (by rw [e]; exact hj.2.2.2.symm)]
+      · rw [if_neg e, if_neg (fun e' => e (by rw [e']; exact hp.2.2.symm))]
+    rw [two, sumRange_point (fun _ => g p), if_pos (by omega)]
+  · rw [if_neg h]
+    have none : sumRange (fun j => if p = rank j then g p else 0) 0 (n - 1)
+        = sumRange (fun _ => (0 : α)) 0 (n - 1) := by
+      apply sumRange_congr
+      intro j a b
+      rw [if_neg (fun e => h (by rw [e]; exact (there j a b).2.2.1))]
+    rw [none, sumRange_const]; grind
 
 /-! ## The normal form: `if` and indicators -/
 
@@ -346,6 +455,33 @@ theorem sumRange_nonpos [LE α] [Std.IsPreorder α] [OrderedAdd α]
     (f : Int → α) (lo hi : Int)
     (h : ∀ i, lo ≤ i → i ≤ hi → f i ≤ 0) : sumRange f lo hi ≤ 0 :=
   sumRange_keeps (fun x : α => x ≤ (0 : α)) (Std.le_refl (0 : α)) nonpos_add f lo hi h
+
+/-- A sum is at most another over the same numbers where each term is. -/
+theorem sumRange_le [LE α] [Std.IsPreorder α] [OrderedAdd α]
+    (f g : Int → α) (lo hi : Int)
+    (h : ∀ i, lo ≤ i → i ≤ hi → f i ≤ g i) : sumRange f lo hi ≤ sumRange g lo hi := by
+  unfold sumRange
+  have : ∀ n : Nat, (n : Int) ≤ max 0 (hi - lo + 1) → sumN f lo n ≤ sumN g lo n := by
+    intro n
+    induction n with
+    | zero => intro _; exact Std.le_refl _
+    | succ n ih =>
+      intro hn
+      exact OrderedAdd.add_le_add (ih (by omega)) (h (lo + n) (by omega) (by omega))
+  exact this _ (by omega)
+
+/-- The rounds that appended an item are as many as the items (SPEC.md
+§7.46.12). -/
+theorem made_count (c : Int → Prop) [DecidablePred c] (lo hi n : Int) (hn : 0 ≤ n)
+    (rank place : Int → Int)
+    (there : ∀ j, 0 ≤ j → j ≤ n - 1 →
+      lo ≤ rank j ∧ rank j ≤ hi ∧ c (rank j) ∧ place (rank j) = j)
+    (back : ∀ p, lo ≤ p → p ≤ hi → c p →
+      0 ≤ place p ∧ place p ≤ n - 1 ∧ rank (place p) = p) :
+    n = sumRange (fun p => if c p then (1 : Int) else 0) lo hi := by
+  have := sumRange_made c (fun _ => (1 : Int)) lo hi n rank place there back
+  rw [sumRange_count] at this
+  rw [← this]; split <;> omega
 
 example (f : Int → Int) (h : ∀ i, 0 ≤ f i) : 0 ≤ sumRange f 1 9 :=
   sumRange_nonneg f 1 9 (fun i _ _ => h i)

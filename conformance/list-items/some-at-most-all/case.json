@@ -1,0 +1,10 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.2",
+    "7.46.12"
+  ],
+  "description": "Some of the items of a list of numbers from 0 on never add up to more than all of them, however they are picked, also as many times each as the whole says; and of two sums over the same items the one whose terms are at most the other's is at most the other (SPEC.md §7.46.2, §7.46.12).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

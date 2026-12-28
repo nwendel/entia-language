@@ -5928,3 +5928,20 @@ formatting". SPEC §7.30.
   digits: `0.5` is the case `low := 0.50`, and a text shows it as it was written.
 - **An identity is no base of a refinement or an enumeration** (`value DayId refines Identity<Day>` is `E0260`, SPEC §7.23.1; nor is an `Unidentified` or a `Deleted`; Claude): its rules are
   written on the type it holds (§7.35.1). It was accepted, and the first literal for it crashed the check.
+
+## What a list holds follows from what made it (decided and built from 2026-12-27)
+
+A `where` of an order's lines lost its total, and a list turned round its sum: each way to make a list needed something of its own in the prover.
+Niklas agreed 2026-12-27 to build the general rule instead of one list case at a time, with nothing new to write. SPEC §7.46.12, §7.46.2.
+
+- **A sum over a list is a sum over what made it.** That one rule gives "the same items", "some of them" and "the same and one more"
+  (Niklas's "unchanged" and "subset"), for every loop that appends, not for named functions. There is no word for them in the language and no such notion
+  in the prover either: they are what comes out.
+- **How often, not whether.** Niklas: take inspiration from Liquid Haskell and SPARK. Liquid Haskell describes a list by the set of its items, SPARK
+  by how many times each occurs. A set cannot carry a sum, so it is the second (Claude); the count of one item is a sum like any other, and no fact
+  "for all items" is stated.
+- **A sum is at most another where each of its terms is**: one fact in place of the two on signs. "Some of a list of positive numbers
+  never add up to more than all of them" is an instance of it.
+- **A proof reads these facts only when it fails without them**, those that compare the sums before the others: given to every proof,
+  two commands took 60 seconds and not 3 in the trial.
+- **An example is worth a second look.** Where the solver gives up, short lists (at most 3 items) are tried, so that a false promise still gets an example.

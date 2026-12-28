@@ -1,0 +1,4 @@
+action Order.merge(more: List<Line>) {
+    self.lines := joined(self.lines, more)
+    self.total := self.total + (more |> sum(lambda line => line.price * line.quantity))
+}

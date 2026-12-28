@@ -7389,8 +7389,9 @@ one round adds, as a term in the round's number, by the facts of
   common factor such as `price` above;
 - an `if` on the number `k` alone keeps round `k` (`sumRange_point`); a
   test `number < k` and the like narrows the range (`sumRange_atMost`,
-  `sumRange_atLeast`); a term that reads only the number plus 1 is the
-  sum over the range moved by one (`sumRange_shift`);
+  `sumRange_atLeast`); a term that reads only the number plus or
+  minus `k` is the sum over the range moved by `k`, and one that reads only `k` minus the
+  number is the sum over the range turned round (`sumRange_move`, `sumRange_back`);
 - a term that is `f(number)` before a place `k` and `f(number + 1)` from it
   on, as the items after a removed one move up by one, is the sum of `f` over
   one round more, less `f(k)` (`sumRange_remove`), and a term that is
@@ -7403,11 +7404,14 @@ one round adds, as a term in the round's number, by the facts of
   `sumRange_steps`); one sum over the same term is the same `P`
   wherever it is read;
 - a count is between 0 and the number of rounds (`sumRange_indicator`);
-- a sum is at least 0 when every term of it is, and at most 0 when every
-  term is (`sumRange_nonneg`, `sumRange_nonpos`): so `self.shipped :=
-  self.shipped + line.quantity` for each line keeps `shipped >= 0` when a line says
-  `quantity >= 1`. The proofs are given this only when they do not succeed
-  without it.
+- a sum is at most another over the same numbers when each term of it is at most the
+  other's (`sumRange_le`; G16, 2026-12-27). The other may be a sum the proof reads, or the sum
+  of 0s, or that of 1s, which is the number of rounds (`sumRange_nonneg`, `sumRange_nonpos`,
+  `sumRange_count`): so `self.shipped := self.shipped + line.quantity` for each line keeps
+  `shipped >= 0` when a line says `quantity >= 1`, and keeps it at least the number of lines. The
+  proofs are given this only when they do not succeed without it: first the sums of a proof
+  against each other, at most 12 pairs with those of what is to be proved first, then each
+  against 0 and 1.
 
 The items of a list are read as in §7.43.5 and §7.45.9, so what a change
 of an owned list leaves comes out as these facts: `append` adds the new
@@ -7437,7 +7441,8 @@ a sum is taken to is between -4 and 4 (then, when there is none, between
 -16 and 16) and every function `P` is the sum of its steps from there
 (§7.46.2), so that the sums in it are the real ones. When there is none,
 the obligation is `E0311`. A list in an example is shown
-by its count (§7.43.8).
+by its count (§7.43.8). Where the solver gives up on an obligation with no sum in it, an example is
+also looked for among lists of at most 3 items.
 
 ```
 error[E0310] the invariant `unitsMatch` of `Order` does not hold after `Order.addLine` when units = 0, count(lines) = 6, line.quantity = 0, line.price = 1
@@ -7547,8 +7552,8 @@ the formula reads and a round whose item it already names, so it makes
 no new counts. **[Lean: `Entia.Sums.steps_point`.]** `countBy` over a
 list nobody knows is §7.46.7.
 
-Not yet: a count that reads an outer position is not known to be 0 when
-nothing counts (only the sum of its steps is known). That a first round
+That a count that reads an outer position is 0 when nothing counts is given only in a second try
+(§7.46.2). That a first round
 that counts exists is stated only where a rule's counterexample names a
 position (§7.46.8): stated for every outer position, the solver would
 make a new count for every round it finds, without end.
@@ -7588,7 +7593,8 @@ appended; they state that the rounds that append and the places 0 to
 that count less one are one to one, and that the
 item at place `j` is what round `rank(j)` appends. They do not state in
 which order (no proof has needed it), so two calls on the same
-arguments are taken to give one result (§7.43.5). A loop with
+arguments are taken to give one result (§7.43.5). Where every round appends, the
+item at place `j` is that of round `first + j`: no functions are named, and the order is known. A loop with
 invariants of its own keeps what they say and is read as before.
 **[Lean: `Entia.Sums.picked_ranks` proves that such `rank` and `place`
 exist for every condition, `place` being the count of the rounds that
@@ -7850,6 +7856,59 @@ where a is not above 0)`, and not one of two values that each hold all that `x` 
 before. A term that would still be longer than
 50,000 characters is read as some value of its type, and what then cannot
 be proved is `E0311`: a long action never makes the build hang.
+
+7.46.12 **What a list holds follows from what made it (G16, 2026-12-27).** Niklas, 2026-12-27: "We
+probably need some way of saying the elements are unchanged", "Same elements maybe we gave subset too?".
+Nothing new is written. A list that rounds appended to (§7.46.7) holds the items of those rounds, each
+as often as a round gave it, and the items it had before. So whatever is added up over the list is added
+up over what made it:
+
+- a sum over the items that rounds appended is the sum over those rounds, of the same term for the
+  item of the round, where the round appends (`sumRange_made`);
+- as many items were appended as rounds appended one (`made_count`);
+- a sum over a list that had items before the loop is the sum over those and the sum over the
+  appended ones (`sumRange_split`).
+
+A count is such a sum, so how often one item is in a list is known too. The rules are used again for the
+list the rounds went through, until a list is reached that nothing is known of, so they hold for any number of
+steps in a row, and for every loop that is read by §7.46.7: `where` and `select` of the
+standard library, and those of a program. Together with §7.46.2 they give what a list has in common with the one
+it was made from:
+
+- *the same items*, in another order (`reversed`, two items that change places): every sum and count is the same;
+- *some of them* (`where`, the first three): of numbers from 0 on, they add up to at most what all add up to,
+  and an item that was there once is there at most once;
+- *the same and more* (`append`, one list after another): the sums and counts add up.
+
+```entia
+action Order.dropCheap() {
+    let cheap := self.lines |> where(lambda line => not (line.price > 3))
+    self.lines := self.lines |> where(lambda line => line.price > 3)
+    self.total := self.total - (cheap |> sum(lambda line => line.price * line.quantity))
+}
+
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+```
+
+After `dropCheap` the invariant `total = lines |> sum(lambda line => line.price * line.quantity)` is proved, and so is
+`(result |> sum(lambda n => n)) = (numbers |> sum(lambda n => n))` of a function that returns `reversed(numbers)`.
+What is not so is refused as before (§7.46.4): that `where` keeps the sum, or, of
+numbers that may be below 0, that it adds up to at most as much.
+
+Of a list that a proof reads, how many rounds appended is given only when the proof does not succeed without it
+(§7.46.2): most need not read it.
+
+Not yet, each a step of its own in PLAN.md: a round that appends several items, or a list of lists made one
+(the next pieces of this build); that two lists are equal, item by item; and loops that change a list they read, as in `orderBy`
+("Prove loops one step at a time"). **[Lean: the facts named here are proved in `proofs/Entia/Core/Sums.lean` for every
+commutative ring, for every `rank` and `place` of which the prover states what `picked_ranks` proves; that the
+prover writes them is trusted, §7.19.4.]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

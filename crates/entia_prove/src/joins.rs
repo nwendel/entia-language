@@ -1004,10 +1004,10 @@ impl<'p> Unit<'p> {
             let proof = || Proof::new(short, short.to_string(), &self.settled_facts(index));
             return proved_within(short, BUDGET / 50).then(proof);
         }
-        // The signs of the sums only when it is not proved without them.
-        let signs = self.sums.with_signs(short, false);
+        // More of the sums only when it is not proved without that.
+        let more = self.sums.with_more(short, super::sums::More::All);
         let whole = lately.as_ref().map(|_| script.as_str());
-        for script in ([short].into_iter()).chain(signs.as_deref()).chain(whole) {
+        for script in ([short].into_iter()).chain(more.as_deref()).chain(whole) {
             if let Answer::Proved(used, proved) = solve_lemma(script, &self.sums)
                 && !fragile(used)
             {

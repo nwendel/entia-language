@@ -1,0 +1,9 @@
+/// As many as pass.
+function kept(numbers: List<Int>): List<Int> {
+    ensures {
+        count: count(result) = (numbers |> count(lambda item => item > 5))
+        rest: count(result) + (numbers |> count(lambda item => not (item > 5))) = count(numbers)
+    }
+
+    return numbers |> where(lambda item => item > 5)
+}

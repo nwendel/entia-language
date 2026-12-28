@@ -1,0 +1,7 @@
+function turned(numbers: List<Int>): List<Int> {
+    ensures {
+        wrong: (result |> sum(lambda item => item)) = (numbers |> sum(lambda item => item + 1))
+    }
+
+    return reversed(numbers)
+}

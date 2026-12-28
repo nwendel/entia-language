@@ -1,0 +1,5 @@
+action Order.dropCheap() {
+    let cheap := self.lines |> where(lambda line => not (line.price > 3))
+    self.lines := self.lines |> where(lambda line => line.price > 3)
+    self.total := self.total - (cheap |> sum(lambda line => line.price * line.quantity))
+}

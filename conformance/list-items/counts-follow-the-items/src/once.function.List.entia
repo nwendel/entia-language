@@ -1,0 +1,12 @@
+/// Each item once before, each item once after.
+function once(names: List<String>): List<String> {
+    requires {
+        once: names |> all(lambda name => names |> count(lambda other => other = name) = 1)
+    }
+
+    ensures {
+        once: result |> all(lambda name => result |> count(lambda other => other = name) = 1)
+    }
+
+    return firsts(reversed(names), 3) |> where(lambda name => not (name = ""))
+}

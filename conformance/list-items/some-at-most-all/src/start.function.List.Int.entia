@@ -1,0 +1,8 @@
+/// The first of them.
+function start(numbers: List<Positive>, most: Int): List<Positive> {
+    ensures {
+        atMost: (result |> sum(lambda item => item + 0)) <= (numbers |> sum(lambda item => item + 0))
+    }
+
+    return firsts(numbers, most)
+}

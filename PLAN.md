@@ -64,21 +64,32 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
 
-## Now and next (kept current; last updated 2026-12-27)
+## Now and next (kept current; last updated 2026-12-28)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review.
 
 Running:
 
-- "Allow dates and decimals in texts" (Niklas 2026-12-25: "queue it"; G15, SPEC §7.30), in two pull requests:
+- "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
+  known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In four pull requests:
+  1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
+     turned round, the first three, two items that change places, one list split in two), also in an action that sets an aggregate's list; and a sum is at
+     most another where each of its terms is, so some of a list of positive numbers never add up to more than all of them. Of the 122 true promises of the
+     trial 62 are accepted, was 40.
+  2. Open: rounds that append several items, two appends in a round, and a list of lists made one.
+  3. Open: two lists compared item by item (`reversed(reversed(items)) = items`, a `where` that keeps all).
+  4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
+     sorted"). With it: what an adding loop's own `invariants` say is used after the loop.
+  The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
+- Last done before it: "Allow dates and decimals in texts" (Niklas 2026-12-25: "queue it"; G15, SPEC §7.30), in two pull requests:
   1. Done: a `Date`, a `Decimal` and an `Instant`, and their refinements, go into a text as an `Int` does (`"Total: {price}, due {day}"`), wherever a text can be
      written, as a store keeps them: `99.50`, `2026-12-25`. What goes into a text and what can be typed after `entia run` is one rule. `Primitive` in `standard` has a case for each.
      With it: the proofs no longer take two equal numbers for the same number written alike (`12.5` and `12.50` are equal and their texts are not), and two
      functions made by a `lambda` are equal only where the decimals they read have the same digits (SPEC §7.30.5, §7.50.8).
   2. Done: an `enumeration` may refine a `Decimal`, a `Date`, an `Instant` or a `Bool` as well as an `Int` or a `String` (`enumeration Rate refines Decimal { low := 0.50 ... }`,
      SPEC §7.53.1), or a refinement of one, so that its cases go into texts too. Two cases that are the same number, `0.5` and `0.50`, are `E0297`.
-- Last done before it: "Let commands take any argument type" (Niklas 2026-12-25: "queue it"; G14, SPEC §7.26.4, §7.26.6), in one pull request, done: a command started from the terminal takes
+- Before that: "Let commands take any argument type" (Niklas 2026-12-25: "queue it"; G14, SPEC §7.26.4, §7.26.6), in one pull request, done: a command started from the terminal takes
   everything that is one word there: `Date`, `Decimal` and `Instant` as well as `Int`, `String` and `Bool`, their refinements and enumerations, and an
   identity that holds one of them (`entia run report 2026-12-25 99.50`). An argument is read and checked by the code that reads and checks what a store
   gives, in Lean too; the reader of its own is gone, and a broken rule is reported with the type whose rule it is. Any type may be a parameter of any command,
@@ -136,12 +147,7 @@ time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up s
 before saving and changing states. In a trial these two had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
-1. "Know where a list's items come from": of every list, however it is made, the prover knows which items it holds compared with
-    the list it was made from: the same ones, some of them, or the same and one more (Niklas's "unchanged" and "subset").
-    Counts, sums and "every item is ..." follow from that, so an order's `total` still matches after its lines are sorted. Two lists are
-    compared item by item. Also in this step: that some of a list of positive numbers never add up to more than all of them,
-    and a true promise that is not proved is `E0311`, where two in the trial were told that they do not hold. The facts are given only to the proofs that need them: two commands took 60 seconds, not 5, when
-    every proof got all of them.
+1. (Running, see above: "Know where a list's items come from".)
 2. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that

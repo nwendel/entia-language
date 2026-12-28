@@ -20,12 +20,6 @@
       "column": 9
     },
     {
-      "code": "E0311",
-      "file": "Order.addInLoop.action.entia",
-      "line": 7,
-      "column": 5
-    },
-    {
       "code": "E0310",
       "file": "Order.addThenInner.action.entia",
       "line": 3,

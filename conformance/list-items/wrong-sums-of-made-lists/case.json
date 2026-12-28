@@ -1,0 +1,47 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.4",
+    "7.46.12"
+  ],
+  "description": "What is not so of the items a list is made of is refused (SPEC.md §7.46.12): that what `where` keeps adds up to all, that it adds up to at most all where a number may be below 0, that it keeps items that do not pass, that two lists put after each other add up to the first, that a list turned round adds up to more, and that two lists with each item once have each once together.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "atMost.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "both.function.List.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "least.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "once.function.List.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "sum.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "turned.function.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

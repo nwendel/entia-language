@@ -1,0 +1,11 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.2",
+    "7.46.7",
+    "7.46.12"
+  ],
+  "description": "A sum over a list is known from what made its items (SPEC.md §7.46.12): of the items `where` keeps, of what `select` makes of them, of two lists put after each other, of a list turned round, of a list split in two and of one that a loop changes one place of; also after several of these in a row, for `Int` and `Decimal`, and in loops of the program's own. No loop has invariants.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

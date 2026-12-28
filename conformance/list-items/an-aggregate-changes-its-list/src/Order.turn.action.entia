@@ -1,0 +1,4 @@
+action Order.turn() {
+    self.lines := reversed(self.lines)
+    self.tags := reversed(self.tags)
+}

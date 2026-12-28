@@ -1,0 +1,7 @@
+function once(first: List<Int>, second: List<Int>): List<Int> {
+    ensures {
+        wrong: (first |> all(lambda one => first |> count(lambda other => other = one) = 1)) implies (result |> all(lambda one => result |> count(lambda other => other = one) = 1))
+    }
+
+    return joined(first, second)
+}

@@ -1,0 +1,8 @@
+/// The items of both lists.
+function joined<Item: Type>(first: List<Item>, second: List<Item>): List<Item> {
+    var out := first
+    for each item in second {
+        out := out |> append(item)
+    }
+    return out
+}

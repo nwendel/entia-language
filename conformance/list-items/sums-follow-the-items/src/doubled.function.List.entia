@@ -1,0 +1,8 @@
+/// A `select`.
+function doubled(numbers: List<Int>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda item => item)) = 2 * (numbers |> sum(lambda item => item))
+    }
+
+    return numbers |> select(lambda item => item + item)
+}

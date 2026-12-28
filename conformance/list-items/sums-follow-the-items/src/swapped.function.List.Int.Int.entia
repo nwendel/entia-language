@@ -1,0 +1,26 @@
+/// The items at two places, each at the place of the other.
+function swapped(numbers: List<Int>, one: Int, other: Int): List<Int> {
+    requires {
+        oneInside: one >= 0 and one < count(numbers)
+        otherInside: other >= 0 and other < count(numbers)
+    }
+
+    ensures {
+        sum: (result |> sum(lambda item => item)) = (numbers |> sum(lambda item => item))
+        count: count(result) = count(numbers)
+    }
+
+    var out: List<Int> := []
+    for each i in 0 to count(numbers) - 1 {
+        if i = one {
+            out := out |> append(numbers |> at(other))
+        } else {
+            if i = other {
+                out := out |> append(numbers |> at(one))
+            } else {
+                out := out |> append(numbers |> at(i))
+            }
+        }
+    }
+    return out
+}
