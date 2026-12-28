@@ -690,20 +690,18 @@ impl<'p> Making<'p> {
         }
     }
 
-    /// One of `states` of each dimension of `entity`, in every way, as far as
-    /// they are followed.
-    fn shown(&self, entity: &str, states: &[Vec<usize>]) -> Vec<Tags> {
+    /// The `states` of each dimension of `entity`, as far as they are followed.
+    fn shown(&self, entity: &str, states: &[Vec<usize>]) -> Vec<Vec<usize>> {
         let asked = |dim: usize| match &self.asked {
             Some(parts) => parts.contains(&Part::State(entity.to_string(), dim)),
             None => true,
         };
-        let states: Vec<Vec<usize>> = (states.iter().enumerate())
+        (states.iter().enumerate())
             .map(|(dim, states)| match asked(dim) {
                 true => states.clone(),
                 false => vec![HIDDEN],
             })
-            .collect();
-        choices(&states)
+            .collect()
     }
 
     /// Whether what `function` returns may have an entity that one of the
@@ -733,13 +731,26 @@ impl<'p> Making<'p> {
         }
     }
 
-    /// The states an entity made outside an aggregate may be in.
+    /// The states an entity made outside an aggregate may be in, one by one.
     pub fn starts(&self, entity: &str) -> Vec<Tags> {
         let mut seen: HashSet<Tags> = HashSet::new();
-        (self.literals.get(entity).into_iter().flatten())
-            .flat_map(|(_, literal)| self.shown(entity, &literal.states))
+        (self.ways(entity).iter())
+            .flat_map(|states| choices(states))
             .filter(|tags| seen.insert(tags.clone()))
             .collect()
+    }
+
+    /// The same by the literals that make one: for each, the states of every
+    /// dimension.
+    pub fn ways(&self, entity: &str) -> Vec<Vec<Vec<usize>>> {
+        let mut out: Vec<Vec<Vec<usize>>> = Vec::new();
+        for (_, literal) in self.literals.get(entity).into_iter().flatten() {
+            let states = self.shown(entity, &literal.states);
+            if !out.contains(&states) {
+                out.push(states);
+            }
+        }
+        out
     }
 
     /// The name of the constructor `create` of [`By::Create`].
@@ -772,7 +783,7 @@ impl<'p> Making<'p> {
                 })
                 .collect();
             let lists = choices(&counts);
-            for tags in self.shown(name, &literal.states) {
+            for tags in choices(&self.shown(name, &literal.states)) {
                 out.extend(lists.iter().map(|lists| (k, tags.clone(), lists.clone())));
             }
         }

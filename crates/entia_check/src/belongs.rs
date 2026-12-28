@@ -478,7 +478,7 @@ pub fn check(program: &mut Program) -> Vec<Diagnostic> {
     let (out, new) = checked(program);
     let making = Making::of(program);
     let starts: Vec<_> = (program.bodies.iter())
-        .map(|b| making.starts(&b.owner))
+        .map(|b| making.ways(&b.owner))
         .collect();
     for (function, new) in program.functions.iter_mut().zip(new.functions) {
         function.refined.new = new;

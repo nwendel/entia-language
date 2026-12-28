@@ -196,7 +196,16 @@ impl<'p> Unit<'p> {
             let ways: Vec<String> = (bodies.starts.iter())
                 .map(|states| {
                     let each: Vec<String> = (states.iter().zip(tags))
-                        .map(|(s, tag)| format!("(= {tag} {s})"))
+                        .map(|(states, tag)| {
+                            let one = |s: &usize| format!("(= {tag} {s})");
+                            match states.as_slice() {
+                                [s] => one(s),
+                                states => {
+                                    let any: Vec<String> = states.iter().map(one).collect();
+                                    format!("(or false {})", any.join(" "))
+                                }
+                            }
+                        })
                         .collect();
                     format!("(and true {})", each.join(" "))
                 })

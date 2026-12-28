@@ -1323,13 +1323,13 @@ fn states_from_values_stay_within_budget() {
          lines := []\n    }\n}\n"
             .to_string(),
     );
-    // One of eight in each of six dimensions: 262,144 ways to start.
-    let six = |line: &dyn Fn(usize) -> String| (0..6).map(line).collect::<String>();
+    // One of eight in each of eight dimensions: 16,777,216 ways to start.
+    let every = |line: &dyn Fn(usize) -> String| (0..8).map(line).collect::<String>();
     write(
         "Wide.aggregate.entia",
         format!(
             "aggregate Wide {{\n    identity id: String\n{}}}\n",
-            six(&|k| format!("    d{k}: Life\n")),
+            every(&|k| format!("    d{k}: Life\n")),
         ),
     );
     write(
@@ -1337,8 +1337,8 @@ fn states_from_values_stay_within_budget() {
         format!(
             "constructor Wide.create(id: Identity<Wide>{}) {{\n    return Wide {{\n        id := \
              id\n{}    }}\n}}\n",
-            six(&|k| format!(", d{k}: Life")),
-            six(&|k| format!("        d{k} := d{k}\n")),
+            every(&|k| format!(", d{k}: Life")),
+            every(&|k| format!("        d{k} := d{k}\n")),
         ),
     );
     write(

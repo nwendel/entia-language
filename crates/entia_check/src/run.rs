@@ -1642,10 +1642,10 @@ pub struct Bodies {
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
     pub invariants: Vec<OwnRule>,
-    /// The states its constructors make it in, one per dimension, each
-    /// once.
+    /// The states its constructors make it in: for each way they do, those of
+    /// every dimension, each way once.
     #[serde(skip)]
-    pub starts: Vec<Vec<usize>>,
+    pub starts: Vec<Vec<Vec<usize>>>,
     /// Where each constructor, action and deletion is declared, by name.
     #[serde(skip)]
     pub places: Vec<(String, Span)>,
