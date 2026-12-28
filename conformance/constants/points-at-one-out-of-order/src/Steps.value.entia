@@ -1,0 +1,7 @@
+value Steps {
+    sizes: List<Int>
+
+    invariants {
+        ordered: (sizes |> orderBy(lambda size => size)) = sizes
+    }
+}

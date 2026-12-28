@@ -175,6 +175,9 @@ struct By {
     /// The tests that came out false: another answer would have led
     /// elsewhere.
     else_: Cause,
+    /// Of an answer: such tests of what it hangs on beside something that decided surely
+    /// ([`Run::by_each`]). They count as much as that.
+    beside: Cause,
     /// The same of the tests in the body that is asked about, which say what it does
     /// and not what the rule asks: shown only where nothing else is.
     led: Cause,
@@ -186,9 +189,9 @@ impl By {
     fn alone(self) -> By {
         match self.sure {
             NOTHING => By {
-                sure: self.else_,
                 else_: NOTHING,
-                led: self.led,
+                beside: self.else_,
+                ..self
             },
             _ => self,
         }
@@ -493,7 +496,8 @@ impl<'p> Run<'p> {
                 return Found::default();
             }
         };
-        let sure = self.all_parts(by.sure);
+        let sure = self.both(by.sure, by.beside);
+        let sure = self.all_parts(sure);
         let found = match sure.is_empty() {
             false => self.shown(sure, true),
             true => {
@@ -558,6 +562,7 @@ impl<'p> Run<'p> {
         By {
             sure: self.both(a.sure, b.sure),
             else_: self.both(a.else_, b.else_),
+            beside: self.both(a.beside, b.beside),
             led: self.both(a.led, b.led),
         }
     }
@@ -568,6 +573,20 @@ impl<'p> Run<'p> {
         match (a.sure, b.sure) {
             (NOTHING, NOTHING) => self.by_both(a, b),
             _ => self.by_both(a.alone(), b.alone()),
+        }
+    }
+
+    /// `by`, which led to `what`. Of an answer it is what that hangs on; of any other
+    /// value only which one it is, as an item has its place in an ordered list because
+    /// each before it is less.
+    fn picked(&mut self, what: &What, by: By) -> By {
+        match what {
+            What::Bool(_) => by,
+            _ => By {
+                else_: self.both(by.else_, by.beside),
+                beside: NOTHING,
+                ..by
+            },
         }
     }
 
@@ -695,6 +714,7 @@ impl<'p> Run<'p> {
             by: By {
                 sure: read(value.by.sure, !has_parts),
                 else_: read(value.by.else_, false),
+                beside: read(value.by.beside, false),
                 led: read(value.by.led, false),
             },
             shape: read(value.shape, has_shape),
@@ -769,6 +789,7 @@ impl<'p> Run<'p> {
                     true => by.sure,
                     false => self.both(by.sure, by.else_),
                 };
+                let cause = self.both(cause, by.beside);
                 let item = self.parts_of(cause, &mut known);
                 let mut found = item
                     .iter()
@@ -948,7 +969,8 @@ impl<'p> Run<'p> {
                     if let Some(kept) = self.kept.filter(|_| here.own) {
                         self.keeps(kept.path, kept.holds, &value)?;
                     }
-                    value.by = self.by_each(value.by, way.by);
+                    let led = self.picked(&value.what, way.by);
+                    value.by = self.by_each(value.by, led);
                     let (mut settled, mut by) = (By::default(), By::default());
                     for (only, passed) in &way.passed {
                         match only.and_then(|only| gives(only, &value.what)) {
@@ -1126,16 +1148,13 @@ impl<'p> Run<'p> {
 
     /// `test` led elsewhere than where another answer would have led.
     fn otherwise(&mut self, test: By, here: Here) -> By {
-        let test = self.by_both(
-            By {
-                sure: NOTHING,
-                ..test
-            },
-            By {
-                else_: test.sure,
-                ..By::default()
-            },
-        );
+        let known = self.both(test.sure, test.beside);
+        let test = By {
+            sure: NOTHING,
+            beside: NOTHING,
+            else_: self.both(known, test.else_),
+            ..test
+        };
         self.of_step(test, here)
     }
 
@@ -1221,6 +1240,7 @@ impl<'p> Run<'p> {
         };
         what && read(a.by.sure, b.by.sure)
             && read(a.by.else_, b.by.else_)
+            && read(a.by.beside, b.by.beside)
             && read(a.by.led, b.by.led)
             && read(a.shape, b.shape)
     }
@@ -1430,7 +1450,9 @@ impl<'p> Run<'p> {
         let here = self.inside(here, &Places::default(), 0, Is::Used);
         let here = self.inside(here, written, 0, Is::Item);
         let mut item = self.expr(item, names, here)?;
-        item.by = self.by_both(item.by, by);
+        let led = self.picked(&item.what, by);
+        item.by = self.by_both(item.by, led);
+        let by = self.picked(&What::Unknown, by);
         let Some((items, list_by, shape)) = names.list(slot) else {
             return Err(Stop::Unknown);
         };
@@ -1458,7 +1480,9 @@ impl<'p> Run<'p> {
     fn led(&mut self, value: &Val, by: By, here: Here) -> By {
         let mut own = By::default();
         self.whole(value, &mut own);
+        let by = self.picked(&value.what, by);
         let all = self.both(by.sure, by.else_);
+        let all = self.both(all, by.beside);
         match self.kept.is_some() && here.own && own.sure != NOTHING {
             true => By {
                 led: self.both(all, by.led),
@@ -1553,6 +1577,7 @@ impl<'p> Run<'p> {
     /// Adds what every part of `value` was made from.
     fn whole(&mut self, value: &Val, by: &mut By) {
         by.sure = self.both(by.sure, value.by.sure);
+        by.sure = self.both(by.sure, value.by.beside);
         by.sure = self.both(by.sure, value.shape);
         match &value.what {
             What::Some(inner) | What::Case(_, inner) => self.whole(inner, by),
@@ -2111,7 +2136,8 @@ impl<'p> Run<'p> {
                     Err(_) => return Ok(of(What::Unknown, test.by)),
                 };
                 let mut value = self.operand(taken, names, here)?;
-                value.by = self.by_each(value.by, test.by);
+                let led = self.picked(&value.what, test.by);
+                value.by = self.by_each(value.by, led);
                 value
             }
             // Which it is hangs on what is looked for.
