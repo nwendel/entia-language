@@ -7951,7 +7951,8 @@ So §7.46.12 holds as it is: a sum over the items is the sum over the rounds of 
 (`sumRange_parts`), and as many were appended as the sizes add up to. Where the spots are those of a loop inside or of a list, that inner sum is again one over
 what made them.
 
-A round may read how many items the list has so far (`count(out)`), not which: `distinct`, which reads them, is "Prove loops one step at a time".
+A round may read how many items the list has so far (`count(out)`), not which: `distinct`, which reads them, is "Prove loops one step at a time". Not yet, the next piece of this build: that count is known only where a test of a loop reads it, or an item of a loop that is in no other;
+in a loop in a loop `if count(out) < most` does not yet bound how many there are at the end, and an item that is `count(out)` is not yet known to be at least 0.
 Two loops that append alike are taken to make the same list (§7.46.9) only where each round appends at most one item; for
 several that is the next piece of this build (PLAN.md), as is comparing the lists item by item.
 

@@ -83,7 +83,8 @@ Running:
      `invariants` say is known after it, also of a loop that adds or appends; and a promise that cannot be proved is refused faster (`functions/first-rounds-unproved`
      in 11 s, was 15 s before this build). Of the 122 true promises of the trial 66 are accepted.
   3. Open: two lists compared item by item (`reversed(reversed(items)) = items`, a `where` that keeps all), also where rounds append several. With it: the same
-     `where` in every round of a loop is not yet known to keep as many each time.
+     `where` in every round of a loop is not yet known to keep as many each time. And how many items the list has before a round is known at any depth:
+     `if count(out) < most` in a loop in a loop, and an item that is `count(out)`, at least 0 and at most as many as there are at the end.
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
