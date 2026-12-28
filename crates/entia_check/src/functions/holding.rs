@@ -7,7 +7,7 @@
 use super::fitting::{Parts, Place, Way};
 use crate::Checker;
 use crate::core::Ty;
-use crate::run::{Expr, Invariant, Requires};
+use crate::run::{Expr, Invariant, Places, Requires};
 use entia_diagnostics::Span;
 
 /// The function that says whether a rule holds of what a type holds that another
@@ -110,6 +110,7 @@ impl<'a> Checker<'a> {
                 Some(Expr::Call {
                     function,
                     args: vec![of],
+                    written: Places::default(),
                 })
             }
         }
@@ -214,6 +215,7 @@ impl<'a> Checker<'a> {
                 let call = Expr::Call {
                     function: self.kept_types[kind].call,
                     args,
+                    written: Places::default(),
                 };
                 let all = both(all, self.holds(result, rule, call))?;
                 Some(Expr::ForEvery {

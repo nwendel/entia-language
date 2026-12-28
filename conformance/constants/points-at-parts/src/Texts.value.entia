@@ -1,0 +1,7 @@
+value Texts {
+    texts: List<String>
+
+    invariants {
+        short: texts |> all(lambda text => length(text) < 9)
+    }
+}

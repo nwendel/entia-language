@@ -1,0 +1,4 @@
+constant Int.divided := remainder(
+    7,
+    0
+)

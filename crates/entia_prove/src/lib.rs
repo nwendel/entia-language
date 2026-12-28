@@ -2778,6 +2778,7 @@ impl<'p> Unit<'p> {
                 element,
                 of,
                 position,
+                ..
             } => {
                 let list = self.eval(env, of, path);
                 let Sym::Int(position) = self.eval(env, position, path) else {
@@ -3221,7 +3222,7 @@ impl<'p> Unit<'p> {
                 valid.extend(stated);
                 Sym::Bool(format!("(=> (and {}) {term})", valid.join(" ")))
             }
-            Expr::Record { value, fields } => Sym::Record(
+            Expr::Record { value, fields, .. } => Sym::Record(
                 *value,
                 fields.iter().map(|f| self.eval(env, f, path)).collect(),
             ),
@@ -3260,7 +3261,7 @@ impl<'p> Unit<'p> {
                     self.any(&ty, &name, false)
                 }
             },
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
                 let place = changes::site_of(e);
                 let name = self.function(*function).name.clone();
@@ -3404,7 +3405,7 @@ impl<'p> Unit<'p> {
             Expr::Implies(left, right) => self.short(env, left, right, path, "=>", false),
             // SMT-LIB's `mod` is the remainder of SPEC.md §7.26.7 when the
             // divisor is above zero, which every call proves.
-            Expr::Remainder(a, b) => match (self.eval(env, a, path), self.eval(env, b, path)) {
+            Expr::Remainder(a, b, _) => match (self.eval(env, a, path), self.eval(env, b, path)) {
                 (Sym::Int(a), Sym::Int(b)) => Sym::Int(format!("(mod {a} {b})")),
                 other => unreachable!("the remainder of {other:?}"),
             },
@@ -3427,7 +3428,7 @@ impl<'p> Unit<'p> {
                     other => unreachable!("isInt of {other:?}"),
                 }
             }
-            Expr::ToInt(of) => {
+            Expr::ToInt(of, _) => {
                 if let Expr::Text(text) = of.as_ref()
                     && let Some(number) = entia_check::run::to_int(text)
                 {
@@ -8305,7 +8306,7 @@ impl<'p> Unit<'p> {
     fn at(&mut self, env: &Env, site: usize, of: &Expr, path: Option<&[String]>) -> Sym {
         let Some(facts) = path else {
             // A call is reported where it is written (SPEC.md §7.62).
-            if let (Expr::Call { function, args }, true) = (of, self.failing.is_some()) {
+            if let (Expr::Call { function, args, .. }, true) = (of, self.failing.is_some()) {
                 let args = args.iter().map(|a| self.eval(env, a, None)).collect();
                 let place = changes::site_of(of);
                 let name = self.function(*function).name.clone();
@@ -8337,7 +8338,7 @@ impl<'p> Unit<'p> {
         }
         // The rule of `toInt` (SPEC.md §7.27.2): `isInt` is true of its
         // text.
-        if let Expr::ToInt(text) = of {
+        if let Expr::ToInt(text, _) = of {
             let value = self.eval(env, of, path);
             let term = self.boolean(env, &Expr::IsInt(text.clone()), None);
             self.obligations.push(Obligation {
@@ -8385,7 +8386,7 @@ impl<'p> Unit<'p> {
             return value;
         }
         // The rule of `remainder` (SPEC.md §7.26.7).
-        if let Expr::Remainder(_, divisor) = of {
+        if let Expr::Remainder(_, divisor, _) = of {
             let value = self.eval(env, of, path);
             let Sym::Int(divisor) = self.eval(env, divisor, None) else {
                 unreachable!("an Int divisor");
@@ -8402,7 +8403,7 @@ impl<'p> Unit<'p> {
             });
             return value;
         }
-        if let Expr::Call { function, args } = of {
+        if let Expr::Call { function, args, .. } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
             let callee = self.function(*function);
             // What a constructor needs is proved here; in the body of an

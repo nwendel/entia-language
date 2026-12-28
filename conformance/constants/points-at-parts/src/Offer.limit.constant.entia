@@ -1,0 +1,14 @@
+constant Offer.limit := Offer {
+    price := Money {
+        cents := 900
+        currency := "EUR"
+    }
+    limit := Money {
+        cents := 500
+        currency := "EUR"
+    }
+    valid := Range {
+        from := 1
+        to := 2
+    }
+}

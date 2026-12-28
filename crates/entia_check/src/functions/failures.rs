@@ -5,7 +5,7 @@
 use super::{Cx, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::Ty;
-use crate::run::{Caught, Expr, FnStmt as Stmt, Near};
+use crate::run::{Caught, Expr, FnStmt as Stmt, Near, Places};
 use crate::standard::{self, StoreOp};
 use crate::steps;
 use entia_diagnostics::{Code, Diagnostic, Span};
@@ -771,6 +771,7 @@ impl<'a> Checker<'a> {
                 let done = Expr::Record {
                     value: self.value_index(standard::DONE),
                     fields: Vec::new(),
+                    written: Places::default(),
                 };
                 statements.push(Stmt::Let { slot, value: done });
                 Ty::ValueRef(standard::DONE.to_string())

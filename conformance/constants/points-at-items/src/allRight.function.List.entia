@@ -1,0 +1,9 @@
+function allRight(rows: List<Row>): Bool {
+    var right := true
+    for each row in rows {
+        if row.high < row.low {
+            right := false
+        }
+    }
+    return right
+}

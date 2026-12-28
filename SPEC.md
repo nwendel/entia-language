@@ -6781,9 +6781,9 @@ prove there (§7.19.3) is worked out on the value the run has. These are
 exactly the places and rules the proofs read in a function's body, met in
 the order the run meets them, and only where the run gets to (a branch
 not taken checks nothing, as a proof under its condition proves
-nothing). The first rule that is false ends the run and is `E0310` at its
-place, worded as a proof would word it, without an example (a constant
-has no inputs):
+nothing). The first rule that is false ends the run and is `E0310`, at the
+part of the value that makes it false (§10.4: the second `key` here, together with the
+first), worded as a proof would word it, without an example (a constant has no inputs):
 
 ```
 /// Translation.broken.constant.entia (with `keysOnce` of §7.42.6.1)
@@ -6799,7 +6799,8 @@ constant Translation.broken := Translation {
 ```
 
 ```
-error[E0310] the invariant `keysOnce` of `Translation` does not hold here
+Translation.broken.constant.entia:6:16: error[E0310] the invariant `keysOnce` of `Translation` does not hold here
+    Translation.broken.constant.entia:3:16: together with this
 ```
 
 A run that fails otherwise (an `Int` that overflows) is `E0296`, as
@@ -10876,7 +10877,8 @@ declared by reserved concepts are not reported as unknown when used.
   suggestions for editors and readers; the `entia` tool applies none
   (`entia fix` was removed on 2026-12-09).
 - `related` is a list of `{ "file", "span", "message" }`, for example the
-  first occurrence of a duplicate name.
+  first occurrence of a duplicate name, or what breaks a rule together with the
+  place of the error (§10.4). As text each is a line of its own under the error, `file:line:column: message`.
 - Files are processed in path order: byte order of the relative,
   `/`-separated path.
 - Diagnostics are ordered by file, then line, then column. Cascades are
@@ -11039,6 +11041,68 @@ and was renamed when actions replaced transitions. `E0207` (a rule could
 not test what the step moves) and `E0234` (one identity per list) were
 retired on 2026-12-23, when a body started to run from top to bottom
 (§7.12.11): they guarded changes made all at once.
+
+10.4 **An error points at the part that breaks the rule (G19, 2026-12-28).** A rule on a value is often false because of
+one part of it: one question of a questionnaire, or two that do not go together. The error is there:
+
+```
+constant Scores.levels := Scores {
+    ranges := [
+        Range {
+            from := 0
+            to := 7
+        },
+        Range {
+            from := 7
+            to := 15
+        }
+    ]
+}
+```
+
+```
+value Scores {
+    ranges: List<Range>
+
+    invariants {
+        apart: ranges |> all(lambda one =>
+            ranges |> all(lambda other =>
+                one = other or one.to < other.from or other.to < one.from))
+    }
+}
+```
+
+```
+Scores.levels.constant.entia:7:9: error[E0310] the invariant `apart` of `Scores` does not hold here
+    Scores.levels.constant.entia:3:9: together with this
+```
+
+This holds for every rule, whatever it is written with, for every type and at every depth. Nothing
+in the compiler knows what `all` or any other function does: their bodies are read.
+
+1. *What decided it.* Once a rule is found false, the body it is checked in is run on its values again. Every value remembers
+   which written parts it was made from, and which tests that came out true led to it; and, apart from those, which tests came
+   out false where the other answer could have led to another result. The first are what the false answer was decided by; only where there are none
+   the second. So where `any` finds nothing it is the value looked for, and where `all` finds one that is wrong it is that one, not
+   those before it that were right.
+2. *Written here.* A part is something written in this body: a value, a field's value, an item, an argument. What a function or another constant
+   made has its place at the call or the name in this body, since that is what is written here.
+3. *Which part.* From the whole value (or call) down, as long as one part alone decided it. Where several items of a list did, each is
+   pointed at, but where all the items did it is the list (too few of them, or a sum that is too large), unless they are two that the rule
+   compares. Where several fields of one value did, it is that value; if one of them lies further in, or it is
+   the value whose own rule it is, each of the fields. Below one of several items it stops at the first value where more than one part decided.
+   A text or a call that is wrong by itself, and not only by the one name or argument in it, is where the error is:
+   in `"far too long a text {Int.n}"` the text is too long, not `Int.n`. Only where a field or an item of that argument decided is it there.
+4. *Several places.* The error is at the one deepest in lists, and of those at the last one written; the others are in `related`
+   (§10.1), with the message `together with this`.
+5. *Not known.* Where the run cannot tell (it takes more than 50 million steps, nests more than 10,000 deep, or reads something it does not follow, as an aggregate), the error is where the rule
+   is checked: the value that is made, or the call. This only places an error: whether there is one, and what
+   it says, never depends on it.
+
+So far this is done for the rules on constants (§7.42.6.2). *Not yet:* an error with an example in a function, a command or a constructor, and an
+invariant that an action breaks, are still where the rule is checked. Limits there will always be: an `E0311` has no
+values that break the rule, so it stays where the rule is checked; and a run ends at the first rule that is false, so of several mistakes that one rule
+finds one after another the first is reported.
 
 ## 11. The run form and the state checker
 

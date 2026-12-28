@@ -1,0 +1,11 @@
+constant Offer.currency := Offer {
+    price := Money.good
+    limit := Money {
+        cents := 500
+        currency := "SEK"
+    }
+    valid := Range {
+        from := 1
+        to := 2
+    }
+}

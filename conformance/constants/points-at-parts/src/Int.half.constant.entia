@@ -1,0 +1,1 @@
+constant Int.half := 1 + half(5)

@@ -1,0 +1,26 @@
+import standard {
+    type Option
+    value Int
+    value String
+    function remainder(Int, Int)
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function at(List, Int)
+}
+
+import standard.text {
+    function toInt(String)
+    function length(String)
+}

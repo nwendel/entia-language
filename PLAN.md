@@ -99,6 +99,17 @@ Running:
      compare what two loops made, checked four at a time on 4 cores, 9 take more, 19 seconds at most (it was 29).
      Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
+- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
+  rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
+  function or a type in the compiler. In three pull requests:
+  1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
+     under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
+     about two seconds; from about 2,000 the error is at the whole value, as before.
+  2. Open: functions, commands and constructors, where the rule is false for an example: the same run, with the example's values from `Runs`
+     (`crates/entia_prove/src/example.rs`) as what the body is given.
+  3. Open: an invariant that an action breaks.
+  What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
+  Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
 - Last done: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
   build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
   expression that gives a state; `transitions` say which changes are allowed, and the build proves that. Done, in two pull requests:

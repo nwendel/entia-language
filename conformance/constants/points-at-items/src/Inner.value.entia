@@ -1,0 +1,8 @@
+value Inner {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        partsSmall: rows |> all(lambda row => row.parts |> all(lambda part => part <= 9))
+    }
+}

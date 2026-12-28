@@ -1,0 +1,10 @@
+constant Order.cases := Order {
+    pay := Money.good
+    parts := [
+        Money.good,
+        Range {
+            from := 1
+            to := 2
+        }
+    ]
+}

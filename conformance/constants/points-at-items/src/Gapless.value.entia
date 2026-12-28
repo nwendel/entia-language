@@ -1,0 +1,8 @@
+value Gapless {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        gapless: noGap(rows)
+    }
+}

@@ -1,0 +1,8 @@
+value Straight {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        straight: rows |> all(lambda row => row.low < row.high)
+    }
+}

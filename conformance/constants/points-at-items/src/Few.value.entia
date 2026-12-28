@@ -1,0 +1,8 @@
+value Few {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        atMostOneLong: count(rows |> where(lambda row => row.high >= 5)) <= 1
+    }
+}

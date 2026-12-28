@@ -1,0 +1,17 @@
+constant Inner.large := Inner {
+    rows := [
+        Row {
+            name := "a"
+            low := 1
+            high := 2
+            parts := []
+        },
+        Row {
+            name := "b"
+            low := 3
+            high := 4
+            parts := [1, 12, 5]
+        }
+    ]
+    names := []
+}

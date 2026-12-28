@@ -1,0 +1,4 @@
+constant Money.field := Money {
+    currency := "EUR"
+    cents := 3 - 5
+}

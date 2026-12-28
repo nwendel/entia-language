@@ -1,0 +1,8 @@
+value Enough {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        atLeastThree: count(rows) >= 3
+    }
+}

@@ -1,0 +1,10 @@
+value Apart {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        apart: rows |> all(lambda row =>
+            rows |> all(lambda other =>
+                row.name = other.name or row.high < other.low or other.high < row.low))
+    }
+}

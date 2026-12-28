@@ -15,7 +15,7 @@ use super::fitting::{Fitted, Route};
 use super::{Cx, Expect, Given, Instance, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::{Field, Ty};
-use crate::run::{Expr, FnStmt, Function as RunFunction, Refined, Role};
+use crate::run::{Expr, FnStmt, Function as RunFunction, Places, Refined, Role};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{Dimension, Name, TypeRef, ValueExpr, ValueExprKind};
 
@@ -353,6 +353,7 @@ impl<'a> Checker<'a> {
                 of: Box::new(Expr::Record {
                     value: record,
                     fields: exprs,
+                    written: Places::default(),
                 }),
             }),
         )
@@ -545,7 +546,15 @@ impl<'a> Checker<'a> {
         // What is called comes last, and is written before what it is given.
         exprs.push((field.span.start, ty.kept(), function));
         let function = self.kept_types[kind].call;
-        let call = Expr::in_turn(exprs, |args| self.at(span, Expr::Call { function, args }));
+        let written = self.places(args.iter().map(|arg| arg.span));
+        let call = Expr::in_turn(exprs, |args| {
+            let call = Expr::Call {
+                function,
+                args,
+                written,
+            };
+            self.at(span, call)
+        });
         Typed::of(result, Some(call))
     }
 
@@ -621,6 +630,7 @@ impl<'a> Checker<'a> {
             of: Box::new(Expr::Record {
                 value: self.kept_record(to),
                 fields,
+                written: Places::default(),
             }),
         }
     }
@@ -647,7 +657,11 @@ impl<'a> Checker<'a> {
                 if let Some((fitted, before)) = case.from {
                     args.push(self.case_again(Expr::Param(held), global, before));
                     let function = self.fitted[fitted].call.expect("of function types");
-                    return Expr::Call { function, args };
+                    return Expr::Call {
+                        function,
+                        args,
+                        written: Places::default(),
+                    };
                 }
                 let value = self.kept_record(global);
                 args.extend((0..case.given.captures.len()).map(|field| Expr::Field {
@@ -662,6 +676,7 @@ impl<'a> Checker<'a> {
                 Expr::Call {
                     function: case.given.function,
                     args,
+                    written: Places::default(),
                 }
             });
             bodies.push((kept.call, held, arms.collect::<Vec<Expr>>()));
@@ -684,6 +699,7 @@ impl<'a> Checker<'a> {
                     true => vec![FnStmt::Return(Expr::Call {
                         function: index,
                         args: (0..=held).map(Expr::Param).collect(),
+                        written: Places::default(),
                     })],
                     false => vec![FnStmt::Match {
                         of: Expr::Param(held),

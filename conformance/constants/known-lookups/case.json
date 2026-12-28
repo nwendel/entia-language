@@ -7,6 +7,15 @@
   "description": "A value's rule that calls a helper function with a loop that returns (the position of a question by its key) is shown broken on a constant whose skip goes backwards.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0310", "file": "Questionnaire.backwards.constant.entia", "line": 1, "column": 52 }
+    {
+      "code": "E0310",
+      "file": "Questionnaire.backwards.constant.entia",
+      "line": 7,
+      "column": 15,
+      "related": [
+        "Questionnaire.backwards.constant.entia:5:16",
+        "Questionnaire.backwards.constant.entia:3:16"
+      ]
+    }
   ]
 }

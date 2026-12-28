@@ -1,0 +1,6 @@
+value Row {
+    name: String
+    low: Int
+    high: Int
+    parts: List<Int>
+}

@@ -105,7 +105,7 @@ impl<'p> Belongs<'p> {
             | Expr::Implies(..)
             | Expr::Remainder(..)
             | Expr::IsInt(_)
-            | Expr::ToInt(_)
+            | Expr::ToInt(..)
             | Expr::Join(_)
             | Expr::IsNone(_)
             | Expr::IsCase { .. }
@@ -159,7 +159,7 @@ impl<'p> Belongs<'p> {
             Expr::Call { function, .. } if self.program.functions[*function].makes().is_some() => {
                 false
             }
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 self.may(&self.program.functions[*function].result)
                     && self.making.hands_on(*function, args.iter().map(has))
             }
@@ -279,7 +279,7 @@ impl<'p> Belongs<'p> {
                     put(&field.ty, e);
                 }
             }
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 let params = &self.program.functions[*function].params;
                 for ((takes, param), arg) in self.takes[*function].iter().zip(params).zip(args) {
                     if *takes {
