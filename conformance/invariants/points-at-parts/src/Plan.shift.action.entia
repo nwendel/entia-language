@@ -1,0 +1,5 @@
+action Plan.shift(n: Int) {
+    self.steps := self.steps |> select(lambda step => step with {
+        from := step.from + n
+    })
+}

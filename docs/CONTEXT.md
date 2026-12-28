@@ -6043,6 +6043,8 @@ at both where a rule compares two. SPEC §10.4.
 - **An error with an example is read the same way** (Claude): the example's values are what the body is given, and what the example does not say is not known and decides nothing.
 - **What a call needs is the fault of its arguments**, never of the call, however deep the rule is in what is called; a value that a call made and that breaks a rule is the fault of the call.
 - **A promise is shown at the `return`**, since the promise is what the writer meant, and what is returned is what breaks it. The promise is listed under it.
+- **After an action the fault is the change**, not what was there before nor the `if` that led to it (Claude). So `E0300` moved from the invariant to the action: the invariant is
+  what the writer meant, and is listed under the error.
 - **`related` is printed as text too**, for every error that has it: the first of two declarations with one name was only in the JSON.
 
 ## The same call gives the same (built from 2026-12-28)

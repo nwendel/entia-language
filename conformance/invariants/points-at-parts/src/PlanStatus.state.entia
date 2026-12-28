@@ -1,0 +1,12 @@
+state PlanStatus {
+    start Open {
+    }
+    Closed {
+        at: Int
+    }
+
+    transitions {
+        Open to Closed
+        Closed to Open
+    }
+}

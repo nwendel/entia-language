@@ -10,7 +10,8 @@
     {
       "code": "E0310",
       "file": "Account.open.constructor.entia",
-      "line": 1
+      "line": 4,
+      "column": 20
     }
   ]
 }

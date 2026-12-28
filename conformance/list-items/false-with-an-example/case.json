@@ -9,8 +9,8 @@
     {
       "code": "E0310",
       "file": "Order.square.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 2,
+      "column": 19,
       "related": []
     },
     {
@@ -47,7 +47,6 @@
       "line": 9,
       "column": 20,
       "related": [
-        "rowsLonger.function.List.Int.entia:9:12",
         "rowsLonger.function.List.Int.entia:6:9"
       ]
     },

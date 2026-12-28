@@ -336,6 +336,8 @@ pub(super) struct Run {
     pub calls: Vec<Call>,
     /// The example of the action's step, as `Unit::example` gives it.
     pub example: Vec<ExampleValue>,
+    /// What the last step is given in it.
+    pub given: Vec<Given>,
     /// The names in it that are the state of a dimension.
     pub states: Vec<String>,
     /// What each step does to the states, and the states it ends in; read
@@ -723,7 +725,6 @@ impl<'p> RunScript<'p> {
         let runs = example::Runs::new(asked.unit.inputs, |inputs| {
             let script = read(inputs, texts.clone());
             example::Run {
-                params: Vec::new(),
                 unit: script.unit,
                 assumed: Assumed::only(script.assumed),
                 goals: vec![(usize::MAX, script.obligation)],
@@ -936,6 +937,7 @@ fn run_script<'p>(
 /// proofs read.
 fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     let RunScript {
+        text,
         unit,
         places,
         made,
@@ -971,11 +973,19 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     // Every field and state of the aggregate before the action, and the
     // action's arguments: what the run shows it gets to.
     let example = unit.example_up_to(&model, usize::MAX);
+    let last = places.last().expect("a run has a step");
+    let types = &steps[steps.len() - 1].function.refined.params;
+    let given = unit.values(
+        (&text, &unit.pinned(&model)),
+        types,
+        last.params.last().expect("a step"),
+    );
     Some(Run {
         owner: steps[0].owner,
         created: steps[0].declared(),
         calls,
         example,
+        given,
         states: unit.shown_states(),
         path: match probes.is_empty() {
             true => None,

@@ -10,13 +10,17 @@
     {
       "code": "E0310",
       "file": "OrderLine.create.constructor.entia",
-      "line": 1,
-      "column": 23
+      "line": 18,
+      "column": 23,
+      "related": [
+        "OrderLine.create.constructor.entia:16:25"
+      ]
     },
     {
       "code": "W0301",
       "file": "OrderStatus.state.entia",
-      "line": 4
+      "line": 4,
+      "related": []
     }
   ]
 }

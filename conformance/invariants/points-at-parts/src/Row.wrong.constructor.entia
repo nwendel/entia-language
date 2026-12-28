@@ -1,0 +1,8 @@
+constructor Row.wrong(id: Identity<Row>, cell: Int) {
+    let row := Row {
+        id := id
+        cells := [1, cell, 2]
+        size := 3
+    }
+    return row
+}

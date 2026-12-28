@@ -9,9 +9,9 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Shelf.aggregate.entia",
-      "line": 6,
-      "column": 9,
+      "file": "Shelf.markEmpty.action.entia",
+      "line": 5,
+      "column": 32,
       "calls": [
         "Shelf.create",
         "Slot.create",
@@ -19,6 +19,9 @@
         "Slot.create",
         "Shelf.addSlot",
         "Shelf.markEmpty"
+      ],
+      "related": [
+        "Shelf.aggregate.entia:6:9"
       ]
     }
   ]

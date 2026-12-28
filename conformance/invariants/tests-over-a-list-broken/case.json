@@ -11,8 +11,8 @@
     {
       "code": "E0310",
       "file": "Order.inside.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 4,
+      "column": 30,
       "calls": [
         "OrderLine.create",
         "Order.create",
@@ -23,8 +23,8 @@
     {
       "code": "E0310",
       "file": "Order.outside.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 5,
+      "column": 34,
       "calls": [
         "OrderLine.create",
         "OrderLine.create",
@@ -36,8 +36,8 @@
     {
       "code": "E0310",
       "file": "Order.ruled.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 8,
+      "column": 30,
       "calls": [
         "OrderLine.create",
         "Order.create",

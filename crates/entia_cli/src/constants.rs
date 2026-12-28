@@ -3,7 +3,7 @@
 //! becomes the value it gave. The proofs and the code then see that value.
 
 use entia_check::core::Ty;
-use entia_check::decided::{Body, STEPS, pointed};
+use entia_check::decided::{Asked, Body, STEPS, pointed};
 use entia_check::run::{
     Expr, FnStmt, Function, Program, Role, declared_name, function_text, state_of_case,
 };
@@ -187,7 +187,11 @@ fn broken(program: &Program, check: &Check) -> Diagnostic {
         program,
         Body::Function(function),
         &[],
-        (check.site, &rule),
+        Asked {
+            site: check.site,
+            rule: &rule,
+            kept: None,
+        },
         diagnostic,
         &mut steps,
     )

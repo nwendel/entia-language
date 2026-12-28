@@ -12,7 +12,7 @@
 //! Lean statement of soundness is an open obligation (PLAN.md X3).
 
 use entia_check::core::Ty;
-use entia_check::decided::{self, Given};
+use entia_check::decided::{self, Asked, Given};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function, Invariant, LoopInvariant, Need, Needed, OrderOp, OwnRule,
     Program, Requires, Role, declared_name, function_text,
@@ -2971,6 +2971,7 @@ impl<'p> Unit<'p> {
                 entity,
                 fields,
                 start,
+                ..
             } => {
                 let index = self.owner_index(entity);
                 let owner = self.owner(index);
@@ -3017,6 +3018,7 @@ impl<'p> Unit<'p> {
                 dim,
                 state,
                 fields,
+                ..
             } => {
                 let owner = self.owner(self.owner_index(entity));
                 let mut cases = Vec::new();
@@ -3110,7 +3112,7 @@ impl<'p> Unit<'p> {
                     other => unreachable!("an update of {other:?}"),
                 }
             }
-            Expr::ListRemoveAt { of, position } => {
+            Expr::ListRemoveAt { of, position, .. } => {
                 let list = self.eval(env, of, path);
                 let Sym::Int(position) = self.eval(env, position, path) else {
                     unreachable!("an Int position");
@@ -9749,7 +9751,7 @@ impl<'p> Subject<'p> {
         &self,
         program: &Program,
         given: &[Given],
-        asked: (usize, &Rule),
+        asked: Asked<'_>,
         diagnostic: Diagnostic,
         steps: &mut usize,
     ) -> Diagnostic {
@@ -10401,7 +10403,11 @@ fn prove_subject(
                     diagnostic = diagnostic.with_related(path, *at, *said);
                 }
                 let given = vec![Given::Unknown; subject.params.len()];
-                let asked = (obligation.site, &rule);
+                let asked = Asked {
+                    site: obligation.site,
+                    rule: &rule,
+                    kept: None,
+                };
                 diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
                 out.push(diagnostic.with_rule(rule, Vec::new()));
             }
@@ -10433,10 +10439,13 @@ fn prove_subject(
                 if let Some((path, at, said)) = written {
                     diagnostic = diagnostic.with_related(path, *at, *said);
                 }
-                let runs =
-                    runs.get_or_insert_with(|| example::Runs::of(program, subject, settled, &unit));
-                let given = runs.values(&script, &unit.pinned(&model), subject);
-                let asked = (obligation.site, &rule);
+                let types: Vec<Ty> = subject.params.iter().map(|(_, ty)| (*ty).clone()).collect();
+                let given = unit.values((&script, &unit.pinned(&model)), &types, &env.params);
+                let asked = Asked {
+                    site: obligation.site,
+                    rule: &rule,
+                    kept: None,
+                };
                 diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
                 out.push(diagnostic.with_rule(rule, values));
             }

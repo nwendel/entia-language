@@ -1,0 +1,12 @@
+action Plan.replace(n: Int) {
+    self.steps := [
+        Step {
+            from := 1
+            to := 2
+        },
+        Step {
+            from := 3
+            to := n
+        }
+    ]
+}

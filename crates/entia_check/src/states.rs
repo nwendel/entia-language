@@ -932,6 +932,7 @@ impl<'p> Making<'p> {
                 entity,
                 fields,
                 start,
+                ..
             } => {
                 let literal = self.literal(entity, fields, start);
                 (self.literals.get(entity.as_str()))
@@ -1864,7 +1865,9 @@ impl<'m, 'p> Checker<'m, 'p> {
                     })
                     .collect())
             }
-            Expr::ListRemoveAt { of, position } if same(of) && !state.walked.contains(&field) => {
+            Expr::ListRemoveAt { of, position, .. }
+                if same(of) && !state.walked.contains(&field) =>
+            {
                 let Known::Position(j) = self.eval(&state, params, position) else {
                     return Err(Lost::Unread);
                 };

@@ -15,19 +15,19 @@
       "code": "E0310",
       "file": "linesOf.function.Option.entia",
       "line": 5,
-      "column": 12
+      "column": 23
     },
     {
       "code": "E0310",
       "file": "placedValue.function.Order.entia",
       "line": 3,
-      "column": 16
+      "column": 25
     },
     {
       "code": "E0310",
       "file": "safeCount.function.Order.entia",
       "line": 2,
-      "column": 12
+      "column": 23
     }
   ]
 }

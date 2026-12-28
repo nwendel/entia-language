@@ -9,9 +9,12 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "OrderLine.entity.entia",
-      "line": 8,
-      "column": 9
+      "file": "Order.shipLine.action.entia",
+      "line": 2,
+      "column": 34,
+      "related": [
+        "OrderLine.entity.entia:8:9"
+      ]
     }
   ]
 }

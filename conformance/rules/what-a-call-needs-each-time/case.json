@@ -11,43 +11,73 @@
       "code": "E0310",
       "file": "afterIf.command.entia",
       "line": 9,
-      "column": 22
+      "column": 41,
+      "related": [
+        "Order.create.constructor.entia:2:12",
+        "afterIf.command.entia:9:36"
+      ]
     },
     {
       "code": "E0310",
       "file": "inAction.command.entia",
-      "line": 9,
-      "column": 22
+      "line": 8,
+      "column": 40,
+      "related": [
+        "Order.create.constructor.entia:2:12",
+        "inAction.command.entia:4:40",
+        "inAction.command.entia:9:22"
+      ]
     },
     {
       "code": "E0310",
       "file": "inFixed.command.entia",
-      "line": 19,
-      "column": 22
+      "line": 4,
+      "column": 23,
+      "related": [
+        "Order.create.constructor.entia:2:12",
+        "inFixed.command.entia:4:18",
+        "inFixed.command.entia:19:22"
+      ]
     },
     {
       "code": "E0310",
       "file": "inLoop.command.entia",
       "line": 12,
-      "column": 22
+      "column": 41,
+      "related": [
+        "Order.create.constructor.entia:2:12",
+        "inLoop.command.entia:12:36"
+      ]
     },
     {
       "code": "E0310",
       "file": "later.command.entia",
       "line": 4,
-      "column": 22
+      "column": 41,
+      "related": [
+        "Order.create.constructor.entia:2:12",
+        "later.command.entia:4:36"
+      ]
     },
     {
       "code": "E0310",
       "file": "returned.command.entia",
-      "line": 16,
-      "column": 22
+      "line": 5,
+      "column": 23,
+      "related": [
+        "Order.create.constructor.entia:2:12",
+        "returned.command.entia:5:18",
+        "returned.command.entia:16:22"
+      ]
     },
     {
       "code": "E0310",
       "file": "returned.command.entia",
       "line": 18,
-      "column": 9
+      "column": 9,
+      "related": [
+        "Order.pickLine.action.entia:2:22"
+      ]
     }
   ]
 }

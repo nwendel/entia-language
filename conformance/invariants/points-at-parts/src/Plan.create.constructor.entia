@@ -1,0 +1,11 @@
+constructor Plan.create(key: Identity<Plan>) {
+    return Plan {
+        key := key
+        steps := []
+        marks := []
+        best := none
+        total := 0
+        rows := []
+        status := Open
+    }
+}

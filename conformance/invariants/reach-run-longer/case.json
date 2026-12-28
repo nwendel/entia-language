@@ -10,7 +10,7 @@
     {
       "code": "E0310",
       "file": "Counter.bump.action.entia",
-      "line": 1,
+      "line": 6,
       "calls": [
         "Counter.start",
         "Counter.bump",
@@ -19,7 +19,8 @@
         "Counter.bump",
         "Counter.bump",
         "Counter.bump"
-      ]
+      ],
+      "column": 19
     }
   ]
 }

@@ -1,0 +1,6 @@
+action Plan.undo(n: Int) {
+    let before := self
+    self.total := n
+    self.marks := [n]
+    self.marks := before.marks
+}

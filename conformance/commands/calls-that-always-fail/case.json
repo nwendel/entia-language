@@ -19,10 +19,12 @@
     {
       "code": "E0310",
       "file": "deep.command.entia",
-      "line": 6,
-      "column": 24,
+      "line": 5,
+      "column": 46,
       "related": [
-        "Order.create.constructor.entia:11:12"
+        "Order.create.constructor.entia:11:12",
+        "deep.command.entia:4:45",
+        "deep.command.entia:6:24"
       ]
     },
     {
@@ -38,27 +40,31 @@
       "code": "E0310",
       "file": "distinct.command.entia",
       "line": 4,
-      "column": 27,
+      "column": 47,
       "related": [
-        "OrderLine.create.constructor.entia:6:12"
+        "OrderLine.create.constructor.entia:6:12",
+        "distinct.command.entia:4:44"
       ]
     },
     {
       "code": "E0310",
       "file": "distinct.command.entia",
-      "line": 5,
-      "column": 24,
+      "line": 4,
+      "column": 47,
       "related": [
-        "Order.create.constructor.entia:11:12"
+        "Order.create.constructor.entia:11:12",
+        "distinct.command.entia:4:44",
+        "distinct.command.entia:5:24"
       ]
     },
     {
       "code": "E0310",
       "file": "inEntity.command.entia",
       "line": 4,
-      "column": 27,
+      "column": 47,
       "related": [
-        "OrderLine.create.constructor.entia:6:12"
+        "OrderLine.create.constructor.entia:6:12",
+        "inEntity.command.entia:4:44"
       ]
     },
     {
@@ -146,9 +152,10 @@
       "code": "E0310",
       "file": "twoLists.command.entia",
       "line": 4,
-      "column": 24,
+      "column": 50,
       "related": [
-        "Order.create.constructor.entia:11:12"
+        "Order.create.constructor.entia:11:12",
+        "twoLists.command.entia:4:41"
       ]
     }
   ]

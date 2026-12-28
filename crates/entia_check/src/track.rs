@@ -379,7 +379,9 @@ impl<'t> Track<'t> {
                     vec![(THERE, Expr::Bool(true)), (ENTITY, value)],
                 )])
             }
-            Expr::ListRemoveAt { of, position: p } if same(of) => Some(vec![(
+            Expr::ListRemoveAt {
+                of, position: p, ..
+            } if same(of) => Some(vec![(
                 Expr::Let(here(position(p)?)),
                 vec![(THERE, Expr::Bool(false))],
             )]),

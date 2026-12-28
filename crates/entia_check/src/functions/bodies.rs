@@ -115,6 +115,8 @@ struct Way {
     state: usize,
     /// What its fields hold.
     fields: Vec<Expr>,
+    /// Where the state is written, and each of its fields.
+    written: Places,
 }
 
 /// The name a place starts with, and where it is.
@@ -548,12 +550,14 @@ type GivenStart = (Ty, Vec<usize>, Option<usize>);
 /// What a dimension of a new aggregate or entity starts in.
 #[derive(Clone)]
 enum Start {
-    /// A state, by its index, and the values of its fields.
-    State(usize, Vec<(Position, Ty, Expr)>),
+    /// A state, by its index, and the values of its fields, with where it and
+    /// each of them is written.
+    State(usize, Vec<(Position, Ty, Expr)>, Places),
     /// The state that a value is: one of `cases`, which are `start` states,
     /// if the value is no other (`site` then asks it).
     Given {
         value: (Position, Ty, Expr),
+        written: usize,
         cases: Vec<usize>,
         site: Option<usize>,
     },
@@ -623,6 +627,7 @@ impl<'a> Checker<'a> {
             of: Box::new(of),
             entity: item.owner.clone(),
             fields: vec![(item.field, list)],
+            written: Places::default(),
         }
     }
 
@@ -1590,6 +1595,7 @@ impl<'a> Checker<'a> {
         }
         let mut held = Vec::new();
         for ((spot, place), value) in spots.into_iter().zip(places).zip(values) {
+            let written = self.site(value.span);
             let ty = match &spot {
                 Some(Spot::Var(slot)) => scope.lets[*slot].1.clone(),
                 Some(Spot::Field { ty, .. }) => Some(ty.clone()),
@@ -1647,14 +1653,14 @@ impl<'a> Checker<'a> {
                 }
             };
             match (spot, gets) {
-                (Some(spot), Some(gets)) => held.push((spot, place, ty, gets)),
+                (Some(spot), Some(gets)) => held.push((spot, (place, written), ty, gets)),
                 _ => sound = false,
             }
         }
         if !sound {
             return None;
         }
-        for (spot, place, ty, gets) in held {
+        for (spot, (place, written), ty, gets) in held {
             match (spot, gets) {
                 (Spot::Var(slot), Gets::Value(value)) => {
                     self.put_in(scope, slot, Some(&value));
@@ -1686,6 +1692,7 @@ impl<'a> Checker<'a> {
                         of: Box::new(of),
                         entity: owner.clone(),
                         fields: vec![(field, value.clone())],
+                        written: Places(vec![written]),
                     };
                     self.put(scope, &path, part, site, &set, &mut out);
                     Self::set(scope, told);
@@ -1747,6 +1754,7 @@ impl<'a> Checker<'a> {
                     dim,
                     target: way.state,
                     fields: way.fields.clone(),
+                    written: way.written.clone(),
                 };
                 (way.state, mv)
             };
@@ -1891,6 +1899,7 @@ impl<'a> Checker<'a> {
         let own = scope.acting.as_ref()?.own.clone();
         let at = own_part_name(place)?;
         let site = self.site(at.span);
+        let at_value = self.site(value.span);
         let is = |to: usize| {
             asked.as_ref().map(|(ty, value)| {
                 let Ty::Choice(choice) = ty else {
@@ -1946,6 +1955,7 @@ impl<'a> Checker<'a> {
                     when: is(state),
                     state,
                     fields: self.fields_kept(ty, value, dimension, state),
+                    written: Places(vec![at_value]),
                 }
             };
             let ways = reached.iter().map(|state| way(*state)).collect();
@@ -1957,7 +1967,9 @@ impl<'a> Checker<'a> {
         let state = &dimension.states[to[0]];
         let given = self.given(cx, scope, &state_text(state), &state.fields, true, fields);
         let mut held: Vec<Option<Expr>> = vec![None; state.fields.len()];
+        let mut written = vec![self.site(named.span); state.fields.len() + 1];
         for (k, value) in &given {
+            written[*k + 1] = self.site(value.span);
             let ty = self.resolve(&state.fields[*k].ty);
             let typed = self.expr(cx, scope, value, Self::expect_of(&ty)).expr;
             held[*k] = (ty.zip(typed)).map(|(ty, e)| self.kept(scope, let_types, ty, e, out));
@@ -1973,6 +1985,7 @@ impl<'a> Checker<'a> {
                 when: None,
                 state: to[0],
                 fields,
+                written: Places(written),
             }]
         });
         Some((to, way))
@@ -2192,6 +2205,7 @@ impl<'a> Checker<'a> {
                 )],
                 of: Box::new(of),
                 entity: owner.clone(),
+                written: Places::default(),
             };
             if owned {
                 let own = scope.acting.as_ref()?.own.clone();
@@ -2216,6 +2230,7 @@ impl<'a> Checker<'a> {
                 self.needs_deletion(scope, owner, list, at);
                 return None;
             }
+            let at_value = self.site(value.span);
             let key = self.expr(cx, scope, value, Expect::Type(&element)).expr?;
             let key = self.kept(scope, let_types, (*element).clone(), key, &mut out);
             let position = self.hidden_slot(scope, let_types, Ty::Int);
@@ -2229,7 +2244,7 @@ impl<'a> Checker<'a> {
                 },
             });
             let mut then = Vec::new();
-            let remove = self.without(owner, field, position);
+            let remove = self.without(owner, field, position, at_value);
             self.put(
                 scope,
                 &target.path,
@@ -2301,7 +2316,8 @@ impl<'a> Checker<'a> {
         let body = self.pasted(cx, scope, let_types, deletion, &slots, (name.span, None));
         scope.acting = acting;
         out.extend(body?);
-        let remove = self.without(&item.owner, item.field, item.position);
+        let at = self.site(name.span);
+        let remove = self.without(&item.owner, item.field, item.position, at);
         self.put(
             scope,
             path,
@@ -2414,8 +2430,15 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// `of` without the item at `position` of its list `field`.
-    fn without(&self, owner: &str, field: usize, position: usize) -> impl Fn(Expr) -> Expr {
+    /// `of` without the item at `position` of its list `field`, as is written at
+    /// `site`.
+    fn without(
+        &self,
+        owner: &str,
+        field: usize,
+        position: usize,
+        site: usize,
+    ) -> impl Fn(Expr) -> Expr {
         let owner = owner.to_string();
         let read = self.field_of(Expr::Param(0), &owner, field);
         move |of| Expr::EntityWith {
@@ -2424,10 +2447,12 @@ impl<'a> Checker<'a> {
                 Expr::ListRemoveAt {
                     of: Box::new(read.substitute(&|_| of.clone(), &let_)),
                     position: Box::new(let_(position)),
+                    written: Places(vec![site]),
                 },
             )],
             of: Box::new(of),
             entity: owner.clone(),
+            written: Places::default(),
         }
     }
 
@@ -3024,12 +3049,16 @@ impl<'a> Checker<'a> {
         // It is checked once, on its own (`bodies`), so it reads no more
         // here than there.
         scope.known.enter();
+        let at_call = self.site(at);
         let first = self.sites.len();
+        let first_let = scope.lets.len();
         self.within.push(callee.dotted_name());
         let around_stops = std::mem::take(&mut self.stopped);
         let block = self.whole_body(cx, scope, let_types, callee);
         self.pasted.push(Pasted {
             sites: first..self.sites.len(),
+            lets: first_let..scope.lets.len(),
+            at: at_call,
             path: path.to_string(),
             called: (around.to_string(), at),
             via: self.within.clone(),
@@ -3302,6 +3331,10 @@ impl<'a> Checker<'a> {
         );
         let mut missing = Vec::new();
         let mut held = Some(Vec::new());
+        let mut written = vec![self.site(name.span); decl.fields.len()];
+        for (k, value) in &given {
+            written[*k] = self.site(value.span);
+        }
         for (k, f) in decl.fields.iter().enumerate() {
             let ty = self.resolve(&f.ty).map(|ty| match f.identity {
                 Some(_) => Ty::Identity {
@@ -3365,11 +3398,19 @@ impl<'a> Checker<'a> {
         for start in states {
             let from = parts.len() - own;
             match start {
-                Start::State(state, held) => {
-                    starts.push((from..from + held.len(), Ok(state)));
+                Start::State(state, held, Places(at)) => {
+                    written.push(at[0]);
+                    let at = Places(at[1..].to_vec());
+                    starts.push((from..from + held.len(), Ok((state, at))));
                     parts.extend(held);
                 }
-                Start::Given { value, cases, site } => {
+                Start::Given {
+                    value,
+                    written: at,
+                    cases,
+                    site,
+                } => {
+                    written.push(at);
                     starts.push((from..from + 1, Err((value.1.clone(), cases, site))));
                     parts.push(value);
                 }
@@ -3389,6 +3430,7 @@ impl<'a> Checker<'a> {
                 start: (starts.iter().enumerate())
                     .map(|(dim, (at, start))| self.started(of, decl, dim, start, &held[at.clone()]))
                     .collect(),
+                written: Places(written),
             }
         }))
     }
@@ -3400,17 +3442,18 @@ impl<'a> Checker<'a> {
         of: &str,
         decl: &Decl,
         dim: usize,
-        start: &Result<usize, GivenStart>,
+        start: &Result<(usize, Places), GivenStart>,
         held: &[Expr],
     ) -> Expr {
-        let in_state = |state: usize, fields: Vec<Expr>| Expr::State {
+        let in_state = |state: usize, fields: Vec<Expr>, written: Places| Expr::State {
             entity: of.to_string(),
             dim,
             state,
             fields,
+            written,
         };
         let (ty, cases, site) = match start {
-            Ok(state) => return in_state(*state, held.to_vec()),
+            Ok((state, written)) => return in_state(*state, held.to_vec(), written.clone()),
             Err(given) => given,
         };
         let Ty::Choice(choice) = ty else {
@@ -3424,7 +3467,10 @@ impl<'a> Checker<'a> {
             case,
             of: Box::new(value.clone()),
         };
-        let one = |case: usize| in_state(case, self.fields_kept(ty, value, dimension, case));
+        let one = |case: usize| {
+            let fields = self.fields_kept(ty, value, dimension, case);
+            in_state(case, fields, Places::default())
+        };
         let mut ways: Vec<(usize, Expr)> = cases.iter().map(|c| (*c, one(*c))).collect();
         // No run comes to the last one, which is asked.
         if let Some(site) = site {
@@ -3508,6 +3554,7 @@ impl<'a> Checker<'a> {
             }
             return Some(Start::Given {
                 value: (value.span.start, ty, given),
+                written: self.site(value.span),
                 cases,
                 site,
             });
@@ -3522,6 +3569,10 @@ impl<'a> Checker<'a> {
         let given = self.given(cx, scope, &state_text(state), &state.fields, true, fields);
         let mut missing = Vec::new();
         let mut held = Some(Vec::new());
+        let mut written = vec![self.site(named.span); state.fields.len() + 1];
+        for (k, value) in &given {
+            written[*k + 1] = self.site(value.span);
+        }
         for (k, f) in state.fields.iter().enumerate() {
             let ty = self.resolve(&f.ty);
             let value = match given.iter().find(|(i, _)| *i == k) {
@@ -3540,7 +3591,7 @@ impl<'a> Checker<'a> {
             });
         }
         self.missing_of_state(scope, &named, state, &missing);
-        Some(Start::State(at, held?))
+        Some(Start::State(at, held?, Places(written)))
     }
 
     /// `E0291`: `dimension` is given `found`, which is none of `starts`.
@@ -3777,8 +3828,10 @@ impl<'a> Checker<'a> {
                             dim,
                             state: *state,
                             fields: each.by_ref().take(fields.len()).collect(),
+                            written: Places::default(),
                         })
                         .collect(),
+                    written: Places::default(),
                 })],
                 commits: Vec::new(),
                 fails: Vec::new(),

@@ -10,15 +10,17 @@
     {
       "code": "E0310",
       "file": "Order.addLine.action.entia",
-      "line": 1,
-      "column": 14,
-      "related": []
+      "line": 3,
+      "column": 19,
+      "related": [
+        "Order.addLine.action.entia:2:23"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.removeLine.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 2,
+      "column": 22,
       "related": []
     },
     {

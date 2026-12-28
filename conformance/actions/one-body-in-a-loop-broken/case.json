@@ -10,14 +10,18 @@
     {
       "code": "E0310",
       "file": "Order.shipAll.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 12,
+      "column": 25,
+      "related": [
+        "Order.note.action.entia:1:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.shipAll.action.entia",
-      "line": 15,
-      "column": 13
+      "line": 12,
+      "column": 25,
+      "related": []
     }
   ]
 }

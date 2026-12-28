@@ -1,0 +1,7 @@
+action Plan.forget(row: Identity<Row>) {
+    requires {
+        there: self.rows |> any(lambda other => other.id = row)
+    }
+
+    self.rows[row].drop()
+}

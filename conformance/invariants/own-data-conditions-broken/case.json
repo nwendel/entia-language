@@ -9,14 +9,14 @@
     {
       "code": "E0310",
       "file": "Shelf.drain.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 4,
+      "column": 27
     },
     {
       "code": "E0310",
       "file": "Shelf.level.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 4,
+      "column": 27
     }
   ]
 }

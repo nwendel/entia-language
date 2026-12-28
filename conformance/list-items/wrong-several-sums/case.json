@@ -40,7 +40,6 @@
       "line": 10,
       "column": 93,
       "related": [
-        "three.function.List.entia:10:12",
         "three.function.List.entia:4:9"
       ]
     }

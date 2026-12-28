@@ -10,6 +10,7 @@
 //! So no function or type has a rule of its own here: what `all` or `countBy`
 //! means for this is read from their bodies.
 
+use crate::core::Ty;
 use crate::run::{ArithOp, Ensures, Expr, FnStmt, Function, OrderOp, Places, Program, trim};
 use entia_diagnostics::{Diagnostic, Rule, Span};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -65,14 +66,14 @@ pub fn pointed(
     program: &Program,
     body: Body<'_>,
     given: &[Given],
-    (site, rule): (usize, &Rule),
+    asked: Asked<'_>,
     mut diagnostic: Diagnostic,
     steps: &mut usize,
 ) -> Diagnostic {
     // A run nests as deep as the program's calls do.
     let found = std::thread::scope(|scope| {
         let run = || {
-            let mut run = Run::new(program, site, rule);
+            let mut run = Run::new(program, asked);
             run.steps = *steps;
             let found = run.places(body, given);
             *steps = run.steps;
@@ -90,8 +91,10 @@ pub fn pointed(
         for (file, other) in places {
             diagnostic = diagnostic.with_related(&file, other, "together with this");
         }
-        let said = match rule.kind {
+        let said = match asked.rule.kind {
             "ensures" => Some("promised here"),
+            // The message says after what it is asked.
+            _ if asked.kept.is_some() => None,
             _ => elsewhere.then_some("the rule is asked here"),
         };
         if let Some(said) = said {
@@ -99,6 +102,25 @@ pub fn pointed(
         }
     }
     diagnostic
+}
+
+/// What is asked: the rule that is false.
+#[derive(Clone, Copy)]
+pub struct Asked<'p> {
+    /// Where it is checked.
+    pub site: usize,
+    pub rule: &'p Rule,
+    /// The same, where it is asked of what the whole body gives.
+    pub kept: Option<Kept<'p>>,
+}
+
+/// The invariant that a step, a constructor or an action, breaks.
+#[derive(Clone, Copy)]
+pub struct Kept<'p> {
+    pub holds: &'p Expr,
+    /// The fields of the lists to the entities whose it is; none for what the
+    /// step is of itself.
+    pub path: &'p [usize],
 }
 
 /// What something was decided by: a place, two of these together, or
@@ -351,6 +373,12 @@ struct Run<'p> {
     perhaps: Option<(By, Option<usize>)>,
     /// What the body of a constructor or an action that is called needs is asked.
     asks_needs: bool,
+    /// What is to hold of what the body gives, where that is what is asked.
+    kept: Option<Kept<'p>>,
+    /// The function whose body it is, and the parts that are what it calls and
+    /// that is pasted in it, by the place of the call.
+    function: Option<&'p Function>,
+    pasted: HashMap<usize, usize>,
     sites: &'p [Span],
     /// How many more it may take.
     steps: usize,
@@ -358,7 +386,7 @@ struct Run<'p> {
 }
 
 impl<'p> Run<'p> {
-    fn new(program: &'p Program, site: usize, rule: &'p Rule) -> Self {
+    fn new(program: &'p Program, Asked { site, rule, kept }: Asked<'p>) -> Self {
         Run {
             program,
             site,
@@ -372,6 +400,9 @@ impl<'p> Run<'p> {
             asked_of: None,
             perhaps: None,
             asks_needs: false,
+            kept,
+            function: None,
+            pasted: HashMap::new(),
             sites: &[],
             steps: 0,
             depth: 0,
@@ -395,6 +426,10 @@ impl<'p> Run<'p> {
         let ended = match body {
             Body::Function(function) => {
                 self.ensures = &function.refined.ensures;
+                self.function = Some(function);
+                if self.kept.is_some() {
+                    self.asked_of = Some(whole);
+                }
                 self.block(&function.body, &mut names, here, &mut Way::default())
             }
             Body::Rule { expr, .. } => self.operand(expr, &mut names, here).map(Some),
@@ -406,7 +441,9 @@ impl<'p> Run<'p> {
                 self.asked_of = asked_of;
                 by
             }
-            _ => return Found::default(),
+            _ => {
+                return Found::default();
+            }
         };
         let sure = self.all_parts(by.sure);
         let found = match sure.is_empty() {
@@ -423,6 +460,15 @@ impl<'p> Run<'p> {
                 Some(((order.0, order.1, self.sites[site]), site))
             })
             .collect();
+        // One around another, set in a statement of its own, says no more than that.
+        let file = |site: usize| self.function.map(|function| function.file(site));
+        let places: Vec<(Span, usize)> = found.iter().map(|((.., at), k)| (*at, *k)).collect();
+        found.retain(|((.., at), k)| {
+            !places.iter().any(|(inner, other)| {
+                let is_in = at.start <= inner.start && inner.end <= at.end;
+                is_in && inner != at && file(*k) == file(*other)
+            })
+        });
         found.sort_by_key(|found| std::cmp::Reverse(*found));
         found.dedup_by_key(|((.., span), _)| *span);
         let elsewhere = !found.iter().any(|((_, asked, _), _)| *asked);
@@ -657,7 +703,10 @@ impl<'p> Run<'p> {
             });
             let inside = self.items_around(list);
             let is_own = |part: &usize| self.items_around(*part) > inside;
-            let each = sure && items.len() == 2 && of_items.iter().all(is_own);
+            let places: HashSet<Option<usize>> =
+                of_items.iter().map(|part| self.site_of(*part)).collect();
+            let written_each = places.len() > 1 && of_items.iter().all(is_own);
+            let each = sure && items.len() == 2 && written_each;
             if all && !each {
                 whole.push((list, of_items));
             }
@@ -704,9 +753,12 @@ impl<'p> Run<'p> {
             _ if apart => false,
             Some(Is::Item) => true,
             Some(_) => {
+                // One without a place is what a statement works out.
+                let nowhere = at.is_none_or(|at| self.site_of(at).is_none());
                 let around_asked = (self.asked_of)
                     .is_some_and(|whole| at.is_none_or(|at| self.around(whole).contains(&at)));
-                around_asked && !self.did_itself(at, tree)
+                nowhere
+                    || around_asked && !self.did_itself(at, tree)
                     || tree.parts.values().any(|inner| self.goes_on(inner))
             }
             None => false,
@@ -740,6 +792,7 @@ impl<'p> Run<'p> {
         way: &mut Way<'p>,
     ) -> Got<Option<Val>> {
         for statement in block {
+            let here = self.called_there(statement, here);
             let given = match statement {
                 FnStmt::Let { slot, value }
                     if appends_to(value, *slot) && names.list(*slot).is_some() =>
@@ -748,8 +801,9 @@ impl<'p> Run<'p> {
                     None
                 }
                 FnStmt::Let { slot, value } => {
-                    let value = self.operand(value, names, here)?;
-                    self.set(names, *slot, value, way.by);
+                    // A name for something is no part that is written.
+                    let value = self.as_it_is(value, names, here)?;
+                    self.set(names, *slot, value, way.by, here);
                     None
                 }
                 FnStmt::For {
@@ -798,7 +852,14 @@ impl<'p> Run<'p> {
                 }
                 FnStmt::Return(value) => {
                     let part = self.parts.len();
-                    let mut value = self.operand(value, names, here)?;
+                    let mut value = match self.kept.filter(|_| here.own) {
+                        // What it changed is the aggregate itself.
+                        Some(_) => self.as_it_is(value, names, here)?,
+                        None => self.operand(value, names, here)?,
+                    };
+                    if let Some(kept) = self.kept.filter(|_| here.own) {
+                        self.keeps(kept.path, kept.holds, &value)?;
+                    }
                     let mut by = way.by;
                     for (only, cause) in &way.passed {
                         if !only.is_some_and(|only| gives(only, &value.what)) {
@@ -822,6 +883,9 @@ impl<'p> Run<'p> {
                         };
                         let holds = self.operand(cond, names, of_rule)?;
                         self.holds(&self.rule.name, &holds)?;
+                    } else if here.own && need.site == self.site {
+                        self.asked_of = here.part;
+                        self.kept_after(cond, names, here)?;
                     }
                     None
                 }
@@ -1017,6 +1081,183 @@ impl<'p> Run<'p> {
         what && read(a.by.sure, b.by.sure) && read(a.by.else_, b.by.else_) && read(a.shape, b.shape)
     }
 
+    /// `here`, or where a statement of what is called and pasted in this body is:
+    /// at the call, as what a function does.
+    fn called_there(&mut self, statement: &'p FnStmt, here: Here) -> Here {
+        let Some(function) = self.function.filter(|_| here.own) else {
+            return here;
+        };
+        let Some(pasted) = function.pasted_around(statement) else {
+            return here;
+        };
+        if pasted.sites.contains(&self.site) {
+            return here;
+        }
+        let part = match self.pasted.get(&pasted.at) {
+            Some(part) => *part,
+            None => {
+                let part = self.part(Some(0), Is::Used, Some(pasted.at));
+                self.pasted.insert(pasted.at, part);
+                part
+            }
+        };
+        Here {
+            part: Some(part),
+            own: false,
+        }
+    }
+
+    /// `holds`, of the entities down the lists `path` of `whole`, or of `whole`.
+    fn keeps(&mut self, path: &[usize], holds: &'p Expr, whole: &Val) -> Got<()> {
+        let Some((list, path)) = path.split_first() else {
+            return self.asked(&self.rule.name, holds, vec![whole.clone()]);
+        };
+        let list = self.field(whole, *list)?;
+        for item in self.items(&list)?.clone().iter() {
+            self.keeps(path, holds, item)?;
+        }
+        Ok(())
+    }
+
+    /// What a step asks of the aggregate where it is: an invariant after a call of an
+    /// action (SPEC.md §7.13.5), or what the step itself needs.
+    fn kept_after(&mut self, holds: &'p Expr, names: &mut Names, here: Here) -> Got<()> {
+        let Expr::Once { of, item, .. } = holds else {
+            let holds = self.operand(holds, names, here)?;
+            return self.holds(&self.rule.name, &holds);
+        };
+        let whole = self.as_it_is(of, names, here)?;
+        self.asked(&self.rule.name, item, vec![whole])
+    }
+
+    /// `e`, with what it reads of a name not made something that is written here:
+    /// what a change leaves as it was.
+    fn as_it_is(&mut self, e: &'p Expr, names: &mut Names, here: Here) -> Got<Val> {
+        Ok(match e {
+            Expr::Param(k) => names.params.get(*k).cloned().ok_or(Stop::Unknown)?,
+            Expr::Let(k) => {
+                let value = names.lets.get(*k).cloned().flatten();
+                value.ok_or(Stop::Unknown)?
+            }
+            Expr::At { of, .. } if is_read(of) => self.as_it_is(of, names, here)?,
+            Expr::AggregateField { of, field, .. } | Expr::EntityField { of, field, .. } => {
+                let of = self.as_it_is(of, names, here)?;
+                self.field(&of, *field)?
+            }
+            Expr::ListAt { of, position, .. } => {
+                let of = self.as_it_is(of, names, here)?;
+                let position = self.as_it_is(position, names, here)?;
+                self.items(&of)?[self.position(&position, &of)?].clone()
+            }
+            e => self.operand(e, names, here)?,
+        })
+    }
+
+    /// The position of an item of `list`.
+    fn position(&self, position: &Val, list: &Val) -> Got<usize> {
+        let What::Int(at) = position.what else {
+            return Err(Stop::Unknown);
+        };
+        let at = usize::try_from(at).map_err(|_| Stop::Unknown)?;
+        (at < self.items(list)?.len())
+            .then_some(at)
+            .ok_or(Stop::Unknown)
+    }
+
+    /// What a field of an aggregate or an entity is set to, where that may be its
+    /// list with a change: the rest of it is as it was.
+    fn changed(&mut self, e: &'p Expr, names: &mut Names, here: Here) -> Got<Val> {
+        let of_owner =
+            |e: &Expr| matches!(e, Expr::AggregateField { .. } | Expr::EntityField { .. });
+        let (list, k) = match e {
+            Expr::ListAppend { of, .. } if of_owner(of) => (of, None),
+            Expr::ListUpdate { of, position, .. } | Expr::ListRemoveAt { of, position, .. } => {
+                (of, Some(position))
+            }
+            _ => return self.expr(e, names, here),
+        };
+        let mut list = self.as_it_is(list, names, here)?;
+        let k = match k {
+            Some(position) => {
+                let position = self.as_it_is(position, names, here)?;
+                Some(self.position(&position, &list)?)
+            }
+            None => None,
+        };
+        self.steps = self.steps.saturating_sub(self.items(&list)?.len());
+        let mut items = self.items(&list)?.to_vec();
+        let resized = match (e, k) {
+            (Expr::ListAppend { item, written, .. }, _) => {
+                let here = self.inside(here, written, 0, Is::Used);
+                items.push(self.expr(item, names, here)?);
+                self.written(here)
+            }
+            (Expr::ListRemoveAt { written, .. }, Some(k)) => {
+                items.remove(k);
+                let here = self.inside(here, written, 0, Is::Used);
+                self.written(here)
+            }
+            (Expr::ListUpdate { item, .. }, Some(k)) => {
+                names.params.insert(0, items[k].clone());
+                items[k] = self.expr(item, names, here)?;
+                names.params.remove(0);
+                NOTHING
+            }
+            _ => unreachable!("a change of a list"),
+        };
+        list.shape = self.both(list.shape, resized);
+        list.what = What::List(Rc::new(items));
+        Ok(list)
+    }
+
+    /// How many fields the aggregate or entity `name` has: its states come after
+    /// them.
+    fn fields_of(&self, name: &str) -> Got<usize> {
+        let program = self.program;
+        let aggregate = program.aggregates.iter().find(|a| a.name == name);
+        let entity = program.entities.iter().find(|e| e.name == name);
+        (aggregate.map(|a| a.fields.len()))
+            .or(entity.map(|e| e.fields.len()))
+            .ok_or(Stop::Unknown)
+    }
+
+    /// The entities in the owned lists of `whole`, an `owner`, at any depth: which entity
+    /// each is, and its identity.
+    fn identities(&mut self, owner: &str, whole: &Val, out: &mut Vec<(&'p str, Val)>) -> Got<()> {
+        let program = self.program;
+        let aggregate = program.aggregates.iter().find(|a| a.name == owner);
+        let entity = |name: &str| program.entities.iter().find(|e| e.name == name);
+        let fields = (aggregate.map(|a| &a.fields))
+            .or(entity(owner).map(|e| &e.fields))
+            .ok_or(Stop::Unknown)?;
+        for (k, field) in fields.iter().enumerate() {
+            let Ty::List(element) = &field.ty else {
+                continue;
+            };
+            let Ty::EntityRef(name) = &**element else {
+                continue;
+            };
+            let Some(entity) = entity(name) else {
+                continue;
+            };
+            let list = self.field(whole, k)?;
+            for item in self.items(&list)?.clone().iter() {
+                out.push((&entity.name, self.field(item, entity.key)?));
+                self.identities(name, item, out)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The state of the dimension `dim` of `of`, an `entity`.
+    fn state(&self, of: &Val, entity: &str, dim: usize) -> Got<Val> {
+        let What::Record(parts) = &of.what else {
+            return Err(Stop::Unknown);
+        };
+        let state = parts.get(self.fields_of(entity)? + dim);
+        state.cloned().ok_or(Stop::Unknown)
+    }
+
     fn put(&mut self, names: &mut Names, slot: usize, value: Val) {
         if names.lets.len() <= slot {
             names.lets.resize_with(slot + 1, || None);
@@ -1053,34 +1294,70 @@ impl<'p> Run<'p> {
         Ok(())
     }
 
-    /// Sets a name where `by` decided that the run comes here. The items that
-    /// a list had already are not decided by that.
-    fn set(&mut self, names: &mut Names, slot: usize, mut value: Val, by: By) {
+    /// Sets a name where `by` decided that the run comes here.
+    fn set(&mut self, names: &mut Names, slot: usize, mut value: Val, by: By, here: Here) {
         if by != By::default() {
             let before = names.lets.get(slot).cloned().flatten();
-            match (&mut value.what, before) {
-                (
-                    What::List(items),
-                    Some(Val {
-                        what: What::List(had),
-                        ..
-                    }),
-                ) if had.len() <= items.len()
+            self.set_by(&mut value, before.as_ref(), by, here);
+        }
+        self.put(names, slot, value);
+    }
+
+    /// `by`, which led to where something is set to `value`. In a step the change is
+    /// what breaks a rule, and what led to it only where the change says nothing.
+    fn led(&mut self, value: &Val, by: By, here: Here) -> By {
+        let mut own = By::default();
+        self.whole(value, &mut own);
+        match self.kept.is_some() && here.own && own.sure != NOTHING {
+            true => By {
+                sure: NOTHING,
+                else_: self.both(by.sure, by.else_),
+            },
+            false => by,
+        }
+    }
+
+    /// `by` decided that it is `value` and no longer `before`: only the fields and
+    /// the items that are others.
+    fn set_by(&mut self, value: &mut Val, before: Option<&Val>, by: By, here: Here) {
+        match (&mut value.what, before.map(|before| &before.what)) {
+            (What::Record(fields), Some(What::Record(had))) if fields.len() == had.len() => {
+                for (field, had) in Rc::make_mut(fields).iter_mut().zip(had.iter()) {
+                    if !self.is_same(field, had) {
+                        self.set_by(field, Some(had), by, here);
+                    }
+                }
+            }
+            (What::List(items), Some(What::List(had)))
+                if had.len() <= items.len()
                     && had
                         .iter()
                         .zip(items.iter())
                         .all(|(a, b)| self.is_same(a, b)) =>
-                {
-                    for item in Rc::make_mut(items).iter_mut().skip(had.len()) {
-                        item.by = self.by_both(item.by, by);
-                    }
-                    value.shape = self.both(value.shape, by.sure);
-                    value.by.else_ = self.both(value.by.else_, by.else_);
+            {
+                for item in Rc::make_mut(items).iter_mut().skip(had.len()) {
+                    let by = self.led(item, by, here);
+                    item.by = self.by_both(item.by, by);
                 }
-                _ => value.by = self.by_both(value.by, by),
+                let by = match value.shape {
+                    NOTHING => by,
+                    _ => self.led(value, by, here),
+                };
+                value.shape = self.both(value.shape, by.sure);
+                value.by.else_ = self.both(value.by.else_, by.else_);
+            }
+            (What::List(items), Some(What::List(had))) if items.len() == had.len() => {
+                for (item, had) in Rc::make_mut(items).iter_mut().zip(had.iter()) {
+                    if !self.is_same(item, had) {
+                        self.set_by(item, Some(had), by, here);
+                    }
+                }
+            }
+            _ => {
+                let by = self.led(value, by, here);
+                value.by = self.by_both(value.by, by);
             }
         }
-        self.put(names, slot, value);
     }
 
     fn step(&mut self) -> Got<()> {
@@ -1272,6 +1549,140 @@ impl<'p> Run<'p> {
             Expr::Field { of, field, .. } => {
                 let of = self.operand(of, names, here)?;
                 self.field(&of, *field)?
+            }
+            Expr::AggregateField { .. } | Expr::EntityField { .. } => {
+                let value = self.as_it_is(e, names, here)?;
+                self.read(value, here)?
+            }
+            Expr::EntityState {
+                of: whole,
+                entity,
+                dim,
+            } => {
+                let whole = self.as_it_is(whole, names, here)?;
+                let state = self.state(&whole, entity, *dim)?;
+                let What::Case(case, _) = state.what else {
+                    return Err(Stop::Unknown);
+                };
+                let by = self.shaped(&state);
+                let case = i64::try_from(case).map_err(|_| Stop::Unknown)?;
+                self.read(of(What::Int(case), by), here)?
+            }
+            Expr::StateField {
+                of: whole,
+                entity,
+                dim,
+                index,
+                ..
+            } => {
+                let whole = self.as_it_is(whole, names, here)?;
+                let state = self.state(&whole, entity, *dim)?;
+                let What::Case(_, fields) = &state.what else {
+                    return Err(Stop::Unknown);
+                };
+                let value = self.field(fields, *index)?;
+                self.read(value, here)?
+            }
+            Expr::Entity {
+                fields,
+                start,
+                written,
+                ..
+            } => {
+                let mut parts = self.each(fields, written, Is::Field, names, here)?;
+                for (dim, state) in start.iter().enumerate() {
+                    let here = self.inside(here, written, fields.len() + dim, Is::Field);
+                    parts.push(self.expr(state, names, here)?);
+                }
+                of(What::Record(Rc::new(parts)), By::default())
+            }
+            Expr::State {
+                state,
+                fields,
+                written,
+                ..
+            } => {
+                let fields = self.each(fields, written, Is::Field, names, here)?;
+                let fields = of(What::Record(Rc::new(fields)), By::default());
+                self.shape(What::Case(*state, Rc::new(fields)), here)
+            }
+            Expr::Distinct { entity, of: whole } => {
+                let whole = self.as_it_is(whole, names, here)?;
+                let mut held = Vec::new();
+                self.identities(entity, &whole, &mut held)?;
+                let mut all = of(What::Bool(true), By::default());
+                for (k, (entity, key)) in held.iter().enumerate() {
+                    for (other, same) in &held[..k] {
+                        if entity != other {
+                            continue;
+                        }
+                        let (same, by) = self.equal(key, same)?;
+                        match same {
+                            Some(true) => return Ok(of(What::Bool(false), by)),
+                            Some(false) => all.by = self.by_both(all.by, by),
+                            None => all.what = What::Unknown,
+                        }
+                    }
+                }
+                all
+            }
+            Expr::EntityWith {
+                of: whole,
+                fields,
+                written,
+                ..
+            } => {
+                let mut whole = self.as_it_is(whole, names, here)?;
+                for (k, (field, value)) in fields.iter().enumerate() {
+                    let here = self.inside(here, written, k, Is::Field);
+                    let value = self.changed(value, names, here)?;
+                    let What::Record(parts) = &mut whole.what else {
+                        return Err(Stop::Unknown);
+                    };
+                    *Rc::make_mut(parts).get_mut(*field).ok_or(Stop::Unknown)? = value;
+                }
+                whole
+            }
+            Expr::EntityMove {
+                of: whole,
+                entity,
+                dim,
+                target,
+                fields,
+                written,
+            } => {
+                let mut whole = self.as_it_is(whole, names, here)?;
+                let here = self.inside(here, written, 0, Is::Field);
+                let mut held = Vec::new();
+                for (k, field) in fields.iter().enumerate() {
+                    let here = self.inside(here, written, k + 1, Is::Field);
+                    held.push(self.expr(field, names, here)?);
+                }
+                let held = of(What::Record(Rc::new(held)), By::default());
+                let state = self.shape(What::Case(*target, Rc::new(held)), here);
+                let place = self.fields_of(entity)? + dim;
+                let What::Record(parts) = &mut whole.what else {
+                    return Err(Stop::Unknown);
+                };
+                *Rc::make_mut(parts).get_mut(place).ok_or(Stop::Unknown)? = state;
+                whole
+            }
+            Expr::ListUpdate { .. } | Expr::ListRemoveAt { .. } => self.changed(e, names, here)?,
+            Expr::ListAll { of: list, item, .. } => {
+                let list = self.operand(list, names, here)?;
+                let mut all = of(What::Bool(true), By::default());
+                all.by = self.shaped(&list);
+                for part in self.items(&list)?.clone().iter() {
+                    names.params.insert(0, part.clone());
+                    let holds = self.operand(item, names, here)?;
+                    names.params.remove(0);
+                    match holds.what {
+                        What::Bool(true) => all.by = self.by_both(all.by, holds.by),
+                        What::Bool(false) => return Ok(holds),
+                        _ => all.what = What::Unknown,
+                    }
+                }
+                all
             }
             Expr::Param(k) => {
                 let value = names.params.get(*k).cloned().ok_or(Stop::Unknown)?;
@@ -1532,22 +1943,6 @@ impl<'p> Run<'p> {
                 list.what = What::List(Rc::new(made));
                 list
             }
-            Expr::ListAll { of: list, item, .. } => {
-                let list = self.operand(list, names, here)?;
-                let mut all = of(What::Bool(true), By::default());
-                all.by = self.shaped(&list);
-                for part in self.items(&list)?.clone().iter() {
-                    names.params.insert(0, part.clone());
-                    let holds = self.operand(item, names, here)?;
-                    names.params.remove(0);
-                    match holds.what {
-                        What::Bool(true) => all.by = self.by_both(all.by, holds.by),
-                        What::Bool(false) => return Ok(holds),
-                        _ => all.what = What::Unknown,
-                    }
-                }
-                all
-            }
             Expr::Choose {
                 cond,
                 then,
@@ -1564,9 +1959,37 @@ impl<'p> Run<'p> {
                 value
             }
             // Which it is hangs on what is looked for.
-            Expr::ListFind { key, .. } => {
+            Expr::ListFind {
+                of: list,
+                field,
+                key,
+                ..
+            } => {
                 let key = self.operand(key, names, here)?;
-                of(What::Unknown, key.by)
+                let list = self.as_it_is(list, names, here)?;
+                let mut found = Some(-1);
+                if let What::List(items) = &list.what {
+                    for (at, item) in items.iter().enumerate() {
+                        let is = match field {
+                            Some(field) => self.field(item, *field)?,
+                            None => item.clone(),
+                        };
+                        match self.equal(&is, &key)?.0 {
+                            Some(false) => {}
+                            Some(true) => {
+                                found = i64::try_from(at).ok();
+                                break;
+                            }
+                            None => {
+                                found = None;
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    found = None;
+                }
+                of(found.map_or(What::Unknown, What::Int), key.by)
             }
             _ => return Err(Stop::Unknown),
         })
@@ -1875,6 +2298,15 @@ struct Tree {
 /// Whether `e` is the list in `slot` with one more item.
 fn appends_to(e: &Expr, slot: usize) -> bool {
     matches!(e, Expr::ListAppend { of, .. } if **of == Expr::Let(slot))
+}
+
+/// Whether `e` reads a name, or a part of what it holds.
+fn is_read(e: &Expr) -> bool {
+    use Expr::{AggregateField, EntityField, Let, ListAt, Param};
+    matches!(
+        e,
+        Param(_) | Let(_) | AggregateField { .. } | EntityField { .. } | ListAt { .. }
+    )
 }
 
 /// The names a block may set, and what it may return.

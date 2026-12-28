@@ -1,0 +1,9 @@
+action Plan.close(at: Int) {
+    requires {
+        isOpen: self.status is Open
+    }
+
+    self.status := Closed {
+        at := at
+    }
+}

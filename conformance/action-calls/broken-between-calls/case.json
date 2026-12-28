@@ -10,46 +10,57 @@
     {
       "code": "E0310",
       "file": "Order.between.action.entia",
-      "line": 4,
-      "column": 5,
-      "calls": []
+      "line": 3,
+      "column": 19,
+      "calls": [],
+      "related": [
+        "Order.remove.action.entia:1:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.inOneBranch.action.entia",
-      "line": 6,
-      "column": 5,
-      "calls": []
+      "line": 2,
+      "column": 19,
+      "calls": [],
+      "related": [
+        "Order.remove.action.entia:1:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.inRounds.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 2,
+      "column": 19,
       "calls": [
         "Order.create",
         "Order.returnsEarly",
         "Order.inRounds"
-      ]
+      ],
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.needs.action.entia",
       "line": 7,
       "column": 5,
-      "calls": []
+      "calls": [],
+      "related": [
+        "Order.take.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.returnsEarly.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 2,
+      "column": 19,
       "calls": [
         "Order.create",
         "Line.create",
         "Order.add",
         "Order.returnsEarly"
-      ]
+      ],
+      "related": []
     }
   ]
 }

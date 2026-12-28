@@ -122,6 +122,11 @@ impl Unit<'_> {
                     });
                 }
             }
+            Sym::List(items) => {
+                if let Ty::List(element) = ty {
+                    (items.iter()).for_each(|item| self.asked(element, item, inside, out));
+                }
+            }
             _ => {}
         }
         for (ty, part) in parts(self, ty, sym) {
@@ -194,7 +199,15 @@ impl Unit<'_> {
                     _ => sym.clone(),
                 }
             }
-            Sym::Items(_, None) | Sym::List(_) => sym.clone(),
+            Sym::List(items) => match ty {
+                Ty::List(element) => {
+                    let items = items.iter();
+                    let items = items.map(|item| self.with_given(element, item, given));
+                    Sym::List(Rc::new(items.collect()))
+                }
+                _ => sym.clone(),
+            },
+            Sym::Items(_, None) => sym.clone(),
         }
     }
 
@@ -220,6 +233,45 @@ impl Unit<'_> {
                 sym
             }
         }
+    }
+
+    /// What a body is given, `syms` of the types `types`, in an example that breaks
+    /// `script`: the one that is as `pinned` says, or else one with short lists. As
+    /// far as the body itself says it where neither is found.
+    pub(super) fn values(
+        &self,
+        (script, pinned): (&str, &str),
+        types: &[Ty],
+        syms: &[Sym],
+    ) -> Vec<Given> {
+        // The items of the lists are read in a copy.
+        let mut unit = self.clone();
+        let mut syms = syms.to_vec();
+        let mut script = script.to_string();
+        let mut pinned = pinned.to_string();
+        // An item is read in another way at its own position than at any: what is then
+        // left is asked once more, of the same example.
+        for _ in 0..2 {
+            let mut asked = Vec::new();
+            for (ty, sym) in types.iter().zip(&syms) {
+                unit.asked(ty, sym, &mut Vec::new(), &mut asked);
+            }
+            let example = example_of(&format!("{script}\n{pinned}"), &asked, BUDGET / 10)
+                .or_else(|| example_of(&short_lists(&script)?, &asked, BUDGET / 10));
+            let Some(example) = example else {
+                break;
+            };
+            syms = (types.iter().zip(&syms))
+                .map(|(ty, sym)| unit.with_given(ty, sym, &example.given))
+                .collect();
+            for (term, value) in &example.given {
+                let _ = writeln!(script, "(assert (= {term} {value}))");
+            }
+            pinned.clear();
+        }
+        (types.iter().zip(&syms))
+            .map(|(ty, sym)| unit.written_out(ty, sym))
+            .collect()
     }
 
     /// The value `sym`, of type `ty`, where it is written out.
@@ -249,6 +301,33 @@ impl Unit<'_> {
                 }
             }),
             (_, Sym::Record(..)) => Some(Given::Record(all(parts(self, ty, sym)))),
+            // Its fields and then its states, each with the fields it holds.
+            (
+                _,
+                Sym::Entity {
+                    entity,
+                    fields,
+                    tags,
+                    ..
+                },
+            ) => {
+                let mut all = all(parts(self, ty, sym));
+                let mut held = all.split_off(fields.len()).into_iter();
+                for (dim, tag) in self.owner(*entity).dims.iter().zip(tags) {
+                    let mut states = (dim.states.iter())
+                        .map(|state| {
+                            Given::Record(held.by_ref().take(state.fields.len()).collect())
+                        })
+                        .collect::<Vec<_>>();
+                    let state = (literal(tag).and_then(|state| usize::try_from(state).ok()))
+                        .filter(|state| *state < states.len());
+                    all.push(match state {
+                        Some(state) => Given::Case(state, Box::new(states.swap_remove(state))),
+                        None => Given::Unknown,
+                    });
+                }
+                Some(Given::Record(all))
+            }
             (_, Sym::Option { some, .. }) => match some.as_str() {
                 "true" => (all(parts(self, ty, sym)).pop()).map(|held| Given::Some(Box::new(held))),
                 "false" => Some(Given::None),
@@ -328,7 +407,7 @@ fn example_with(script: &str, inputs: &[Input], budget: u32, typed: bool) -> Opt
             };
         }
         let declared: String = (script.lines())
-            .filter(|line| line.starts_with("(declare-"))
+            .filter(|line| line.starts_with("(declare-") || line.starts_with("(define-"))
             .flat_map(|line| [line, "\n"])
             .collect();
         let value = |term: &str| -> Option<String> {
@@ -412,8 +491,6 @@ pub(super) struct Runs<'r, 'p> {
 /// A body run on an example.
 pub(super) struct Run<'p> {
     pub(super) unit: Unit<'p>,
-    /// What the body is given.
-    pub(super) params: Vec<Sym>,
     pub(super) assumed: Assumed,
     /// What is to hold in it, and up to which obligation of the unit facts are
     /// assumed for it.
@@ -457,29 +534,14 @@ impl<'r, 'p> Runs<'r, 'p> {
         Runs::new(asked, move |inputs| {
             let (mut unit, mut env, assumed) = begin(inputs);
             let assumed = unit.requires(&env, subject, assumed);
-            let params = env.params.clone();
             unit.whole(&mut env, subject, assumed.in_requires);
             Run {
-                params,
                 goals: unit.obligations.iter().cloned().enumerate().collect(),
                 unit,
                 assumed,
                 step: None,
             }
         })
-    }
-
-    /// What `subject`, the body, is given in an example that breaks `script` and is
-    /// as `pinned` says.
-    pub(super) fn values(&self, script: &str, pinned: &str, subject: &Subject<'_>) -> Vec<Given> {
-        let script = format!("{script}\n{pinned}");
-        let Some(example) = example_of(&script, &self.inputs, BUDGET) else {
-            return vec![Given::Unknown; subject.params.len()];
-        };
-        let run = self.on(example.given);
-        (subject.params.iter().zip(&run.params))
-            .map(|((_, ty), sym)| run.unit.written_out(ty, sym))
-            .collect()
     }
 
     fn on(&self, given: Values) -> Rc<Run<'p>> {

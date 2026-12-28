@@ -44,7 +44,7 @@
       "code": "E0310",
       "file": "addSmall.command.entia",
       "line": 5,
-      "column": 11,
+      "column": 19,
       "related": [
         "Order.addLine.action.entia:4:9"
       ]

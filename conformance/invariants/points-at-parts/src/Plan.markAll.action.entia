@@ -1,0 +1,7 @@
+action Plan.markAll(a: Int, b: Int) {
+    requires {
+        others: a /= b and a > 50 and b > 50
+    }
+
+    self.marks := [a, 3, b]
+}

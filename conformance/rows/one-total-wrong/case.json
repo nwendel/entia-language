@@ -9,14 +9,22 @@
     {
       "code": "E0310",
       "file": "Order.add.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 16,
+      "column": 23,
+      "related": [
+        "Order.add.action.entia:15:27",
+        "Order.add.action.entia:12:23",
+        "Order.add.action.entia:11:27",
+        "Order.add.action.entia:8:23",
+        "Order.add.action.entia:7:27"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.set.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 18,
+      "column": 22,
+      "related": []
     }
   ]
 }
