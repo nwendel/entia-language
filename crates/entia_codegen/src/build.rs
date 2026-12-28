@@ -417,8 +417,6 @@ struct Gen<'p> {
     bodies: HashMap<(String, String), (u32, bodies::Kind)>,
     /// Per function of the program, its WebAssembly function.
     functions: Vec<u32>,
-    /// The imports used so far, by their index in `IMPORTS`.
-    imports: [bool; IMPORTS.len()],
     /// The function that writes the aggregates of a run's result (SPEC.md
     /// §12.4), once made.
     held_json: Option<u32>,
@@ -454,20 +452,37 @@ struct Gen<'p> {
     requires_fns: HashMap<(usize, usize), u32>,
 }
 
+/// The module of `program` with an export for every command and function
+/// that can be run.
 pub fn compile(program: &Program) -> Vec<u8> {
-    compile_with(program, &[]).0
+    compile_with(program, &[], None).0
 }
 
-/// The module of `program` in which the run of each function of `checked`
-/// (constants, by index) checks, where its body gets to one of its places,
+/// The module of `program` to run the exports `run` only: it holds what those
+/// use, so it is made into machine code in the time that takes, however large
+/// the program is.
+pub fn compile_to_run(program: &Program, run: &[&str]) -> Vec<u8> {
+    compile_with(program, &[], Some(run)).0
+}
+
+/// The module of `program` to run the functions `checked` only (constants, by
+/// index), in which the run of each checks, where its body gets to one of its places,
 /// the rule the proofs would prove there (SPEC.md §7.42.6.2). The first
 /// that is false ends the run: it fails with `BrokenRule` and the number
 /// of its check among those returned.
 pub fn compile_checked(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
-    compile_with(program, checked)
+    let run: Vec<&str> = (checked.iter())
+        .map(|&k| program.functions[k].name.as_str())
+        .collect();
+    compile_with(program, checked, Some(&run))
 }
 
-fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
+/// With only the exports `run`, or all of them.
+fn compile_with(
+    program: &Program,
+    checked: &[usize],
+    run: Option<&[&str]>,
+) -> (Vec<u8>, Vec<Check>) {
     let mut g = Gen {
         program,
         types: Vec::new(),
@@ -484,7 +499,6 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         texts: HashMap::new(),
         bodies: HashMap::new(),
         functions: Vec::new(),
-        imports: [false; IMPORTS.len()],
         held_json: None,
         command_inner: Vec::new(),
         mem_in: None,
@@ -566,7 +580,12 @@ fn compile_with(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
         g.funcs[index as usize].body = Some(body);
     }
     let checks = std::mem::take(&mut g.checks);
-    (g.finish(&exports), checks)
+    if let Some(run) = run {
+        // The host calls `TRACE` whatever it runs.
+        exports.retain(|(name, _)| name == crate::TRACE || run.contains(&name.as_str()));
+    }
+    let imports = g.keep_used(&mut exports);
+    (g.finish(&exports, imports), checks)
 }
 
 impl Gen<'_> {
@@ -2942,8 +2961,7 @@ impl Gen<'_> {
     // ---- commands (SPEC.md §7.26) -------------------------------
 
     /// A call of import `k`.
-    fn import(&mut self, k: usize) -> I<'static> {
-        self.imports[k] = true;
+    fn import(&self, k: usize) -> I<'static> {
         I::Call(IMPORTED + k as u32)
     }
 
@@ -3519,9 +3537,61 @@ impl Gen<'_> {
     }
 
     // ---- the module -------------------------------------------------------
-    fn finish(mut self, exports: &[(String, u32)]) -> Vec<u8> {
+
+    /// Leaves out every function that no export uses, through any number of
+    /// calls, and says which of `IMPORTS` are used. A call by index is the
+    /// only way one uses another.
+    fn keep_used(&mut self, exports: &mut [(String, u32)]) -> [bool; IMPORTS.len()] {
+        let called = |func: &Func| -> Vec<u32> {
+            (func.body.as_ref().expect("defined").code.iter())
+                .filter_map(|instruction| match instruction {
+                    I::Call(index) => Some(*index),
+                    I::RefFunc(_) | I::ReturnCall(_) => unreachable!("a use that is no call"),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut used = vec![false; self.funcs.len()];
+        let mut imports = [false; IMPORTS.len()];
+        let mut left: Vec<u32> = exports.iter().map(|(_, index)| *index).collect();
+        while let Some(index) = left.pop() {
+            if let Some(import) = index.checked_sub(IMPORTED) {
+                imports[import as usize] = true;
+            } else if !std::mem::replace(&mut used[index as usize], true) {
+                left.extend(called(&self.funcs[index as usize]));
+            }
+        }
+        // Those that stay keep their order.
+        let mut next = 0;
+        let places: Vec<u32> = (used.iter())
+            .map(|used| {
+                next += u32::from(*used);
+                next.wrapping_sub(1)
+            })
+            .collect();
+        let mut at = 0;
+        self.funcs.retain(|_| {
+            at += 1;
+            used[at - 1]
+        });
+        for func in &mut self.funcs {
+            for instruction in &mut func.body.as_mut().expect("defined").code {
+                if let I::Call(index) = instruction
+                    && *index < IMPORTED
+                {
+                    *index = places[*index as usize];
+                }
+            }
+        }
+        for (_, index) in exports {
+            *index = places[*index as usize];
+        }
+        imports
+    }
+
+    fn finish(mut self, exports: &[(String, u32)], imports: [bool; IMPORTS.len()]) -> Vec<u8> {
         // The imports come first in the index space (SPEC.md §7.26.6).
-        let used: Vec<usize> = (0..IMPORTS.len()).filter(|&k| self.imports[k]).collect();
+        let used: Vec<usize> = (0..IMPORTS.len()).filter(|&k| imports[k]).collect();
         let shift = used.len() as u32;
         let remap = |index: u32| match index.checked_sub(IMPORTED) {
             Some(k) => used

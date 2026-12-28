@@ -24,7 +24,15 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
 
-# Wasmtime compiles a module on every `entia run`; unoptimized, its code
-# generator makes each run take seconds. The dependencies are built once.
+# The tests run thousands of programs with the build that has debug
+# assertions; some optimization makes them take a quarter less time and the
+# build a little more.
+[profile.dev]
+opt-level = 1
+
+# The dependencies are built once, as in a release: Wasmtime's code
+# generator checks itself at every step with debug assertions on.
 [profile.dev.package."*"]
 opt-level = 2
+debug-assertions = false
+overflow-checks = false
