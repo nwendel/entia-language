@@ -72,7 +72,19 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
+- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
+  rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
+  function or a type in the compiler. In three pull requests:
+  1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
+     under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
+     about two seconds; from about 2,000 the error is at the whole value, as before.
+  2. Done: functions, commands, constructors, lambdas and rules, where the rule is false for an example: the same run, on the example's values from `Runs`
+     (`crates/entia_prove/src/example.rs`). What a call needs is shown at its argument, also when a constructor or action that is called needs it for a call of its own; a promise at
+     what is returned. The errors of one body share how long this may take, about three seconds at most.
+  3. Open: an invariant that an action breaks, or that what a constructor makes breaks; the values of an aggregate and its entities in that run.
+  What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
+  Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
+- Last done: "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
   the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
   because the body can be read or because more is known. No name of a function or a type in the prover. Done, in two pull requests (the second and the third piece were built as one: naming a call by its arguments needed both):
   1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
@@ -88,19 +100,7 @@ Running:
      The four programs of the AUDIT app that were refused are accepted: skip rules as data, `firstOrNone`, `definitionOf(key)`, and a function over what a state holds.
   Limits there will always be: a proof that needs more than "the same call" may still be too much work (`E0311`), such as a rule on a list of 320 texts written out in a
   function (`constants/known-past-budget`; the same list as a constant is accepted).
-- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
-  rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
-  function or a type in the compiler. In three pull requests:
-  1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
-     under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
-     about two seconds; from about 2,000 the error is at the whole value, as before.
-  2. Done: functions, commands, constructors, lambdas and rules, where the rule is false for an example: the same run, on the example's values from `Runs`
-     (`crates/entia_prove/src/example.rs`). What a call needs is shown at its argument, also when a constructor or action that is called needs it for a call of its own; a promise at
-     what is returned. The errors of one body share how long this may take, about three seconds at most.
-  3. Open: an invariant that an action breaks, or that what a constructor makes breaks; the values of an aggregate and its entities in that run.
-  What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
-  Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
-- Last done: "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
+- Before that: "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
   known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In five pull requests:
   1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
      turned round, the first three, two items that change places, one list split into any number of them), also in an action that sets an aggregate's list; and a sum is at
