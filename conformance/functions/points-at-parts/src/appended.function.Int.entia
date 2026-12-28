@@ -1,0 +1,16 @@
+function appended(to: Int): Scale {
+    var ranges := [
+        Range {
+            from := 1
+            to := 2
+        }
+    ]
+    ranges := ranges |> append(Range {
+        from := 0
+        to := to
+    })
+    return Scale {
+        ranges := ranges
+        most := 6
+    }
+}

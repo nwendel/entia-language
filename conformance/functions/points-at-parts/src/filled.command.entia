@@ -1,0 +1,15 @@
+command filled(n: Int) {
+    let scale := Scale {
+        ranges := [
+            Range {
+                from := 0
+                to := 5
+            },
+            Range {
+                from := 1
+                to := n
+            }
+        ]
+        most := 9
+    }
+}

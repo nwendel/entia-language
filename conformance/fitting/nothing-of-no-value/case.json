@@ -10,49 +10,69 @@
       "code": "E0311",
       "file": "byCalled.function.Int.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "byCase.function.Int.Held.entia",
-      "line": 3,
-      "column": 9
+      "line": 7,
+      "column": 12,
+      "related": [
+        "byCase.function.Int.Held.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "byList.function.Int.entia",
-      "line": 3,
-      "column": 9
+      "line": 8,
+      "column": 12,
+      "related": [
+        "byList.function.Int.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "byNever.function.Int.entia",
-      "line": 3,
-      "column": 9
+      "line": 8,
+      "column": 12,
+      "related": [
+        "byNever.function.Int.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "byOption.function.Int.Option.entia",
-      "line": 3,
-      "column": 9
+      "line": 7,
+      "column": 12,
+      "related": [
+        "byOption.function.Int.Option.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "byTorn.function.Int.entia",
-      "line": 3,
-      "column": 9
+      "line": 7,
+      "column": 12,
+      "related": [
+        "byTorn.function.Int.entia:3:9"
+      ]
     },
     {
       "code": "E0306",
       "file": "Never.value.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0306",
       "file": "Torn.value.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "related": [
+        "Torn.value.entia:6:9"
+      ]
     }
   ]
 }

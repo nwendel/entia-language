@@ -10,40 +10,92 @@
 //! So no function or type has a rule of its own here: what `all` or `countBy`
 //! means for this is read from their bodies.
 
-use crate::run::{ArithOp, Expr, FnStmt, Function, OrderOp, Places, Program, trim};
+use crate::run::{ArithOp, Ensures, Expr, FnStmt, Function, OrderOp, Places, Program, trim};
 use entia_diagnostics::{Diagnostic, Rule, Span};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
-/// How many expressions a run may work out, a few seconds and at most some
-/// hundred megabytes. A run that needs more finds nothing.
-const STEPS: usize = 50_000_000;
+/// How many expressions the runs for the errors of one body may work out, a few
+/// seconds and at most some hundred megabytes. A run that needs more finds
+/// nothing.
+pub const STEPS: usize = 50_000_000;
+/// How many items the lists have together of which it is known whether all their
+/// items decided. What is past that shows its items.
+const LISTED: usize = 200_000;
 /// How deep expressions and calls may nest.
 const DEPTH: usize = 10_000;
 /// What a run may use of the stack; only what it needs is taken.
 const STACK: usize = 512 << 20;
 
-/// `diagnostic`, of `rule` that is false at the place `site` of `function`,
+/// A body in which rules are checked.
+#[derive(Clone, Copy)]
+pub enum Body<'p> {
+    Function(&'p Function),
+    /// The expression of a rule, in the file `path`.
+    Rule {
+        expr: &'p Expr,
+        path: &'p str,
+        sites: &'p [Span],
+    },
+}
+
+impl<'p> Body<'p> {
+    fn sites(self) -> &'p [Span] {
+        match self {
+            Body::Function(function) => &function.sites,
+            Body::Rule { sites, .. } => sites,
+        }
+    }
+
+    /// The file and the place of `site`.
+    fn place(self, site: usize) -> (String, Span) {
+        let path = match self {
+            Body::Function(function) => function.file(site),
+            Body::Rule { path, .. } => path,
+        };
+        (path.to_string(), self.sites()[site])
+    }
+}
+
+/// `diagnostic`, of `rule` that is false at the place `site` of `body`,
 /// moved to the part of the value that makes it false, with the others in
-/// `related`. As it was when they are not known.
+/// `related`. As it was when they are not known. `steps` is what is left of
+/// [`STEPS`] for this body.
 pub fn pointed(
     program: &Program,
-    function: &Function,
-    site: usize,
-    rule: &Rule,
+    body: Body<'_>,
+    given: &[Given],
+    (site, rule): (usize, &Rule),
     mut diagnostic: Diagnostic,
+    steps: &mut usize,
 ) -> Diagnostic {
     // A run nests as deep as the program's calls do.
     let found = std::thread::scope(|scope| {
-        let run = || Run::new(program, site, rule).places(function);
+        let run = || {
+            let mut run = Run::new(program, site, rule);
+            run.steps = *steps;
+            let found = run.places(body, given);
+            *steps = run.steps;
+            found
+        };
         let thread = std::thread::Builder::new().stack_size(STACK);
         let run = thread.spawn_scoped(scope, run).ok()?;
         run.join().ok()
     });
-    let mut places = found.unwrap_or_default().into_iter();
-    if let Some(first) = places.next() {
-        diagnostic.span = first;
-        for other in places {
-            diagnostic = diagnostic.with_related(&function.path, other, "together with this");
+    let Found { places, elsewhere } = found.unwrap_or_default();
+    let mut places = places.into_iter().map(|site| body.place(site));
+    if let Some((file, first)) = places.next() {
+        let checked = std::mem::replace(&mut diagnostic.span, first);
+        let checked_in = std::mem::replace(&mut diagnostic.file, file);
+        for (file, other) in places {
+            diagnostic = diagnostic.with_related(&file, other, "together with this");
+        }
+        let said = match rule.kind {
+            "ensures" => Some("promised here"),
+            _ => elsewhere.then_some("the rule is asked here"),
+        };
+        if let Some(said) = said {
+            diagnostic = diagnostic.with_related(&checked_in, checked, said);
         }
     }
     diagnostic
@@ -59,20 +111,24 @@ enum Causes {
     /// A part of what the body writes, an index into [`Run::parts`].
     Part(u32),
     Both(Cause, Cause),
+    /// What a name holds, read at this part: the part, or what is written
+    /// inside what the name was set to ([`Run::parts_of`]).
+    Read(u32, Cause),
 }
 
 /// Something written in the body: an expression, or a part of one.
 struct Part {
     inside: Option<usize>,
     is: Is,
-    span: Option<Span>,
+    /// Its place, among the `sites` of the body.
+    site: Option<usize>,
 }
 
 /// What a part is of what it is in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Is {
-    /// An item of a list of so many.
-    Item(usize),
+    /// An item of a list.
+    Item,
     /// A field of a value.
     Field,
     /// An argument, or something that is worked out for it.
@@ -103,12 +159,72 @@ enum What {
     Bool(bool),
     Int(i64),
     Text(Rc<str>),
+    /// [`Given::Unwritten`].
+    Unwritten(i64),
     Dec(Dec),
     None,
     Some(Rc<Val>),
     List(Rc<Vec<Val>>),
     Record(Rc<Vec<Val>>),
     Case(usize, Rc<Val>),
+    /// Not known: what a store gives, or what this does not read.
+    Unknown,
+}
+
+impl Val {
+    fn of(what: What, by: By) -> Val {
+        let shape = NOTHING;
+        Val { what, by, shape }
+    }
+}
+
+/// A value that a body is given: of an example, which may leave some of it open.
+#[derive(Clone, Debug)]
+pub enum Given {
+    Unknown,
+    Bool(bool),
+    Int(i64),
+    Text(String),
+    /// A text that the program does not write, by a number: which it is
+    /// is not said.
+    Unwritten(i64),
+    /// Its digits, as a program writes them.
+    Dec(String),
+    None,
+    Some(Box<Given>),
+    List(Vec<Given>),
+    Record(Vec<Given>),
+    Case(usize, Box<Given>),
+}
+
+impl Given {
+    fn known(&self) -> Val {
+        let all = |parts: &[Given]| Rc::new(parts.iter().map(Given::known).collect());
+        let what = match self {
+            Given::Unknown => What::Unknown,
+            Given::Bool(yes) => What::Bool(*yes),
+            Given::Int(number) => What::Int(*number),
+            Given::Text(text) => What::Text(text.as_str().into()),
+            Given::Unwritten(number) => What::Unwritten(*number),
+            Given::Dec(text) => Dec::read(text).map_or(What::Unknown, What::Dec),
+            Given::None => What::None,
+            Given::Some(inner) => What::Some(Rc::new(inner.known())),
+            Given::List(items) => What::List(all(items)),
+            Given::Record(fields) => What::Record(all(fields)),
+            Given::Case(case, inner) => What::Case(*case, Rc::new(inner.known())),
+        };
+        Val {
+            what,
+            by: By::default(),
+            shape: NOTHING,
+        }
+    }
+}
+
+impl What {
+    fn answer(yes: Option<bool>) -> What {
+        yes.map_or(What::Unknown, What::Bool)
+    }
 }
 
 /// A `Decimal`: `units` with `scale` digits after the point.
@@ -168,12 +284,29 @@ struct Names {
     lets: Vec<Option<Val>>,
 }
 
+impl Names {
+    /// The list that a name holds, where it is known: its items, and what
+    /// decided the value and its shape.
+    fn list(&mut self, slot: usize) -> Option<(&mut Rc<Vec<Val>>, &mut By, &mut Cause)> {
+        match self.lets.get_mut(slot)?.as_mut()? {
+            Val {
+                what: What::List(items),
+                by,
+                shape,
+            } => Some((items, by, shape)),
+            _ => None,
+        }
+    }
+}
+
 /// How a run ends before its end.
 enum Stop {
     /// The rule was found false, decided by this.
     False(By),
-    /// Nothing can be said.
+    /// The value that is worked out is not known.
     Unknown,
+    /// The run takes too long.
+    TooLong,
 }
 
 type Got<T> = Result<T, Stop>;
@@ -187,6 +320,16 @@ struct Way<'p> {
     passed: Vec<(Option<&'p Expr>, Cause)>,
 }
 
+/// Where to point.
+#[derive(Default)]
+struct Found {
+    /// The one to point at first; none when they are not known.
+    places: Vec<usize>,
+    /// None of them is in the value whose rule it is: they are in what names that
+    /// it reads were set to.
+    elsewhere: bool,
+}
+
 struct Run<'p> {
     program: &'p Program,
     /// The rule that is false, and where it is checked.
@@ -194,9 +337,22 @@ struct Run<'p> {
     rule: &'p Rule,
     causes: Vec<Causes>,
     parts: Vec<Part>,
+    /// The lists that the body makes or reads, each as it is there, and the part that
+    /// does; and how many items they have together.
+    lists: Vec<(usize, Rc<Vec<Val>>)>,
+    listed: usize,
+    /// What the body is given, and what it promises of what it gives.
+    arguments: Vec<Val>,
+    ensures: &'p [Ensures],
     /// The part whose rule it is.
     asked_of: Option<usize>,
+    /// The first place where it is not known whether the rule holds: what it
+    /// hangs on, and `asked_of` there.
+    perhaps: Option<(By, Option<usize>)>,
+    /// What the body of a constructor or an action that is called needs is asked.
+    asks_needs: bool,
     sites: &'p [Span],
+    /// How many more it may take.
     steps: usize,
     depth: usize,
 }
@@ -209,7 +365,13 @@ impl<'p> Run<'p> {
             rule,
             causes: vec![Causes::Nothing],
             parts: Vec::new(),
+            lists: Vec::new(),
+            listed: 0,
+            arguments: Vec::new(),
+            ensures: &[],
             asked_of: None,
+            perhaps: None,
+            asks_needs: false,
             sites: &[],
             steps: 0,
             depth: 0,
@@ -218,35 +380,60 @@ impl<'p> Run<'p> {
 
     /// The places to show, the one to point at first; none when they are not
     /// known.
-    fn places(mut self, function: &'p Function) -> Vec<Span> {
-        self.sites = &function.sites;
+    fn places(&mut self, body: Body<'p>, given: &[Given]) -> Found {
+        self.sites = body.sites();
         let whole = self.part(None, Is::Used, None);
         let mut names = Names {
-            params: Vec::new(),
+            params: given.iter().map(Given::known).collect(),
             lets: Vec::new(),
         };
+        self.arguments = names.params.clone();
         let here = Here {
             part: Some(whole),
             own: true,
         };
-        let ended = self.block(&function.body, &mut names, here, &mut Way::default());
-        let Err(Stop::False(by)) = ended else {
-            return Vec::new();
+        let ended = match body {
+            Body::Function(function) => {
+                self.ensures = &function.refined.ensures;
+                self.block(&function.body, &mut names, here, &mut Way::default())
+            }
+            Body::Rule { expr, .. } => self.operand(expr, &mut names, here).map(Some),
+        };
+        let by = match (ended, self.perhaps) {
+            (Err(Stop::False(by)), _) => by,
+            // The rule is false somewhere, so it is there.
+            (Ok(_) | Err(Stop::Unknown), Some((by, asked_of))) => {
+                self.asked_of = asked_of;
+                by
+            }
+            _ => return Found::default(),
         };
         let sure = self.all_parts(by.sure);
         let found = match sure.is_empty() {
-            false => self.shown(&sure, true),
-            true => self.shown(&self.all_parts(by.else_), false),
+            false => self.shown(sure, true),
+            true => self.shown(self.all_parts(by.else_), false),
         };
-        // The deepest in lists first; of two as deep the last written, as the
-        // second of two doubles is the one too many.
-        let mut found: Vec<(usize, Span)> = (found.into_iter())
-            .filter_map(|part| Some((self.items_around(part), self.span(part)?)))
+        // The deepest in lists first; of two as deep the one in the value that is
+        // asked about, and then the last written, as the second of two doubles is
+        // the one too many.
+        let mut found: Vec<((usize, bool, Span), usize)> = (found.into_iter())
+            .filter_map(|part| {
+                let site = self.site_of(part)?;
+                let order = (self.items_around(part), self.is_asked(part));
+                Some(((order.0, order.1, self.sites[site]), site))
+            })
             .collect();
-        found.sort_by_key(|(items, span)| std::cmp::Reverse((*items, *span)));
-        let mut spans: Vec<Span> = found.into_iter().map(|(_, span)| span).collect();
-        spans.dedup();
-        spans
+        found.sort_by_key(|found| std::cmp::Reverse(*found));
+        found.dedup_by_key(|((.., span), _)| *span);
+        let elsewhere = !found.iter().any(|((_, asked, _), _)| *asked);
+        let places = found.into_iter().map(|(_, site)| site).collect();
+        Found { places, elsewhere }
+    }
+
+    /// Whether `part` is in the value whose rule it is, or that value.
+    fn is_asked(&self, part: usize) -> bool {
+        self.asked_of
+            .is_some_and(|of| self.around(part).contains(&of))
     }
 
     // What decided something.
@@ -274,8 +461,8 @@ impl<'p> Run<'p> {
         }
     }
 
-    fn part(&mut self, inside: Option<usize>, is: Is, span: Option<Span>) -> usize {
-        self.parts.push(Part { inside, is, span });
+    fn part(&mut self, inside: Option<usize>, is: Is, site: Option<usize>) -> usize {
+        self.parts.push(Part { inside, is, site });
         self.parts.len() - 1
     }
 
@@ -293,31 +480,102 @@ impl<'p> Run<'p> {
         if !here.own {
             return here;
         }
-        let span = places.0.get(k).map(|site| self.sites[*site]);
+        let site = places.0.get(k).copied();
         Here {
-            part: Some(self.part(here.part, is, span)),
+            part: Some(self.part(here.part, is, site)),
             own: true,
         }
     }
 
+    /// The parts that `cause` is of. What is read from a name counts as written
+    /// where the name is read, but for an item or a field inside what is
+    /// written for the name: that is a place of its own.
     fn all_parts(&self, cause: Cause) -> Vec<usize> {
-        let mut seen = vec![false; self.causes.len()];
+        self.parts_of(cause, &mut HashMap::new()).to_vec()
+    }
+
+    fn parts_of(&self, cause: Cause, known: &mut HashMap<Cause, Rc<[usize]>>) -> Rc<[usize]> {
+        if let Some(parts) = known.get(&cause) {
+            return parts.clone();
+        }
+        let mut seen = HashSet::new();
         let mut left = vec![cause];
-        let mut out = Vec::new();
+        let mut out = BTreeSet::new();
         while let Some(cause) = left.pop() {
-            let cause = cause as usize;
-            if std::mem::replace(&mut seen[cause], true) {
+            if !seen.insert(cause) {
                 continue;
             }
-            match self.causes[cause] {
+            match self.causes[cause as usize] {
                 Causes::Nothing => {}
-                Causes::Part(part) => out.push(part as usize),
+                Causes::Part(part) => {
+                    out.insert(part as usize);
+                }
                 Causes::Both(a, b) => left.extend([a, b]),
+                Causes::Read(part, inner) => {
+                    let inner = self.parts_of(inner, known);
+                    let is_apart = |part: &usize| self.is_inside(*part);
+                    let apart: Vec<usize> = inner.iter().copied().filter(is_apart).collect();
+                    // What an item is in decided nothing beside the item.
+                    let around: HashSet<usize> =
+                        apart.iter().flat_map(|part| self.around(*part)).collect();
+                    if apart.is_empty() || !inner.iter().all(|part| around.contains(part)) {
+                        out.insert(part as usize);
+                    }
+                    out.extend(apart);
+                }
             }
         }
-        out.sort_unstable();
-        out.dedup();
-        out
+        let parts: Rc<[usize]> = out.into_iter().collect();
+        known.insert(cause, parts.clone());
+        parts
+    }
+
+    /// Whether `part` is an item or a field, or in one, of what a statement works
+    /// out: the whole body and what it works out are the first two around it.
+    fn is_inside(&self, part: usize) -> bool {
+        let around = self.around(part);
+        (around.iter().skip(2)).any(|part| self.parts[*part].is != Is::Used)
+    }
+
+    /// `value`, held by a name that is read here.
+    fn read(&mut self, value: Val, here: Here) -> Got<Val> {
+        let (Some(part), true) = (here.part, here.own) else {
+            return Ok(value);
+        };
+        self.placed(&value, part as u32)
+    }
+
+    fn placed(&mut self, value: &Val, part: u32) -> Got<Val> {
+        self.step()?;
+        let mut all = |parts: &[Val]| -> Got<Rc<Vec<Val>>> {
+            let parts = parts.iter().map(|value| self.placed(value, part));
+            Ok(Rc::new(parts.collect::<Got<_>>()?))
+        };
+        let what = match &value.what {
+            What::List(items) => What::List(all(items)?),
+            What::Record(fields) => What::Record(all(fields)?),
+            What::Some(inner) => What::Some(Rc::new(self.placed(inner, part)?)),
+            What::Case(case, inner) => What::Case(*case, Rc::new(self.placed(inner, part)?)),
+            what => what.clone(),
+        };
+        let mut read = |cause: Cause, of_nothing: bool| match cause {
+            NOTHING if !of_nothing => NOTHING,
+            cause => self.cause(Causes::Read(part, cause)),
+        };
+        // What has parts is made from those.
+        let has_shape = matches!(
+            what,
+            What::List(_) | What::None | What::Some(_) | What::Case(..)
+        );
+        let has_parts = has_shape || matches!(what, What::Record(_));
+        Ok(Val {
+            what,
+            by: By {
+                sure: read(value.by.sure, !has_parts),
+                else_: read(value.by.else_, false),
+            },
+            shape: read(value.shape, has_shape),
+        })
     }
 
     /// The parts from the whole body down to `part`.
@@ -331,71 +589,139 @@ impl<'p> Run<'p> {
     }
 
     fn items_around(&self, part: usize) -> usize {
-        let is_item = |part: &&usize| matches!(self.parts[**part].is, Is::Item(_));
+        let is_item = |part: &&usize| self.parts[**part].is == Is::Item;
         self.around(part).iter().filter(is_item).count()
     }
 
     /// Its place, or that of what it is in.
-    fn span(&self, part: usize) -> Option<Span> {
+    fn site_of(&self, part: usize) -> Option<usize> {
         let mut around = self.around(part).into_iter().rev();
-        around.find_map(|part| self.parts[part].span)
+        around.find_map(|part| self.parts[part].site)
     }
 
     /// What to show of the parts that decided the answer: the way down from
     /// the whole as long as it is one, and then
     ///
     /// - several items of a list each, or the list where it is all of them
-    ///   (but two that are `sure`, such as two doubles, each);
+    ///   ([`Self::whole_lists`]);
     /// - several fields of one value, as `from` and `to`: that value; but
     ///   each where they are further apart (one is in an item of a list, or a
     ///   field of a value in a field), or where it is the value whose rule it
     ///   is, as that is known.
-    fn shown(&self, parts: &[usize], sure: bool) -> Vec<usize> {
+    fn shown(&mut self, parts: Vec<usize>, sure: bool) -> Vec<usize> {
         let mut tree = Tree::default();
-        for part in parts {
+        for part in self.whole_lists(parts, sure) {
             let mut at = &mut tree;
-            for step in self.around(*part) {
+            for step in self.around(part) {
                 at = at.parts.entry(step).or_default();
             }
             at.itself = true;
         }
         let mut out = Vec::new();
-        self.show(None, &tree, sure, false, &mut out);
+        self.show(None, &tree, false, &mut out);
         out
     }
 
+    /// `parts`, with the list for its items where all that it has in the run are among
+    /// them, however it was made: no item is then more at fault than the others. But two
+    /// that are `sure`, such as two doubles, are each, where each is written.
+    fn whole_lists(&mut self, parts: Vec<usize>, sure: bool) -> Vec<usize> {
+        let mut parts: BTreeSet<usize> = parts.into_iter().collect();
+        // What one of them is in says nothing of the others there.
+        let around: HashSet<usize> = (parts.iter())
+            .flat_map(|part| self.around(*part).into_iter().filter(move |a| a != part))
+            .collect();
+        let mut known = HashMap::new();
+        // What the items of each such list are, as far as that is among `parts`.
+        let mut whole = Vec::new();
+        for (list, items) in std::mem::take(&mut self.lists) {
+            if items.len() < 2 || self.site_of(list).is_none() {
+                continue;
+            }
+            let mut of_items = BTreeSet::new();
+            let all = items.iter().all(|item| {
+                let mut by = By::default();
+                self.whole(item, &mut by);
+                let cause = match sure {
+                    true => by.sure,
+                    false => self.both(by.sure, by.else_),
+                };
+                let item = self.parts_of(cause, &mut known);
+                let mut found = item
+                    .iter()
+                    .filter(|part| parts.contains(part) && !around.contains(part))
+                    .peekable();
+                let is_one = found.peek().is_some();
+                of_items.extend(found.copied());
+                is_one
+            });
+            let inside = self.items_around(list);
+            let is_own = |part: &usize| self.items_around(*part) > inside;
+            let each = sure && items.len() == 2 && of_items.iter().all(is_own);
+            if all && !each {
+                whole.push((list, of_items));
+            }
+        }
+        // The one that has the most first; of those one in the value that is asked about,
+        // and then the one that was made first.
+        whole.sort_by_key(|(list, items)| (std::cmp::Reverse(items.len()), !self.is_asked(*list)));
+        let mut lists = BTreeSet::new();
+        for (list, items) in whole {
+            if items.is_subset(&parts) {
+                parts.retain(|part| !items.contains(part));
+                lists.insert(list);
+            }
+        }
+        // What names were set to counts where they are read.
+        let read = |list: &usize| !self.is_asked(*list) && !self.is_inside(*list);
+        if lists.iter().any(read) && (parts.iter().chain(&lists)).any(|part| self.is_asked(*part)) {
+            lists.retain(|list| !read(list));
+        }
+        parts.union(&lists).copied().collect()
+    }
+
     /// `apart`: these are the parts of one of several items.
-    fn show(&self, at: Option<usize>, tree: &Tree, sure: bool, apart: bool, out: &mut Vec<usize>) {
+    fn show(&self, at: Option<usize>, tree: &Tree, apart: bool, out: &mut Vec<usize>) {
         let (mut at, mut tree) = (at, tree);
         while tree.parts.len() == 1 {
             let (part, inner) = tree.parts.iter().next().expect("one");
             // It and what it was worked out from are more than one part.
-            if tree.itself && self.parts[*part].is == Is::Used && !self.goes_on(inner) {
+            if self.did_itself(at, tree) && self.parts[*part].is == Is::Used && !self.goes_on(inner)
+            {
                 break;
             }
             (at, tree) = (Some(*part), inner);
         }
         let mut each = |apart| {
             for (part, inner) in &tree.parts {
-                self.show(Some(*part), inner, sure, apart, out);
+                self.show(Some(*part), inner, apart, out);
             }
         };
-        let first = tree.parts.keys().next().map(|part| self.parts[*part].is);
-        let many = tree.parts.len();
+        // An appended item stands beside the list it is appended to.
+        let mut kinds = tree.parts.keys().map(|part| self.parts[*part].is);
+        let first = (kinds.clone().find(|is| *is == Is::Item)).or_else(|| kinds.next());
         let shown_apart = match first {
             _ if apart => false,
-            Some(Is::Item(all)) => many < all || (sure && many == 2),
+            Some(Is::Item) => true,
             Some(_) => {
                 let around_asked = (self.asked_of)
                     .is_some_and(|whole| at.is_none_or(|at| self.around(whole).contains(&at)));
-                around_asked && !tree.itself || tree.parts.values().any(|inner| self.goes_on(inner))
+                around_asked && !self.did_itself(at, tree)
+                    || tree.parts.values().any(|inner| self.goes_on(inner))
             }
             None => false,
         };
         match shown_apart {
-            true => each(matches!(first, Some(Is::Item(_)))),
+            true => each(first == Some(Is::Item)),
             false => out.extend(at),
         }
+    }
+
+    /// Whether the part `at` decided itself, and not only by what is in it. What a
+    /// call needs is asked of its arguments, so it is never the call itself.
+    fn did_itself(&self, at: Option<usize>, tree: &Tree) -> bool {
+        let of_a_value = matches!(self.rule.kind, "invariant" | "ensures");
+        tree.itself && (of_a_value || at != self.asked_of)
     }
 
     /// Whether a value or a list in it has a part that decided.
@@ -415,7 +741,9 @@ impl<'p> Run<'p> {
     ) -> Got<Option<Val>> {
         for statement in block {
             let given = match statement {
-                FnStmt::Let { slot, value } if appends_to(value, *slot) => {
+                FnStmt::Let { slot, value }
+                    if appends_to(value, *slot) && names.list(*slot).is_some() =>
+                {
                     self.append(*slot, value, names, here, way.by)?;
                     None
                 }
@@ -437,28 +765,39 @@ impl<'p> Run<'p> {
                     otherwise,
                 } => {
                     let test = self.operand(cond, names, here)?;
-                    let (taken, other) = match self.is_true(&test)? {
-                        true => (then, otherwise),
-                        false => (otherwise, then),
-                    };
-                    self.pass(&[other], test.by, names, way);
-                    self.go(taken, test.by, names, here, way)?
+                    match self.is_true(&test) {
+                        Ok(yes) => {
+                            let (taken, other) = match yes {
+                                true => (then, otherwise),
+                                false => (otherwise, then),
+                            };
+                            self.pass(&[other], test.by, names, way);
+                            self.go(taken, test.by, names, here, way)?
+                        }
+                        Err(_) => self.one_of(&[then, otherwise], names, here, way)?,
+                    }
                 }
                 FnStmt::Match { of, arms } => {
                     let of = self.operand(of, names, here)?;
-                    let What::Case(case, _) = of.what else {
-                        return Err(Stop::Unknown);
-                    };
-                    let by = self.shaped(&of);
-                    let others: Vec<&'p Vec<FnStmt>> = (arms.iter().enumerate())
-                        .filter(|(k, _)| *k != case)
-                        .map(|(_, arm)| arm)
-                        .collect();
-                    self.pass(&others, by, names, way);
-                    let taken = arms.get(case).ok_or(Stop::Unknown)?;
-                    self.go(taken, by, names, here, way)?
+                    match of.what {
+                        What::Case(case, _) => {
+                            let by = self.shaped(&of);
+                            let others: Vec<&'p [FnStmt]> = (arms.iter().enumerate())
+                                .filter(|(k, _)| *k != case)
+                                .map(|(_, arm)| arm.as_slice())
+                                .collect();
+                            self.pass(&others, by, names, way);
+                            let taken = arms.get(case).ok_or(Stop::Unknown)?;
+                            self.go(taken, by, names, here, way)?
+                        }
+                        _ => {
+                            let arms: Vec<&'p [FnStmt]> = arms.iter().map(Vec::as_slice).collect();
+                            self.one_of(&arms, names, here, way)?
+                        }
+                    }
                 }
                 FnStmt::Return(value) => {
+                    let part = self.parts.len();
                     let mut value = self.operand(value, names, here)?;
                     let mut by = way.by;
                     for (only, cause) in &way.passed {
@@ -467,11 +806,66 @@ impl<'p> Run<'p> {
                         }
                     }
                     value.by = self.by_both(value.by, by);
+                    if here.own {
+                        self.promised(part, &value)?;
+                    }
                     Some(value)
                 }
                 // Proved, and no run tests it.
-                FnStmt::Check { .. } => None,
-                _ => return Err(Stop::Unknown),
+                FnStmt::Check { cond, need } => {
+                    let rule = (self.rule.kind, self.rule.name.as_str());
+                    if self.asks_needs && need.what.rule() == Some(rule) {
+                        // What the rule itself writes is no part of the call.
+                        let of_rule = Here {
+                            part: None,
+                            own: false,
+                        };
+                        let holds = self.operand(cond, names, of_rule)?;
+                        self.holds(&self.rule.name, &holds)?;
+                    }
+                    None
+                }
+                FnStmt::Act {
+                    slot,
+                    aggregate,
+                    action,
+                    args,
+                    site,
+                    written,
+                    ..
+                } => {
+                    let call = self.inside(here, &Places(vec![*site]), 0, Is::Used);
+                    let mut values = vec![names.lets.get(*slot).cloned().flatten()];
+                    let args = self.each(args, written, Is::Used, names, call)?;
+                    values.extend(args.into_iter().map(Some));
+                    if here.own && *site == self.site {
+                        self.asked_of = call.part;
+                        let program = self.program;
+                        let bodies = program.bodies.iter().find(|b| b.owner == *aggregate);
+                        let called = (bodies.into_iter())
+                            .flat_map(|b| b.actions.iter().chain(&b.deletions))
+                            .find(|f| f.name == *action);
+                        let params = values.into_iter().map(|value| {
+                            value.unwrap_or_else(|| Val::of(What::Unknown, By::default()))
+                        });
+                        if let Some(called) = called {
+                            self.needs(called, params.collect(), call)?;
+                        }
+                    }
+                    self.put(names, *slot, Val::of(What::Unknown, By::default()));
+                    None
+                }
+                _ => {
+                    let mut given = None;
+                    for value in statement.exprs() {
+                        self.operand(value, names, here)?;
+                    }
+                    for inner in statement.blocks() {
+                        given = given.or(self.one_of(&[inner], names, here, way)?);
+                    }
+                    self.forget(std::slice::from_ref(statement), names);
+                    given
+                }
             };
             if given.is_some() {
                 return Ok(given);
@@ -496,9 +890,42 @@ impl<'p> Run<'p> {
         Ok(given)
     }
 
+    /// One of these blocks runs, or none, and it is not known which. The rule is
+    /// false in a run that comes to the place that is asked about, so that is the
+    /// way it went.
+    fn one_of(
+        &mut self,
+        blocks: &[&'p [FnStmt]],
+        names: &mut Names,
+        here: Here,
+        way: &mut Way<'p>,
+    ) -> Got<Option<Val>> {
+        if !here.own {
+            return Err(Stop::Unknown);
+        }
+        let there = blocks.iter().find(|block| has_site(block, self.site));
+        let given = match there {
+            Some(block) => self.block(block, names, here, way)?,
+            None => None,
+        };
+        for block in blocks {
+            self.forget(block, names);
+        }
+        Ok(given)
+    }
+
+    /// What `block` may have set is not known.
+    fn forget(&mut self, block: &'p [FnStmt], names: &mut Names) {
+        let (mut set, mut given) = (Vec::new(), Vec::new());
+        leaves(block, &mut set, &mut given);
+        for slot in set {
+            self.put(names, slot, Given::Unknown.known());
+        }
+    }
+
     /// The blocks that `test` did not lead to: what they would have set or
     /// given hangs on it.
-    fn pass(&mut self, others: &[&'p Vec<FnStmt>], test: By, names: &mut Names, way: &mut Way<'p>) {
+    fn pass(&mut self, others: &[&'p [FnStmt]], test: By, names: &mut Names, way: &mut Way<'p>) {
         let cause = self.both(test.sure, test.else_);
         for other in others {
             let (mut set, mut given) = (Vec::new(), Vec::new());
@@ -532,7 +959,10 @@ impl<'p> Run<'p> {
             self.operand(to, names, here)?,
         );
         let (What::Int(first), What::Int(last)) = (&from.what, &to.what) else {
-            return Err(Stop::Unknown);
+            // Some round; what was set in others is not known.
+            self.forget(body, names);
+            self.put(names, slot, Given::Unknown.known());
+            return self.one_of(&[body], names, here, way);
         };
         for round in *first..=*last {
             self.step()?;
@@ -560,6 +990,33 @@ impl<'p> Run<'p> {
         Ok(None)
     }
 
+    /// Whether `b` is the value `a`, maybe read from a name, and not only an equal
+    /// one.
+    fn is_same(&self, a: &Val, b: &Val) -> bool {
+        let read = |a: Cause, b: Cause| {
+            a == b || matches!(self.causes[b as usize], Causes::Read(_, held) if held == a)
+        };
+        let all = |x: &[Val], y: &[Val]| {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| self.is_same(x, y))
+        };
+        let what = match (&a.what, &b.what) {
+            (What::Bool(x), What::Bool(y)) => x == y,
+            (What::Int(x), What::Int(y)) => x == y,
+            (What::Text(x), What::Text(y)) => Rc::ptr_eq(x, y),
+            (What::Dec(x), What::Dec(y)) => x.units == y.units && x.scale == y.scale,
+            (What::None, What::None) => true,
+            (What::Some(x), What::Some(y)) => Rc::ptr_eq(x, y) || self.is_same(x, y),
+            (What::List(x), What::List(y)) | (What::Record(x), What::Record(y)) => {
+                Rc::ptr_eq(x, y) || all(x, y)
+            }
+            (What::Case(x, inner), What::Case(y, other)) => {
+                x == y && (Rc::ptr_eq(inner, other) || self.is_same(inner, other))
+            }
+            _ => false,
+        };
+        what && read(a.by.sure, b.by.sure) && read(a.by.else_, b.by.else_) && read(a.shape, b.shape)
+    }
+
     fn put(&mut self, names: &mut Names, slot: usize, value: Val) {
         if names.lets.len() <= slot {
             names.lets.resize_with(slot + 1, || None);
@@ -581,20 +1038,14 @@ impl<'p> Run<'p> {
             unreachable!("an `append`");
         };
         let here = self.inside(here, &Places::default(), 0, Is::Used);
-        let here = self.inside(here, written, 0, Is::Used);
+        let here = self.inside(here, written, 0, Is::Item);
         let mut item = self.expr(item, names, here)?;
         item.by = self.by_both(item.by, by);
-        let list = names.lets.get_mut(slot).and_then(Option::as_mut);
-        let Some(Val {
-            what: What::List(items),
-            by: list_by,
-            shape,
-        }) = list
-        else {
+        let Some((items, list_by, shape)) = names.list(slot) else {
             return Err(Stop::Unknown);
         };
         if Rc::strong_count(items) > 1 {
-            self.steps += items.len();
+            self.steps = self.steps.saturating_sub(items.len());
         }
         Rc::make_mut(items).push(item);
         *shape = self.both(*shape, by.sure);
@@ -614,7 +1065,12 @@ impl<'p> Run<'p> {
                         what: What::List(had),
                         ..
                     }),
-                ) if had.len() <= items.len() && had.iter().zip(items.iter()).all(is_same) => {
+                ) if had.len() <= items.len()
+                    && had
+                        .iter()
+                        .zip(items.iter())
+                        .all(|(a, b)| self.is_same(a, b)) =>
+                {
                     for item in Rc::make_mut(items).iter_mut().skip(had.len()) {
                         item.by = self.by_both(item.by, by);
                     }
@@ -628,11 +1084,8 @@ impl<'p> Run<'p> {
     }
 
     fn step(&mut self) -> Got<()> {
-        self.steps += 1;
-        match self.steps > STEPS {
-            true => Err(Stop::Unknown),
-            false => Ok(()),
-        }
+        self.steps = self.steps.checked_sub(1).ok_or(Stop::TooLong)?;
+        Ok(())
     }
 
     fn call(&mut self, function: usize, args: Vec<Val>, here: Here) -> Got<Val> {
@@ -644,8 +1097,37 @@ impl<'p> Run<'p> {
         };
         // What it makes is made by the call.
         let here = Here { own: false, ..here };
-        let given = self.block(&function.body, &mut names, here, &mut Way::default())?;
-        given.ok_or(Stop::Unknown)
+        self.gives(function, &mut names, here)
+    }
+
+    /// What `function` gives on these parameters. Where that is not known it hangs
+    /// on all that it is given.
+    fn gives(&mut self, function: &'p Function, names: &mut Names, here: Here) -> Got<Val> {
+        let depth = self.depth;
+        let args = names.params.clone();
+        match self.block(&function.body, names, here, &mut Way::default()) {
+            Ok(Some(value)) => Ok(value),
+            Ok(None) | Err(Stop::Unknown) => {
+                self.depth = depth;
+                let mut by = By::default();
+                args.iter().for_each(|value| self.whole(value, &mut by));
+                Ok(Val::of(What::Unknown, by))
+            }
+            Err(ended) => Err(ended),
+        }
+    }
+
+    /// Adds what every part of `value` was made from.
+    fn whole(&mut self, value: &Val, by: &mut By) {
+        by.sure = self.both(by.sure, value.by.sure);
+        by.sure = self.both(by.sure, value.shape);
+        match &value.what {
+            What::Some(inner) | What::Case(_, inner) => self.whole(inner, by),
+            What::List(parts) | What::Record(parts) => {
+                parts.iter().for_each(|part| self.whole(part, by));
+            }
+            _ => {}
+        }
     }
 
     fn is_true(&self, value: &Val) -> Got<bool> {
@@ -659,10 +1141,26 @@ impl<'p> Run<'p> {
         self.step()?;
         self.depth += 1;
         if self.depth > DEPTH {
-            return Err(Stop::Unknown);
+            return Err(Stop::TooLong);
         }
-        let value = self.worked_out(e, names, here)?;
+        let around = (self.depth, names.params.len());
+        let value = match self.worked_out(e, names, here) {
+            // Only what asks for it is not known either.
+            Err(Stop::Unknown) => {
+                self.depth = around.0;
+                let more = names.params.len() - around.1;
+                names.params.drain(..more);
+                Val::of(What::Unknown, By::default())
+            }
+            value => value?,
+        };
         self.depth -= 1;
+        if let (true, Some(part), What::List(items)) = (here.own, here.part, &value.what)
+            && self.listed + items.len() <= LISTED
+        {
+            self.listed += items.len();
+            self.lists.push((part, items.clone()));
+        }
         Ok(value)
     }
 
@@ -685,11 +1183,7 @@ impl<'p> Run<'p> {
     }
 
     fn worked_out(&mut self, e: &'p Expr, names: &mut Names, here: Here) -> Got<Val> {
-        let of = |what: What, by: By| Val {
-            what,
-            by,
-            shape: NOTHING,
-        };
+        let of = Val::of;
         Ok(match e {
             Expr::Bool(_) | Expr::Int(_) | Expr::Text(_) | Expr::Dec(_) => {
                 let what = match e {
@@ -718,10 +1212,9 @@ impl<'p> Run<'p> {
                 self.shape(What::Case(*case, Rc::new(inner)), here)
             }
             Expr::List { items, written, .. } => {
-                let count = Is::Item(items.len());
                 let items = (items.iter().enumerate())
                     .map(|(k, item)| {
-                        let here = self.inside(here, written, k, count);
+                        let here = self.inside(here, written, k, Is::Item);
                         self.expr(item, names, here)
                     })
                     .collect::<Got<_>>()?;
@@ -739,7 +1232,7 @@ impl<'p> Run<'p> {
                 written,
                 ..
             } => {
-                let mut base = self.operand(base, names, here)?;
+                let mut base = self.argument(base, (written, fields.len()), names, here)?;
                 let What::Record(has) = &mut base.what else {
                     return Err(Stop::Unknown);
                 };
@@ -766,9 +1259,9 @@ impl<'p> Run<'p> {
                 }
                 if let Some(part) = here.part
                     && here.own
-                    && self.parts[part].span.is_none()
+                    && self.parts[part].site.is_none()
                 {
-                    self.parts[part].span = Some(self.sites[*site]);
+                    self.parts[part].site = Some(*site);
                 }
                 let value = self.expr(of, names, here)?;
                 if here.own && *site == self.site {
@@ -780,10 +1273,13 @@ impl<'p> Run<'p> {
                 let of = self.operand(of, names, here)?;
                 self.field(&of, *field)?
             }
-            Expr::Param(k) => names.params.get(*k).cloned().ok_or(Stop::Unknown)?,
+            Expr::Param(k) => {
+                let value = names.params.get(*k).cloned().ok_or(Stop::Unknown)?;
+                self.read(value, here)?
+            }
             Expr::Let(k) => {
                 let value = names.lets.get(*k).cloned().flatten();
-                value.ok_or(Stop::Unknown)?
+                self.read(value.ok_or(Stop::Unknown)?, here)?
             }
             Expr::Call {
                 function,
@@ -796,10 +1292,11 @@ impl<'p> Run<'p> {
             Expr::Neg { of: number, .. } => {
                 let number = self.operand(number, names, here)?;
                 let what = match number.what {
-                    What::Int(n) => What::Int(n.checked_neg().ok_or(Stop::Unknown)?),
-                    What::Dec(d) => What::Dec(Dec::within(-d.units, d.scale).ok_or(Stop::Unknown)?),
-                    _ => return Err(Stop::Unknown),
+                    What::Int(n) => n.checked_neg().map(What::Int),
+                    What::Dec(d) => Dec::within(-d.units, d.scale).map(What::Dec),
+                    _ => None,
                 };
+                let what = what.unwrap_or(What::Unknown);
                 of(what, number.by)
             }
             Expr::Arith {
@@ -809,7 +1306,7 @@ impl<'p> Run<'p> {
                     self.operand(left, names, here)?,
                     self.operand(right, names, here)?,
                 );
-                let what = arith(*op, &a.what, &b.what).ok_or(Stop::Unknown)?;
+                let what = arith(*op, &a.what, &b.what).unwrap_or(What::Unknown);
                 of(what, self.by_both(a.by, b.by))
             }
             Expr::Order {
@@ -819,21 +1316,18 @@ impl<'p> Run<'p> {
                     self.operand(left, names, here)?,
                     self.operand(right, names, here)?,
                 );
-                let (x, y) = match (&a.what, &b.what) {
-                    (What::Int(x), What::Int(y)) => (i128::from(*x), i128::from(*y)),
-                    (What::Dec(x), What::Dec(y)) => {
-                        let (x, y, _) = x.aligned(*y).ok_or(Stop::Unknown)?;
-                        (x, y)
-                    }
-                    _ => return Err(Stop::Unknown),
+                let both = match (&a.what, &b.what) {
+                    (What::Int(x), What::Int(y)) => Some((i128::from(*x), i128::from(*y))),
+                    (What::Dec(x), What::Dec(y)) => x.aligned(*y).map(|(x, y, _)| (x, y)),
+                    _ => None,
                 };
-                let holds = match op {
+                let holds = both.map(|(x, y)| match op {
                     OrderOp::Lt => x < y,
                     OrderOp::Le => x <= y,
                     OrderOp::Gt => x > y,
                     OrderOp::Ge => x >= y,
-                };
-                of(What::Bool(holds), self.by_both(a.by, b.by))
+                });
+                of(What::answer(holds), self.by_both(a.by, b.by))
             }
             Expr::TextBefore {
                 of: ty,
@@ -844,9 +1338,6 @@ impl<'p> Run<'p> {
                     self.operand(left, names, here)?,
                     self.operand(right, names, here)?,
                 );
-                let (What::Text(x), What::Text(y)) = (&a.what, &b.what) else {
-                    return Err(Stop::Unknown);
-                };
                 // Instants are compared without the `Z` at their ends; UTF-8
                 // keeps the order of the characters (SPEC.md §7.17.7).
                 let end = match ty {
@@ -854,8 +1345,11 @@ impl<'p> Run<'p> {
                     _ => "",
                 };
                 let read = |text: &Rc<str>| text.strip_suffix(end).unwrap_or(text).to_string();
-                let holds = read(x) < read(y);
-                of(What::Bool(holds), self.by_both(a.by, b.by))
+                let holds = match (&a.what, &b.what) {
+                    (What::Text(x), What::Text(y)) => Some(read(x) < read(y)),
+                    _ => None,
+                };
+                of(What::answer(holds), self.by_both(a.by, b.by))
             }
             Expr::Equal { left, right, .. } => {
                 let (a, b) = (
@@ -863,11 +1357,14 @@ impl<'p> Run<'p> {
                     self.operand(right, names, here)?,
                 );
                 let (equal, by) = self.equal(&a, &b)?;
-                of(What::Bool(equal), by)
+                of(What::answer(equal), by)
             }
             Expr::Not(inner) => {
                 let inner = self.operand(inner, names, here)?;
-                of(What::Bool(!self.is_true(&inner)?), inner.by)
+                of(
+                    What::answer(self.is_true(&inner).ok().map(|yes| !yes)),
+                    inner.by,
+                )
             }
             // One side that settles it did so alone.
             Expr::And(left, right) => self.settled((left, right), (false, false), names, here)?,
@@ -883,7 +1380,7 @@ impl<'p> Run<'p> {
                 };
                 let text = self.argument(text, (written, 0), names, here)?;
                 let What::Text(said) = &text.what else {
-                    return Err(Stop::Unknown);
+                    return Ok(of(What::Unknown, text.by));
                 };
                 let number = || crate::run::to_int(said);
                 let what = match e {
@@ -898,9 +1395,12 @@ impl<'p> Run<'p> {
             }
             Expr::ListCount(list) => {
                 let list = self.operand(list, names, here)?;
-                let count = self.items(&list)?.len();
+                let count = match &list.what {
+                    What::List(items) => What::Int(items.len() as i64),
+                    _ => What::Unknown,
+                };
                 let by = self.shaped(&list);
-                of(What::Int(count as i64), by)
+                of(count, by)
             }
             Expr::ListAt {
                 of: list,
@@ -926,13 +1426,13 @@ impl<'p> Run<'p> {
                 ..
             } => {
                 let mut list = self.operand(list, names, here)?;
-                let here = self.inside(here, written, 0, Is::Used);
+                let here = self.inside(here, written, 0, Is::Item);
                 let item = self.expr(item, names, here)?;
                 let What::List(items) = &mut list.what else {
                     return Err(Stop::Unknown);
                 };
                 if Rc::strong_count(items) > 1 {
-                    self.steps += items.len();
+                    self.steps = self.steps.saturating_sub(items.len());
                 }
                 Rc::make_mut(items).push(item);
                 list
@@ -965,19 +1465,24 @@ impl<'p> Run<'p> {
             }
             Expr::IsNone(option) => {
                 let option = self.operand(option, names, here)?;
-                let none = matches!(option.what, What::None);
+                let none = match option.what {
+                    What::Unknown => None,
+                    What::None => Some(true),
+                    _ => Some(false),
+                };
                 let by = self.shaped(&option);
-                of(What::Bool(none), by)
+                of(What::answer(none), by)
             }
             Expr::IsCase {
                 case, of: whole, ..
             } => {
                 let whole = self.operand(whole, names, here)?;
-                let What::Case(is, _) = whole.what else {
-                    return Err(Stop::Unknown);
+                let is = match whole.what {
+                    What::Case(is, _) => Some(is == *case),
+                    _ => None,
                 };
                 let by = self.shaped(&whole);
-                of(What::Bool(is == *case), by)
+                of(What::answer(is), by)
             }
             Expr::Held(whole) | Expr::CaseOf { of: whole, .. } => {
                 let whole = self.operand(whole, names, here)?;
@@ -1027,19 +1532,41 @@ impl<'p> Run<'p> {
                 list.what = What::List(Rc::new(made));
                 list
             }
+            Expr::ListAll { of: list, item, .. } => {
+                let list = self.operand(list, names, here)?;
+                let mut all = of(What::Bool(true), By::default());
+                all.by = self.shaped(&list);
+                for part in self.items(&list)?.clone().iter() {
+                    names.params.insert(0, part.clone());
+                    let holds = self.operand(item, names, here)?;
+                    names.params.remove(0);
+                    match holds.what {
+                        What::Bool(true) => all.by = self.by_both(all.by, holds.by),
+                        What::Bool(false) => return Ok(holds),
+                        _ => all.what = What::Unknown,
+                    }
+                }
+                all
+            }
             Expr::Choose {
                 cond,
                 then,
                 otherwise,
             } => {
                 let test = self.operand(cond, names, here)?;
-                let taken = match self.is_true(&test)? {
-                    true => then,
-                    false => otherwise,
+                let taken = match self.is_true(&test) {
+                    Ok(true) => then,
+                    Ok(false) => otherwise,
+                    Err(_) => return Ok(of(What::Unknown, test.by)),
                 };
                 let mut value = self.operand(taken, names, here)?;
                 value.by = self.by_both(value.by, test.by);
                 value
+            }
+            // Which it is hangs on what is looked for.
+            Expr::ListFind { key, .. } => {
+                let key = self.operand(key, names, here)?;
+                of(What::Unknown, key.by)
             }
             _ => return Err(Stop::Unknown),
         })
@@ -1055,14 +1582,19 @@ impl<'p> Run<'p> {
         here: Here,
     ) -> Got<Val> {
         let mut left = self.operand(left, names, here)?;
-        if self.is_true(&left)? == ends {
+        let left_is = self.is_true(&left).ok();
+        if left_is == Some(ends) {
             left.what = What::Bool(with);
             return Ok(left);
         }
         let mut right = self.operand(right, names, here)?;
         // What `right` alone settles as well is settled by it.
-        if self.is_true(&right)? != with {
+        let right_is = self.is_true(&right).ok();
+        if right_is != Some(with) {
             right.by = self.by_both(left.by, right.by);
+            if left_is.is_none() {
+                right.what = What::Unknown;
+            }
         }
         Ok(right)
     }
@@ -1103,7 +1635,7 @@ impl<'p> Run<'p> {
 
     fn field(&mut self, of: &Val, field: usize) -> Got<Val> {
         let What::Record(fields) = &of.what else {
-            return Err(Stop::Unknown);
+            return Ok(Val::of(What::Unknown, of.by));
         };
         let mut value = fields.get(field).cloned().ok_or(Stop::Unknown)?;
         value.by = self.by_both(value.by, of.by);
@@ -1118,51 +1650,66 @@ impl<'p> Run<'p> {
     }
 
     /// Whether two values are equal, and what decided it: two that differ do so
-    /// by the first part that does.
-    fn equal(&mut self, a: &Val, b: &Val) -> Got<(bool, By)> {
+    /// by the first part that does. `None` where that is not known.
+    fn equal(&mut self, a: &Val, b: &Val) -> Got<(Option<bool>, By)> {
         self.step()?;
         let own = self.by_both(a.by, b.by);
         let (a_shaped, b_shaped) = (self.shaped(a), self.shaped(b));
         let shaped = self.by_both(a_shaped, b_shaped);
         let (pairs, whole) = match (&a.what, &b.what) {
-            (What::Bool(x), What::Bool(y)) => return Ok((x == y, own)),
-            (What::Int(x), What::Int(y)) => return Ok((x == y, own)),
-            (What::Text(x), What::Text(y)) => return Ok((x == y, own)),
+            (What::Bool(x), What::Bool(y)) => return Ok((Some(x == y), own)),
+            (What::Int(x), What::Int(y)) => return Ok((Some(x == y), own)),
+            (What::Text(x), What::Text(y)) => return Ok((Some(x == y), own)),
+            (What::Unwritten(x), What::Unwritten(y)) => return Ok((Some(x == y), own)),
+            // The program writes the one and not the other.
+            (What::Text(_), What::Unwritten(_)) | (What::Unwritten(_), What::Text(_)) => {
+                return Ok((Some(false), own));
+            }
             (What::Dec(x), What::Dec(y)) => {
-                let (x, y, _) = x.aligned(*y).ok_or(Stop::Unknown)?;
-                return Ok((x == y, own));
+                return Ok((x.aligned(*y).map(|(x, y, _)| x == y), own));
             }
-            (What::None, What::None) => return Ok((true, shaped)),
+            (What::None, What::None) => return Ok((Some(true), shaped)),
             (What::None, What::Some(_)) | (What::Some(_), What::None) => {
-                return Ok((false, shaped));
+                return Ok((Some(false), shaped));
             }
-            (What::Case(x, _), What::Case(y, _)) if x != y => return Ok((false, shaped)),
-            (What::List(x), What::List(y)) if x.len() != y.len() => return Ok((false, shaped)),
+            (What::Case(x, _), What::Case(y, _)) if x != y => return Ok((Some(false), shaped)),
+            (What::List(x), What::List(y)) if x.len() != y.len() => {
+                return Ok((Some(false), shaped));
+            }
             (What::Some(x), What::Some(y)) | (What::Case(_, x), What::Case(_, y)) => {
                 (vec![(&**x, &**y)], shaped)
             }
             (What::List(x), What::List(y)) => (x.iter().zip(y.iter()).collect(), shaped),
             (What::Record(x), What::Record(y)) => (x.iter().zip(y.iter()).collect(), own),
-            _ => return Err(Stop::Unknown),
+            _ => return Ok((None, shaped)),
         };
-        let mut all = whole;
+        let (mut all, mut same) = (whole, Some(true));
         for (x, y) in pairs {
             let (equal, by) = self.equal(x, y)?;
-            if !equal {
-                return Ok((false, self.by_both(own, by)));
+            if equal == Some(false) {
+                return Ok((equal, self.by_both(own, by)));
             }
+            same = same.and(equal);
             all = self.by_both(all, by);
         }
-        Ok((true, all))
+        Ok((same, all))
     }
 
     // The rule.
 
     /// The run ends where `holds`, of the rule asked about, is false.
-    fn holds(&self, name: &str, holds: &Val) -> Got<()> {
-        match name == self.rule.name && !self.is_true(holds)? {
-            true => Err(Stop::False(holds.by)),
-            false => Ok(()),
+    fn holds(&mut self, name: &str, holds: &Val) -> Got<()> {
+        if name != self.rule.name {
+            return Ok(());
+        }
+        match holds.what {
+            What::Bool(false) => Err(Stop::False(holds.by)),
+            What::Bool(true) => Ok(()),
+            // It may be this one that is false.
+            _ => {
+                self.perhaps.get_or_insert((holds.by, self.asked_of));
+                Ok(())
+            }
         }
     }
 
@@ -1183,6 +1730,20 @@ impl<'p> Run<'p> {
         self.holds(name, &holds)
     }
 
+    /// What the body promises of what it gives.
+    fn promised(&mut self, part: usize, value: &Val) -> Got<()> {
+        if self.rule.kind != "ensures" {
+            return Ok(());
+        }
+        self.asked_of = Some(part);
+        for ensures in self.ensures {
+            let mut values = self.arguments.clone();
+            values.push(value.clone());
+            self.asked(&ensures.name, &ensures.expr, values)?;
+        }
+        Ok(())
+    }
+
     /// What is asked before `of` is worked out: what a call `requires`.
     fn check(&mut self, of: &'p Expr, names: &mut Names, here: Here) -> Got<()> {
         if self.rule.kind != "requires" {
@@ -1191,17 +1752,12 @@ impl<'p> Run<'p> {
         match of {
             Expr::ToInt(text, written) => {
                 let text = self.argument(text, (written, 0), names, here)?;
-                let What::Text(said) = &text.what else {
-                    return Err(Stop::Unknown);
+                let number = match &text.what {
+                    What::Text(said) => Some(crate::run::to_int(said).is_some()),
+                    _ => None,
                 };
-                let number = crate::run::to_int(said).is_some();
-                self.holds(
-                    crate::standard::IS_NUMBER,
-                    &Val {
-                        what: What::Bool(number),
-                        ..text
-                    },
-                )
+                let holds = Val::of(What::answer(number), text.by);
+                self.holds(crate::standard::IS_NUMBER, &holds)
             }
             Expr::ListAt {
                 of: list,
@@ -1211,41 +1767,43 @@ impl<'p> Run<'p> {
             } => {
                 let list = self.argument(list, (written, 0), names, here)?;
                 let position = self.argument(position, (written, 1), names, here)?;
-                let What::Int(at) = position.what else {
-                    return Err(Stop::Unknown);
-                };
-                let count = self.items(&list)?.len();
                 let shaped = self.shaped(&list);
-                // One below 0 is in no list.
-                let by = match at < 0 {
-                    true => position.by,
-                    false => self.by_both(position.by, shaped),
+                let by = self.by_both(position.by, shaped);
+                let holds = match (&position.what, &list.what) {
+                    // One below 0 is in no list.
+                    (What::Int(at), _) if *at < 0 => Val::of(What::Bool(false), position.by),
+                    (What::Int(at), What::List(items)) => {
+                        let inside = usize::try_from(*at).is_ok_and(|at| at < items.len());
+                        Val::of(What::Bool(inside), by)
+                    }
+                    _ => Val::of(What::Unknown, by),
                 };
-                let inside = usize::try_from(at).is_ok_and(|at| at < count);
-                self.holds(
-                    crate::standard::IN_RANGE,
-                    &Val {
-                        what: What::Bool(inside),
-                        by,
-                        shape: NOTHING,
-                    },
-                )
+                self.holds(crate::standard::IN_RANGE, &holds)
             }
             Expr::Remainder(_, divisor, written) => {
                 let divisor = self.argument(divisor, (written, 1), names, here)?;
-                let What::Int(number) = divisor.what else {
-                    return Err(Stop::Unknown);
+                let above = match divisor.what {
+                    What::Int(number) => Some(number > 0),
+                    _ => None,
                 };
-                self.holds(
-                    crate::standard::POSITIVE_DIVISOR,
-                    &Val {
-                        what: What::Bool(number > 0),
-                        ..divisor
-                    },
-                )
+                let holds = Val::of(What::answer(above), divisor.by);
+                self.holds(crate::standard::POSITIVE_DIVISOR, &holds)
             }
             _ => self.required_rules(of, names, here),
         }
+    }
+
+    /// What the body of `called`, a constructor or an action, needs of what it is
+    /// given.
+    fn needs(&mut self, called: &'p Function, params: Vec<Val>, here: Here) -> Got<()> {
+        let mut names = Names {
+            params,
+            lets: Vec::new(),
+        };
+        self.asks_needs = true;
+        self.gives(called, &mut names, Here { own: false, ..here })?;
+        self.asks_needs = false;
+        Ok(())
     }
 
     /// The `requires` of the function that `of` calls, of its arguments: its
@@ -1261,10 +1819,13 @@ impl<'p> Run<'p> {
             return Ok(());
         };
         let called = program.functions.get(*function).ok_or(Stop::Unknown)?;
-        if called.requires.is_empty() {
+        if called.requires.is_empty() && called.makes().is_none() {
             return Ok(());
         }
         let args = self.each(args, written, Is::Used, names, here)?;
+        if called.makes().is_some() {
+            self.needs(called, args.clone(), here)?;
+        }
         for rule in &called.requires {
             let kind = match rule.of {
                 Some(_) => "invariant",
@@ -1311,22 +1872,6 @@ struct Tree {
     parts: std::collections::BTreeMap<usize, Tree>,
 }
 
-/// Whether it is the same value, not only an equal one.
-fn is_same((a, b): (&Val, &Val)) -> bool {
-    let what = match (&a.what, &b.what) {
-        (What::Bool(x), What::Bool(y)) => x == y,
-        (What::Int(x), What::Int(y)) => x == y,
-        (What::Text(x), What::Text(y)) => Rc::ptr_eq(x, y),
-        (What::Dec(x), What::Dec(y)) => x.units == y.units && x.scale == y.scale,
-        (What::None, What::None) => true,
-        (What::Some(x), What::Some(y)) => Rc::ptr_eq(x, y),
-        (What::List(x), What::List(y)) | (What::Record(x), What::Record(y)) => Rc::ptr_eq(x, y),
-        (What::Case(x, inner), What::Case(y, other)) => x == y && Rc::ptr_eq(inner, other),
-        _ => false,
-    };
-    what && a.by == b.by && a.shape == b.shape
-}
-
 /// Whether `e` is the list in `slot` with one more item.
 fn appends_to(e: &Expr, slot: usize) -> bool {
     matches!(e, Expr::ListAppend { of, .. } if **of == Expr::Let(slot))
@@ -1336,14 +1881,25 @@ fn appends_to(e: &Expr, slot: usize) -> bool {
 fn leaves<'p>(block: &'p [FnStmt], set: &mut Vec<usize>, given: &mut Vec<&'p Expr>) {
     for statement in block {
         match statement {
-            FnStmt::Let { slot, .. } => set.push(*slot),
             FnStmt::Return(value) => given.push(value),
-            _ => {}
+            _ => set.extend(statement.sets()),
         }
         for inner in statement.blocks() {
             leaves(inner, set, given);
         }
     }
+}
+
+/// Whether the place `site` is in `block`.
+fn has_site(block: &[FnStmt], site: usize) -> bool {
+    fn has(e: &Expr, site: usize) -> bool {
+        matches!(e, Expr::At { site: at, .. } if *at == site)
+            || e.children().into_iter().any(|e| has(e, site))
+    }
+    block.iter().any(|statement| {
+        statement.exprs().into_iter().any(|e| has(e, site))
+            || (statement.blocks().into_iter()).any(|block| has_site(block, site))
+    })
 }
 
 /// Whether the literal `e` gives just this value.

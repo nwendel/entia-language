@@ -11,25 +11,37 @@
       "code": "E0310",
       "file": "closedSettle.command.entia",
       "line": 6,
-      "column": 13
+      "column": 13,
+      "related": [
+        "Account.settle.action.entia:3:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "depositNothing.command.entia",
       "line": 6,
-      "column": 13
+      "column": 13,
+      "related": [
+        "Account.deposit.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "depositNothing.command.entia",
       "line": 6,
-      "column": 13
+      "column": 21,
+      "related": [
+        "Account.deposit.action.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "overdraw.command.entia",
       "line": 3,
-      "column": 13
+      "column": 22,
+      "related": [
+        "Account.withdraw.action.entia:4:9"
+      ]
     }
   ]
 }

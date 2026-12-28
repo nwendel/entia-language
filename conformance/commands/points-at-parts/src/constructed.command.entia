@@ -1,0 +1,12 @@
+command constructed(amount: Int) {
+    let order := Order.create("A", [
+        Price {
+            amount := 5
+            texts := ["short", "much too long", "end"]
+        },
+        Price {
+            amount := amount
+            texts := []
+        }
+    ])
+}

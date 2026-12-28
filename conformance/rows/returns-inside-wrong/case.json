@@ -9,20 +9,29 @@
     {
       "code": "E0310",
       "file": "eitherWay.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
-      "line": 19,
-      "column": 9
+      "line": 84,
+      "column": 20,
+      "related": [
+        "eitherWay.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia:19:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "inALoop.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
-      "line": 19,
-      "column": 9
+      "line": 82,
+      "column": 20,
+      "related": [
+        "inALoop.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia:19:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "inside.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
-      "line": 19,
-      "column": 9
+      "line": 81,
+      "column": 16,
+      "related": [
+        "inside.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia:19:9"
+      ]
     }
   ]
 }

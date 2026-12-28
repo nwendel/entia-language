@@ -1,0 +1,4 @@
+function positives(n: Int): List<Positive> {
+    let numbers := [1, n, 2]
+    return numbers
+}

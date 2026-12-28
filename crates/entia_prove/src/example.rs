@@ -7,6 +7,7 @@
 
 use super::*;
 use entia_check::core::Ty;
+use entia_check::decided::Given;
 use z3::ast::{Ast, Dynamic};
 
 /// A value that a body is given, as the solver is asked for it.
@@ -22,7 +23,7 @@ pub(super) enum Input {
 }
 
 /// The values of the terms a body is given.
-type Given = HashMap<String, String>;
+type Values = HashMap<String, String>;
 
 /// What is done with the values that a body is given, as they are made.
 #[derive(Debug, Clone, Default)]
@@ -34,7 +35,7 @@ pub(super) enum Inputs {
     Asked(Vec<Input>),
     /// They are those of an example, on which the body is run: each loop round
     /// by round.
-    Given(Rc<Given>),
+    Given(Rc<Values>),
 }
 
 impl Inputs {
@@ -130,7 +131,7 @@ impl Unit<'_> {
 
     /// `sym`, of type `ty`, with the values `given`: a list has its items one by one.
     /// What none is given for stays as it is.
-    fn with_given(&mut self, ty: &Ty, sym: &Sym, given: &Given) -> Sym {
+    fn with_given(&mut self, ty: &Ty, sym: &Sym, given: &Values) -> Sym {
         let term = |term: &String| given.get(term).unwrap_or(term).clone();
         let mut inner = (parts(self, ty, sym).into_iter())
             .map(|(ty, part)| (ty, part.clone()))
@@ -221,6 +222,55 @@ impl Unit<'_> {
         }
     }
 
+    /// The value `sym`, of type `ty`, where it is written out.
+    fn written_out(&self, ty: &Ty, sym: &Sym) -> Given {
+        let all = |parts: Vec<(Ty, &Sym)>| -> Vec<Given> {
+            (parts.into_iter())
+                .map(|(ty, part)| self.written_out(&ty, part))
+                .collect()
+        };
+        let known = match (ty, sym) {
+            (Ty::Refined { base, .. } | Ty::Identity { base, .. }, _) => {
+                return self.written_out(base, sym);
+            }
+            (_, Sym::Bool(term)) => term.parse().ok().map(Given::Bool),
+            (_, Sym::Int(term)) => literal(term).map(Given::Int),
+            (_, Sym::Dec(term)) => {
+                let digits = shown_value(term);
+                let written = (digits.trim_start_matches('-').chars())
+                    .all(|c| c.is_ascii_digit() || c == '.');
+                written.then_some(Given::Dec(digits))
+            }
+            (_, Sym::Text(term)) => literal(term).map(|number| {
+                let written = self.texts.iter().find(|(_, id)| **id as i64 == number);
+                match written {
+                    Some((text, _)) => Given::Text(text.clone()),
+                    None => Given::Unwritten(number),
+                }
+            }),
+            (_, Sym::Record(..)) => Some(Given::Record(all(parts(self, ty, sym)))),
+            (_, Sym::Option { some, .. }) => match some.as_str() {
+                "true" => (all(parts(self, ty, sym)).pop()).map(|held| Given::Some(Box::new(held))),
+                "false" => Some(Given::None),
+                _ => None,
+            },
+            (_, Sym::Choice { tag, .. }) => {
+                let case = literal(tag).and_then(|case| usize::try_from(case).ok());
+                case.and_then(|case| {
+                    let held = parts(self, ty, sym);
+                    let (ty, held) = held.get(case)?;
+                    Some(Given::Case(case, Box::new(self.written_out(ty, held))))
+                })
+            }
+            (Ty::List(element), Sym::List(items)) => {
+                let items = items.iter().map(|item| self.written_out(element, item));
+                Some(Given::List(items.collect()))
+            }
+            _ => None,
+        };
+        known.unwrap_or(Given::Unknown)
+    }
+
     /// [`Self::input`] of a constant that is chosen with what a body is given.
     pub(super) fn chosen_input(&mut self, term: String) -> String {
         match &mut self.inputs {
@@ -250,7 +300,7 @@ pub(super) fn reads_less(script: &str) -> bool {
 struct Example {
     /// As the solver writes them.
     model: String,
-    given: Given,
+    given: Values,
     /// Those of `given` that are the counts of lists.
     counted: HashSet<String>,
 }
@@ -288,7 +338,7 @@ fn example_with(script: &str, inputs: &[Input], budget: u32, typed: bool) -> Opt
             let said: Dynamic = read.get_assertions().first()?.children().first()?.clone();
             Some(model.eval(&said, true)?.to_string())
         };
-        let mut given = Given::new();
+        let mut given = Values::new();
         let mut counted = HashSet::new();
         let mut open: Vec<Input> = inputs.to_vec();
         let mut items_read = 0;
@@ -324,7 +374,7 @@ fn example_with(script: &str, inputs: &[Input], budget: u32, typed: bool) -> Opt
 
 impl Input {
     /// Gives every list in it `n` items.
-    fn counted(&self, n: usize, given: &mut Given) {
+    fn counted(&self, n: usize, given: &mut Values) {
         if let Input::List { count, at, items } = self {
             given.insert(count.clone(), n.to_string());
             for k in 0..n {
@@ -362,6 +412,8 @@ pub(super) struct Runs<'r, 'p> {
 /// A body run on an example.
 pub(super) struct Run<'p> {
     pub(super) unit: Unit<'p>,
+    /// What the body is given.
+    pub(super) params: Vec<Sym>,
     pub(super) assumed: Assumed,
     /// What is to hold in it, and up to which obligation of the unit facts are
     /// assumed for it.
@@ -405,8 +457,10 @@ impl<'r, 'p> Runs<'r, 'p> {
         Runs::new(asked, move |inputs| {
             let (mut unit, mut env, assumed) = begin(inputs);
             let assumed = unit.requires(&env, subject, assumed);
+            let params = env.params.clone();
             unit.whole(&mut env, subject, assumed.in_requires);
             Run {
+                params,
                 goals: unit.obligations.iter().cloned().enumerate().collect(),
                 unit,
                 assumed,
@@ -415,7 +469,20 @@ impl<'r, 'p> Runs<'r, 'p> {
         })
     }
 
-    fn on(&self, given: Given) -> Rc<Run<'p>> {
+    /// What `subject`, the body, is given in an example that breaks `script` and is
+    /// as `pinned` says.
+    pub(super) fn values(&self, script: &str, pinned: &str, subject: &Subject<'_>) -> Vec<Given> {
+        let script = format!("{script}\n{pinned}");
+        let Some(example) = example_of(&script, &self.inputs, BUDGET) else {
+            return vec![Given::Unknown; subject.params.len()];
+        };
+        let run = self.on(example.given);
+        (subject.params.iter().zip(&run.params))
+            .map(|((_, ty), sym)| run.unit.written_out(ty, sym))
+            .collect()
+    }
+
+    fn on(&self, given: Values) -> Rc<Run<'p>> {
         Rc::new((self.read)(Inputs::Given(Rc::new(given))))
     }
 
@@ -424,7 +491,7 @@ impl<'r, 'p> Runs<'r, 'p> {
         if self.short.is_none() {
             let runs = (SHORT.into_iter())
                 .map(|n| {
-                    let mut counts = Given::new();
+                    let mut counts = Values::new();
                     (self.inputs.iter()).for_each(|input| input.counted(n, &mut counts));
                     counts
                 })

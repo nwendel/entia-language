@@ -1,0 +1,7 @@
+function half(n: Int): Int {
+    requires {
+        positive: n > 0
+    }
+
+    return n
+}

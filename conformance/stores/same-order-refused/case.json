@@ -12,97 +12,139 @@
       "code": "E0303",
       "file": "both.command.entia",
       "line": 6,
-      "column": 31
+      "column": 31,
+      "related": []
     },
     {
       "code": "E0303",
       "file": "called.command.entia",
       "line": 9,
-      "column": 21
+      "column": 21,
+      "related": [
+        "called.command.entia:8:5"
+      ]
     },
     {
       "code": "E0303",
       "file": "given.command.entia",
       "line": 9,
-      "column": 21
+      "column": 21,
+      "related": [
+        "given.command.entia:8:9"
+      ]
     },
     {
       "code": "E0303",
       "file": "inserted.command.entia",
       "line": 11,
-      "column": 21
+      "column": 21,
+      "related": [
+        "inserted.command.entia:10:9"
+      ]
     },
     {
       "code": "E0303",
       "file": "items.command.entia",
       "line": 11,
-      "column": 9
+      "column": 9,
+      "related": [
+        "items.command.entia:10:15"
+      ]
     },
     {
       "code": "E0303",
       "file": "late.command.entia",
       "line": 11,
-      "column": 9
+      "column": 9,
+      "related": [
+        "late.command.entia:9:11"
+      ]
     },
     {
       "code": "E0303",
       "file": "listThenOne.command.entia",
       "line": 10,
-      "column": 10
+      "column": 10,
+      "related": [
+        "listThenOne.command.entia:9:9"
+      ]
     },
     {
       "code": "E0303",
       "file": "mixed.command.entia",
       "line": 7,
-      "column": 23
+      "column": 23,
+      "related": [
+        "mixed.command.entia:8:15"
+      ]
     },
     {
       "code": "E0303",
       "file": "oneThenList.command.entia",
       "line": 12,
-      "column": 21
+      "column": 21,
+      "related": [
+        "oneThenList.command.entia:10:15"
+      ]
     },
     {
       "code": "E0303",
       "file": "outside.command.entia",
       "line": 11,
-      "column": 5
+      "column": 5,
+      "related": [
+        "outside.command.entia:9:13"
+      ]
     },
     {
       "code": "E0244",
       "file": "purged.command.entia",
       "line": 10,
-      "column": 21
+      "column": 21,
+      "related": [
+        "purged.command.entia:9:21"
+      ]
     },
     {
       "code": "E0303",
       "file": "replaced.command.entia",
       "line": 10,
-      "column": 21
+      "column": 21,
+      "related": [
+        "replaced.command.entia:9:19"
+      ]
     },
     {
       "code": "E0303",
       "file": "transfer.command.entia",
       "line": 9,
-      "column": 5
+      "column": 5,
+      "related": [
+        "transfer.command.entia:8:11"
+      ]
     },
     {
       "code": "E0303",
       "file": "twice.command.entia",
       "line": 10,
-      "column": 21
+      "column": 21,
+      "related": [
+        "twice.command.entia:9:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "unknown.command.entia",
       "line": 12,
-      "column": 25
+      "column": 43,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "unknown.command.entia",
       "line": 14,
-      "column": 25
+      "column": 25,
+      "related": []
     }
   ]
 }

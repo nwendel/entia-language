@@ -1,0 +1,8 @@
+function named(scale: Scale, n: Int): Scale {
+    return scale with {
+        ranges := scale.ranges |> append(Range {
+            from := 0
+            to := n
+        })
+    }
+}

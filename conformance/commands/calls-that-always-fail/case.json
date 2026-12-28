@@ -11,97 +11,145 @@
       "code": "E0310",
       "file": "computed.command.entia",
       "line": 3,
-      "column": 11
+      "column": 17,
+      "related": [
+        "Order.raise.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "deep.command.entia",
       "line": 6,
-      "column": 24
+      "column": 24,
+      "related": [
+        "Order.create.constructor.entia:11:12"
+      ]
     },
     {
       "code": "E0310",
       "file": "deleting.command.entia",
       "line": 3,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.purge.deletion.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "distinct.command.entia",
       "line": 4,
-      "column": 27
+      "column": 27,
+      "related": [
+        "OrderLine.create.constructor.entia:6:12"
+      ]
     },
     {
       "code": "E0310",
       "file": "distinct.command.entia",
       "line": 5,
-      "column": 24
+      "column": 24,
+      "related": [
+        "Order.create.constructor.entia:11:12"
+      ]
     },
     {
       "code": "E0310",
       "file": "inEntity.command.entia",
       "line": 4,
-      "column": 27
+      "column": 27,
+      "related": [
+        "OrderLine.create.constructor.entia:6:12"
+      ]
     },
     {
       "code": "E0310",
       "file": "inIf.command.entia",
       "line": 3,
-      "column": 28
+      "column": 41,
+      "related": [
+        "Order.create.constructor.entia:8:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "inLoop.command.entia",
       "line": 3,
-      "column": 31
+      "column": 44,
+      "related": [
+        "OrderLine.create.constructor.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "made.command.entia",
       "line": 3,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.ship.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "missing.command.entia",
       "line": 5,
-      "column": 11
+      "column": 20,
+      "related": [
+        "Order.dropLine.action.entia:2:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "raised.command.entia",
       "line": 4,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.ship.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "sometimes.command.entia",
       "line": 2,
-      "column": 24
+      "column": 37,
+      "related": [
+        "Order.create.constructor.entia:8:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "sometimes.command.entia",
       "line": 3,
-      "column": 11
+      "column": 17,
+      "related": [
+        "Order.raise.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "taken.command.entia",
       "line": 5,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.addLine.action.entia:2:23"
+      ]
     },
     {
       "code": "E0310",
       "file": "twice.command.entia",
       "line": 5,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.ship.action.entia:6:10"
+      ]
     },
     {
       "code": "E0310",
       "file": "twoLists.command.entia",
       "line": 4,
-      "column": 24
+      "column": 24,
+      "related": [
+        "Order.create.constructor.entia:11:12"
+      ]
     }
   ]
 }

@@ -2402,8 +2402,9 @@ however deep constructors call each other. In a function, a lambda, a
 command, an invariant, a rule and a constant it is proved where the call is
 written, as the rules of a function are.
 
-**When it does not follow** the error is at the call, once for each need,
-with the place of the need as a related place ("needed here"):
+**When it does not follow** the error is at the call, or with an example at the
+argument that breaks it (§10.4), once for each need, with the place of the need
+as a related place ("needed here"):
 
 - `E0310` with the values of the command that break it, or without values
   when it is false on every run that comes to the call;
@@ -2994,12 +2995,13 @@ parameter or a field, so a comparison with one is neither true nor false
 for the proof.
 
 An obligation that can be false is `E0310 rule-broken`, naming the
-invariant and its value or the rule and its function, at the place (the
+invariant and its value or the rule and its function, at the part that makes
+it false (§10.4), or where that is not known at the place (the
 name of the value, the `with` expression, or the name of the function
 called), with values of the parameters that make it false in `found` (as
 `name = value`, at most six; fields of a parameter are `a.amount`, and an
 `Option` parameter also has `name is set`). An obligation that is neither
-proved nor shown false is `E0311 cannot-prove`, at the same place: the
+proved nor shown false is `E0311 cannot-prove`, at that place: the
 program is rejected, there is no check at run time instead (CONTEXT
 "Invariants proved for all inputs"). The proofs run only on a program
 without other errors.
@@ -3713,7 +3715,8 @@ function sameAccount(name: UserName, id: ExternalId): Bool {
 
 An obligation of a refinement that can be false is `E0310`, naming the
 rule and the refinement (`the invariant isPositive of PositiveInt does
-not hold here when n = 0`), at the expression; one neither proved nor
+not hold here when n = 0`), at the expression or the part of it that breaks
+the rule (§10.4); one neither proved nor
 shown false is `E0311`.
 
 7.23.4 **Operators come from the base.** An operand of a built-in
@@ -6998,7 +7001,7 @@ and §7.20.5 (`E0248`).
 at its name: it holds of what the body returns, on every path, for all
 parameters that are valid and keep `requires`. One that can be false is
 `E0310` (kind `ensures` in `rule`, §10.1), with an example where the
-proofs have one; one that is not proved is `E0311`. A promise about a
+proofs have one, at what the body returns in that run (§10.4); one that is not proved is `E0311`. A promise about a
 `var` that a loop assigns needs an invariant of that loop (§7.19.7).
 
 7.43.4 **Relied on at a call.** Where a function with promises is
@@ -11099,18 +11102,50 @@ in the compiler knows what `all` or any other function does: their bodies are re
    made has its place at the call or the name in this body, since that is what is written here.
 3. *Which part.* From the whole value (or call) down, as long as one part alone decided it. Where several items of a list did, each is
    pointed at, but where all the items did it is the list (too few of them, or a sum that is too large), unless they are two that the rule
-   compares. Where several fields of one value did, it is that value; if one of them lies further in, or it is
+   compares and that are written each. These are the items the list has when it is used, whether they were written out, appended or added in a
+   loop; one that was built over several lines is the list at the name that reads it. Where several fields of one value did, it is that value; if one of them lies further in, or it is
    the value whose own rule it is, each of the fields. Below one of several items it stops at the first value where more than one part decided.
    A text or a call that is wrong by itself, and not only by the one name or argument in it, is where the error is:
    in `"far too long a text {Int.n}"` the text is too long, not `Int.n`. Only where a field or an item of that argument decided is it there.
 4. *Several places.* The error is at the one deepest in lists, and of those at the last one written; the others are in `related`
    (§10.1), with the message `together with this`.
-5. *Not known.* Where the run cannot tell (it takes more than 50 million steps, nests more than 10,000 deep, or reads something it does not follow, as an aggregate), the error is where the rule
+5. *With an example.* An error in a function, a command, a constructor, a lambda or a rule is found with values that break it
+   (`found`, §7.19.3). The body is run on those: what it is given is what the example says, and
+   the first place that comes to the rule with a false answer is the one that is read. What a parameter holds is not written in the body, so it is pointed at where
+   it is read: `scale` in `scale with { ... }`. So is what a name was set to, except an item or a field that is written there: `let ranges := [ ... ]`
+   and then `ranges := ranges` points into the list, and an item that `ranges := ranges |> append(...)` put there is one of its items. Where all the places are in what names were set to, the place where the rule is checked is in `related` too, `the rule is asked here`.
+   What is not known in the run (a value a store or the user gives) decides nothing; where a test is not known, the run goes the way that comes to the rule.
+6. *What is asked.* What a call needs is asked of its arguments, so the error is at those, also where the constructor or action that is called needs it for a
+   call of its own; what the rule itself writes, as the 100 of `amount < 100`, is no part of the call. A refinement that the items of a list become is asked of each item. A promise (`ensures`) is asked of what is returned: the error is there, with the name of the promise in `related` as `promised here`.
+7. *Not known.* Where the run cannot tell (the errors of one body together take more than 50 million steps, it nests more than 10,000 deep, or it reads something it does not follow, as an aggregate), the error is where the rule
    is checked: the value that is made, or the call. This only places an error: whether there is one, and what
    it says, never depends on it.
 
-So far this is done for the rules on constants (§7.42.6.2). *Not yet:* an error with an example in a function, a command or a constructor, and an
-invariant that an action breaks, are still where the rule is checked. Limits there will always be: an `E0311` has no
+```
+function scale(most: Int): Scale {
+    let ranges := [
+        Range {
+            from := 1
+            to := 5
+        },
+        Range {
+            from := 6
+            to := 9
+        }
+    ]
+    return Scale {
+        ranges := ranges
+        most := 7
+    }
+}
+```
+
+```
+scale.function.Int.entia:9:19: error[E0310] the invariant `atMost` of `Scale` does not hold here
+    scale.function.Int.entia:14:17: together with this
+```
+
+*Not yet:* an invariant that an action breaks, or that what a constructor makes breaks, is still where the rule is checked. Limits there will always be: an `E0311` has no
 values that break the rule, so it stays where the rule is checked; and a run ends at the first rule that is false, so of several mistakes that one rule
 finds one after another the first is reported.
 

@@ -1,0 +1,3 @@
+function highest(scales: List<Scale>): List<Int> {
+    return scales |> select(lambda scale => half(scale.most))
+}

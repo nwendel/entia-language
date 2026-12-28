@@ -11,13 +11,19 @@
       "code": "E0310",
       "file": "dropMissing.command.entia",
       "line": 4,
-      "column": 11
+      "column": 20,
+      "related": [
+        "Order.dropLine.action.entia:2:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "dropShipped.command.entia",
       "line": 8,
-      "column": 11
+      "column": 11,
+      "related": [
+        "OrderLine.drop.deletion.entia:3:9"
+      ]
     }
   ]
 }

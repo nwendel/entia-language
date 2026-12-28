@@ -11,37 +11,53 @@
       "code": "W0301",
       "file": "OrderLifecycle.state.entia",
       "line": 6,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "early.command.entia",
       "line": 3,
-      "column": 24
+      "column": 37,
+      "related": [
+        "Order.create.constructor.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "early.command.entia",
       "line": 5,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.confirm.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "purgeEmpty.command.entia",
       "line": 2,
-      "column": 24
+      "column": 37,
+      "related": [
+        "Order.create.constructor.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "purgeEmpty.command.entia",
       "line": 3,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.purge.deletion.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "purgeEmpty.command.entia",
       "line": 3,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.purge.deletion.entia:4:9"
+      ]
     }
   ]
 }

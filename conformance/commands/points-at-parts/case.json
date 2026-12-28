@@ -1,0 +1,85 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.15.1"
+  ],
+  "description": "A rule that a command breaks points at the written part that breaks it: an item, a field or a text of what a constructor or an action is given, in an if, in a loop, made by a function, and where the call that needs it is inside the constructor or action that is called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "called.command.entia",
+      "line": 3,
+      "column": 52,
+      "related": [
+        "Order.create.constructor.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "constructed.command.entia",
+      "line": 5,
+      "column": 32,
+      "related": [
+        "Order.create.constructor.entia:4:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "constructed.command.entia",
+      "line": 8,
+      "column": 23,
+      "related": [
+        "Order.create.constructor.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "eachPaid.command.entia",
+      "line": 7,
+      "column": 12,
+      "related": [
+        "Order.pay.action.entia:3:9",
+        "eachPaid.command.entia:5:23"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "limited.command.entia",
+      "line": 3,
+      "column": 17,
+      "related": [
+        "Order.limit.action.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "paid.command.entia",
+      "line": 7,
+      "column": 12,
+      "related": [
+        "Order.pay.action.entia:3:9",
+        "paid.command.entia:5:23"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "started.command.entia",
+      "line": 2,
+      "column": 35,
+      "related": [
+        "Order.start.constructor.entia:2:18"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "started.command.entia",
+      "line": 4,
+      "column": 18,
+      "related": [
+        "Order.pay.action.entia:3:9"
+      ]
+    }
+  ]
+}

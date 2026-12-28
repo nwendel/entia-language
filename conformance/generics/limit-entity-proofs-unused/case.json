@@ -9,20 +9,25 @@
     {
       "code": "E0310",
       "file": "bad.function.Int.Item.Identity.entia",
-      "line": 3,
-      "column": 9
+      "line": 6,
+      "column": 12,
+      "related": [
+        "bad.function.Int.Item.Identity.entia:3:9"
+      ]
     },
     {
       "code": "E0312",
       "file": "loop.function.Unidentified.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "miss.function.Item.entia",
       "line": 2,
-      "column": 12
+      "column": 16,
+      "related": []
     }
   ]
 }

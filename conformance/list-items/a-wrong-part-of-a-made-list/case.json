@@ -4,20 +4,27 @@
     "7.46.4",
     "7.46.12"
   ],
-  "description": "A part of the places of a list that `where` made is not all of them (SPEC.md \u00a77.46.12): all but the last one, and the first ones with one more taken away again.",
+  "description": "A part of the places of a list that `where` made is not all of them (SPEC.md §7.46.12): all but the last one, and the first ones with one more taken away again.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0310",
       "file": "lastFirst.function.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 15,
+      "column": 29,
+      "related": [
+        "lastFirst.function.List.entia:15:12",
+        "lastFirst.function.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "twoParts.function.List.Int.entia",
-      "line": 4,
-      "column": 9
+      "line": 22,
+      "column": 12,
+      "related": [
+        "twoParts.function.List.Int.entia:4:9"
+      ]
     }
   ]
 }

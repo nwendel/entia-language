@@ -1,0 +1,8 @@
+value Scale {
+    ranges: List<Range>
+    most: Int
+
+    invariants {
+        atMost: ranges |> all(lambda range => range.to <= most)
+    }
+}

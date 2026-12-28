@@ -10,14 +10,14 @@
     {
       "code": "E0310",
       "file": "before.command.entia",
-      "line": 2,
-      "column": 18
+      "line": 3,
+      "column": 14
     },
     {
       "code": "E0310",
       "file": "beforeRepeat.command.entia",
-      "line": 6,
-      "column": 18
+      "line": 7,
+      "column": 14
     },
     {
       "code": "E0311",

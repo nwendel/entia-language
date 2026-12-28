@@ -94,9 +94,10 @@ Running:
   1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
      under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
      about two seconds; from about 2,000 the error is at the whole value, as before.
-  2. Open: functions, commands and constructors, where the rule is false for an example: the same run, with the example's values from `Runs`
-     (`crates/entia_prove/src/example.rs`) as what the body is given.
-  3. Open: an invariant that an action breaks.
+  2. Done: functions, commands, constructors, lambdas and rules, where the rule is false for an example: the same run, on the example's values from `Runs`
+     (`crates/entia_prove/src/example.rs`). What a call needs is shown at its argument, also when a constructor or action that is called needs it for a call of its own; a promise at
+     what is returned. The errors of one body share how long this may take, about three seconds at most.
+  3. Open: an invariant that an action breaks, or that what a constructor makes breaks; the values of an aggregate and its entities in that run.
   What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
   Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
 - Last done: "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
@@ -1319,6 +1320,8 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- A constant whose rule makes a list of 40,000 to 60,000 items one by one takes `entia check` over 50 seconds, while 30,000 and 200,000 are quick (found in the review of PR 116,
+  2026-12-28; it was so before). The cause is not known.
 - Queries of a database and what a command has changed (Niklas 2026-12-28: "some of the loading stuff might get tricky when we start to do queries"). A query
   searches what is saved, while the command may have changed an order and not saved it. What it gives can then hold an order that no longer matches, as the
   command has it (SPEC §7.28.2), or miss one that now does, and the proofs must not take it that every item matches. Open, for when queries are designed. An idea of

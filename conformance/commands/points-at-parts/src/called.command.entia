@@ -1,0 +1,4 @@
+command called(amount: Int) {
+    let first := priceOf(7)
+    let order := Order.create("A", [first, priceOf(amount), first])
+}
