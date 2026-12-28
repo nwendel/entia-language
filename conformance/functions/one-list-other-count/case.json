@@ -1,0 +1,11 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "Two lists of the same items at the same places are one list only when they have as many: `pick` gives `lines` where `c` holds and none where it does not, `pickOther` the other way round. The order is made with the first, so an identity is in that one once, and nothing is known so of the second.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0310", "file": "f.function.Bool.List.Identity.Int.Int.entia", "line": 8, "column": 9 }
+  ]
+}

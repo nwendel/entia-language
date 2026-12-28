@@ -7050,7 +7050,8 @@ by its name.
   A list made in the same way from the same parts is one list wherever it
   is read (G19): the list a state or a case of a choice holds
   (`sheet.life.answers`), an item appended, set or taken out, the list one
-  `if` or `else` picks. So with an aggregate's invariant `life is Closed implies
+  `if` or `else` picks. Both have as many items: the same items with
+  another count is another list. So with an aggregate's invariant `life is Closed implies
   follow(form, life.answers)`, a function that `requires` that `sheet.life is
   Closed` may call one that asks for `follow(sheet.form, sheet.life.answers)`.
   Two lists made by a function that is given a `lambda` are not yet one where

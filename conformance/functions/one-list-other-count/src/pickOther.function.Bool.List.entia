@@ -1,0 +1,6 @@
+function pickOther(c: Bool, lines: List<Line>): List<Line> {
+    if c {
+        return []
+    }
+    return lines
+}
