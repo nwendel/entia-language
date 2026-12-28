@@ -5958,7 +5958,7 @@ Niklas agreed 2026-12-27 to build the general rule instead of one list case at a
   only what breaks there is false. The same run gives an example for the `invariants` of a loop, which never had one.
 - **A number in an example is one an `Int` or a `Decimal` can be** (Claude, 2026-12-28; SPEC §7.46.15). The solver counts with all numbers, so it "found" a third. Only its
   example is looked at, and another asked for: said of every number from the start, it would make every proof longer.
-- **What reads made lists gets a fifth of the steps** (Claude, 2026-12-28, measured): the proofs found in about 2,000 programs took less, and the rest only made a refusal wait.
+- **What reads made lists gets a third of the steps** (Claude, 2026-12-28, measured): the proofs found in about 2,000 programs took less, and the rest only made a refusal wait.
 - **A solver that was stopped is not asked again** (Claude, 2026-12-28): Z3 crashed on one program when it was (`list-items/a-solver-that-was-stopped`).
 
 ## A change is kept by a save (decided 2026-12-25, built 2026-12-28)

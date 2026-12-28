@@ -9257,7 +9257,7 @@ fn with_values(script: &str) -> String {
 /// only make a refusal wait.
 fn whole_budget(script: &str) -> u32 {
     match script.contains("(declare-fun |rank ") {
-        true => BUDGET / 5,
+        true => BUDGET / 3,
         false => BUDGET,
     }
 }

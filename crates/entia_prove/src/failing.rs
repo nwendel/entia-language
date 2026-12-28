@@ -1030,17 +1030,15 @@ impl Unit<'_> {
         });
         // Of these only what fails by what is known where it stands is found, without a
         // look at how a run goes on.
-        for index in 0..left {
+        for (index, settled) in settled[..left].iter_mut().enumerate() {
             let obligation = &self.obligations[index];
-            settled[index] = settled[index]
-                || obligation.term != "false" && {
-                    let fails = format!("(not {})", obligation.term);
-                    let script = self.question(index, assumed, &[&obligation.path], &fails);
-                    !matches!(
-                        solved_directly(&script, QUICK / 10, Models::None),
-                        Direct::Proved(_)
-                    )
-                };
+            if *settled || obligation.term == "false" {
+                continue;
+            }
+            let fails = format!("(not {})", obligation.term);
+            let script = self.question(index, assumed, &[&obligation.path], &fails);
+            let found = solved_directly(&script, QUICK / 10, Models::None);
+            *settled = !matches!(found, Direct::Proved(_));
         }
         settled
     }
