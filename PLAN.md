@@ -94,6 +94,19 @@ Running:
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
+- Beside it: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
+  SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
+  then `get`, `insert(order)` and then `get(order.number)`, in a loop, in a called command), and after a change by one name every other name that may hold it
+  is out of date (`E0303`; Niklas: "ok, keep the build error"), unless the program shows that the two are different orders. One path for every way that two names come
+  to hold one order, and for every store. In three pull requests:
+  1. Done: what is loaded again is the order as the command left it, saved or not, in called commands too; what a caught failure changed is undone. Lean runs
+     the same (`asNow_changed`). With it: an order can go from one store to the other (`MemoryDb.insert(order)` of one `FileDb` gave was `AlreadyStored`).
+  2. Open: `E0303` where the two names were loaded (and `E0244` after a deletion by one of them; today a change by the old name lands on a new order with that number),
+     and the build finds out from what the program tests that two orders differ
+     (`if fromId = toId { fail SameAccount }`). What is known of an order stays known when it is loaded again; today two
+     `get`s of one order are two unknown orders to the proofs, which even say "does not hold" (`E0310`) of a promise that their totals are equal. Until then nothing is
+     reported where an older name is changed after a newer one: the last change is what the run goes on with and what a later `save` keeps.
+  3. Open: the same where a called command loads an order that its caller holds, and for the items of lists.
 - Last done, beside it: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:
   `FileDb.save(order)` is the only way a change is kept, for both stores and wherever the order comes from (a loop, a list, an option, another command); an action changes
   what its name holds and no store. A command that changes a store names it in its `uses`, always. `save` replaces the order the store has with that identity and fails with `NotFound` where
@@ -158,9 +171,9 @@ Running:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 1, 2 and 12 to 15 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
-time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 1 and 2,
-before saving and changing states. In a trial these two had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
+Steps 1 to 3 and 13 to 16 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 1 to 3,
+before saving and changing states. In a trial steps 1 and 3 had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
 1. (Running, see above: "Know where a list's items come from".)
@@ -180,12 +193,7 @@ intrinsic.
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-5. "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; next beside
-    the list work): one command that gets an order twice (`get` twice, `all()` and then `get`, `insert(order)` and then `get(order.number)`) has one order. Going on
-    with an old name of it stays an error (`E0303`; Niklas: "ok, keep the build error"), now for these too. Today each `get` gives a copy of its own, and the
-    later `save` replaces the change of the earlier one without a word.
-    Also here (found in the review of explicit saves, older than them): an order cannot go from one store to the other. `MemoryDb.insert(order)` of one `FileDb`
-    gave is `AlreadyStored` though `MemoryDb` has none: whether a store holds an order is asked of all stores together.
+5. (Running, see above: "Make an order loaded twice the same".)
 6. "Change states with an assignment": `order.status := before`.
 7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.

@@ -1,0 +1,33 @@
+/// Two lines may name one order: the second goes on with what the first made
+/// of it, saved or not.
+command reserve(save: Bool) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    MemoryDb.insert(Order.create(oid(2), 20))
+    let lines := [
+        Line {
+            order := oid(1)
+            quantity := 1
+        },
+        Line {
+            order := oid(2)
+            quantity := 2
+        },
+        Line {
+            order := oid(1)
+            quantity := 3
+        }
+    ]
+    for each line in lines {
+        let order := MemoryDb.get(line.order)
+        order.add(line.quantity)
+        if save {
+            MemoryDb.save(order)
+        }
+    }
+    show(MemoryDb.all())
+}

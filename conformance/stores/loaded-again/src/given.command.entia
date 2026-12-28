@@ -1,0 +1,20 @@
+/// An order a store was given, by `insert` or by `save`, is one it holds: its
+/// changes are seen.
+command given() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    order.add(1)
+    MemoryDb.insert(order)
+    order.add(2)
+    show(MemoryDb.all())
+    let other := Order.create(oid(1), 50)
+    other.add(1)
+    show(MemoryDb.all())
+    MemoryDb.save(other)
+    other.add(2)
+    show(MemoryDb.all())
+}

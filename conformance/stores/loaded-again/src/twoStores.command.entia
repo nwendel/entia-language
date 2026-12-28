@@ -1,0 +1,38 @@
+/// Each store has orders of its own. One that is given to a second store stays
+/// that of the first: the second has it as it is there, by whatever name or
+/// command it was given, and does not see what is made of it later.
+command twoStores() {
+    uses {
+        Console
+        FileDb
+        MemoryDb
+    }
+
+    let order := FileDb.get(oid(1))
+    let same := order
+    MemoryDb.insert(order)
+    same.add(1)
+    show(MemoryDb.all())
+    show(FileDb.all())
+    let again := FileDb.get(oid(1))
+    MemoryDb.save(again)
+    again.add(10)
+    show(MemoryDb.all())
+    copyTo(again)
+    again.add(100)
+    show(MemoryDb.all())
+    let copy := MemoryDb.get(oid(1))
+    copy.add(1000)
+    show(MemoryDb.all())
+    show(FileDb.all())
+    when try MemoryDb.insert(again) {
+        is Done {
+            Console.write("inserted")
+        }
+        is AlreadyStored {
+            Console.write("there already")
+        }
+    }
+    FileDb.delete(again.purge())
+    show(MemoryDb.all())
+}

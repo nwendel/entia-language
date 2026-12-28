@@ -26,6 +26,13 @@ enum StoreImport {
     Get = 2,
     All = 3,
     Delete = 4,
+    Change = 5,
+}
+
+/// The place of a store in `STORES`.
+fn store_place(store: &str) -> usize {
+    let found = STORES.iter().position(|s| *s == store);
+    found.expect("a store of the standard library")
 }
 
 impl Gen<'_> {
@@ -35,11 +42,7 @@ impl Gen<'_> {
     }
 
     fn store_import(&mut self, store: &str, which: StoreImport) -> I<'static> {
-        let s = STORES
-            .iter()
-            .position(|s| *s == store)
-            .expect("a store of the standard library");
-        self.import(STORE_IMPORTS + 5 * s + which as usize)
+        self.import(STORE_IMPORTS + 6 * store_place(store) + which as usize)
     }
 
     /// Copies a constant text to memory from address 0 and leaves its
@@ -108,9 +111,10 @@ impl Gen<'_> {
         f.op(self.store_import(store, StoreImport::Get));
     }
 
-    /// Gives the aggregate in local `value` to the store: its JSON (SPEC.md
-    /// §12.4) crosses in memory.
-    fn save(&mut self, f: &mut Fb, store: &str, a: usize, value: u32) {
+    /// Gives the aggregate in local `value` to the store, to keep it (`Save`) or
+    /// as the run has it now (`Change`): its JSON (SPEC.md §12.4) crosses in
+    /// memory.
+    fn hand(&mut self, f: &mut Fb, store: &str, which: StoreImport, a: usize, value: u32) {
         let buf = f.local(rf(BUF));
         f.ops([I::Call(rt::BUF_NEW), I::LocalSet(buf)]);
         f.get(buf);
@@ -118,7 +122,7 @@ impl Gen<'_> {
         f.op(I::Call(self.helper_fn(Helper::JsonKept(a))));
         f.get(buf);
         f.op(I::Call(rt::OUT));
-        f.op(self.store_import(store, StoreImport::Save));
+        f.op(self.store_import(store, which));
     }
 
     /// The next step of the run, `dotted`: until `f.step` is `None` again, a
@@ -298,7 +302,7 @@ impl Gen<'_> {
                 });
                 // One a store holds is in no result (SPEC.md §12.4).
                 let shape = self.aggregates[a].clone();
-                if shape.kept {
+                if !shape.stores.is_empty() {
                     f.get(lets[*slot]);
                     f.ops([
                         get(shape.ty, shape.store_slot()),
@@ -307,7 +311,19 @@ impl Gen<'_> {
                     ]);
                 }
                 Self::made_is_now(f, a, &shape, lets[*slot]);
-                if shape.kept {
+                if !shape.stores.is_empty() {
+                    f.op(I::End);
+                }
+                // Who gets it again gets it as it is now (SPEC.md §7.28.2).
+                for s in &shape.stores {
+                    f.get(lets[*slot]);
+                    f.ops([
+                        get(shape.ty, shape.store_slot()),
+                        I::I32Const(*s as i32 + 1),
+                        I::I32Eq,
+                        I::If(BlockType::Empty),
+                    ]);
+                    self.hand(f, STORES[*s], StoreImport::Change, a, lets[*slot]);
                     f.op(I::End);
                 }
             }
@@ -353,12 +369,8 @@ impl Gen<'_> {
                         f.get(lets[*slot]);
                         f.op(get(shape.ty, shape.field_slot(*k)));
                         f.set(key);
-                        // A stored aggregate is not inserted again.
-                        f.get(lets[*slot]);
-                        f.ops([get(shape.ty, shape.store_slot()), I::If(BlockType::Empty)]);
-                        self.key_failure(f, function, lets, ALREADY_STORED, a, key);
-                        f.op(I::End);
-                        // Nor one whose identity the store has.
+                        // One whose identity the store has is not inserted
+                        // again; what another store has does not matter.
                         self.ask_store(f, store, a, key);
                         f.ops([I::LocalTee(found), I::If(BlockType::Empty)]);
                         f.op(self.import(IMPORT_LEAVE));
@@ -401,7 +413,7 @@ impl Gen<'_> {
                             f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
                             f.set(lets[*slot]);
                             f.op(self.import(IMPORT_LEAVE));
-                            Self::kept(f, &shape, lets[*slot]);
+                            Self::kept(f, &shape, store, lets[*slot]);
                             // What a store gives comes from outside
                             // (SPEC.md §7.37).
                             let ty = Ty::Aggregate(aggregate.clone());
@@ -472,7 +484,7 @@ impl Gen<'_> {
                         let one = f.local(rf(shape.ty));
                         f.op(I::Call(self.helper_fn(Helper::ReadAggregate(a))));
                         f.set(one);
-                        Self::kept(f, &shape, one);
+                        Self::kept(f, &shape, store, one);
                         f.get(array);
                         f.op(I::LocalGet(i));
                         f.get(one);
@@ -500,11 +512,21 @@ impl Gen<'_> {
         }
     }
 
-    /// The aggregate in local `value` is held by a store from here on.
-    fn kept(f: &mut Fb, shape: &super::Shape, value: u32) {
-        let yes = f.local(ValType::I32);
-        f.ops([I::I32Const(1), I::LocalSet(yes)]);
-        Self::rebuilt(f, shape, value, &[(shape.store_slot(), yes)]);
+    /// The aggregate in local `value` is the one of `store` from here on, unless
+    /// it is another store's: then `store` has one of its own.
+    fn kept(f: &mut Fb, shape: &super::Shape, store: &str, value: u32) {
+        let held = f.local(ValType::I32);
+        f.get(value);
+        f.ops([
+            get(shape.ty, shape.store_slot()),
+            I::LocalTee(held),
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::I32Const(store_place(store) as i32 + 1),
+            I::LocalSet(held),
+            I::End,
+        ]);
+        Self::rebuilt(f, shape, value, &[(shape.store_slot(), held)]);
         f.set(value);
     }
 
@@ -512,9 +534,9 @@ impl Gen<'_> {
     /// result names it.
     fn stored(&mut self, f: &mut Fb, store: &str, a: usize, value: u32) {
         let shape = self.aggregates[a].clone();
-        Self::kept(f, &shape, value);
+        Self::kept(f, &shape, store, value);
         Self::made_is_gone(f, &shape, value);
-        self.save(f, store, a, value);
+        self.hand(f, store, StoreImport::Save, a, value);
     }
 
     // ---- reading back (SPEC.md §7.28.7) -----------------------------------
@@ -705,14 +727,22 @@ impl Gen<'_> {
     }
 }
 
-/// Whether a store may hold an `aggregate` of the program: some command asks
-/// for one or gives one.
-pub(super) fn is_stored(program: &entia_check::run::Program, aggregate: &str) -> bool {
-    let mut found = false;
+/// The stores that may hold an `aggregate` of the program, by their places in
+/// `STORES`: those some command asks for one or gives one.
+pub(super) fn that_hold(program: &entia_check::run::Program, aggregate: &str) -> Vec<usize> {
+    let mut found = std::collections::BTreeSet::new();
     for command in &program.commands {
         entia_check::belongs::each(&command.body, &mut |s| {
-            found |= matches!(s, FnStmt::Store { aggregate: of, .. } if of == aggregate);
+            if let FnStmt::Store {
+                store,
+                aggregate: of,
+                ..
+            } = s
+                && of == aggregate
+            {
+                found.insert(store_place(store));
+            }
         });
     }
-    found
+    found.into_iter().collect()
 }
