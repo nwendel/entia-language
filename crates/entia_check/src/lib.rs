@@ -87,6 +87,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refinement_order: Vec::new(),
         sites: Vec::new(),
         refine_sites: Vec::new(),
+        promises: false,
         start_sites: Vec::new(),
         invariants: Vec::new(),
         limits: HashMap::new(),
@@ -526,6 +527,8 @@ struct Checker<'a> {
     /// The sites among `sites` where a refinement is proved, with the
     /// refinement (SPEC.md §7.23.3).
     refine_sites: Vec<(usize, usize)>,
+    /// The body being read has an `ensures`.
+    promises: bool,
     /// The sites in the body read where a new aggregate or entity is given a
     /// state that may be no `start` state, with the name of the dimension.
     start_sites: Vec<(usize, String)>,

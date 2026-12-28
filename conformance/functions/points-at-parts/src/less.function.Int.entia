@@ -1,0 +1,10 @@
+function less(n: Int): Int {
+    ensures {
+        above: result >= 0
+    }
+
+    if n > 5 {
+        return n
+    }
+    return n - 1
+}

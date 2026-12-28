@@ -1,0 +1,9 @@
+command paid(times: Int) {
+    let order := Order.create("A", [])
+    if times > 3 {
+        order.pay(Price {
+            amount := 50
+            texts := []
+        }, times)
+    }
+}

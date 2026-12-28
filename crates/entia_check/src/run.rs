@@ -1387,6 +1387,9 @@ pub enum FnStmt {
         aggregate: String,
         action: String,
         args: Vec<Expr>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
         #[serde(skip)]
         site: usize,
         /// The place where `x` is named.
@@ -1577,6 +1580,33 @@ impl FnStmt {
 
     pub fn blocks_mut(&mut self) -> Vec<&mut [FnStmt]> {
         blocks!(self, iter_mut, as_mut_slice, from_mut, as_mut)
+    }
+
+    /// The let slots a statement itself sets: not those that the blocks in it do.
+    pub fn sets(&self) -> Vec<usize> {
+        match self {
+            FnStmt::Let { slot, .. }
+            | FnStmt::For { slot, .. }
+            | FnStmt::Ask { slot, .. }
+            | FnStmt::Make { slot, .. }
+            | FnStmt::Act { slot, .. }
+            | FnStmt::Identify { slot, .. }
+            | FnStmt::Store { slot, .. } => vec![*slot],
+            FnStmt::Command { slot, .. } => slot.iter().copied().collect(),
+            FnStmt::Try { tag, failures, .. } => {
+                let caught = failures.iter().map(|caught| caught.slot);
+                std::iter::once(*tag).chain(caught).collect()
+            }
+            FnStmt::If { .. }
+            | FnStmt::Match { .. }
+            | FnStmt::Repeat { .. }
+            | FnStmt::Return(_)
+            | FnStmt::Fail { .. }
+            | FnStmt::Write(_)
+            | FnStmt::Check { .. }
+            | FnStmt::Stop
+            | FnStmt::Defer(_) => Vec::new(),
+        }
     }
 }
 
@@ -1879,6 +1909,24 @@ pub struct Pasted {
     /// Which call it is, of an action (`Needed::Begins`): its place among
     /// the `sites`.
     pub call: Option<usize>,
+}
+
+impl Needed {
+    /// The kind and the name of the rule that a report has for it.
+    pub fn rule(&self) -> Option<(&'static str, &str)> {
+        Some(match self {
+            Needed::Rule(name) => ("requires", name),
+            Needed::Call(name) => ("needs", name),
+            Needed::Move { dimension, .. }
+            | Needed::Set { dimension }
+            | Needed::Starts(dimension) => ("state", dimension),
+            Needed::Found => ("identity", "found"),
+            Needed::New => ("identity", "new"),
+            Needed::Different => ("identity", "different"),
+            Needed::Kept { rule, .. } => ("invariant", rule),
+            Needed::Begins { .. } => return None,
+        })
+    }
 }
 
 impl Function {

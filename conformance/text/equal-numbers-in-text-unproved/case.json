@@ -13,43 +13,54 @@
       "code": "E0311",
       "file": "kept.function.Shower.Decimal.Decimal.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "keptLists.function.Lister.List.List.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "lambdas.function.Decimal.Decimal.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "literals.function.entia",
-      "line": 3,
-      "column": 9
+      "line": 6,
+      "column": 17,
+      "related": [
+        "literals.function.entia:3:9"
+      ]
     },
     {
       "code": "E0311",
       "file": "parameters.function.Decimal.Decimal.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "sums.function.Decimal.entia",
-      "line": 3,
-      "column": 9
+      "line": 6,
+      "column": 17,
+      "related": [
+        "sums.function.Decimal.entia:3:9"
+      ]
     },
     {
       "code": "E0311",
       "file": "texts.function.List.List.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "related": []
     }
   ]
 }

@@ -11,43 +11,61 @@
       "code": "E0306",
       "file": "Both.value.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": [
+        "Left.value.entia:5:9",
+        "Right.value.entia:5:9"
+      ]
     },
     {
       "code": "E0306",
       "file": "Named.value.entia",
       "line": 5,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0306",
       "file": "Pair.value.entia",
       "line": 7,
-      "column": 9
+      "column": 9,
+      "related": [
+        "Pair.value.entia:6:9"
+      ]
     },
     {
       "code": "E0306",
       "file": "Range.value.entia",
       "line": 8,
-      "column": 9
+      "column": 9,
+      "related": [
+        "Range.value.entia:6:9"
+      ]
     },
     {
       "code": "E0306",
       "file": "Rule.value.entia",
       "line": 6,
-      "column": 9
+      "column": 9,
+      "related": [
+        "Rule.value.entia:5:9"
+      ]
     },
     {
       "code": "E0306",
       "file": "Small.value.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": [
+        "Big.value.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "rangeOf.function.Int.Int.entia",
-      "line": 2,
-      "column": 12
+      "line": 3,
+      "column": 16,
+      "related": []
     }
   ]
 }

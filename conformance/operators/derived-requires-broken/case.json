@@ -11,13 +11,19 @@
       "code": "E0310",
       "file": "above.function.Money.Money.entia",
       "line": 2,
-      "column": 18
+      "column": 20,
+      "related": [
+        "above.function.Money.Money.entia:2:12"
+      ]
     },
     {
       "code": "E0310",
       "file": "atLeast.function.Money.Money.entia",
       "line": 2,
-      "column": 18
+      "column": 21,
+      "related": [
+        "atLeast.function.Money.Money.entia:2:12"
+      ]
     }
   ]
 }

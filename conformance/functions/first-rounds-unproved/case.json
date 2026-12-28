@@ -6,7 +6,25 @@
   "description": "The first item with each key proves nothing false: that every key is counted at least twice, or that every key is the first item's, is refused (`E0310`, with an example since §7.46.15).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0310", "file": "firstKey.function.List.entia", "line": 7, "column": 9 },
-    { "code": "E0310", "file": "wrong.function.List.entia", "line": 4, "column": 9 }
+    {
+      "code": "E0310",
+      "file": "firstKey.function.List.entia",
+      "line": 12,
+      "column": 23,
+      "related": [
+        "firstKey.function.List.entia:12:12",
+        "firstKey.function.List.entia:7:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "wrong.function.List.entia",
+      "line": 8,
+      "column": 21,
+      "related": [
+        "wrong.function.List.entia:8:12",
+        "wrong.function.List.entia:4:9"
+      ]
+    }
   ]
 }

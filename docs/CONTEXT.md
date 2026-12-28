@@ -6036,4 +6036,7 @@ at both where a rule compares two. SPEC §10.4.
 - **Two items that are alike are both shown**, the later one as the error, since the earlier was right when it was written.
 - **A reader of its own beside the compiled run and the prover's `Runs`** (Claude): the compiled run gives a yes or a no, and `Runs` works on terms of the solver. It only places
   an error that is already found, so a fault in it can show the wrong line but never accept or refuse a program.
+- **An error with an example is read the same way** (Claude): the example's values are what the body is given, and what the example does not say is not known and decides nothing.
+- **What a call needs is the fault of its arguments**, never of the call, however deep the rule is in what is called; a value that a call made and that breaks a rule is the fault of the call.
+- **A promise is shown at the `return`**, since the promise is what the writer meant, and what is returned is what breaks it. The promise is listed under it.
 - **`related` is printed as text too**, for every error that has it: the first of two declarations with one name was only in the JSON.

@@ -6,6 +6,14 @@
   "description": "A loop that keeps only the positive items may keep fewer than it is given (`E0310`, with an example).",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0310", "file": "positives.function.List.entia", "line": 4, "column": 9 }
+    {
+      "code": "E0310",
+      "file": "positives.function.List.entia",
+      "line": 14,
+      "column": 12,
+      "related": [
+        "positives.function.List.entia:4:9"
+      ]
+    }
   ]
 }

@@ -3864,6 +3864,7 @@ impl<'a> Checker<'a> {
             }
             scope.params.pop();
         }
+        self.promises = !ensures.is_empty();
         let mut first: HashMap<&str, Span> = function
             .params
             .iter()
@@ -3888,6 +3889,7 @@ impl<'a> Checker<'a> {
         };
         self.run_name = None;
         self.checking = None;
+        self.promises = false;
         // The run form has the types without their refinements; the
         // proofs read them with (SPEC.md §7.23.6).
         let let_types = let_types.into_iter().collect::<Option<Vec<_>>>()?;
@@ -4197,6 +4199,7 @@ impl<'a> Checker<'a> {
             }
             scope.params.pop();
         }
+        self.promises = !ensures.is_empty();
         let mut first: HashMap<&str, Span> = body
             .params
             .iter()
@@ -4227,6 +4230,7 @@ impl<'a> Checker<'a> {
             typed.splice(0..0, kept);
         }
         self.calling = None;
+        self.promises = false;
         for (slot, aggregate) in std::mem::take(&mut self.unlisted) {
             let_types[slot] = aggregate
                 .clone()
@@ -5542,7 +5546,17 @@ impl<'a> Checker<'a> {
                         .expr
                         .map(|e| self.made(scope, let_types, (value.span, result), e));
                     match (out.as_mut(), made) {
-                        (Some(out), Some(made)) => out.extend(made),
+                        (Some(out), Some(mut made)) => {
+                            // What is promised is proved of it here (SPEC.md §7.43.3).
+                            if self.promises
+                                && let Some(Stmt::Return(given)) = made.last_mut()
+                                && !matches!(given, Expr::At { .. })
+                            {
+                                let of = std::mem::replace(given, Expr::Bool(true));
+                                *given = self.at(value.span, of);
+                            }
+                            out.extend(made);
+                        }
                         _ => out = None,
                     }
                 }

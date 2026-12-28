@@ -3,7 +3,7 @@
 //! becomes the value it gave. The proofs and the code then see that value.
 
 use entia_check::core::Ty;
-use entia_check::decided::pointed;
+use entia_check::decided::{Body, STEPS, pointed};
 use entia_check::run::{
     Expr, FnStmt, Function, Program, Role, declared_name, function_text, state_of_case,
 };
@@ -182,7 +182,16 @@ fn broken(program: &Program, check: &Check) -> Diagnostic {
         function.sites[check.site],
         format!("{what} does not hold here"),
     );
-    pointed(program, function, check.site, &rule, diagnostic).with_rule(rule, Vec::new())
+    let mut steps = STEPS;
+    pointed(
+        program,
+        Body::Function(function),
+        &[],
+        (check.site, &rule),
+        diagnostic,
+        &mut steps,
+    )
+    .with_rule(rule, Vec::new())
 }
 
 /// The literal of the run form for a value of type `ty` as a run wrote

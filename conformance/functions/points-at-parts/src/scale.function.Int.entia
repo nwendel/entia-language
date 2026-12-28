@@ -1,0 +1,16 @@
+function scale(most: Int): Scale {
+    let ranges := [
+        Range {
+            from := 1
+            to := 5
+        },
+        Range {
+            from := 6
+            to := 9
+        }
+    ]
+    return Scale {
+        ranges := ranges
+        most := 7
+    }
+}

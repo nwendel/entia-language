@@ -11,61 +11,79 @@
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 7,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 7,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "ParcelState.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "Status.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "go.command.entia",
       "line": 3,
-      "column": 24
+      "column": 32,
+      "related": [
+        "Line.c0.constructor.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "go.command.entia",
       "line": 4,
-      "column": 24
+      "column": 32,
+      "related": [
+        "Line.c1.constructor.entia:2:20"
+      ]
     },
     {
       "code": "E0310",
       "file": "go.command.entia",
       "line": 5,
-      "column": 24
+      "column": 24,
+      "related": [
+        "Line.c2.constructor.entia:2:20"
+      ]
     },
     {
       "code": "E0310",
       "file": "go.command.entia",
       "line": 6,
-      "column": 24
+      "column": 24,
+      "related": [
+        "Line.c3.constructor.entia:2:20"
+      ]
     }
   ]
 }

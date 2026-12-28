@@ -12,6 +12,7 @@
 //! Lean statement of soundness is an open obligation (PLAN.md X3).
 
 use entia_check::core::Ty;
+use entia_check::decided::{self, Given};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function, Invariant, LoopInvariant, Need, Needed, OrderOp, OwnRule,
     Program, Requires, Role, declared_name, function_text,
@@ -1462,42 +1463,8 @@ fn and(a: &str, b: &str) -> String {
 /// The let slots a block assigns, the loops in it included.
 fn assigned(block: &[FnStmt], out: &mut Vec<usize>) {
     for statement in block {
-        match statement {
-            FnStmt::Let { slot, .. } => out.push(*slot),
-            FnStmt::If {
-                then, otherwise, ..
-            } => {
-                assigned(then, out);
-                assigned(otherwise, out);
-            }
-            FnStmt::For { slot, body, .. } => {
-                out.push(*slot);
-                assigned(body, out);
-            }
-            FnStmt::Ask { slot, .. }
-            | FnStmt::Make { slot, .. }
-            | FnStmt::Act { slot, .. }
-            | FnStmt::Identify { slot, .. }
-            | FnStmt::Store { slot, .. } => out.push(*slot),
-            FnStmt::Match { arms, .. } => arms.iter().for_each(|arm| assigned(arm, out)),
-            FnStmt::Repeat { body } => assigned(body, out),
-            FnStmt::Try {
-                body,
-                tag,
-                failures,
-            } => {
-                assigned(body, out);
-                out.push(*tag);
-                out.extend(failures.iter().map(|f| f.slot));
-            }
-            FnStmt::Command { slot, .. } => out.extend(*slot),
-            FnStmt::Return(_)
-            | FnStmt::Fail { .. }
-            | FnStmt::Write(_)
-            | FnStmt::Check { .. }
-            | FnStmt::Stop
-            | FnStmt::Defer(_) => {}
-        }
+        (statement.blocks().into_iter()).for_each(|inner| assigned(inner, out));
+        out.extend(statement.sets());
     }
 }
 
@@ -3794,7 +3761,7 @@ impl<'p> Unit<'p> {
         let mut written = (function.file(need.site).to_string(), place, "needed here");
         let mut after_call = None;
         let (mut in_one, mut in_none, mut in_none_ever) = (None, None, None);
-        let (what, holds, fails, never, kind, name) = match &need.what {
+        let (what, holds, fails, never) = match &need.what {
             Needed::Begins { .. } => return,
             // No call of this body can make it true: it is an error here.
             Needed::Kept {
@@ -3814,8 +3781,6 @@ impl<'p> Unit<'p> {
                     "holds",
                     "does not hold",
                     "never holds",
-                    "invariant",
-                    rule.as_str(),
                 )
             }
             Needed::Rule(name) => (
@@ -3823,8 +3788,6 @@ impl<'p> Unit<'p> {
                 "holds",
                 "does not hold",
                 "never holds",
-                "requires",
-                name.as_str(),
             ),
             Needed::Move {
                 dimension,
@@ -3835,58 +3798,45 @@ impl<'p> Unit<'p> {
                 in_one.insert(format!("is `{from}`")).as_str(),
                 in_none.insert(format!("is not `{from}`")).as_str(),
                 in_none_ever.insert(format!("is never `{from}`")).as_str(),
-                "state",
-                dimension.as_str(),
             ),
             Needed::Set { dimension } => (
                 format!("the state that `{of}` gives `{dimension}`"),
                 "has a transition from the one it is in",
                 "has no transition from the one it is in",
                 "never has a transition from the one it is in",
-                "state",
-                dimension.as_str(),
             ),
             Needed::Starts(dimension) => (
                 format!("the state that `{of}` gives `{dimension}`"),
                 "is a `start` state",
                 "is not a `start` state",
                 "is never a `start` state",
-                "state",
-                dimension.as_str(),
             ),
             Needed::Found => (
                 format!("the identity `{of}` looks up"),
                 "is in the list",
                 "is not in the list",
                 "is never in the list",
-                "identity",
-                "found",
             ),
             Needed::New => (
                 format!("the identity of what `{of}` appends"),
                 "is new",
                 "is not new",
                 "is never new",
-                "identity",
-                "new",
             ),
             Needed::Call(called) => (
                 format!("what `{called}` needs in `{of}`"),
                 "holds",
                 "does not hold",
                 "never holds",
-                "needs",
-                called.as_str(),
             ),
             Needed::Different => (
                 format!("the entities in what `{of}` makes"),
                 "each have an identity of their own",
                 "do not each have an identity of their own",
                 "never each have an identity of their own",
-                "identity",
-                "different",
             ),
         };
+        let (kind, name) = need.what.rule().expect("something is asked");
         self.obligations.push(Obligation {
             site,
             goal: Goal::Needs(Needs {
@@ -9520,6 +9470,16 @@ impl Unit<'_> {
         parts
     }
 
+    /// That what the example `model` shows is as it shows it.
+    fn pinned(&self, model: &str) -> String {
+        (self.shown.iter())
+            .filter_map(|(constant, _)| {
+                let value = model_value(model, constant)?;
+                Some(format!("(assert (= {constant} {value}))\n"))
+            })
+            .collect()
+    }
+
     fn is_text(&self, constant: &str) -> bool {
         self.text_names.iter().any(|c| c == constant)
     }
@@ -9549,6 +9509,31 @@ impl<'p> Subject<'p> {
             Body::Action(function) => function.file(site),
             _ => self.path,
         }
+    }
+
+    /// `diagnostic`, of the rule `asked` that is false at its site when the body is given
+    /// these values, at the part that makes it false (SPEC.md §10.4).
+    fn pointed(
+        &self,
+        program: &Program,
+        given: &[Given],
+        asked: (usize, &Rule),
+        diagnostic: Diagnostic,
+        steps: &mut usize,
+    ) -> Diagnostic {
+        let body = match self.body {
+            Body::Function(k) => decided::Body::Function(&program.functions[k]),
+            Body::Command(k) => decided::Body::Function(&program.commands[k]),
+            Body::Action(function) => decided::Body::Function(function),
+            Body::Expr(expr) | Body::Rule(expr) => decided::Body::Rule {
+                expr,
+                path: self.path,
+                sites: self.sites,
+            },
+            // It is about no value that is written.
+            Body::Agrees { .. } => return diagnostic,
+        };
+        decided::pointed(program, body, given, asked, diagnostic, steps)
     }
 
     /// For a place in what the body calls: the outermost one called on the
@@ -9887,6 +9872,8 @@ fn prove_subject(
     let mut keep: HashSet<usize> = HashSet::new();
     // The body run on examples, where one is looked for.
     let mut runs: Option<example::Runs<'_, '_>> = None;
+    // What finding the parts that break the rules may still take.
+    let mut steps = decided::STEPS;
     // The first obligation that is reported.
     let mut reported = usize::MAX;
     for (index, obligation) in unit.obligations.iter().enumerate() {
@@ -10181,6 +10168,9 @@ fn prove_subject(
                 if let Some((path, at, said)) = written {
                     diagnostic = diagnostic.with_related(path, *at, *said);
                 }
+                let given = vec![Given::Unknown; subject.params.len()];
+                let asked = (obligation.site, &rule);
+                diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
                 out.push(diagnostic.with_rule(rule, Vec::new()));
             }
             Answer::Broken(model) => {
@@ -10211,6 +10201,11 @@ fn prove_subject(
                 if let Some((path, at, said)) = written {
                     diagnostic = diagnostic.with_related(path, *at, *said);
                 }
+                let runs =
+                    runs.get_or_insert_with(|| example::Runs::of(program, subject, settled, &unit));
+                let given = runs.values(&script, &unit.pinned(&model), subject);
+                let asked = (obligation.site, &rule);
+                diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
                 out.push(diagnostic.with_rule(rule, values));
             }
             // It holds where the `invariants` do that are reported.

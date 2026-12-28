@@ -1,0 +1,5 @@
+command started(amount: Int) {
+    let order := Order.start("A", amount)
+    let other := Order.create("B", [])
+    other.double(amount)
+}

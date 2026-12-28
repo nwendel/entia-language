@@ -1,0 +1,112 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4"
+  ],
+  "description": "An error with an example points at the part of a function that breaks the rule: an argument, a field, an item of a list with a name or made in a loop, inside a lambda or an option, and the returned value for a promise; what a parameter holds is pointed at where it is read.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "between.function.Option.Int.entia",
+      "line": 5,
+      "column": 23,
+      "related": [
+        "between.function.Option.Int.entia:4:20"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "filled.command.entia",
+      "line": 10,
+      "column": 23,
+      "related": [
+        "filled.command.entia:9:25"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "filled.command.entia",
+      "line": 10,
+      "column": 23,
+      "related": [
+        "filled.command.entia:13:17"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "halves.function.Int.Int.entia",
+      "line": 4,
+      "column": 29,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "halves.function.Int.Int.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "highest.function.List.entia",
+      "line": 2,
+      "column": 50,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "joined.function.List.entia",
+      "line": 11,
+      "column": 17,
+      "related": [
+        "joined.function.List.entia:7:19"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "less.function.Int.entia",
+      "line": 9,
+      "column": 12,
+      "related": [
+        "less.function.Int.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "named.function.Scale.Int.entia",
+      "line": 5,
+      "column": 19,
+      "related": [
+        "named.function.Scale.Int.entia:4:21"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "named.function.Scale.Int.entia",
+      "line": 5,
+      "column": 19,
+      "related": [
+        "named.function.Scale.Int.entia:2:12"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "scale.function.Int.entia",
+      "line": 9,
+      "column": 19,
+      "related": [
+        "scale.function.Int.entia:14:17"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "shifted.function.Range.Int.entia",
+      "line": 4,
+      "column": 15,
+      "related": [
+        "shifted.function.Range.Int.entia:3:17"
+      ]
+    }
+  ]
+}

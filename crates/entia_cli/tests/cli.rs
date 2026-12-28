@@ -2034,3 +2034,58 @@ fn a_rule_that_makes_a_long_list_points_within_budget() {
     assert!(out.contains(wrong), "{out}");
     assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 }
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §10.4): an item of many in a
+/// function is found, and the errors of one body share how long finding the
+/// parts that break their rules may take.
+#[test]
+fn errors_with_an_example_point_within_budget() {
+    let dir = scratch("example-parts");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"+\"(Int, Int)\n    operator \"=\"(Item, Item)\n}\nimport standard.collections {\n    \
+         type List\n    function all(List, function)\n}\n",
+    );
+    write(
+        "countOf.function.List.Int.entia",
+        "function countOf(items: List<Int>, one: Int): Int {\n    var found := 0\n    for each \
+         item in items {\n        if item = one {\n            found := found + 1\n        }\n    \
+         }\n    return found\n}\n",
+    );
+    write(
+        "Codes.value.entia",
+        "value Codes {\n    codes: List<Int>\n\n    invariants {\n        once: codes |> \
+         all(lambda code => (codes |> countOf(code)) = 1)\n    }\n}\n",
+    );
+    let items: Vec<String> = (0..300)
+        .map(|k| match k {
+            150 => "n".to_string(),
+            k => k.to_string(),
+        })
+        .collect();
+    write(
+        "many.function.Int.entia",
+        &format!(
+            "function many(n: Int): Codes {{\n    return Codes {{\n        codes := [\n            \
+             {}\n        ]\n    }}\n}}\n",
+            items.join(",\n            ")
+        ),
+    );
+    let after: String = (0..8)
+        .map(|k| format!("    let codes{k} := Codes {{\n        codes := [n, {k}, {k}]\n    }}\n"))
+        .collect();
+    write(
+        "after.function.Int.entia",
+        &format!(
+            "function after(n: Int): Int {{\n    var total := 0\n    for each k in 1 to \
+             1000000000 {{\n        total := total + 1\n    }}\n{after}    return total\n}}\n"
+        ),
+    );
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    let wrong = "many.function.Int.entia:154:13: error[E0310]";
+    assert!(out.contains(wrong), "{out}");
+    assert_eq!(out.matches("after.function.Int.entia:").count(), 8, "{out}");
+    assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
+}

@@ -1,0 +1,13 @@
+function between(range: Option<Range>, n: Int): Range {
+    if range is Range {
+        if n > range.from {
+            return range with {
+                to := range.to - n
+            }
+        }
+    }
+    return Range {
+        from := 0
+        to := 1
+    }
+}
