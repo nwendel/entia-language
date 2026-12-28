@@ -10,32 +10,52 @@
     {
       "code": "E0310",
       "file": "Order.addLine.action.entia",
-      "line": 1
+      "line": 1,
+      "column": 14,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.removeLine.action.entia",
-      "line": 1
+      "line": 1,
+      "column": 14,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "outside.function.Int.Int.entia",
-      "line": 3
+      "line": 12,
+      "column": 12,
+      "related": [
+        "outside.function.Int.Int.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "strict.function.List.entia",
-      "line": 3
+      "line": 6,
+      "column": 21,
+      "related": [
+        "strict.function.List.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "twice.function.List.entia",
-      "line": 3
+      "line": 6,
+      "column": 21,
+      "related": [
+        "twice.function.List.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "upTo.function.List.Int.entia",
-      "line": 3
+      "line": 12,
+      "column": 12,
+      "related": [
+        "upTo.function.List.Int.entia:3:9"
+      ]
     }
   ]
 }

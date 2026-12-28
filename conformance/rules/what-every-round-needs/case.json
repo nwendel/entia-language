@@ -10,31 +10,46 @@
       "code": "E0310",
       "file": "andAfter.command.entia",
       "line": 3,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.small.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "eachLine.command.entia",
       "line": 4,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.never.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "nested.command.entia",
       "line": 3,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.small.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "times.command.entia",
       "line": 3,
-      "column": 11
+      "column": 17,
+      "related": [
+        "Order.there.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "upTo.command.entia",
       "line": 3,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.small.action.entia:3:9"
+      ]
     }
   ]
 }

@@ -10,49 +10,62 @@
       "code": "E0310",
       "file": "Order.square.action.entia",
       "line": 1,
-      "column": 14
+      "column": 14,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "fewerThanTwo.function.List.entia",
       "line": 5,
-      "column": 13
+      "column": 13,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "mostBelowNine.function.List.entia",
       "line": 5,
-      "column": 13
+      "column": 13,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "needsUp.function.List.Int.entia",
       "line": 6,
-      "column": 12
+      "column": 16,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "oneMore.function.Row.Int.entia",
-      "line": 2,
-      "column": 12
+      "line": 3,
+      "column": 18,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "rowsLonger.function.List.Int.entia",
-      "line": 6,
-      "column": 9
+      "line": 9,
+      "column": 20,
+      "related": [
+        "rowsLonger.function.List.Int.entia:9:12",
+        "rowsLonger.function.List.Int.entia:6:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "seenUp.function.List.entia",
       "line": 5,
-      "column": 13
+      "column": 13,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "squaresUp.function.List.entia",
-      "line": 6,
-      "column": 9
+      "line": 9,
+      "column": 12,
+      "related": [
+        "squaresUp.function.List.entia:6:9"
+      ]
     }
   ]
 }

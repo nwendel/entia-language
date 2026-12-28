@@ -1,0 +1,12 @@
+constructor Order.start(number: Identity<Order>, amount: Int) {
+    return Order.create(number, [
+        Price {
+            amount := 1
+            texts := []
+        },
+        Price {
+            amount := amount
+            texts := []
+        }
+    ])
+}

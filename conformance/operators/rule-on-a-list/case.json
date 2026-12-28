@@ -11,7 +11,10 @@
       "code": "E0310",
       "file": "bad.function.List.entia",
       "line": 2,
-      "column": 16
+      "column": 18,
+      "related": [
+        "bad.function.List.entia:2:12"
+      ]
     }
   ]
 }

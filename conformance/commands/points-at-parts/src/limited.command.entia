@@ -1,0 +1,4 @@
+command limited(times: Int) {
+    let order := Order.create("A", [])
+    order.limit(times + 1)
+}

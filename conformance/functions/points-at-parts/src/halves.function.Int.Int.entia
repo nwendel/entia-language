@@ -1,0 +1,9 @@
+function halves(a: Int, b: Int): Int {
+    let first := half(3)
+    if a > 0 {
+        return first + half(b)
+    }
+    return half(
+        a
+    )
+}

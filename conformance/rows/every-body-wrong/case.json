@@ -10,43 +10,58 @@
       "code": "E0310",
       "file": "Order.create.constructor.entia",
       "line": 1,
-      "column": 19
+      "column": 19,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "added.function.Int.Int.Int.Int.Int.Int.Int.Int.entia",
-      "line": 3,
-      "column": 9
+      "line": 31,
+      "column": 12,
+      "related": [
+        "added.function.Int.Int.Int.Int.Int.Int.Int.Int.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "climbed.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
-      "line": 3,
-      "column": 9
+      "line": 36,
+      "column": 12,
+      "related": [
+        "climbed.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "climbed.function.Int.Int.Int.Int.Int.Int.Int.Int.Int.entia",
       "line": 9,
-      "column": 13
+      "column": 13,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "needing.function.Int.Int.Int.Int.Int.Int.Int.Int.entia",
       "line": 31,
-      "column": 12
+      "column": 17,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "returning.function.Int.Int.Int.Int.Int.Int.Int.Int.entia",
-      "line": 3,
-      "column": 9
+      "line": 32,
+      "column": 16,
+      "related": [
+        "returning.function.Int.Int.Int.Int.Int.Int.Int.Int.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "total.command.entia",
-      "line": 3,
-      "column": 9
+      "line": 31,
+      "column": 12,
+      "related": [
+        "total.command.entia:3:9"
+      ]
     }
   ]
 }

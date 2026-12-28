@@ -11,19 +11,28 @@
       "code": "E0310",
       "file": "brokenAll.command.entia",
       "line": 6,
-      "column": 13
+      "column": 13,
+      "related": [
+        "Account.settle.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "brokenAll.command.entia",
       "line": 6,
-      "column": 13
+      "column": 20,
+      "related": [
+        "Account.settle.action.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "brokenAll.command.entia",
       "line": 6,
-      "column": 13
+      "column": 20,
+      "related": [
+        "Account.settle.action.entia:5:9"
+      ]
     }
   ]
 }

@@ -11,31 +11,46 @@
       "code": "E0310",
       "file": "sales/duplicateKey.command.entia",
       "line": 6,
-      "column": 11
+      "column": 11,
+      "related": [
+        "sales/Order.addLine.action.entia:6:23"
+      ]
     },
     {
       "code": "E0310",
       "file": "sales/guardFalse.command.entia",
       "line": 7,
-      "column": 11
+      "column": 11,
+      "related": [
+        "sales/Order.confirm.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "sales/notFound.command.entia",
       "line": 6,
-      "column": 11
+      "column": 20,
+      "related": [
+        "sales/Order.pickLine.action.entia:6:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "sales/pickedTwice.command.entia",
       "line": 9,
-      "column": 11
+      "column": 11,
+      "related": [
+        "sales/Order.pickLine.action.entia:6:24"
+      ]
     },
     {
       "code": "E0310",
       "file": "sales/sourceFalse.command.entia",
       "line": 8,
-      "column": 11
+      "column": 11,
+      "related": [
+        "sales/Order.confirm.action.entia:6:10"
+      ]
     }
   ]
 }

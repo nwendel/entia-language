@@ -7,9 +7,44 @@
   "description": "Only the same arguments give the same result: `kept(left)` is not the `kept(right)` an invariant speaks of, `kept` of two lists may have other counts, and the same lambda reading another number (`atLeast(items, 1)` and `atLeast(items, 5)`) counts other items. Two rows hold other lists, so calls on them are not compared (the same row twice is proved, `functions/inner-lists-proved`). Since Y2c the lists `kept` builds are read exactly (SPEC.md §7.46.7), so where the promise is false the example is shown (`E0310`); since Y5 (SPEC.md §7.46.9) also for `limits`.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0310", "file": "differ.function.List.List.entia", "line": 4, "column": 9 },
-    { "code": "E0310", "file": "limits.function.List.entia", "line": 4, "column": 9 },
-    { "code": "E0310", "file": "otherRows.function.List.entia", "line": 4, "column": 9 },
-    { "code": "E0310", "file": "otherSide.function.Pair.entia", "line": 6, "column": 29 }
+    {
+      "code": "E0310",
+      "file": "differ.function.List.List.entia",
+      "line": 7,
+      "column": 35,
+      "related": [
+        "differ.function.List.List.entia:7:18",
+        "differ.function.List.List.entia:4:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "limits.function.List.entia",
+      "line": 7,
+      "column": 32,
+      "related": [
+        "limits.function.List.entia:7:12",
+        "limits.function.List.entia:4:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "otherRows.function.List.entia",
+      "line": 8,
+      "column": 60,
+      "related": [
+        "otherRows.function.List.entia:8:22",
+        "otherRows.function.List.entia:4:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "otherSide.function.Pair.entia",
+      "line": 6,
+      "column": 32,
+      "related": [
+        "otherSide.function.Pair.entia:6:16"
+      ]
+    }
   ]
 }

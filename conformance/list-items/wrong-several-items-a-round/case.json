@@ -10,38 +10,57 @@
     {
       "code": "E0310",
       "file": "all.function.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 10,
+      "column": 34,
+      "related": [
+        "all.function.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "ended.function.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 12,
+      "column": 30,
+      "related": [
+        "ended.function.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "flat.function.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 13,
+      "column": 12,
+      "related": [
+        "flat.function.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "marked.function.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 14,
+      "column": 12,
+      "related": [
+        "marked.function.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "pairs.function.List.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 13,
+      "column": 12,
+      "related": [
+        "pairs.function.List.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "twice.function.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 10,
+      "column": 30,
+      "related": [
+        "twice.function.List.entia:9:30",
+        "twice.function.List.entia:4:9"
+      ]
     }
   ]
 }

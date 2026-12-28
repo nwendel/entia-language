@@ -1,0 +1,6 @@
+function shifted(range: Range, by: Int): Range {
+    return Range {
+        from := range.from + by
+        to := range.to
+    }
+}

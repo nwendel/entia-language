@@ -11,73 +11,105 @@
       "code": "E0311",
       "file": "eachRound.command.entia",
       "line": 9,
-      "column": 19
+      "column": 19,
+      "related": [
+        "Order.addParcel.action.entia:2:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "eachRound.command.entia",
       "line": 11,
-      "column": 15
+      "column": 26,
+      "related": [
+        "Order.dropParcel.action.entia:2:30"
+      ]
     },
     {
       "code": "E0311",
       "file": "eachRound.command.entia",
       "line": 11,
-      "column": 15
+      "column": 15,
+      "related": [
+        "Order.dropParcel.action.entia:2:16"
+      ]
     },
     {
       "code": "E0311",
       "file": "eachRound.command.entia",
       "line": 11,
-      "column": 15
+      "column": 15,
+      "related": [
+        "Parcel.drop.deletion.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "inOneBranch.command.entia",
       "line": 7,
-      "column": 15
+      "column": 24,
+      "related": [
+        "Order.pickLine.action.entia:2:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "notItsState.command.entia",
       "line": 8,
-      "column": 15
+      "column": 15,
+      "related": [
+        "Order.pickLine.action.entia:2:22"
+      ]
     },
     {
       "code": "E0310",
       "file": "ofJoined.function.Order.OrderLine.Identity.entia",
       "line": 5,
-      "column": 16
+      "column": 16,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "ofList.function.List.Identity.entia",
       "line": 4,
-      "column": 16
+      "column": 16,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "onlyInLine.command.entia",
       "line": 9,
-      "column": 15
+      "column": 15,
+      "related": [
+        "Order.addParcel.action.entia:2:37"
+      ]
     },
     {
       "code": "E0310",
       "file": "otherLine.command.entia",
       "line": 7,
-      "column": 15
+      "column": 15,
+      "related": [
+        "Order.dropParcel.action.entia:2:16"
+      ]
     },
     {
       "code": "E0310",
       "file": "otherLine.command.entia",
       "line": 7,
-      "column": 15
+      "column": 15,
+      "related": [
+        "Order.dropParcel.action.entia:2:30"
+      ]
     },
     {
       "code": "E0310",
       "file": "testedBefore.command.entia",
       "line": 8,
-      "column": 15
+      "column": 15,
+      "related": [
+        "Order.pickLine.action.entia:2:22"
+      ]
     }
   ]
 }

@@ -815,6 +815,7 @@ fn runs_of<'r, 'p>(
             .map(|(at, kept)| (usize::MAX, unit.kept_goal(program, kept, at, &read)))
             .collect();
         example::Run {
+            params: Vec::new(),
             goals,
             unit,
             assumed: Assumed::only(assumed),

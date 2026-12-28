@@ -11,13 +11,19 @@
       "code": "E0310",
       "file": "brokenRules.command.entia",
       "line": 2,
-      "column": 24
+      "column": 36,
+      "related": [
+        "Order.place.constructor.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "brokenRules.command.entia",
       "line": 2,
-      "column": 24
+      "column": 46,
+      "related": [
+        "Order.place.constructor.entia:4:9"
+      ]
     }
   ]
 }

@@ -1,0 +1,9 @@
+command eachPaid(amounts: List<Int>) {
+    let order := Order.create("A", [])
+    for each amount in amounts {
+        order.pay(Price {
+            amount := amount
+            texts := []
+        }, 1)
+    }
+}

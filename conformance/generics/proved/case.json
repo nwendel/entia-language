@@ -10,19 +10,19 @@
       "code": "E0310",
       "file": "inner.function.Item.entia",
       "line": 2,
-      "column": 12
+      "column": 17
     },
     {
       "code": "E0310",
       "file": "lonely.function.Item.entia",
       "line": 2,
-      "column": 12
+      "column": 17
     },
     {
       "code": "E0310",
       "file": "main.function.entia",
       "line": 2,
-      "column": 14
+      "column": 19
     }
   ]
 }

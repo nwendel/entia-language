@@ -9,9 +9,12 @@
     {
       "code": "E0310",
       "file": "f.function.Pay.entia",
-      "line": 3,
-      "column": 9,
-      "found": "pay = Card, pay.size = 5"
+      "line": 7,
+      "column": 16,
+      "found": "pay = Card, pay.size = 5",
+      "related": [
+        "f.function.Pay.entia:3:9"
+      ]
     }
   ]
 }

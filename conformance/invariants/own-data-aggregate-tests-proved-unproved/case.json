@@ -11,7 +11,10 @@
       "code": "E0310",
       "file": "bad.command.entia",
       "line": 8,
-      "column": 11
+      "column": 15,
+      "related": [
+        "Shelf.mix.action.entia:4:9"
+      ]
     }
   ]
 }

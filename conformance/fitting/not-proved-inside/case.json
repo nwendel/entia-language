@@ -11,67 +11,80 @@
       "code": "E0310",
       "file": "box.function.Box.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "functions.function.entia",
       "line": 3,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "gives.function.Box.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "kept.function.Box.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "list.function.List.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "looped.function.List.entia",
       "line": 4,
-      "column": 16
+      "column": 16,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "nested.function.List.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "option.function.Option.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "orElse.function.Option.List.entia",
       "line": 2,
-      "column": 12
+      "column": 12,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "tree.function.Int.entia",
-      "line": 24,
-      "column": 12
+      "line": 13,
+      "column": 33,
+      "related": [
+        "tree.function.Int.entia:24:12"
+      ]
     },
     {
       "code": "E0310",
       "file": "where0.function.List.entia",
       "line": 2,
-      "column": 12
+      "column": 23,
+      "related": []
     }
   ]
 }

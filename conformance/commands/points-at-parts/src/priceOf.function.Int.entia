@@ -1,0 +1,6 @@
+function priceOf(amount: Int): Price {
+    return Price {
+        amount := amount
+        texts := []
+    }
+}

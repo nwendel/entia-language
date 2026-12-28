@@ -10,13 +10,19 @@
       "code": "E0310",
       "file": "changed.command.entia",
       "line": 7,
-      "column": 11
+      "column": 15,
+      "related": [
+        "Order.pay.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "closed.command.entia",
       "line": 8,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.close.action.entia:2:10"
+      ]
     }
   ]
 }

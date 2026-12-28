@@ -1,0 +1,7 @@
+action Order.limit(times: Int) {
+    requires {
+        few: times < 100
+    }
+
+    self.total := times
+}
