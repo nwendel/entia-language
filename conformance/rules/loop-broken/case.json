@@ -8,13 +8,13 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "eachRound.function.Int.entia",
       "line": 6,
       "column": 17
     },
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "notKept.function.Int.entia",
       "line": 5,
       "column": 13

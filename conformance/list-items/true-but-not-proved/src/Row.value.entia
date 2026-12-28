@@ -1,0 +1,7 @@
+value Row {
+    marks: List<Int>
+
+    invariants {
+        up: isUp(marks)
+    }
+}

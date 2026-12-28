@@ -7,13 +7,13 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "changed.command.entia",
       "line": 7,
       "column": 11
     },
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "closed.command.entia",
       "line": 8,
       "column": 11

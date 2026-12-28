@@ -1,0 +1,10 @@
+function stillUp(xs: List<Int>, k: Int): List<Int> {
+    requires {
+        given: isUp(xs)
+    }
+    ensures {
+        known: isUp(result)
+    }
+
+    return xs |> where(lambda x => x > k)
+}

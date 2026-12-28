@@ -1,0 +1,3 @@
+action Order.square() {
+    self.marks := self.marks |> select(lambda x => x * x)
+}

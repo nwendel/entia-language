@@ -1,0 +1,5 @@
+function oneMore(row: Row, k: Int): Row {
+    return Row {
+        marks := row.marks |> where(lambda x => x > k) |> append(k)
+    }
+}

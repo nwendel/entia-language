@@ -7,25 +7,25 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "earlyKept.function.Int.Int.entia",
       "line": 7,
       "column": 9
     },
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "inside.function.Int.Int.entia",
       "line": 7,
       "column": 9
     },
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "made.function.Int.Int.entia",
       "line": 7,
       "column": 12
     },
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "nestedKept.function.Int.Int.entia",
       "line": 7,
       "column": 9

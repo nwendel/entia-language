@@ -1,0 +1,8 @@
+function isUp(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if (xs |> at(i)) < (xs |> at(i - 1)) {
+            return false
+        }
+    }
+    return true
+}

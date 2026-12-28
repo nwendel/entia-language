@@ -1,0 +1,46 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.15"
+  ],
+  "description": "What is true and not proved is never said to be false (SPEC.md §7.46.15): that a `where` keeps a sorted list sorted, as a promise, for each row of a list, as the rule of a value and of an aggregate, as what a call needs, and as the invariant of a loop.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Order.dropLow.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0311",
+      "file": "Order.look.action.entia",
+      "line": 2,
+      "column": 19
+    },
+    {
+      "code": "E0311",
+      "file": "aboveOnly.function.Row.Int.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0311",
+      "file": "rowsUp.function.List.Int.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "seenUp.function.List.entia",
+      "line": 9,
+      "column": 13
+    },
+    {
+      "code": "E0311",
+      "file": "stillUp.function.List.Int.entia",
+      "line": 6,
+      "column": 9
+    }
+  ]
+}

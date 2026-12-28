@@ -1,0 +1,10 @@
+function squaresUp(xs: List<Int>): List<Int> {
+    requires {
+        given: isUp(xs)
+    }
+    ensures {
+        known: isUp(result)
+    }
+
+    return xs |> select(lambda x => x * x)
+}

@@ -1,0 +1,3 @@
+action Order.look(k: Int) {
+    self.total := low(self.marks |> where(lambda x => x > k))
+}
