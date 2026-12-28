@@ -11,31 +11,43 @@
       "code": "E0310",
       "file": "Int.empty.constant.entia",
       "line": 1,
-      "column": 28
+      "column": 38,
+      "related": [
+        "Line.make.constructor.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Int.some.constant.entia",
       "line": 1,
-      "column": 32
+      "column": 42,
+      "related": [
+        "Line.make.constructor.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Int.twice.constant.entia",
       "line": 1,
-      "column": 28
+      "column": 81,
+      "related": [
+        "Line.create.constructor.entia:2:12",
+        "Int.twice.constant.entia:1:58"
+      ]
     },
     {
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 7,
-      "column": 5
+      "column": 5,
+      "related": []
     }
   ]
 }

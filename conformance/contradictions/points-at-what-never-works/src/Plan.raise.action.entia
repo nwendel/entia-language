@@ -1,0 +1,8 @@
+action Plan.raise(n: Int, m: Int) {
+    requires {
+        small: n < 100
+        order: n < m
+    }
+
+    self.total := n + m
+}

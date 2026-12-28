@@ -1,0 +1,19 @@
+aggregate Plan {
+    identity key: String
+    steps: List<Step>
+    marks: List<Int>
+    best: Option<Step>
+    total: Int
+    rows: List<Row>
+
+    status: PlanStatus
+
+    invariants {
+        forward: steps |> all(lambda step => step.from <= step.to)
+        once: marks |> all(lambda mark => (marks |> count(lambda other => other = mark)) = 1)
+        small: (marks |> sum(lambda mark => mark)) <= 100
+        good: best is Step implies best.to > 5
+        counted: total = count(rows)
+        closedIsLate: status is Closed implies status.at > 10
+    }
+}

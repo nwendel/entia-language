@@ -1,0 +1,8 @@
+action Plan.tickTwice(n: Int) {
+    self.tick(0)
+    if n > 5 {
+        self.total := 0
+    } else {
+        self.tick(n)
+    }
+}

@@ -1,0 +1,4 @@
+action Ord.addTwo(a: Line, b: Line) {
+    self.lines.append(a)
+    self.lines.append(b)
+}

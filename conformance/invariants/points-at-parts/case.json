@@ -1,0 +1,157 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.44.4"
+  ],
+  "description": "The error is at the change of an action or a constructor that breaks an invariant: an item, a field, a state, what is appended or taken away, also in a loop and through a call",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Plan.add.action.entia",
+      "line": 6,
+      "column": 22,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.addTwice.action.entia",
+      "line": 7,
+      "column": 19,
+      "related": [
+        "Plan.addTwice.action.entia:6:22"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.choose.action.entia",
+      "line": 4,
+      "column": 15,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.close.action.entia",
+      "line": 7,
+      "column": 15,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.extend.action.entia",
+      "line": 2,
+      "column": 40,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.fill.action.entia",
+      "line": 4,
+      "column": 30,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.forget.action.entia",
+      "line": 6,
+      "column": 20,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.mark.action.entia",
+      "line": 6,
+      "column": 23,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.markAll.action.entia",
+      "line": 6,
+      "column": 19,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.nested.action.entia",
+      "line": 7,
+      "column": 33,
+      "related": [
+        "Plan.tick.action.entia:1:13"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.note.action.entia",
+      "line": 2,
+      "column": 19,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.replace.action.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.shift.action.entia",
+      "line": 2,
+      "column": 19,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.start.constructor.entia",
+      "line": 9,
+      "column": 13,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.start.constructor.entia",
+      "line": 14,
+      "column": 25,
+      "related": [
+        "Plan.start.constructor.entia:14:19"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.swapped.action.entia",
+      "line": 2,
+      "column": 17,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.tick.action.entia",
+      "line": 2,
+      "column": 19,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.tickTwice.action.entia",
+      "line": 4,
+      "column": 23,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Plan.undo.action.entia",
+      "line": 3,
+      "column": 19,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Row.wrong.constructor.entia",
+      "line": 4,
+      "column": 22,
+      "related": []
+    }
+  ]
+}

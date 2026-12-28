@@ -1,0 +1,3 @@
+action Plan.callsRaise(n: Int) {
+    self.raise(200, 300)
+}

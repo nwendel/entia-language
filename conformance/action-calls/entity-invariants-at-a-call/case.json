@@ -9,14 +9,20 @@
     {
       "code": "E0310",
       "file": "Box.reset.action.entia",
-      "line": 5,
-      "column": 5
+      "line": 3,
+      "column": 26,
+      "related": [
+        "Box.touch.action.entia:1:12"
+      ]
     },
     {
       "code": "E0310",
       "file": "Box.resetOne.action.entia",
-      "line": 7,
-      "column": 5
+      "line": 6,
+      "column": 34,
+      "related": [
+        "Box.touch.action.entia:1:12"
+      ]
     }
   ]
 }

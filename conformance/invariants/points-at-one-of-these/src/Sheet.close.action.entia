@@ -1,0 +1,10 @@
+action Sheet.close(option: Int, options: List<Int>) {
+    requires {
+        open: self.life is Open
+    }
+
+    self.life := Closed {
+        option := option
+        options := options
+    }
+}

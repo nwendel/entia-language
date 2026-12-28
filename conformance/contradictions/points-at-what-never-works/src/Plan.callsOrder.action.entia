@@ -1,0 +1,3 @@
+action Plan.callsOrder(n: Int) {
+    self.raise(n, n)
+}

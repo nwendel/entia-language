@@ -1,0 +1,8 @@
+action Plan.addTwice(row: Row, n: Int) {
+    requires {
+        fresh: self.rows |> all(lambda other => other.id /= row.id)
+    }
+
+    self.rows.append(row)
+    self.total := self.total + n
+}

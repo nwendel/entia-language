@@ -1,0 +1,8 @@
+value Looped {
+    closed: Bool
+    size: Int
+
+    invariants {
+        known: isLooped(closed, size)
+    }
+}

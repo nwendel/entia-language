@@ -1,0 +1,3 @@
+action Plan.tick(by: Int) {
+    self.total := self.total + by
+}

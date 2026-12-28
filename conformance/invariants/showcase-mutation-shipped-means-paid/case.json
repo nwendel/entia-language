@@ -8,9 +8,12 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Order.aggregate.entia",
-      "line": 8,
-      "column": 9
+      "file": "Order.ship.action.entia",
+      "line": 6,
+      "column": 25,
+      "related": [
+        "Order.aggregate.entia:8:9"
+      ]
     },
     {
       "code": "W0301",

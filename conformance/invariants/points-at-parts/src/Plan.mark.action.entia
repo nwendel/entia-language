@@ -1,0 +1,7 @@
+action Plan.mark(n: Int) {
+    requires {
+        room: (self.marks |> sum(lambda mark => mark)) + n <= 100
+    }
+
+    self.marks.append(n)
+}

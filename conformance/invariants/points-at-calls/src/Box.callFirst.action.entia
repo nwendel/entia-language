@@ -1,0 +1,4 @@
+action Box.callFirst(l: Int) {
+    self.setBoth(3, 4)
+    self.low := l
+}

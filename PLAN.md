@@ -72,19 +72,23 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
+- Last done: "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
   rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
   function or a type in the compiler. In three pull requests:
   1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
      under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
      about two seconds; from about 2,000 the error is at the whole value, as before.
-  2. Done: functions, commands, constructors, lambdas and rules, where the rule is false for an example: the same run, on the example's values from `Runs`
-     (`crates/entia_prove/src/example.rs`). What a call needs is shown at its argument, also when a constructor or action that is called needs it for a call of its own; a promise at
+  2. Done: functions, commands, constructors, lambdas and rules, where the rule is false for an example: the same run, on the example's values
+     (`Unit::values` in `crates/entia_prove/src/example.rs`). What a call needs is shown at its argument, also when a constructor or action that is called needs it for a call of its own; a promise at
      what is returned. The errors of one body share how long this may take, about three seconds at most.
-  3. Open: an invariant that an action breaks, or that what a constructor makes breaks; the values of an aggregate and its entities in that run.
+  3. Done: an invariant that an action or a constructor breaks, on data and on states: the error is at the change that breaks it (what is given to a field or a state, what
+     is appended, the `remove` or the deletion), also through lists of entities at any depth. An error with a run (`E0300`) was at the invariant; it is at that change too, with the
+     invariant under it. The run's own values are used, or an example with short lists where the one that is shown has too long ones. Two entities with one identity are both shown.
+     With it, for constants and functions too: "one of these" (`any`, `contains`, or a loop with `if`) beside another condition points at the value that is none of them,
+     as the same tests written with `or` do.
   What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
   Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
-- Last done: "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
+- Before that: "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
   the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
   because the body can be read or because more is known. No name of a function or a type in the prover. Done, in two pull requests (the second and the third piece were built as one: naming a call by its arguments needed both):
   1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
@@ -121,7 +125,7 @@ Running:
      constructors and actions. With it, false ones that were "cannot be proved" have an example: the `invariants` of a loop, what is asked after a loop, and lists that the
      solver gave up on (45 rules in 26 of the test programs).
      How a body is run on an example is in one place, `crates/entia_prove/src/example.rs` (`Runs`: the inputs with their values, and what a run leaves): "Point errors at the
-     wrong list item" is to use it too.
+     wrong list item" takes its values there too.
   5. Done, the last: one item more inside each item of another list, and rounds `1 to a` against `0 to a - 1` in a loop in a loop; a list equal to one written out has its sum and
      count however it was made, and so do the lists it is made of; every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`,
      and got "does not hold" with a third); and refusals that took over 10 seconds take less: of 562 random programs that

@@ -1,0 +1,8 @@
+value Same {
+    closed: Bool
+    size: Int
+
+    invariants {
+        known: closed = ([1, 2] |> any(lambda each => each = size))
+    }
+}

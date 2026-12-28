@@ -1,0 +1,11 @@
+constructor Row.create(id: Identity<Row>, cell: Int) {
+    requires {
+        positive: cell > 0
+    }
+
+    return Row {
+        id := id
+        cells := [cell]
+        size := 3
+    }
+}

@@ -1,0 +1,9 @@
+entity Part {
+    identity id: String
+    size: Int
+    ship: Ship
+
+    invariants {
+        pos: size > 0
+    }
+}

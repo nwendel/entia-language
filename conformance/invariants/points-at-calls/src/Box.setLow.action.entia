@@ -1,0 +1,3 @@
+action Box.setLow(l: Int) {
+    self.low := l
+}

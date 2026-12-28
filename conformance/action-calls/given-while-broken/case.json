@@ -10,25 +10,41 @@
       "code": "E0310",
       "file": "Order.allOld.action.entia",
       "line": 9,
-      "column": 5
+      "column": 18,
+      "related": [
+        "Order.noteAll.action.entia:1:14",
+        "Order.allOld.action.entia:3:23"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.oneOld.action.entia",
       "line": 10,
-      "column": 5
+      "column": 20,
+      "related": [
+        "Order.noteSpare.action.entia:1:14",
+        "Order.oneOld.action.entia:7:28"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.oneOldChecked.action.entia",
       "line": 10,
-      "column": 5
+      "column": 5,
+      "related": [
+        "Order.oneOldChecked.action.entia:7:28",
+        "Order.noteChecked.action.entia:2:35"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.oneOldChecked.action.entia",
       "line": 10,
-      "column": 5
+      "column": 22,
+      "related": [
+        "Order.noteChecked.action.entia:1:14",
+        "Order.oneOldChecked.action.entia:7:28"
+      ]
     }
   ]
 }

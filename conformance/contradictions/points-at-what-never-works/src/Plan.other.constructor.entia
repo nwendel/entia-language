@@ -1,0 +1,12 @@
+constructor Plan.other(id: Identity<Plan>) {
+    let r := Row.create("x", 400)
+    return Plan {
+        id := id
+        rows := [r]
+        total := half(150)
+        pair := Pair {
+            a := 9
+            b := 2
+        }
+    }
+}

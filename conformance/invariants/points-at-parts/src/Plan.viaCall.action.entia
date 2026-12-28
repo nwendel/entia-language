@@ -1,0 +1,3 @@
+action Plan.viaCall(n: Int) {
+    self.note(3, n)
+}

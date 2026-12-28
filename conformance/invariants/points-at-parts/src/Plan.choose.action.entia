@@ -1,0 +1,6 @@
+action Plan.choose(n: Int) {
+    self.best := Step {
+        from := 1
+        to := n
+    }
+}

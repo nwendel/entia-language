@@ -1,0 +1,3 @@
+action Ord.finish() {
+    self.done := true
+}

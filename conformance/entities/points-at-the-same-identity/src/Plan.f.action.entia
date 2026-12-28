@@ -1,0 +1,3 @@
+action Plan.f(x: Identity<Row>) {
+    self.rows.append(Row.create(x, 1))
+}

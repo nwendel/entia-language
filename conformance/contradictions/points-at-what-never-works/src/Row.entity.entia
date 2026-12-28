@@ -1,0 +1,4 @@
+entity Row {
+    identity id: String
+    n: Int
+}

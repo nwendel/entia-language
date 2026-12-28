@@ -1,0 +1,6 @@
+aggregate Plan {
+    identity id: String
+    rows: List<Row>
+    total: Int
+    pair: Pair
+}

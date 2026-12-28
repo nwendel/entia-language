@@ -8,24 +8,30 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Ticket.aggregate.entia",
+      "file": "Ticket.close.action.entia",
       "line": 6,
-      "column": 9,
+      "column": 19,
       "calls": [
         "Ticket.triage",
         "Ticket.close"
+      ],
+      "related": [
+        "Ticket.aggregate.entia:6:9"
       ]
     },
     {
       "code": "E0300",
-      "file": "Ticket.aggregate.entia",
+      "file": "Ticket.finish.action.entia",
       "line": 6,
-      "column": 9,
+      "column": 19,
       "calls": [
         "Ticket.triage",
         "Ticket.plan",
         "Ticket.start",
         "Ticket.finish"
+      ],
+      "related": [
+        "Ticket.aggregate.entia:6:9"
       ]
     }
   ]

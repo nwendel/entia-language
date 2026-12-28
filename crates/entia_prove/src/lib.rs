@@ -12,7 +12,7 @@
 //! Lean statement of soundness is an open obligation (PLAN.md X3).
 
 use entia_check::core::Ty;
-use entia_check::decided::{self, Given};
+use entia_check::decided::{self, Asked, Given};
 use entia_check::run::{
     ArithOp, Expr, FnStmt, Function, Invariant, LoopInvariant, Need, Needed, OrderOp, OwnRule,
     Program, Requires, Role, declared_name, function_text,
@@ -2129,6 +2129,21 @@ impl<'p> Unit<'p> {
         call
     }
 
+    /// The terms named so far but for the first `from`, as a script defines them.
+    fn names_from(&self, from: usize) -> String {
+        let mut out = String::new();
+        let named = self.named.iter().flat_map(|n| &n.definitions);
+        for (name, positions, sort, term) in named.skip(from) {
+            let positions: Vec<String> = positions.iter().map(|p| format!("({p} Int)")).collect();
+            let _ = writeln!(
+                out,
+                "(define-fun {name} ({}) {sort} {term})",
+                positions.join(" ")
+            );
+        }
+        out
+    }
+
     fn mark(&mut self) -> Mark {
         self.bound += 1;
         self.bound_lists.push(self.lists.len());
@@ -3452,6 +3467,7 @@ impl<'p> Unit<'p> {
                 entity,
                 fields,
                 start,
+                ..
             } => {
                 let index = self.owner_index(entity);
                 let owner = self.owner(index);
@@ -3498,6 +3514,7 @@ impl<'p> Unit<'p> {
                 dim,
                 state,
                 fields,
+                ..
             } => {
                 let owner = self.owner(self.owner_index(entity));
                 let mut cases = Vec::new();
@@ -3591,7 +3608,7 @@ impl<'p> Unit<'p> {
                     other => unreachable!("an update of {other:?}"),
                 }
             }
-            Expr::ListRemoveAt { of, position } => {
+            Expr::ListRemoveAt { of, position, .. } => {
                 let list = self.eval(env, of, path);
                 let Sym::Int(position) = self.eval(env, position, path) else {
                     unreachable!("an Int position");
@@ -9558,14 +9575,7 @@ impl<'p> Unit<'p> {
         for (_, name) in &self.kept_lists {
             let _ = writeln!(out, "(declare-const {name} Int)");
         }
-        for (name, positions, sort, term) in self.named.iter().flat_map(|n| &n.definitions) {
-            let positions: Vec<String> = positions.iter().map(|p| format!("({p} Int)")).collect();
-            let _ = writeln!(
-                out,
-                "(define-fun {name} ({}) {sort} {term})",
-                positions.join(" ")
-            );
-        }
+        out.push_str(&self.names_from(0));
         for (name, sorts, sort) in &self.kept_funs {
             let _ = writeln!(out, "(declare-fun {name} ({}) {sort})", sorts.join(" "));
         }
@@ -10742,16 +10752,6 @@ impl Unit<'_> {
         parts
     }
 
-    /// That what the example `model` shows is as it shows it.
-    fn pinned(&self, model: &str) -> String {
-        (self.shown.iter())
-            .filter_map(|(constant, _)| {
-                let value = model_value(model, constant)?;
-                Some(format!("(assert (= {constant} {value}))\n"))
-            })
-            .collect()
-    }
-
     fn is_text(&self, constant: &str) -> bool {
         self.text_names.iter().any(|c| c == constant)
     }
@@ -10789,7 +10789,7 @@ impl<'p> Subject<'p> {
         &self,
         program: &Program,
         given: &[Given],
-        asked: (usize, &Rule),
+        asked: Asked<'_>,
         diagnostic: Diagnostic,
         steps: &mut usize,
     ) -> Diagnostic {
@@ -11566,8 +11566,16 @@ fn prove_subject(
                 if let Some((path, at, said)) = written {
                     diagnostic = diagnostic.with_related(path, *at, *said);
                 }
-                let given = vec![Given::Unknown; subject.params.len()];
-                let asked = (obligation.site, &rule);
+                // Any run that comes to it breaks it.
+                let types: Vec<Ty> = subject.params.iter().map(|(_, ty)| (*ty).clone()).collect();
+                let script = unit.comes_there(index, assumed, &obligation.path);
+                let given = unit.values((&script, ""), &types, &env.params);
+                let asked = Asked {
+                    site: obligation.site,
+                    of_call: false,
+                    rule: &rule,
+                    kept: None,
+                };
                 diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
                 out.push(diagnostic.with_rule(rule, Vec::new()));
             }
@@ -11599,10 +11607,14 @@ fn prove_subject(
                 if let Some((path, at, said)) = written {
                     diagnostic = diagnostic.with_related(path, *at, *said);
                 }
-                let runs =
-                    runs.get_or_insert_with(|| example::Runs::of(program, subject, settled, &unit));
-                let given = runs.values(&script, &unit.pinned(&model), subject);
-                let asked = (obligation.site, &rule);
+                let types: Vec<Ty> = subject.params.iter().map(|(_, ty)| (*ty).clone()).collect();
+                let given = unit.values((&script, &model), &types, &env.params);
+                let asked = Asked {
+                    site: obligation.site,
+                    of_call: false,
+                    rule: &rule,
+                    kept: None,
+                };
                 diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
                 out.push(diagnostic.with_rule(rule, values));
             }
@@ -11674,10 +11686,19 @@ fn prove_subject(
         }
         if let Some((called, (path, at))) = subject.called(obligation.site) {
             for d in &mut out[before..] {
-                let there = (std::mem::replace(&mut d.file, path.clone()), d.span);
+                let part = (std::mem::replace(&mut d.file, path.clone()), d.span);
                 d.span = *at;
+                let there = d.asked_at.get_or_insert_with(|| part.clone()).clone();
+                // What breaks it is in what is called, or was done before the call.
+                let (there, before) = match part.0 == there.0 {
+                    true => (part, None),
+                    false => (there, Some(part)),
+                };
                 d.message = format!("in `{called}`, called here: {}", d.message);
                 *d = d.clone().with_related(&there.0, there.1, THERE);
+                if let Some((file, at)) = before {
+                    *d = d.clone().with_related(&file, at, decided::TOGETHER);
+                }
             }
         }
     }
@@ -12234,24 +12255,19 @@ fn said_there(out: &mut Vec<Diagnostic>) {
     let of_call = |message: &str| [CALLED, THERE].contains(&message);
     let all = out.clone();
     let own = |d: &&Diagnostic| !d.related.iter().any(|r| of_call(&r.message));
+    // Which part of it is wrong may differ from one example to another.
+    let asked_at =
+        |d: &Diagnostic| (d.asked_at.clone()).unwrap_or_else(|| (d.file.clone(), d.span));
     let there = |d: &&Diagnostic| !d.related.iter().any(|r| r.message == THERE);
     out.retain(|d| {
         let stands = |o: &&Diagnostic| {
             rule(o) == rule(d) && (o.severity == Severity::Error || d.severity != Severity::Error)
         };
         !d.related.iter().any(|r| {
-            let at = |o: &Diagnostic| (&o.file, o.span) == (&r.file, r.span);
-            // A run that breaks an invariant names its last action.
-            let name = r.file.rsplit('/').next().unwrap_or(&r.file);
-            let name = name.trim_end_matches(".action.entia");
-            let ends = |o: &Diagnostic| {
-                let last = o.path.as_ref().and_then(|path| path.last());
-                last.is_some_and(|step| step.action == name)
-            };
             let mut of_rule = all.iter().filter(stands);
             match r.message.as_str() {
-                CALLED => of_rule.any(|o| own(&o) && at(o) || ends(o)),
-                THERE => of_rule.any(|o| there(&o) && at(o)),
+                CALLED => of_rule.any(|o| own(&o) && asked_at(o) == (r.file.clone(), r.span)),
+                THERE => of_rule.any(|o| there(&o) && asked_at(o) == asked_at(d)),
                 _ => false,
             }
         })
@@ -12331,7 +12347,8 @@ fn first_term(text: &str) -> (&str, &str) {
 mod tests {
     use super::*;
 
-    /// Regression: a warning that the called action's own proof is fragile hid
+    /// Regressions: an error of the called action, at the change that breaks the rule,
+    /// did not stand for the one at the call; and a warning that its own proof is fragile hid
     /// the error that the call breaks the invariant.
     #[test]
     fn only_an_error_stands_for_the_error_at_a_call() {
@@ -12347,9 +12364,10 @@ mod tests {
         let (own, call) = ("Order.touch.action.entia", "Order.t.action.entia");
         for message in [CALLED, THERE] {
             let left = |own: Diagnostic| {
-                let at_call = Diagnostic::new(Code::RuleBroken, call, span(5), "broken")
+                let mut at_call = Diagnostic::new(Code::RuleBroken, call, span(5), "broken")
                     .with_rule(rule(), Vec::new())
-                    .with_related(own.file.clone(), own.span, message);
+                    .with_related("Order.touch.action.entia", span(1), message);
+                at_call.asked_at = Some(("Order.touch.action.entia".to_string(), span(1)));
                 let mut out = vec![own, at_call];
                 said_there(&mut out);
                 out.iter().map(|d| d.code).collect::<Vec<_>>()
@@ -12359,6 +12377,10 @@ mod tests {
             let broken = Diagnostic::new(Code::CannotProve, own, span(1), "not proved")
                 .with_rule(rule(), Vec::new());
             assert_eq!(left(broken), ["E0311"]);
+            let mut pointed = Diagnostic::new(Code::RuleBroken, own, span(3), "broken")
+                .with_rule(rule(), Vec::new());
+            pointed.asked_at = Some((own.to_string(), span(1)));
+            assert_eq!(left(pointed), ["E0310"]);
         }
     }
 

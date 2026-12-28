@@ -503,6 +503,7 @@ impl<'a> Checker<'a> {
                 entity,
                 fields,
                 start,
+                ..
             } => {
                 for (field, of) in fields.iter().enumerate() {
                     part(self.field_of(place.clone(), entity, field), of, told);

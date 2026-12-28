@@ -10,15 +10,18 @@
     {
       "code": "E0310",
       "file": "Line.copy.constructor.entia",
-      "line": 1,
-      "column": 18,
-      "calls": []
+      "line": 6,
+      "column": 22,
+      "calls": [],
+      "related": [
+        "Line.copy.constructor.entia:5:24"
+      ]
     },
     {
       "code": "E0300",
-      "file": "Line.entity.entia",
+      "file": "Order.copy.action.entia",
       "line": 7,
-      "column": 9,
+      "column": 23,
       "calls": [
         "Order.create",
         "Line.create",
@@ -26,6 +29,9 @@
         "Order.add",
         "Order.send",
         "Order.copy"
+      ],
+      "related": [
+        "Line.entity.entia:7:9"
       ]
     }
   ]

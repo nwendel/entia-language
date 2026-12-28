@@ -11,79 +11,106 @@
       "code": "E0310",
       "file": "Line.negative.constructor.entia",
       "line": 6,
-      "column": 17
+      "column": 26,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.addNegative.action.entia",
       "line": 6,
-      "column": 28
+      "column": 36,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.afterIf.action.entia",
       "line": 7,
-      "column": 5
+      "column": 14,
+      "related": [
+        "Order.big.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.afterLoop.action.entia",
       "line": 5,
-      "column": 5
+      "column": 14,
+      "related": [
+        "Order.big.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.always.action.entia",
       "line": 2,
-      "column": 5
+      "column": 16,
+      "related": [
+        "Order.inner.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.eitherWay.action.entia",
       "line": 6,
-      "column": 5
+      "column": 5,
+      "related": [
+        "Order.either.action.entia:6:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.gone.action.entia",
       "line": 3,
-      "column": 16
+      "column": 16,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.inBranch.action.entia",
       "line": 3,
-      "column": 9
+      "column": 20,
+      "related": [
+        "Order.inner.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.inRounds.action.entia",
       "line": 3,
-      "column": 9
+      "column": 20,
+      "related": [
+        "Order.inner.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.outer.action.entia",
       "line": 6,
-      "column": 5
+      "column": 16,
+      "related": [
+        "Order.inner.action.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.payOpen.action.entia",
       "line": 6,
-      "column": 10
+      "column": 10,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "Order.twice.action.entia",
       "line": 6,
-      "column": 23
+      "column": 23,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "St.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     }
   ]
 }

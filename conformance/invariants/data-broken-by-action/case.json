@@ -10,7 +10,8 @@
     {
       "code": "E0310",
       "file": "Account.close.action.entia",
-      "line": 1
+      "line": 2,
+      "column": 20
     }
   ]
 }

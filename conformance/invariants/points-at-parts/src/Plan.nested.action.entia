@@ -1,0 +1,9 @@
+action Plan.nested(row: Identity<Row>, n: Int) {
+    requires {
+        there: self.rows |> any(lambda other => other.id = row)
+        few: n > 1
+    }
+
+    self.rows[row].cells := [n, 0 - n] |> select(lambda cell => cell + 1)
+    self.tick(0)
+}

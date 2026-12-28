@@ -11,8 +11,8 @@
     {
       "code": "E0310",
       "file": "Order.dropBoth.action.entia",
-      "line": 1,
-      "column": 14,
+      "line": 10,
+      "column": 19,
       "calls": [
         "Order.create",
         "Line.create",
@@ -20,6 +20,10 @@
         "Line.create",
         "Order.add",
         "Order.dropBoth"
+      ],
+      "related": [
+        "Order.dropBoth.action.entia:9:19",
+        "Order.dropBoth.action.entia:8:19"
       ]
     }
   ]

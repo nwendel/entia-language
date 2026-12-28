@@ -1,0 +1,6 @@
+action Box.mid(l: Int) {
+    self.setLowSafe(l)
+    self.high := 0
+    self.setLowSafe(3)
+    self.high := 9
+}

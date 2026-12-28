@@ -1,0 +1,3 @@
+action Plan.addsRow() {
+    self.rows.append(Row.create("x", 100 + 5))
+}

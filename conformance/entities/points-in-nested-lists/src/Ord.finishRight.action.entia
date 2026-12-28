@@ -1,0 +1,10 @@
+action Ord.finishRight() {
+    for each l in self.lines {
+        for each p in l.parts {
+            if p.ship is Waiting {
+                p.ship := Shipped
+            }
+        }
+    }
+    self.done := true
+}

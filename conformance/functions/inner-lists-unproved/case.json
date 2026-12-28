@@ -9,34 +9,36 @@
     {
       "code": "E0310",
       "file": "firstOption.function.List.entia",
-      "line": 4,
-      "column": 9,
-      "related": []
+      "line": 9,
+      "column": 30,
+      "related": [
+        "firstOption.function.List.entia:9:16",
+        "firstOption.function.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "lastTagged.function.List.entia",
-      "line": 4,
-      "column": 9,
-      "related": []
+      "line": 9,
+      "column": 29,
+      "related": [
+        "lastTagged.function.List.entia:9:16",
+        "lastTagged.function.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "otherList.function.Picks.entia",
       "line": 6,
       "column": 33,
-      "related": [
-        "otherList.function.Picks.entia:6:16"
-      ]
+      "related": []
     },
     {
       "code": "E0310",
       "file": "otherQuestion.function.Answers.entia",
       "line": 7,
       "column": 36,
-      "related": [
-        "otherQuestion.function.Answers.entia:7:16"
-      ]
+      "related": []
     },
     {
       "code": "E0310",

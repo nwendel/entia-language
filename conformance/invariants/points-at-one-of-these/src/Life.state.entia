@@ -1,0 +1,12 @@
+state Life {
+    start Open {
+    }
+    Closed {
+        option: Int
+        options: List<Int>
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

@@ -1,0 +1,11 @@
+aggregate Sheet {
+    identity id: String
+    life: Life
+
+    invariants {
+        known: life is Closed implies ([1, 2] |> any(lambda each => each = life.option))
+        allKnown: life is Closed implies (life.options |> all(lambda option =>
+            [1, 2] |> contains(option)))
+        written: life is Closed implies life.option = 1 or life.option = 2
+    }
+}

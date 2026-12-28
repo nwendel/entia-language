@@ -1,0 +1,8 @@
+value Listed {
+    closed: Bool
+    size: Int
+
+    invariants {
+        known: not closed or ([1, 2] |> contains(size))
+    }
+}

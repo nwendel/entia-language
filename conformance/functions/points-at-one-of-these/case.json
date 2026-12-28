@@ -1,0 +1,37 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4"
+  ],
+  "description": "The same in what a function makes, also for each item of a list: any over a list points at the same places as the same tests written with or",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "all.function.List.entia",
+      "line": 4,
+      "column": 17,
+      "related": [
+        "all.function.List.entia:3:19"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "chosen.function.Bool.Int.entia",
+      "line": 4,
+      "column": 17,
+      "related": [
+        "chosen.function.Bool.Int.entia:3:19"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "written.function.Bool.Int.entia",
+      "line": 4,
+      "column": 17,
+      "related": [
+        "written.function.Bool.Int.entia:3:19"
+      ]
+    }
+  ]
+}

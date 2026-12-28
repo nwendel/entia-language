@@ -1,0 +1,7 @@
+constructor Plan.e(id: Identity<Plan>) {
+    return Plan {
+        id := id
+        rows := []
+        more := []
+    }
+}

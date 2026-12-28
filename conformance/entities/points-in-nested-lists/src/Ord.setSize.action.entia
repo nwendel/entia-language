@@ -1,0 +1,3 @@
+action Ord.setSize(l: Identity<Line>, p: Identity<Part>, n: Int) {
+    self.lines[l].parts[p].size := n
+}

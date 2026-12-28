@@ -10,20 +10,20 @@
     {
       "code": "E0310",
       "file": "Order.unnote.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 3,
+      "column": 27
     },
     {
       "code": "E0310",
       "file": "Order.unnoteOne.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 2,
+      "column": 35
     },
     {
       "code": "E0310",
       "file": "Order.untag.action.entia",
-      "line": 1,
-      "column": 14
+      "line": 2,
+      "column": 22
     }
   ]
 }

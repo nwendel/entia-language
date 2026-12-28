@@ -9,13 +9,14 @@
     {
       "code": "E0310",
       "file": "Order.addLine.action.entia",
-      "line": 1,
+      "line": 6,
       "calls": [
         "Order.create",
         "Order.ship",
         "OrderLine.create",
         "Order.addLine"
-      ]
+      ],
+      "column": 23
     }
   ]
 }

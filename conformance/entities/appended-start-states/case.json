@@ -10,9 +10,12 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Box.aggregate.entia",
-      "line": 8,
-      "column": 9
+      "file": "Box.add.action.entia",
+      "line": 6,
+      "column": 23,
+      "related": [
+        "Box.aggregate.entia:8:9"
+      ]
     }
   ]
 }

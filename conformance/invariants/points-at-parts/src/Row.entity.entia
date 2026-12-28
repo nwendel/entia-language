@@ -1,0 +1,10 @@
+entity Row {
+    identity id: String
+    cells: List<Int>
+    size: Int
+
+    invariants {
+        positive: cells |> all(lambda cell => cell > 0)
+        fits: count(cells) <= size
+    }
+}

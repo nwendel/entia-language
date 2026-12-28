@@ -1,0 +1,4 @@
+constant Written.wrong := Written {
+    closed := true
+    size := 7
+}

@@ -10,24 +10,26 @@
     {
       "code": "E0310",
       "file": "Order.changeQuantity.action.entia",
-      "line": 1,
+      "line": 2,
       "calls": [
         "Order.create",
         "OrderLine.create",
         "Order.addLine",
         "Order.changeQuantity"
-      ]
+      ],
+      "column": 34
     },
     {
       "code": "E0310",
       "file": "Order.ship.action.entia",
-      "line": 1,
+      "line": 4,
       "calls": [
         "Order.create",
         "OrderLine.create",
         "Order.addLine",
         "Order.ship"
-      ]
+      ],
+      "column": 28
     }
   ]
 }

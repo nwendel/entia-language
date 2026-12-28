@@ -11,8 +11,9 @@
       "code": "E0310",
       "file": "inAnotherOrder.function.List.List.List.List.entia",
       "line": 6,
-      "column": 96,
+      "column": 128,
       "related": [
+        "inAnotherOrder.function.List.List.List.List.entia:6:19",
         "inAnotherOrder.function.List.List.List.List.entia:3:9"
       ]
     },
@@ -83,7 +84,7 @@
       "code": "E0310",
       "file": "turned.function.List.entia",
       "line": 6,
-      "column": 21,
+      "column": 12,
       "related": [
         "turned.function.List.entia:3:9"
       ]
@@ -92,7 +93,7 @@
       "code": "E0310",
       "file": "turnedJoined.function.List.List.entia",
       "line": 6,
-      "column": 21,
+      "column": 12,
       "related": [
         "turnedJoined.function.List.List.entia:3:9"
       ]

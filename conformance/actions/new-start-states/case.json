@@ -11,9 +11,12 @@
   "diagnostics": [
     {
       "code": "E0300",
-      "file": "Task.aggregate.entia",
-      "line": 6,
-      "column": 9
+      "file": "Task.finish.action.entia",
+      "line": 2,
+      "column": 23,
+      "related": [
+        "Task.aggregate.entia:6:9"
+      ]
     }
   ]
 }

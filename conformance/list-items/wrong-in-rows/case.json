@@ -43,10 +43,9 @@
     {
       "code": "E0310",
       "file": "sumOfOtherRounds.function.Int.Int.List.entia",
-      "line": 8,
-      "column": 26,
+      "line": 17,
+      "column": 46,
       "related": [
-        "sumOfOtherRounds.function.Int.Int.List.entia:17:46",
         "sumOfOtherRounds.function.Int.Int.List.entia:17:18",
         "sumOfOtherRounds.function.Int.Int.List.entia:3:9"
       ]

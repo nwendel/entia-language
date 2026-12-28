@@ -1,0 +1,6 @@
+action Plan.extend(n: Int) {
+    self.steps := self.steps |> append(Step {
+        from := n
+        to := 7
+    })
+}

@@ -300,6 +300,9 @@ pub enum Expr {
         of: Box<Expr>,
         entity: String,
         fields: Vec<(usize, Expr)>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// The position, from 0, of the first item of the list `of` (its items
     /// of type `element`) that is `key`, or, with `field`, of the first
@@ -329,6 +332,9 @@ pub enum Expr {
         dim: usize,
         target: usize,
         fields: Vec<Expr>,
+        /// Where the state is written, and each of its fields.
+        #[serde(skip)]
+        written: Places,
     },
     /// Field `index` of the state `state` that the dimension `dim` of the
     /// entity `of` is in; read only where it is known to be in that state
@@ -347,6 +353,9 @@ pub enum Expr {
         entity: String,
         fields: Vec<Expr>,
         start: Vec<Expr>,
+        /// Where each field is written, then each state.
+        #[serde(skip)]
+        written: Places,
     },
     /// The state `state` of the dimension `dim` of `entity` with its fields.
     /// Only the `start` of an [`Expr::Entity`] has it.
@@ -355,12 +364,18 @@ pub enum Expr {
         dim: usize,
         state: usize,
         fields: Vec<Expr>,
+        /// Where each field is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
     ListRemoveAt {
         of: Box<Expr>,
         position: Box<Expr>,
+        /// Where it is written that it goes.
+        #[serde(skip)]
+        written: Places,
     },
     /// Every item of the list `of`, its items of type `from`, made into
     /// `item`, of type `to`, which reads the item as parameter 0 and nothing
@@ -486,7 +501,7 @@ macro_rules! children {
             | Expr::Or(left, right)
             | Expr::Implies(left, right)
             | Expr::Remainder(left, right, _) => vec![left.$unbox(), right.$unbox()],
-            Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
+            Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position, .. } => {
                 vec![of.$unbox(), position.$unbox()]
             }
             Expr::ListAppend { of, item, .. }
@@ -508,6 +523,27 @@ macro_rules! children {
 }
 
 impl Expr {
+    /// The places it has itself, not those of what is in it.
+    pub fn sites(&self) -> &[usize] {
+        match self {
+            Expr::At { site, .. } => std::slice::from_ref(site),
+            Expr::List { written, .. }
+            | Expr::Record { written, .. }
+            | Expr::With { written, .. }
+            | Expr::Call { written, .. }
+            | Expr::ListAt { written, .. }
+            | Expr::ListAppend { written, .. }
+            | Expr::ListRemoveAt { written, .. }
+            | Expr::Entity { written, .. }
+            | Expr::EntityWith { written, .. }
+            | Expr::EntityMove { written, .. }
+            | Expr::State { written, .. }
+            | Expr::Remainder(.., written)
+            | Expr::ToInt(_, written) => &written.0,
+            _ => &[],
+        }
+    }
+
     /// The states that one of the `start` of an [`Expr::Entity`] may be.
     pub(crate) fn states(&self) -> Vec<usize> {
         match self {
@@ -869,10 +905,16 @@ impl Expr {
                 entity: entity.clone(),
                 dim: *dim,
             },
-            Expr::EntityWith { of, entity, fields } => Expr::EntityWith {
+            Expr::EntityWith {
+                of,
+                entity,
+                fields,
+                written,
+            } => Expr::EntityWith {
                 of: m(of),
                 entity: entity.clone(),
                 fields: pairs(fields),
+                written: written.clone(),
             },
             Expr::ListFind {
                 of,
@@ -900,12 +942,14 @@ impl Expr {
                 dim,
                 target,
                 fields,
+                written,
             } => Expr::EntityMove {
                 of: m(of),
                 entity: entity.clone(),
                 dim: *dim,
                 target: *target,
                 fields: all(fields),
+                written: written.clone(),
             },
             Expr::StateField {
                 of,
@@ -924,25 +968,34 @@ impl Expr {
                 entity,
                 fields,
                 start,
+                written,
             } => Expr::Entity {
                 entity: entity.clone(),
                 fields: all(fields),
                 start: all(start),
+                written: written.clone(),
             },
             Expr::State {
                 entity,
                 dim,
                 state,
                 fields,
+                written,
             } => Expr::State {
                 entity: entity.clone(),
                 dim: *dim,
                 state: *state,
                 fields: all(fields),
+                written: written.clone(),
             },
-            Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
+            Expr::ListRemoveAt {
+                of,
+                position,
+                written,
+            } => Expr::ListRemoveAt {
                 of: m(of),
                 position: m(position),
+                written: written.clone(),
             },
             Expr::ListMap {
                 from,
@@ -1901,6 +1954,12 @@ pub struct Function {
 pub struct Pasted {
     /// Its places, among the `sites` of the action.
     pub sites: std::ops::Range<usize>,
+    /// The let slots of its own.
+    pub lets: std::ops::Range<usize>,
+    /// The place of the call, among the `sites`.
+    pub at: usize,
+    /// The let slots of what it is given, and the place of each, among the `sites`.
+    pub arguments: Vec<(usize, usize)>,
     pub path: String,
     /// The file and the place of the call.
     pub called: (String, Span),
@@ -1909,6 +1968,26 @@ pub struct Pasted {
     /// Which call it is, of an action (`Needed::Begins`): its place among
     /// the `sites`.
     pub call: Option<usize>,
+}
+
+impl Pasted {
+    /// Whether `statement` is part of it.
+    fn has(&self, statement: &FnStmt) -> bool {
+        fn has(e: &Expr, pasted: &Pasted) -> bool {
+            e.sites().iter().any(|site| pasted.sites.contains(site))
+                || e.children().into_iter().any(|e| has(e, pasted))
+        }
+        // One around all of it, and nothing else, may as well be.
+        let mut inner = statement.blocks().into_iter().flatten().peekable();
+        let asked = match statement {
+            FnStmt::Check { need, .. } => self.sites.contains(&need.site),
+            _ => false,
+        };
+        asked
+            || statement.sets().iter().any(|slot| self.lets.contains(slot))
+            || statement.exprs().into_iter().any(|e| has(e, self))
+            || inner.peek().is_some() && inner.all(|inner| self.has(inner))
+    }
 }
 
 impl Needed {
@@ -1943,6 +2022,13 @@ impl Function {
     pub fn via(&self, site: usize) -> &[String] {
         let of = self.pasted.iter().find(|p| p.sites.contains(&site));
         of.map_or(&[], |p| &p.via)
+    }
+
+    /// The outermost body around `statement` that was pasted here, by its place among
+    /// [`Self::pasted`].
+    pub fn pasted_around(&self, statement: &FnStmt) -> Option<usize> {
+        // An inner one ends before the one around it does.
+        (self.pasted.iter()).rposition(|pasted| pasted.has(statement))
     }
 
     /// The file the place `site` is in.
