@@ -1,0 +1,18 @@
+/// Another was changed on the way.
+command other(from: Identity<Order>, to: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let giver := MemoryDb.get(from)
+    let taker := MemoryDb.get(to)
+    if from /= to {
+        taker.add(5)
+        let again := MemoryDb.get(from)
+        Console.write("{same(again.total, giver.total)}")
+    }
+    let last := load(oid(3))
+    Console.write("{last.total}")
+}

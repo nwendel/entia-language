@@ -1,0 +1,64 @@
+{
+  "milestone": "G17",
+  "spec": [
+    "7.28.2"
+  ],
+  "description": "What is known of an order stays known when it is got again, by the command itself or by one it calls: after a change by the name it is held by (`loaded`), for the items of a list a called command gives (`listed`), and where another order was changed or deleted on the way that the program shows to be another: by a test, a number of its own, in a branch, in a turn of a loop or by a called command (`other`, `branch`, `rounds`, `walked`, `kept`, `replacedOther`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "loaded",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "21 21 21\n"
+    },
+    {
+      "command": "listed",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "20\n20\n"
+    },
+    {
+      "command": "other",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "10\n30\n"
+    },
+    {
+      "command": "other",
+      "arguments": [
+        "2",
+        "2"
+      ],
+      "stdout": "30\n"
+    },
+    {
+      "command": "branch",
+      "stdout": "10 31\n"
+    },
+    {
+      "command": "rounds",
+      "stdout": "10\n21\n"
+    },
+    {
+      "command": "walked",
+      "stdout": "11 31\n21 32\n"
+    },
+    {
+      "command": "kept",
+      "stdout": "30 11\n30 21\n30\n"
+    },
+    {
+      "command": "replacedOther",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "10\n"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+/// One order twice.
+command pair(id: Identity<Order>): List<Order> {
+    uses {
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    return [order, order]
+}

@@ -362,6 +362,9 @@ struct Unit<'p> {
     inside: Vec<apart::Kept>,
     /// The calls read for that.
     read: apart::Read,
+    /// What has to hold for two aggregates to be different, by where one of
+    /// them was changed: known where what is got again is told.
+    told: HashMap<apart::Told, Vec<String>>,
     /// Whether this is the body of an action, a constructor or a deletion
     /// itself: what it needs is tried there first (SPEC.md §7.15.1).
     tries: bool,
@@ -1285,25 +1288,29 @@ fn counted_to(to: &str, counts: &HashSet<String>) -> Option<String> {
 #[derive(Clone)]
 struct Declared<T> {
     list: Vec<(String, T, &'static str)>,
-    names: HashSet<String>,
+    names: HashMap<String, &'static str>,
 }
 
 impl<T> Default for Declared<T> {
     fn default() -> Self {
         Declared {
             list: Vec::new(),
-            names: HashSet::new(),
+            names: HashMap::new(),
         }
     }
 }
 
 impl<T> Declared<T> {
     fn has(&self, name: &str) -> bool {
-        self.names.contains(name)
+        self.names.contains_key(name)
+    }
+
+    fn sort_of(&self, name: &str) -> Option<&'static str> {
+        self.names.get(name).copied()
     }
 
     fn add(&mut self, name: String, takes: T, sort: &'static str) {
-        self.names.insert(name.clone());
+        self.names.insert(name.clone(), sort);
         self.list.push((name, takes, sort));
     }
 
@@ -1461,6 +1468,7 @@ impl<'p> Unit<'p> {
             calling: None,
             inside: Vec::new(),
             read: apart::Read::default(),
+            told: HashMap::new(),
             tries: false,
             keeping: None,
             unkept: false,
@@ -6935,7 +6943,11 @@ impl<'p> Unit<'p> {
                         StoreOp::All => {
                             let all = Ty::List(Box::new(Ty::Aggregate(aggregate.clone())));
                             Some(self.outcome(statement, |unit| {
-                                let got = |unit: &mut Self| unit.answer_of(&all, statement);
+                                let got = |unit: &mut Self| {
+                                    let got = unit.answer_of(&all, statement);
+                                    unit.has_each_once((&all, &got));
+                                    got
+                                };
                                 unit.is_as_held(env, near, &all, got, None)
                             }))
                         }
@@ -6993,7 +7005,7 @@ impl<'p> Unit<'p> {
                             false => unit.answer(ty),
                         };
                         unit.promised(callee, args, &value);
-                        value
+                        unit.is_as_held(env, near, ty, |_| value, None)
                     });
                     if let Some(slot) = slot {
                         env.lets[*slot] = Some(value);
@@ -9277,6 +9289,14 @@ fn begun_with<'p>(
     (unit, env, assumed)
 }
 
+/// Whether `out` has a report of the same mistake at the same place.
+fn said_in(said: &Diagnostic, out: &[Diagnostic]) -> bool {
+    (out.iter()).any(|o| o.code == said.code && o.file == said.file && o.span == said.span)
+}
+
+/// What `Goal::Apart` asks, in the list of what was proved.
+const NOT_THE_SAME: &str = "that two aggregates are not the same";
+
 /// What is assumed of what a body is given.
 struct Assumed {
     /// What holds of the parameters, and then what `requires` says.
@@ -9448,6 +9468,28 @@ fn prove_subject(
             continue;
         }
         let assumed = assumed.at(index);
+        let alone = match &obligation.goal {
+            // Too many calls to ask about each, or said already.
+            Goal::Apart(Said(said))
+                if obligation.term == "true" || said.iter().all(|said| said_in(said, out)) =>
+            {
+                continue;
+            }
+            Goal::Apart(_) => unit.alone_script(obligation),
+            _ => None,
+        };
+        let alone = alone.and_then(|script| match solve_lemma(&script, &unit.sums) {
+            Answer::Proved(used, proved) if !fragile(used) => Some(proved.unwrap_or(script)),
+            _ => None,
+        });
+        if let Some(script) = alone {
+            let (file, at) = (
+                subject.file(obligation.site),
+                subject.sites[obligation.site],
+            );
+            certify::record(file, at, NOT_THE_SAME, None, &script);
+            continue;
+        }
         let script = match (&obligation.goal, &obligation.term[..]) {
             (Goal::Begins(_), "true") => String::new(),
             _ => unit.script(index, assumed, obligation),
@@ -9483,11 +9525,8 @@ fn prove_subject(
                 _ => (unit.prove_parts(&script, 2)).map(|(_, scripts)| scripts),
             };
             let Some(scripts) = proof else {
-                let known = |d: &Diagnostic, out: &[Diagnostic]| {
-                    (out.iter()).any(|o| o.code == d.code && o.file == d.file && o.span == d.span)
-                };
                 for said in said.iter() {
-                    if !known(said, out) {
+                    if !said_in(said, out) {
                         out.push(said.clone());
                         reported = reported.min(index);
                     }
@@ -9499,13 +9538,7 @@ fn prove_subject(
                 subject.sites[obligation.site],
             );
             for script in &scripts {
-                certify::record(
-                    file,
-                    at,
-                    "that two aggregates are not the same",
-                    None,
-                    script,
-                );
+                certify::record(file, at, NOT_THE_SAME, None, script);
             }
             continue;
         }

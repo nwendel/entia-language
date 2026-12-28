@@ -1171,6 +1171,88 @@ fn many_branches_stay_within_budget() {
     );
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.28.2): that two orders of a
+/// store are not the same is asked for each pair of names, and for each order
+/// that a called command changes, however many calls it takes to reach them.
+/// Where there are too many calls the program is refused without asking about
+/// each.
+#[test]
+fn many_orders_apart_stay_within_budget() {
+    let dir = scratch("many-orders-apart");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    let uses = "    uses {\n        MemoryDb\n    }\n\n";
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"*\"(Int, Int)\n    operator \"+\"(Int, \
+         Int)\n    operator \"<\"(Int, Int)\n}\nimport standard.entities {\n    type \
+         Identity\n}\nimport standard.storage {\n    effect MemoryDb\n}\n"
+            .to_string(),
+    );
+    write(
+        "Order.aggregate.entia",
+        "aggregate Order {\n    identity number: Int\n    total: Int\n}\n".to_string(),
+    );
+    write(
+        "Order.add.action.entia",
+        "action Order.add() {\n    self.total := self.total + 1\n}\n".to_string(),
+    );
+    write(
+        "oid.function.Int.entia",
+        "function oid(n: Int): Identity<Order> {\n    return Identity<Order> { value := n }\n}\n"
+            .to_string(),
+    );
+    // Every pair of 40 names, told apart by their numbers.
+    let gets: String = (0..40)
+        .map(|k| format!("    let o{k} := MemoryDb.get(oid(id.value + {k}))\n"))
+        .collect();
+    let adds: String = (0..40).map(|k| format!("    o{k}.add()\n")).collect();
+    write(
+        "names.command.entia",
+        format!("command names(id: Identity<Order>) {{\n{uses}{gets}{adds}}}\n"),
+    );
+    // 2 to the power of 8 calls, told apart by a test, and of 11: too many.
+    write(
+        "m1.command.entia",
+        format!(
+            "command m1(id: Identity<Order>) {{\n{uses}    let o := MemoryDb.get(id)\n    if \
+             id.value < 5000 {{\n        o.add()\n    }}\n}}\n"
+        ),
+    );
+    for k in 2..=12 {
+        write(
+            &format!("m{k}.command.entia"),
+            format!(
+                "command m{k}(id: Identity<Order>) {{\n{uses}    m{0}(id)\n    m{0}(oid(id.value * \
+                 3 + {1}))\n}}\n",
+                k - 1,
+                1 << k
+            ),
+        );
+    }
+    let calls = |k: usize| {
+        format!(
+            "command calls(): Int {{\n{uses}    let order := MemoryDb.get(oid(5000))\n    \
+             m{k}(oid(0))\n    return order.total\n}}\n"
+        )
+    };
+    for (k, accepted) in [(9, true), (12, false)] {
+        write("calls.command.entia", calls(k));
+        let started = std::time::Instant::now();
+        let (code, out, _) = entia_in(&dir, &["check"]);
+        assert_eq!(code == 0, accepted, "{out}");
+        assert_eq!(
+            out.matches("error[").count(),
+            1 - usize::from(accepted),
+            "{out}"
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.61.3): a body that sets very
 /// many places, each to a value of several parts, is read about as fast as one
 /// that tells nothing.

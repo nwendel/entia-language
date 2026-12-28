@@ -4825,7 +4825,8 @@ command may use both.
   two of different stores.
 - **A called command** may change what its caller holds without being given it, by getting it
   from the store itself: after `reserveAll(id)` an `order` got before is `E0303`, unless that command and those it calls
-  are shown to change no aggregate with its identity. To two parameters of which it changes one, a command is not given the same
+  are shown to change no aggregate with its identity: their bodies are read for it, up to 1,000 calls for one call in a
+  command, and past that it is not shown. To two parameters of which it changes one, a command is not given the same
   aggregate: that is shown where it is called (`E0303`), and in its body the parameters are two.
 - A list that may hold an aggregate twice is not walked by a loop that changes the items: the second round
   would have the one from before the first (`E0303`, at the list).
@@ -4846,7 +4847,11 @@ command may use both.
   the `save` too, though the store would then keep neither. A change is
   seen everywhere in the run: by a command that is called, and by the caller of
   one that made it. What is known of an aggregate is known of it when it is got again: after
-  `if order.total <= 10`, `FileDb.get(order.number).total <= 10` is known. What a call after `try` that failed changed is undone
+  `if order.total <= 10`, `FileDb.get(order.number).total <= 10` is known. So it is of one that a called command got from that store and
+  gives back, where its `ensures` says which it is (`result.number = id`), and where others were changed or deleted since,
+  also by called commands, that are shown to be others. Where they may be the same one, nothing is known by it. In a
+  loop, that those changed in the turns before are others is shown where the first name is read after the change (`order`
+  here; then it is asked of every turn). What a call after `try` that failed changed is undone
   (§7.60.5).
 - **Each store has its own aggregates.** An aggregate is of one store: the one that
   gave it, or the first that a made one was given to (`insert`, `save`). Given to

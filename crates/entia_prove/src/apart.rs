@@ -11,7 +11,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use entia_check::run::{Apart, Changed, Near, Origin};
+use entia_check::run::{Apart, Beside, Changed, Near, Origin};
 
 use super::*;
 
@@ -36,6 +36,9 @@ struct Call {
     known: Vec<String>,
 }
 
+/// A statement and which of its `Near::apart`: what a [`Beside`] rests on.
+pub(super) type Told = (usize, usize);
+
 /// What must not be changed in a command that is called.
 #[derive(Clone)]
 pub(super) struct Kept {
@@ -48,6 +51,7 @@ pub(super) struct Kept {
     /// The store they are of, 0 where it is not known.
     of: u8,
     said: Arc<Vec<Diagnostic>>,
+    told: Option<Told>,
     /// The call in the command that is proved, and what is known there.
     site: usize,
     facts: Rc<Vec<String>>,
@@ -165,18 +169,79 @@ impl<'p> Unit<'p> {
             && self.rounds.is_empty()
     }
 
-    fn ask_apart(&mut self, site: usize, path: Vec<String>, term: Option<String>, said: Said) {
+    /// Asks `term` at `site`, under `path`: with `said` it is reported where it
+    /// does not hold, and what rests on `told` is known only where it does.
+    fn ask_apart(
+        &mut self,
+        site: usize,
+        path: Vec<String>,
+        term: Option<String>,
+        (said, told): (&Arc<Vec<Diagnostic>>, Option<Told>),
+    ) {
         let term = term.map_or_else(|| "false".to_string(), |term| untested(&term, &path));
         if term == "true" {
             return;
         }
-        self.obligations.push(Obligation {
-            site,
-            goal: Goal::Apart(said),
-            path,
-            term,
-            approximate: true,
-        });
+        if let Some(all) = told.and_then(|told| self.told.get_mut(&told)) {
+            all.push(format!("(=> (and true {}) {term})", path.join(" ")));
+        }
+        if !said.is_empty() {
+            self.obligations.push(Obligation {
+                site,
+                goal: Goal::Apart(Said(said.clone())),
+                path,
+                term,
+                approximate: true,
+            });
+        }
+    }
+
+    /// What is said of `near` here is of this run of it: nothing yet, where it
+    /// is `asked`.
+    fn tells_anew(&mut self, near: &Near, asked: bool) {
+        for (k, _) in near.apart.iter().enumerate().filter(|(_, a)| a.told) {
+            match asked && self.asks_apart() {
+                true => self.told.insert((near.id, k), Vec::new()),
+                false => self.told.remove(&(near.id, k)),
+            };
+        }
+    }
+
+    /// `term`, where what was changed `on` the way are others; `None` where that
+    /// is not known.
+    fn where_apart(&self, on: &[Told], term: String) -> Option<String> {
+        let mut all = Vec::new();
+        for told in on {
+            all.extend(self.told.get(told)?.iter().map(String::as_str));
+        }
+        Some(match all.is_empty() {
+            true => term,
+            false => format!("(=> (and {}) {term})", all.join(" ")),
+        })
+    }
+
+    /// The script of `obligation` with nothing but the conditions it is under and
+    /// the names it reads: what tells two identities apart is most often a test
+    /// of the program, and there may be many to tell apart. `None` where it reads
+    /// more than plain names.
+    pub(super) fn alone_script(&self, obligation: &Obligation) -> Option<String> {
+        let mut said = String::new();
+        for fact in &obligation.path {
+            let _ = writeln!(said, "(assert {fact})");
+        }
+        let _ = writeln!(said, "(assert (not {}))", obligation.term);
+        let mut out = String::new();
+        let mut declared = HashSet::new();
+        // Every other part of the text is between two bars.
+        for name in said.split('|').skip(1).step_by(2).map(quoted) {
+            if !declared.contains(&name) {
+                let sort = self.consts.sort_of(&name)?;
+                let _ = writeln!(out, "(declare-const {name} {sort})");
+                declared.insert(name);
+            }
+        }
+        out.push_str(&said);
+        Some(out)
     }
 
     fn slot_type(&self, env: &Env<'p>, slot: usize) -> Ty {
@@ -205,6 +270,7 @@ impl<'p> Unit<'p> {
         (slot, site): (usize, usize),
         facts: Option<&[String]>,
     ) {
+        self.tells_anew(near, facts.is_some() && env.lets[slot].is_some());
         if near.apart.is_empty() && self.inside.is_empty() || !self.asks_apart() {
             return;
         }
@@ -213,9 +279,10 @@ impl<'p> Unit<'p> {
             return;
         };
         if let Some(facts) = facts {
-            for apart in &near.apart {
-                let other = self.other_type(env, &apart.other);
-                let other = other.map(|ty| (ty, self.eval(env, &apart.other, None)));
+            for (k, apart) in near.apart.iter().enumerate() {
+                let apart = (apart, (near.id, k));
+                let other = self.other_type(env, &apart.0.other);
+                let other = other.map(|ty| (ty, self.eval(env, &apart.0.other, None)));
                 let other = other.as_ref().map(|(ty, other)| (ty, other));
                 self.asks_of(apart, (&ty, &value), other, site, facts);
             }
@@ -231,13 +298,13 @@ impl<'p> Unit<'p> {
             let mut path = kept.facts.to_vec();
             path.extend_from_slice(&self.guards[kept.guards..]);
             path.extend_from_slice(&self.passed[kept.passed..]);
-            self.ask_apart(kept.site, path, term, Said(kept.said.clone()));
+            self.ask_apart(kept.site, path, term, (&kept.said, kept.told));
         }
     }
 
     fn asks_of(
         &mut self,
-        apart: &Apart,
+        (apart, id): (&Apart, Told),
         one: (&Ty, &Sym),
         other: Option<(&Ty, &Sym)>,
         site: usize,
@@ -247,8 +314,13 @@ impl<'p> Unit<'p> {
             Changed::Within => self.no_two(other, None),
             _ => self.no_two(one, Some(other)),
         });
-        let said = Said(Arc::new(apart.said.clone()));
-        self.ask_apart(site, facts.to_vec(), term, said);
+        let said = Arc::new(apart.said.clone());
+        self.ask_apart(
+            site,
+            facts.to_vec(),
+            term,
+            (&said, apart.told.then_some(id)),
+        );
     }
 
     /// A command is called: what it changes is none of what is used after the
@@ -261,6 +333,7 @@ impl<'p> Unit<'p> {
         site: usize,
         facts: Option<&[String]>,
     ) {
+        self.tells_anew(near, facts.is_some());
         if near.apart.is_empty() && self.inside.is_empty() || !self.asks_apart() {
             return;
         }
@@ -271,17 +344,33 @@ impl<'p> Unit<'p> {
                 ..kept.clone()
             })
             .collect();
-        for apart in facts.map_or(&[][..], |_| &near.apart) {
+        for (k, apart) in facts.map_or(&[][..], |_| &near.apart).iter().enumerate() {
+            let id = (near.id, k);
             let facts = facts.expect("asked about");
             let Changed::Here { params, stores } = &apart.of else {
                 let given = |k: usize| (&callee.refined.params[k], &call[k]);
-                let other = args.iter().position(|a| *a == apart.other).map(given);
+                let of = args.iter().position(|a| *a == apart.other);
+                // A list that a loop around walks.
+                let held = match of {
+                    Some(_) => None,
+                    None => (self.other_type(env, &apart.other))
+                        .map(|ty| (ty, self.eval(env, &apart.other, None))),
+                };
+                let other = of
+                    .map(given)
+                    .or(held.as_ref().map(|(ty, value)| (ty, value)));
                 let one = match apart.of {
                     Changed::Given(k) => Some(given(k)),
                     _ => other,
                 };
-                let one = one.expect("what the call is given");
-                self.asks_of(apart, one, other, site, facts);
+                match one {
+                    Some(one) => self.asks_of((apart, id), one, other, site, facts),
+                    None => {
+                        let told = apart.told.then_some(id);
+                        let said = Arc::new(apart.said.clone());
+                        self.ask_apart(site, facts.to_vec(), None, (&said, told));
+                    }
+                }
                 continue;
             };
             let all = self.other_type(env, &apart.other).and_then(|ty| {
@@ -291,8 +380,9 @@ impl<'p> Unit<'p> {
                 whole.then_some(all)
             });
             let said = Arc::new(apart.said.clone());
+            let told = apart.told.then_some(id);
             let Some(all) = all else {
-                self.ask_apart(site, facts.to_vec(), None, Said(said));
+                self.ask_apart(site, facts.to_vec(), None, (&said, told));
                 continue;
             };
             inside.push(Kept {
@@ -301,6 +391,7 @@ impl<'p> Unit<'p> {
                 stores: *stores,
                 of: apart.sure,
                 said,
+                told,
                 site,
                 facts: Rc::new(facts.to_vec()),
                 guards: self.guards.len(),
@@ -317,7 +408,14 @@ impl<'p> Unit<'p> {
         self.read.count += 1;
         if self.read.count > MOST_READ {
             for kept in &inside {
-                self.ask_apart(kept.site, Vec::new(), None, Said(kept.said.clone()));
+                // What was asked of the calls before says no more.
+                for asked in &mut self.obligations {
+                    if matches!(&asked.goal, Goal::Apart(Said(said)) if Arc::ptr_eq(said, &kept.said))
+                    {
+                        asked.term = "true".to_string();
+                    }
+                }
+                self.ask_apart(kept.site, Vec::new(), None, (&kept.said, kept.told));
             }
             return;
         }
@@ -358,25 +456,44 @@ impl<'p> Unit<'p> {
         value: &Sym,
     ) {
         let ty = self.slot_type(env, slot);
-        for &other in near.stored.iter().filter(|other| **other != slot) {
-            let Some(held) = env.lets[other].clone() else {
+        for other in near.stored.iter().filter(|other| other.slot != slot) {
+            let Some(held) = env.lets[other.slot].clone() else {
                 continue;
             };
-            let of = self.slot_type(env, other);
-            if let Some(term) = self.no_two((&ty, value), Some((&of, &held))) {
+            let of = self.slot_type(env, other.slot);
+            let term = self.no_two((&ty, value), Some((&of, &held)));
+            if let Some(term) = term.and_then(|term| self.where_apart(&other.apart, term)) {
                 self.known(term);
             }
         }
         let bit = entia_check::held::store_bit(store);
         for kept in self.inside.clone().iter().filter(|kept| kept.of == bit) {
-            if let Some(term) = self.is_none_of((&ty, value), &kept.all) {
+            // One that was deleted before may have the same: that is refused only
+            // where it is used after the call.
+            let on = match kept.said.is_empty() {
+                true => kept.told.into_iter().collect(),
+                false => Vec::new(),
+            };
+            let term = self.is_none_of((&ty, value), &kept.all);
+            if let Some(term) = term.and_then(|term| self.where_apart(&on, term)) {
                 self.known(term);
             }
         }
     }
 
-    /// What a store gives under `identity` is what the command holds of it, where
-    /// it holds one: that value itself, where the identity is the same term.
+    /// `all` is what a store has: each identity once.
+    pub(super) fn has_each_once(&mut self, all: (&Ty, &Sym)) {
+        if self.bound == 0
+            && self.position.is_empty()
+            && let Some(term) = self.no_two(all, None)
+        {
+            self.known(term);
+        }
+    }
+
+    /// What a store gives, or a called command out of one, is what the command
+    /// holds of it, where it holds one: that value itself, where it is got under
+    /// an `identity` that is the same term.
     pub(super) fn is_as_held(
         &mut self,
         env: &Env<'p>,
@@ -385,40 +502,38 @@ impl<'p> Unit<'p> {
         got: impl FnOnce(&mut Self) -> Sym,
         identity: Option<&Sym>,
     ) -> Sym {
-        let mut held: Vec<(Ty, Sym)> = Vec::new();
-        for &slot in &near.current {
-            let Some(value) = env.lets[slot].clone() else {
+        let mut held: Vec<(Ty, Sym, &Beside)> = Vec::new();
+        for beside in &near.current {
+            let Some(value) = env.lets[beside.slot].clone() else {
                 continue;
             };
-            let of = self.slot_type(env, slot);
-            if let (Sym::Entity { entity, fields, .. }, Some(id)) = (&value, identity) {
+            let of = self.slot_type(env, beside.slot);
+            let sure = self
+                .where_apart(&beside.apart, "true".to_string())
+                .as_deref()
+                == Some("true");
+            if let (true, Sym::Entity { entity, fields, .. }, Some(id)) = (sure, &value, identity) {
                 let key = Owner::of(self.program, *entity).key;
                 if fields[key] == *id {
                     return value;
                 }
             }
-            if !held.iter().any(|(_, other)| *other == value) {
-                held.push((of, value));
+            if !(held.iter()).any(|(_, other, on)| *other == value && on.apart == beside.apart) {
+                held.push((of, value, beside));
             }
         }
         let got = got(self);
         if self.bound > 0 || !self.position.is_empty() {
             return got;
         }
-        // A store has each identity once.
-        if identity.is_none()
-            && let Some(term) = self.no_two((ty, &got), None)
-        {
-            self.known(term);
-        }
-        for (of, value) in held {
+        for (of, value, beside) in held {
             let same = self.for_every(|unit| {
                 let (mut x, mut y) = (Vec::new(), Vec::new());
                 let whole = unit.aggregates(ty, &got, &Held::default(), &mut x)
                     && unit.aggregates(&of, &value, &Held::default(), &mut y);
                 whole.then(|| unit.same_where_one(&x, &y))
             });
-            if let Some(term) = same {
+            if let Some(term) = same.and_then(|term| self.where_apart(&beside.apart, term)) {
                 self.known(term);
             }
         }
@@ -450,7 +565,8 @@ impl<'p> Unit<'p> {
         format!("(and true{each})")
     }
 
-    /// That the two have the same identity; `None` where they are of two types.
+    /// That the two have the same identity; `None` where they do not for sure:
+    /// they are of two types, or a number apart (1 and 2, `n` and `n + 1`).
     pub(super) fn same_identity(&mut self, x: &Held, y: &Held) -> Option<String> {
         let (Some((of, x)), Some((other, y))) = (&x.entity, &y.entity) else {
             return None;
@@ -460,7 +576,43 @@ impl<'p> Unit<'p> {
         }
         let owner = Owner::of(self.program, *of);
         let id = owner.fields[owner.key].ty.clone();
-        Some(self.equal(&id, x, y, false))
+        let same = self.equal(&id, x, y, false);
+        let differs = |part: &String| match parts(part).as_deref() {
+            Some(["=", a, b]) => matches!(difference(a, b), Some(n) if n != 0),
+            _ => false,
+        };
+        (!conjuncts(&same).iter().any(differs)).then_some(same)
+    }
+}
+
+/// `a - b` where it is a number whatever the names in them stand for: both
+/// are sums of numbers and of the same other terms.
+fn difference(a: &str, b: &str) -> Option<i128> {
+    let mut sum = (0, HashMap::new());
+    add_to(&mut sum, a, 1)?;
+    add_to(&mut sum, b, -1)?;
+    sum.1.values().all(|n| *n == 0).then_some(sum.0)
+}
+
+/// Adds `times` the term `of` to a sum: its number, and how many times it has
+/// each other term. `None` where a number gets too large.
+fn add_to<'t>(sum: &mut (i128, HashMap<&'t str, i128>), of: &'t str, times: i128) -> Option<()> {
+    if let Ok(n) = of.parse::<i128>() {
+        sum.0 = sum.0.checked_add(n.checked_mul(times)?)?;
+        return Some(());
+    }
+    match parts(of).as_deref() {
+        Some(["+", all @ ..]) => all.iter().try_for_each(|part| add_to(sum, part, times)),
+        Some(["-", one]) => add_to(sum, one, -times),
+        Some(["-", first, rest @ ..]) => {
+            add_to(sum, first, times)?;
+            rest.iter().try_for_each(|part| add_to(sum, part, -times))
+        }
+        _ => {
+            let held = sum.1.entry(of).or_default();
+            *held = held.checked_add(times)?;
+            Some(())
+        }
     }
 }
 

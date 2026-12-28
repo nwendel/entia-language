@@ -1,0 +1,14 @@
+/// The other may be the same one.
+command perhaps(from: Identity<Order>, to: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(from)
+    let before := order.total
+    let other := loadMore(to)
+    let again := MemoryDb.get(from)
+    Console.write("{other.total} {same(again.total, before)}")
+}

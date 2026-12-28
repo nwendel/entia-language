@@ -1,0 +1,8 @@
+/// An order that no store has.
+command make(id: Identity<Order>): Order {
+    ensures {
+        it: result.number = id
+    }
+
+    return Order.create(id, 7)
+}

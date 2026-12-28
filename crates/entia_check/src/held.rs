@@ -16,7 +16,7 @@
 
 use crate::belongs::each;
 use crate::core::Ty;
-use crate::run::{Apart, Changed, Expr, FnStmt, Function, Near, Origin, Program};
+use crate::run::{Apart, Beside, Changed, Expr, FnStmt, Function, Near, Origin, Program};
 use crate::standard::{STORES, StoreOp};
 use crate::states::Making;
 use entia_diagnostics::{Code, Diagnostic};
@@ -139,6 +139,8 @@ struct Perhaps {
     whose: Whose,
     /// The store that has the value, 0 where it is not known.
     sure: Mask,
+    /// It was in an earlier round of a loop.
+    before: bool,
 }
 
 /// What is known of the aggregates in a value.
@@ -469,6 +471,8 @@ struct Follow<'p> {
     out: Vec<Diagnostic>,
     /// What the proofs read of the statements, by their places.
     near: HashMap<usize, Near>,
+    /// What a [`Beside`] rests on that was done in an earlier round of a loop.
+    before: HashSet<(usize, usize)>,
 }
 
 /// Who changed something, as a report says it.
@@ -643,6 +647,26 @@ impl<'p> Follow<'p> {
             }
             if !more {
                 return;
+            }
+        }
+    }
+
+    /// What each [`Beside`] rests on, once every body is read. Two that a report
+    /// asks about are others in every program that is accepted, in each round of
+    /// a loop. The rest is for the proofs to find, which know it of the round
+    /// they read only.
+    fn rested(&mut self) {
+        let asked: HashSet<(usize, usize)> = (self.near.iter())
+            .flat_map(|(id, near)| {
+                let asked = (near.apart.iter().enumerate()).filter(|(_, a)| !a.said.is_empty());
+                asked.map(|(k, _)| (*id, k))
+            })
+            .collect();
+        for near in self.near.values_mut() {
+            for all in [&mut near.current, &mut near.stored] {
+                all.iter_mut()
+                    .for_each(|beside| beside.apart.retain(|one| !asked.contains(one)));
+                all.retain(|beside| beside.apart.iter().all(|one| !self.before.contains(one)));
             }
         }
     }
@@ -874,32 +898,48 @@ impl<'p> Body<'_, 'p> {
             let (file, place) = (self.of.file(perhaps.at), self.of.sites[perhaps.at]);
             said = said.with_related(file, place, what);
         }
-        let other = match perhaps.whose {
-            Whose::Slot(slot) => Expr::Let(slot),
-            Whose::List(l) => self.lists[&l].0.clone(),
-        };
-        self.shown(perhaps.by, perhaps.of.clone(), (other, perhaps.sure), said);
+        let other = (self.whose(perhaps.whose), perhaps.sure);
+        self.shown(perhaps.by, perhaps.of.clone(), other, Some(said));
     }
 
-    /// `other` is to be shown to be another than `of` before the statement `by`.
-    fn shown(&mut self, by: usize, of: Changed, (other, sure): (Expr, Mask), said: Diagnostic) {
+    fn whose(&self, whose: Whose) -> Expr {
+        match whose {
+            Whose::Slot(slot) => Expr::Let(slot),
+            Whose::List(l) => self.lists[&l].0.clone(),
+        }
+    }
+
+    /// `other` is to be shown to be another than `of` before the statement `by`,
+    /// or else this is `said`; with `None`, the proofs are only told whether it
+    /// is. Gives which of the statement's it is.
+    fn shown(
+        &mut self,
+        by: usize,
+        of: Changed,
+        (other, sure): (Expr, Mask),
+        said: Option<Diagnostic>,
+    ) -> usize {
         let near = &mut self.all.near.entry(by).or_default().apart;
-        let same = (near.iter_mut()).find(|apart| apart.of == of && apart.other == other);
-        match same {
-            Some(apart) => {
-                apart.sure &= sure;
-                let new = |o: &Diagnostic| (&o.file, o.span) != (&said.file, said.span);
-                if apart.said.iter().all(new) {
-                    apart.said.push(said);
-                }
-            }
-            None => near.push(Apart {
+        let same = (near.iter()).position(|apart| apart.of == of && apart.other == other);
+        let k = same.unwrap_or(near.len());
+        if same.is_none() {
+            near.push(Apart {
                 of,
                 other,
                 sure,
-                said: vec![said],
-            }),
+                said: Vec::new(),
+                told: false,
+            });
         }
+        let apart = &mut near[k];
+        apart.sure &= sure;
+        apart.told |= said.is_none();
+        let new = |said: &Diagnostic| {
+            (apart.said.iter()).all(|o| (&o.file, o.span) != (&said.file, said.span))
+        };
+        let said = said.filter(new);
+        apart.said.extend(said);
+        k
     }
 
     /// Whether `a` and `b`, which both may hold these aggregates, have one in
@@ -1136,6 +1176,7 @@ impl<'p> Body<'_, 'p> {
             by: taken.by,
             of,
             whose,
+            before: false,
         };
         // Whether it is one, where only those of some stores are asked about.
         let shared = |this: &Self, known: &Known, other: &Held, both: bool, but| {
@@ -1199,17 +1240,69 @@ impl<'p> Body<'_, 'p> {
     /// What `statement` makes the proofs read, at the last reading of it.
     fn near(&mut self, statement: usize, with: impl FnOnce(&mut Near)) {
         if self.report {
-            with(self.all.near.entry(statement).or_default());
+            let near = self.all.near.entry(statement).or_default();
+            with(near);
         }
     }
 
-    /// The slots with aggregates of `kind` that `is` says so of on every way.
-    fn slots(&self, ways: &Ways, kind: &str, is: impl Fn(&Held) -> bool) -> Vec<usize> {
-        let of = |k: &usize| self.kinds[*k].contains(kind);
-        let every = |k: &usize| {
-            (ways.values()).all(|known| !known.slots[*k].from.is_empty() && is(&known.slots[*k]))
+    /// The slots with aggregates of `kind` of the store `of` on every way, with
+    /// nothing done with them that is `gone`: where it only may have been, they
+    /// are so where it is found that it was done with others (`rested`).
+    fn beside(
+        &mut self,
+        ways: &Ways,
+        (kind, of): (&str, Mask),
+        gone: fn(Done) -> bool,
+    ) -> Vec<Beside> {
+        if !self.report {
+            return Vec::new();
+        }
+        let is = |held: &Held| {
+            !held.from.is_empty() && held.is_of(of) && held.done.is_none_or(|(done, _)| !gone(done))
         };
-        (0..self.kinds.len()).filter(of).filter(every).collect()
+        let mut out = Vec::new();
+        for slot in 0..self.kinds.len() {
+            if !self.kinds[slot].contains(kind) || !ways.values().all(|k| is(&k.slots[slot])) {
+                continue;
+            }
+            let others: BTreeSet<&Perhaps> = (ways.values())
+                .flat_map(|known| &known.slots[slot].maybe)
+                .filter(|perhaps| gone(perhaps.done))
+                .collect();
+            let mut apart = Vec::new();
+            for one in others {
+                let other = (self.whose(one.whose), one.sure);
+                let k = self.shown(one.by, one.of.clone(), other, None);
+                if one.before {
+                    self.all.before.insert((one.by, k));
+                }
+                apart.push((one.by, k));
+            }
+            out.push(Beside { slot, apart });
+        }
+        out
+    }
+
+    /// The other slots with aggregates that the store of what is in `slot` has
+    /// just as they are there, where it has that so too.
+    fn beside_one(&mut self, ways: &Ways, slot: usize) -> Vec<Beside> {
+        let mut sure = (ways.values()).map(|known| match known.slots[slot].is_current() {
+            true => known.slots[slot].sure(),
+            false => 0,
+        });
+        let one = sure.next().unwrap_or(0);
+        if one == 0 || sure.any(|other| other != one) {
+            return Vec::new();
+        }
+        let mut out: Vec<Beside> = Vec::new();
+        for kind in self.kinds[slot].clone().iter() {
+            for other in self.beside(ways, (kind, one), |done| !done.readable()) {
+                if other.slot != slot && out.iter().all(|before| before.slot != other.slot) {
+                    out.push(other);
+                }
+            }
+        }
+        out
     }
 
     fn deletion(&self, aggregate: &str, action: &str) -> bool {
@@ -1543,14 +1636,10 @@ impl<'p> Body<'_, 'p> {
                     },
                     kinds: Rc::new(Kinds::from([aggregate.clone()])),
                 };
-                let gone = |held: &Held| {
-                    let deletes = |done: Done| done == Done::Deleted;
-                    held.done.is_some_and(|(done, _)| deletes(done))
-                        || held.maybe.iter().any(|perhaps| deletes(perhaps.done))
-                };
                 let has = |held: &Held| held.is_of(bit);
-                let current = self.slots(&ways, aggregate, |h| has(h) && h.is_current());
-                let stored = self.slots(&ways, aggregate, |h| has(h) && !gone(h));
+                let kind = (aggregate.as_str(), bit);
+                let current = self.beside(&ways, kind, |done| !done.readable());
+                let stored = self.beside(&ways, kind, |done| done == Done::Deleted);
                 let mut origin = Origin::default();
                 for known in ways.values_mut() {
                     match op {
@@ -1650,14 +1739,18 @@ impl<'p> Body<'_, 'p> {
                     known.slots[*slot] = known.another(place(statement), Store::No);
                 }
             }
-            FnStmt::Command { command, .. } => {
+            FnStmt::Command { command, slot, .. } => {
                 let does = self.all.commands.get(command.as_str()).cloned();
                 let does = does.unwrap_or_default();
                 let mut from = Vec::new();
                 for known in ways.values_mut() {
                     self.call(known, &params, statement, &does, &mut from);
                 }
-                self.near(place(statement), |near| near.from = from);
+                let current = slot.map_or_else(Vec::new, |slot| self.beside_one(&ways, slot));
+                self.near(place(statement), |near| {
+                    near.from = from;
+                    near.current = current;
+                });
             }
             FnStmt::Let { slot, value } | FnStmt::Make { slot, value, .. } => {
                 let holds = self.all.holds(self.ty(*slot));
@@ -1813,7 +1906,7 @@ impl<'p> Body<'_, 'p> {
                         true => Changed::Within,
                         false => Changed::Given(k),
                     };
-                    self.shown(this, of, (args[j].clone(), 0), said);
+                    self.shown(this, of, (args[j].clone(), 0), Some(said));
                 }
             }
             let held = given[k].clone();
@@ -1938,6 +2031,7 @@ impl<'p> Body<'_, 'p> {
             by: this,
             of,
             whose,
+            before: false,
         };
         for k in 0..known.slots.len() {
             if let Some(one) = reached(self, known, &known.slots[k], &self.kinds[k], None) {
@@ -2001,6 +2095,10 @@ impl<'p> Body<'_, 'p> {
                 known.loops.push((this, list));
             }
         }
+        let mut inside = HashSet::new();
+        each(body, &mut |s| {
+            inside.insert(place(s));
+        });
         let report = std::mem::replace(&mut self.report, false);
         let mut head = start;
         if let Some((told_apart, before)) = self.heads.remove(&this)
@@ -2009,7 +2107,15 @@ impl<'p> Body<'_, 'p> {
             join(&mut head, before);
         }
         loop {
-            let end = self.round(this, head.clone(), body, item);
+            let mut end = self.round(this, head.clone(), body, item);
+            for held in end.values_mut().flat_map(Known::all) {
+                held.maybe = (std::mem::take(&mut held.maybe).into_iter())
+                    .map(|perhaps| Perhaps {
+                        before: perhaps.before || inside.contains(&perhaps.by),
+                        ..perhaps
+                    })
+                    .collect();
+            }
             let mut next = head.clone();
             join(&mut next, end);
             if next == head {
@@ -2083,7 +2189,8 @@ impl Rewrite<'_> {
     fn block(&self, block: &mut [FnStmt]) {
         for statement in block {
             let taken = self.taken.contains(&std::ptr::from_ref(statement));
-            let known = self.near.get(&place(statement)).cloned();
+            let id = place(statement);
+            let known = self.near.get(&id).cloned();
             if let (
                 Some(mut known),
                 FnStmt::Act { near, .. }
@@ -2095,7 +2202,7 @@ impl Rewrite<'_> {
                     .apart
                     .iter_mut()
                     .for_each(|a| self.unmarked(&mut a.other));
-                *near = known;
+                *near = Near { id, ..known };
             }
             statement
                 .exprs_mut()
@@ -2136,6 +2243,7 @@ pub fn settle(program: &mut Program) -> Vec<Diagnostic> {
             commands: HashMap::new(),
             out: Vec::new(),
             near: HashMap::new(),
+            before: HashSet::new(),
         };
         follow.functions();
         let mut taken = HashSet::new();
@@ -2150,6 +2258,7 @@ pub fn settle(program: &mut Program) -> Vec<Diagnostic> {
             });
         }
         program.commands.iter().for_each(|c| follow.command(c));
+        follow.rested();
         (follow.out, taken, follow.near)
     };
     for command in &mut program.commands {

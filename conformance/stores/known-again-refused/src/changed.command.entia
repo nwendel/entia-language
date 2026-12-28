@@ -1,0 +1,13 @@
+/// The called command changed it.
+command changed(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(id)
+    let before := order.total
+    let again := loadMore(id)
+    Console.write("{same(again.total, before)}")
+}

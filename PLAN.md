@@ -99,7 +99,8 @@ Running:
   2. Done: `E0303` (and `E0244` after a deletion) for every pair of names that may hold one order of a store, by `get`, `all`, `insert`, `save`, in lists, loops,
      options and called commands, unless the build proves the two different: from a test (`if fromId = toId { fail SameAccount }`), from an `insert` that did not fail,
      as items of one list or of a list divided in two. What a called command changes is read from its body. What is known of an order stays known when it is loaded
-     again. A `db.json` written by hand with one identity twice is `BrokenDatabase` where it is read (`all_apart`).
+     again, by the command or by one it calls, also where another order was changed on the way. Time: 40 names of orders, or 500 calls that each change one, take under two
+     seconds (a budget test); past 1,000 calls for one call it is `E0303` at once. A `db.json` written by hand with one identity twice is `BrokenDatabase` where it is read (`all_apart`).
   Left: the items of a list in another order (`orderBy`) are not known to be different orders, so changing them in a loop is `E0303`: that `orderBy` gives each item
   once is step 2 of the list work ("Prove loops one step at a time"). The test has to come before the change, since that is where the build asks (a rule, not a gap).
 - Before that: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:

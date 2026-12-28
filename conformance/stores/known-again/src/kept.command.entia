@@ -1,0 +1,17 @@
+/// Others are changed in every turn, and the first name is used after that.
+command kept() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(oid(3))
+    for each k in 1 to 2 {
+        let before := MemoryDb.get(oid(3))
+        let more := loadMore(oid(k))
+        Console.write("{same(before.total, order.total)} {more.total}")
+    }
+    let again := load(oid(3))
+    Console.write("{same(again.total, order.total)}")
+}

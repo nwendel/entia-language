@@ -1317,16 +1317,29 @@ pub enum FnStmt {
 /// and the proofs read. Nothing of it is run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Near {
+    /// The statement, for [`Beside`].
+    pub id: usize,
     /// What has to be shown to be another than what is changed here, before it
     /// is changed.
     pub apart: Vec<Apart>,
-    /// The slots with aggregates that the store has just as they are there.
-    pub current: Vec<usize>,
+    /// The slots with aggregates that the store has just as they are there; for a
+    /// call of a command, those of the store that has what it gives.
+    pub current: Vec<Beside>,
     /// The slots with aggregates that the store has.
-    pub stored: Vec<usize>,
+    pub stored: Vec<Beside>,
     /// Where what is changed or stored here comes from; for a call of a
     /// command, each thing it is given.
     pub from: Vec<Origin>,
+}
+
+/// A slot whose aggregates a store has, where they are others than what was
+/// changed or deleted on the way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Beside {
+    pub slot: usize,
+    /// Each as the statement (`Near::id`), and which of its `Near::apart`: those
+    /// that nothing is reported of where they are the same.
+    pub apart: Vec<(usize, usize)>,
 }
 
 /// Where an aggregate in a command comes from.
@@ -1347,8 +1360,11 @@ pub struct Apart {
     pub other: Expr,
     /// The store that has those others, a bit for each; 0 where it is not known.
     pub sure: u8,
-    /// What is reported where it is not shown.
+    /// What is reported where it is not shown; nothing where it is only good to
+    /// know.
     pub said: Vec<entia_diagnostics::Diagnostic>,
+    /// Whether a [`Beside`] rests on it.
+    pub told: bool,
 }
 
 /// What [`Apart`] is about.

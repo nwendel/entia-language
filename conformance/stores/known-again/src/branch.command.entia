@@ -1,0 +1,18 @@
+/// Another may have been changed on the way, or was by a called command.
+command branch() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let one := MemoryDb.get(oid(1))
+    let two := MemoryDb.get(oid(2))
+    if two.total > 3 {
+        two.add(1)
+    }
+    let more := loadMore(oid(3))
+    let again := MemoryDb.get(oid(1))
+    let once := load(oid(3))
+    Console.write("{same(again.total, one.total)} {same(once.total, more.total)}")
+}

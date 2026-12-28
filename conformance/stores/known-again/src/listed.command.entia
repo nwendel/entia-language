@@ -1,0 +1,16 @@
+/// Every one with its number in a list that a called command gives.
+command listed(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(id)
+    let all := pair(id)
+    for each one in all {
+        if one.number = id {
+            Console.write("{same(one.total, order.total)}")
+        }
+    }
+}
