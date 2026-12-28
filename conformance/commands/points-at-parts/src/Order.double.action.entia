@@ -1,0 +1,6 @@
+action Order.double(amount: Int) {
+    self.pay(Price {
+        amount := amount
+        texts := ["again"]
+    }, 2)
+}

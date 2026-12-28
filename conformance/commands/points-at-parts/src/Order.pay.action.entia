@@ -1,0 +1,7 @@
+action Order.pay(price: Price, times: Int) {
+    requires {
+        worth: price.amount * times < 100
+    }
+
+    self.total := price.amount * times
+}

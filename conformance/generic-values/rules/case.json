@@ -10,8 +10,11 @@
     {
       "code": "E0310",
       "file": "same.function.entia",
-      "line": 2,
-      "column": 12
+      "line": 4,
+      "column": 19,
+      "related": [
+        "same.function.entia:3:18"
+      ]
     }
   ]
 }

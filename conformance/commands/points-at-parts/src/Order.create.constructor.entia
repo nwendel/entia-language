@@ -1,0 +1,12 @@
+constructor Order.create(number: Identity<Order>, prices: List<Price>) {
+    requires {
+        priced: prices |> all(lambda price => price.amount > 0)
+        named: prices |> all(lambda price => price.texts |> all(lambda text => length(text) < 9))
+    }
+
+    return Order {
+        number := number
+        prices := prices
+        total := 0
+    }
+}

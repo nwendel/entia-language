@@ -1,0 +1,7 @@
+function budget(n: Int): Budget {
+    var amounts := [n, 6]
+    amounts := amounts |> append(1)
+    return Budget {
+        amounts := amounts
+    }
+}

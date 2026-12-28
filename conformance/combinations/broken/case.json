@@ -9,14 +9,18 @@
     {
       "code": "E0310",
       "file": "backwards.function.entia",
-      "line": 2,
-      "column": 12
+      "line": 4,
+      "column": 20,
+      "related": [
+        "backwards.function.entia:3:22"
+      ]
     },
     {
       "code": "E0310",
       "file": "nameless.function.entia",
-      "line": 2,
-      "column": 12
+      "line": 3,
+      "column": 17,
+      "related": []
     }
   ]
 }

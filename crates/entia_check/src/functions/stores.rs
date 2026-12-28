@@ -495,9 +495,11 @@ impl<'a> Checker<'a> {
             skip(self);
             return None;
         }
+        let written = self.places(args.iter().map(|arg| arg.span));
         let args = self.action_args(cx, scope, action, args, *close)?;
         self.sites.push(name.span);
         Some(Stmt::Act {
+            written,
             slot,
             aggregate,
             action: name.text.clone(),

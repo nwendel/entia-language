@@ -1551,6 +1551,7 @@ impl<'p> Body<'_, 'p> {
                 site,
                 at,
                 near: _,
+                written: _,
             } => {
                 let store = stores(&ways, *slot);
                 let deletes = self.deletion(aggregate, action);

@@ -1,0 +1,13 @@
+function joined(ranges: List<Range>): Scale {
+    var all: List<Range> := []
+    for each range in ranges {
+        all := all |> append(range)
+    }
+    return Scale {
+        ranges := all |> append(Range {
+            from := 0
+            to := 9
+        })
+        most := 8
+    }
+}

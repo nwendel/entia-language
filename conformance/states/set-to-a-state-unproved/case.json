@@ -12,61 +12,82 @@
       "code": "W0301",
       "file": "Life.state.entia",
       "line": 2,
-      "column": 11
+      "column": 11,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "Life.state.entia",
       "line": 9,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "Life.state.entia",
       "line": 13,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "a.command.entia",
       "line": 2,
-      "column": 24,
-      "found": ""
+      "column": 36,
+      "found": "",
+      "related": [
+        "Order.create.constructor.entia:5:17"
+      ]
     },
     {
       "code": "E0310",
       "file": "a.command.entia",
       "line": 6,
-      "column": 11,
-      "found": ""
+      "column": 15,
+      "found": "",
+      "related": [
+        "Order.set.action.entia:2:10"
+      ]
     },
     {
       "code": "E0310",
       "file": "b.command.entia",
       "line": 5,
-      "column": 11,
-      "found": ""
+      "column": 15,
+      "found": "",
+      "related": [
+        "Order.set.action.entia:2:10"
+      ]
     },
     {
       "code": "E0310",
       "file": "c.command.entia",
       "line": 5,
-      "column": 24,
-      "found": "to = Closed"
+      "column": 36,
+      "found": "to = Closed",
+      "related": [
+        "Order.create.constructor.entia:5:17"
+      ]
     },
     {
       "code": "E0310",
       "file": "d.command.entia",
       "line": 20,
       "column": 11,
-      "found": ""
+      "found": "",
+      "related": [
+        "Order.setAll.action.entia:3:14"
+      ]
     },
     {
       "code": "E0310",
       "file": "e.command.entia",
       "line": 5,
-      "column": 11,
-      "found": "to = Gone"
+      "column": 15,
+      "found": "to = Gone",
+      "related": [
+        "Order.set.action.entia:2:10"
+      ]
     }
   ]
 }

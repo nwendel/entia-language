@@ -10,32 +10,41 @@
     {
       "code": "E0310",
       "file": "bad.command.entia",
-      "line": 3,
-      "column": 9
+      "line": 11,
+      "column": 12,
+      "related": [
+        "bad.command.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "badValue.command.entia",
-      "line": 3,
-      "column": 14
+      "line": 4,
+      "column": 19,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "loopReturn.command.entia",
-      "line": 3,
-      "column": 9
+      "line": 11,
+      "column": 20,
+      "related": [
+        "loopReturn.command.entia:3:9"
+      ]
     },
     {
       "code": "E0311",
       "file": "useBad.command.entia",
       "line": 10,
-      "column": 22
+      "column": 22,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "useBad.command.entia",
       "line": 15,
-      "column": 14
+      "column": 14,
+      "related": []
     }
   ]
 }

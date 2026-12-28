@@ -11,19 +11,24 @@
       "code": "E0310",
       "file": "byZero.function.Int.entia",
       "line": 2,
-      "column": 12
+      "column": 25,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "offByOne.function.Int.entia",
       "line": 2,
-      "column": 12
+      "column": 25,
+      "related": [
+        "offByOne.function.Int.entia:2:22"
+      ]
     },
     {
       "code": "E0310",
       "file": "unknown.function.Int.Int.entia",
       "line": 2,
-      "column": 12
+      "column": 25,
+      "related": []
     }
   ]
 }

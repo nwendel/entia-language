@@ -1,0 +1,8 @@
+value Range {
+    from: Int
+    to: Int
+
+    invariants {
+        inOrder: from <= to
+    }
+}

@@ -723,6 +723,7 @@ impl<'p> RunScript<'p> {
         let runs = example::Runs::new(asked.unit.inputs, |inputs| {
             let script = read(inputs, texts.clone());
             example::Run {
+                params: Vec::new(),
                 unit: script.unit,
                 assumed: Assumed::only(script.assumed),
                 goals: vec![(usize::MAX, script.obligation)],

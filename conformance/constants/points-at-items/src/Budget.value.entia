@@ -1,0 +1,7 @@
+value Budget {
+    amounts: List<Int>
+
+    invariants {
+        within: (amounts |> sum(lambda amount => amount)) <= 10
+    }
+}

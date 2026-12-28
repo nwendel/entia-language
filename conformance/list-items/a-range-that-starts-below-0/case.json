@@ -9,20 +9,29 @@
     {
       "code": "E0310",
       "file": "either.function.Int.List.entia",
-      "line": 4,
-      "column": 9
+      "line": 16,
+      "column": 12,
+      "related": [
+        "either.function.Int.List.entia:4:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "kept.function.Int.List.entia",
-      "line": 8,
-      "column": 9
+      "line": 20,
+      "column": 12,
+      "related": [
+        "kept.function.Int.List.entia:8:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "made.function.Int.List.entia",
-      "line": 8,
-      "column": 9
+      "line": 23,
+      "column": 12,
+      "related": [
+        "made.function.Int.List.entia:8:9"
+      ]
     }
   ]
 }

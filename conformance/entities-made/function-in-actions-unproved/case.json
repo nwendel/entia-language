@@ -11,31 +11,43 @@
       "code": "W0301",
       "file": "LineStatus.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "W0301",
       "file": "OrderStatus.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     },
     {
       "code": "E0310",
       "file": "addSmall.command.entia",
       "line": 4,
-      "column": 33
+      "column": 46,
+      "related": [
+        "OrderLine.create.constructor.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "addSmall.command.entia",
       "line": 4,
-      "column": 33
+      "column": 56,
+      "related": [
+        "OrderLine.create.constructor.entia:4:9",
+        "addSmall.command.entia:4:46"
+      ]
     },
     {
       "code": "E0310",
       "file": "addSmall.command.entia",
       "line": 5,
-      "column": 11
+      "column": 11,
+      "related": [
+        "Order.addLine.action.entia:4:9"
+      ]
     }
   ]
 }
