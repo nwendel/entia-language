@@ -30,6 +30,12 @@
       "file": "sumOfMore.function.List.entia",
       "line": 3,
       "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "sumOfOtherRounds.function.Int.Int.List.entia",
+      "line": 3,
+      "column": 9
     }
   ]
 }
