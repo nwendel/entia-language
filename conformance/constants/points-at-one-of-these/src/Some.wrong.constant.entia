@@ -1,0 +1,4 @@
+constant Some.wrong := Some {
+    closed := true
+    sizes := [1, 2, 3]
+}

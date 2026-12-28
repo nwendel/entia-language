@@ -1,0 +1,4 @@
+constant Listed.wrong := Listed {
+    closed := true
+    size := 7
+}

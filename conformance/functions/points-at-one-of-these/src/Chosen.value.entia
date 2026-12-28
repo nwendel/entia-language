@@ -1,0 +1,8 @@
+value Chosen {
+    closed: Bool
+    size: Int
+
+    invariants {
+        known: closed implies ([1, 2] |> any(lambda each => each = size))
+    }
+}

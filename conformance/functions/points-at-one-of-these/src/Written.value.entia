@@ -1,0 +1,8 @@
+value Written {
+    closed: Bool
+    size: Int
+
+    invariants {
+        known: closed implies size = 1 or size = 2
+    }
+}

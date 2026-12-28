@@ -1,0 +1,4 @@
+constant Some.empty := Some {
+    closed := true
+    sizes := []
+}

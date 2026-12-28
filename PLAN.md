@@ -84,6 +84,8 @@ Running:
   3. Done: an invariant that an action or a constructor breaks, on data and on states: the error is at the change that breaks it (what is given to a field or a state, what
      is appended, the `remove` or the deletion), also through lists of entities at any depth. An error with a run (`E0300`) was at the invariant; it is at that change too, with the
      invariant under it. The run's own values are used, or an example with short lists where the one that is shown has too long ones. Two entities with one identity are both shown.
+     With it, for constants and functions too: "one of these" (`any`, `contains`, or a loop with `if`) beside another condition points at the value that is none of them,
+     as the same tests written with `or` do.
   What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
   Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
 - Before that: "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:

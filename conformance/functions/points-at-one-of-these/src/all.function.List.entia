@@ -1,0 +1,6 @@
+function all(sizes: List<Int>): List<Chosen> {
+    return sizes |> select(lambda size => Chosen {
+        closed := true
+        size := size
+    })
+}

@@ -1,0 +1,4 @@
+constant Same.wrong := Same {
+    closed := true
+    size := 7
+}

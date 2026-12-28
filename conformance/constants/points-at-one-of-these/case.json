@@ -1,0 +1,91 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4"
+  ],
+  "description": "A rule that asks for one of several values, beside another condition: the error is at the value that is none of them, with the condition under it, whether it is written with or, any, contains, a loop that returns or one that sets a var",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Chosen.wrong.constant.entia",
+      "line": 3,
+      "column": 13,
+      "related": [
+        "Chosen.wrong.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Kept.wrong.constant.entia",
+      "line": 3,
+      "column": 13,
+      "related": [
+        "Kept.wrong.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Listed.wrong.constant.entia",
+      "line": 3,
+      "column": 13,
+      "related": [
+        "Listed.wrong.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Looped.wrong.constant.entia",
+      "line": 3,
+      "column": 13,
+      "related": [
+        "Looped.wrong.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Nested.wrong.constant.entia",
+      "line": 3,
+      "column": 13,
+      "related": [
+        "Nested.wrong.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Same.wrong.constant.entia",
+      "line": 3,
+      "column": 13,
+      "related": [
+        "Same.wrong.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Some.empty.constant.entia",
+      "line": 3,
+      "column": 14,
+      "related": [
+        "Some.empty.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Some.wrong.constant.entia",
+      "line": 3,
+      "column": 14,
+      "related": [
+        "Some.wrong.constant.entia:2:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Written.wrong.constant.entia",
+      "line": 3,
+      "column": 13,
+      "related": [
+        "Written.wrong.constant.entia:2:15"
+      ]
+    }
+  ]
+}

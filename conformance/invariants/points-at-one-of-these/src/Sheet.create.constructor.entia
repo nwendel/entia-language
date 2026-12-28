@@ -1,0 +1,6 @@
+constructor Sheet.create(id: Identity<Sheet>) {
+    return Sheet {
+        id := id
+        life := Open
+    }
+}

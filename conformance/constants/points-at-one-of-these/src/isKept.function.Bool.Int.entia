@@ -1,0 +1,9 @@
+function isKept(closed: Bool, size: Int): Bool {
+    var kept := not closed
+    for each known in [1, 2] {
+        if known = size {
+            kept := true
+        }
+    }
+    return kept
+}

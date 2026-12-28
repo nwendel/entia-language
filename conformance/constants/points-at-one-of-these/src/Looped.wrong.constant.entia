@@ -1,0 +1,4 @@
+constant Looped.wrong := Looped {
+    closed := true
+    size := 7
+}

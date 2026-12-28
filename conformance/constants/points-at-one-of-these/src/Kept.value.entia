@@ -1,0 +1,8 @@
+value Kept {
+    closed: Bool
+    size: Int
+
+    invariants {
+        known: isKept(closed, size)
+    }
+}

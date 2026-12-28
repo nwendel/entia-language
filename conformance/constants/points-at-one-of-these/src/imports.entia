@@ -1,0 +1,15 @@
+import standard {
+    value Bool
+    value Int
+    operator "*"(Int, Int)
+    operator "="(Item, Item)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function any(List, function)
+    function contains(List, Item)
+}

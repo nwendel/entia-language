@@ -1,0 +1,8 @@
+value Nested {
+    closed: Bool
+    size: Int
+
+    invariants {
+        known: closed implies ([1, 2] |> any(lambda a => [1, 3] |> any(lambda b => a * b = size)))
+    }
+}

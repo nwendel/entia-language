@@ -1,0 +1,4 @@
+constant Chosen.wrong := Chosen {
+    closed := true
+    size := 7
+}

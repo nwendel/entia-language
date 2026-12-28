@@ -1,0 +1,11 @@
+function isLooped(closed: Bool, size: Int): Bool {
+    if closed {
+        for each known in [1, 2] {
+            if known = size {
+                return true
+            }
+        }
+        return false
+    }
+    return true
+}

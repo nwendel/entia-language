@@ -1,0 +1,6 @@
+function written(closed: Bool, size: Int): Written {
+    return Written {
+        closed := closed
+        size := size
+    }
+}

@@ -140,6 +140,8 @@ enum Causes {
     Nothing,
     /// A part of what the body writes, an index into [`Run::parts`].
     Part(u32),
+    /// The same of a call: what is called wrote it.
+    Made(u32),
     Both(Cause, Cause),
     /// What a name holds, read at this part: the part, or what is written
     /// inside what the name was set to ([`Run::parts_of`]).
@@ -173,6 +175,24 @@ struct By {
     /// The tests that came out false: another answer would have led
     /// elsewhere.
     else_: Cause,
+    /// The same of the tests in the body that is asked about, which say what it does
+    /// and not what the rule asks: shown only where nothing else is.
+    led: Cause,
+}
+
+impl By {
+    /// What decided it on its own: where nothing did surely, every test that came out
+    /// false, as an answer that is given after the last round of a loop needs them all.
+    fn alone(self) -> By {
+        match self.sure {
+            NOTHING => By {
+                sure: self.else_,
+                else_: NOTHING,
+                led: self.led,
+            },
+            _ => self,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -349,7 +369,7 @@ type Got<T> = Result<T, Stop>;
 #[derive(Clone, Default)]
 struct Way<'p> {
     by: By,
-    passed: Vec<(Option<&'p Expr>, Cause)>,
+    passed: Vec<(Option<&'p Expr>, By)>,
 }
 
 /// Where to point.
@@ -476,7 +496,13 @@ impl<'p> Run<'p> {
         let sure = self.all_parts(by.sure);
         let found = match sure.is_empty() {
             false => self.shown(sure, true),
-            true => self.shown(self.all_parts(by.else_), false),
+            true => {
+                let mut parts = self.all_parts(by.else_);
+                if parts.is_empty() {
+                    parts = self.all_parts(by.led);
+                }
+                self.shown(parts, false)
+            }
         };
         // The deepest in lists first; of two as deep the one in the value that is
         // asked about, and then the last written, as the second of two doubles is
@@ -532,6 +558,25 @@ impl<'p> Run<'p> {
         By {
             sure: self.both(a.sure, b.sure),
             else_: self.both(a.else_, b.else_),
+            led: self.both(a.led, b.led),
+        }
+    }
+
+    /// The same of two that an answer hangs on: what decided the one alone did so no
+    /// less because more is known of the other.
+    fn by_each(&mut self, a: By, b: By) -> By {
+        match (a.sure, b.sure) {
+            (NOTHING, NOTHING) => self.by_both(a, b),
+            _ => self.by_both(a.alone(), b.alone()),
+        }
+    }
+
+    /// `by` decided an answer, and `test` that it is not another one. That something
+    /// called wrote it out is no more of a cause than that.
+    fn by_other(&mut self, by: By, test: By) -> By {
+        match self.causes[by.sure as usize] {
+            Causes::Made(_) => self.by_both(by, test),
+            _ => self.by_each(by, test),
         }
     }
 
@@ -545,7 +590,10 @@ impl<'p> Run<'p> {
         let Some(part) = here.part else {
             return NOTHING;
         };
-        self.cause(Causes::Part(part as u32))
+        self.cause(match here.own {
+            true => Causes::Part(part as u32),
+            false => Causes::Made(part as u32),
+        })
     }
 
     /// Where the part `k` of what is written here is, at the place `places`
@@ -581,7 +629,7 @@ impl<'p> Run<'p> {
             }
             match self.causes[cause as usize] {
                 Causes::Nothing => {}
-                Causes::Part(part) => {
+                Causes::Part(part) | Causes::Made(part) => {
                     out.insert(part as usize);
                 }
                 Causes::Both(a, b) => left.extend([a, b]),
@@ -647,6 +695,7 @@ impl<'p> Run<'p> {
             by: By {
                 sure: read(value.by.sure, !has_parts),
                 else_: read(value.by.else_, false),
+                led: read(value.by.led, false),
             },
             shape: read(value.shape, has_shape),
         })
@@ -863,7 +912,7 @@ impl<'p> Run<'p> {
                                 true => (then, otherwise),
                                 false => (otherwise, then),
                             };
-                            self.pass(&[other], test.by, names, way);
+                            self.pass(&[other], test.by, names, here, way);
                             self.go(taken, test.by, names, here, way)?
                         }
                         Err(_) => self.one_of(&[then, otherwise], names, here, way)?,
@@ -878,7 +927,7 @@ impl<'p> Run<'p> {
                                 .filter(|(k, _)| *k != case)
                                 .map(|(_, arm)| arm.as_slice())
                                 .collect();
-                            self.pass(&others, by, names, way);
+                            self.pass(&others, by, names, here, way);
                             let taken = arms.get(case).ok_or(Stop::Unknown)?;
                             self.go(taken, by, names, here, way)?
                         }
@@ -895,15 +944,24 @@ impl<'p> Run<'p> {
                         Some(_) => self.as_it_is(value, names, here)?,
                         None => self.operand(value, names, here)?,
                     };
+                    let hangs = value.by == By::default() || matches!(value.what, What::Bool(_));
                     if let Some(kept) = self.kept.filter(|_| here.own) {
                         self.keeps(kept.path, kept.holds, &value)?;
                     }
-                    let mut by = way.by;
-                    for (only, cause) in &way.passed {
-                        if !only.is_some_and(|only| gives(only, &value.what)) {
-                            by.else_ = self.both(by.else_, *cause);
+                    value.by = self.by_each(value.by, way.by);
+                    let (mut settled, mut by) = (By::default(), By::default());
+                    for (only, passed) in &way.passed {
+                        match only.and_then(|only| gives(only, &value.what)) {
+                            Some(true) => {}
+                            // An answer hangs on what would have given another one, as
+                            // `if a { return true }` before `return b` is `a or b`.
+                            Some(false) if hangs => {
+                                settled = self.by_both(settled, *passed);
+                            }
+                            _ => by = self.by_both(by, *passed),
                         }
                     }
+                    value.by = self.by_other(value.by, settled);
                     value.by = self.by_both(value.by, by);
                     if here.own {
                         self.promised(part, &value)?;
@@ -991,7 +1049,8 @@ impl<'p> Run<'p> {
         way: &mut Way<'p>,
     ) -> Got<Option<Val>> {
         let before = way.by;
-        way.by = self.by_both(way.by, test);
+        let test = self.of_step(test, here);
+        way.by = self.by_each(way.by, test);
         let given = self.block(block, names, here, way)?;
         way.by = before;
         Ok(given)
@@ -1025,32 +1084,71 @@ impl<'p> Run<'p> {
     fn forget(&mut self, block: &'p [FnStmt], names: &mut Names) {
         let (mut set, mut given) = (Vec::new(), Vec::new());
         leaves(block, &mut set, &mut given);
-        for slot in set {
+        for (slot, _) in set {
             self.put(names, slot, Given::Unknown.known());
         }
     }
 
     /// The blocks that `test` did not lead to: what they would have set or
     /// given hangs on it.
-    fn pass(&mut self, others: &[&'p [FnStmt]], test: By, names: &mut Names, way: &mut Way<'p>) {
-        let cause = self.both(test.sure, test.else_);
+    fn pass(
+        &mut self,
+        others: &[&'p [FnStmt]],
+        test: By,
+        names: &mut Names,
+        here: Here,
+        way: &mut Way<'p>,
+    ) {
+        let by = self.otherwise(test, here);
         for other in others {
             let (mut set, mut given) = (Vec::new(), Vec::new());
             leaves(other, &mut set, &mut given);
-            for slot in set {
-                self.perhaps(names, slot, cause);
+            for (slot, value) in set {
+                self.perhaps(names, slot, value, by);
             }
             if let Some((first, rest)) = given.split_first() {
                 let only = rest.iter().all(|e| e == first).then_some(*first);
-                way.passed.push((only, cause));
+                way.passed.push((only, by));
             }
         }
     }
 
-    /// The name in `slot` could have been set to something else.
-    fn perhaps(&mut self, names: &mut Names, slot: usize, cause: Cause) {
+    /// The name in `slot` could have been set to something else: `to`, where that is
+    /// known.
+    fn perhaps(&mut self, names: &mut Names, slot: usize, to: Option<&'p Expr>, by: By) {
         if let Some(Some(value)) = names.lets.get_mut(slot) {
-            value.by.else_ = self.both(value.by.else_, cause);
+            value.by = match to.and_then(|to| gives(to, &value.what)) {
+                Some(false) => self.by_other(value.by, by),
+                _ => self.by_both(value.by, by),
+            };
+        }
+    }
+
+    /// `test` led elsewhere than where another answer would have led.
+    fn otherwise(&mut self, test: By, here: Here) -> By {
+        let test = self.by_both(
+            By {
+                sure: NOTHING,
+                ..test
+            },
+            By {
+                else_: test.sure,
+                ..By::default()
+            },
+        );
+        self.of_step(test, here)
+    }
+
+    /// `test`, of what a statement that is `here` tests: that of the body that is asked
+    /// about says what it does, as far as something else would have been done.
+    fn of_step(&mut self, test: By, here: Here) -> By {
+        match here.own || here.pasted {
+            true => By {
+                else_: NOTHING,
+                led: self.both(test.else_, test.led),
+                ..test
+            },
+            false => test,
         }
     }
 
@@ -1085,14 +1183,14 @@ impl<'p> Run<'p> {
         }
         // With more rounds more would have been set or given.
         let ends = self.by_both(from.by, to.by);
-        let cause = self.both(ends.sure, ends.else_);
+        let by = self.otherwise(ends, here);
         let (mut set, mut given) = (Vec::new(), Vec::new());
         leaves(body, &mut set, &mut given);
-        for slot in set {
-            self.perhaps(names, slot, cause);
+        for (slot, _) in set {
+            self.perhaps(names, slot, None, by);
         }
         if !given.is_empty() {
-            way.passed.push((None, cause));
+            way.passed.push((None, by));
         }
         Ok(None)
     }
@@ -1121,7 +1219,10 @@ impl<'p> Run<'p> {
             }
             _ => false,
         };
-        what && read(a.by.sure, b.by.sure) && read(a.by.else_, b.by.else_) && read(a.shape, b.shape)
+        what && read(a.by.sure, b.by.sure)
+            && read(a.by.else_, b.by.else_)
+            && read(a.by.led, b.by.led)
+            && read(a.shape, b.shape)
     }
 
     /// `here`, or where a statement of what is called and pasted in this body is:
@@ -1339,6 +1440,7 @@ impl<'p> Run<'p> {
         Rc::make_mut(items).push(item);
         *shape = self.both(*shape, by.sure);
         list_by.else_ = self.both(list_by.else_, by.else_);
+        list_by.led = self.both(list_by.led, by.led);
         Ok(())
     }
 
@@ -1356,10 +1458,11 @@ impl<'p> Run<'p> {
     fn led(&mut self, value: &Val, by: By, here: Here) -> By {
         let mut own = By::default();
         self.whole(value, &mut own);
+        let all = self.both(by.sure, by.else_);
         match self.kept.is_some() && here.own && own.sure != NOTHING {
             true => By {
-                sure: NOTHING,
-                else_: self.both(by.sure, by.else_),
+                led: self.both(all, by.led),
+                ..By::default()
             },
             false => by,
         }
@@ -1393,6 +1496,7 @@ impl<'p> Run<'p> {
                 };
                 value.shape = self.both(value.shape, by.sure);
                 value.by.else_ = self.both(value.by.else_, by.else_);
+                value.by.led = self.both(value.by.led, by.led);
             }
             (What::List(items), Some(What::List(had))) if items.len() == had.len() => {
                 for (item, had) in Rc::make_mut(items).iter_mut().zip(had.iter()) {
@@ -1527,7 +1631,7 @@ impl<'p> Run<'p> {
                     what,
                     By {
                         sure,
-                        else_: NOTHING,
+                        ..By::default()
                     },
                 )
             }
@@ -1729,7 +1833,7 @@ impl<'p> Run<'p> {
                     let holds = self.operand(item, names, here)?;
                     names.params.remove(0);
                     match holds.what {
-                        What::Bool(true) => all.by = self.by_both(all.by, holds.by),
+                        What::Bool(true) => all.by = self.by_each(all.by, holds.by),
                         What::Bool(false) => return Ok(holds),
                         _ => all.what = What::Unknown,
                     }
@@ -1790,7 +1894,7 @@ impl<'p> Run<'p> {
                     OrderOp::Gt => x > y,
                     OrderOp::Ge => x >= y,
                 });
-                of(What::answer(holds), self.by_both(a.by, b.by))
+                of(What::answer(holds), self.by_each(a.by, b.by))
             }
             Expr::TextBefore {
                 of: ty,
@@ -1812,7 +1916,7 @@ impl<'p> Run<'p> {
                     (What::Text(x), What::Text(y)) => Some(read(x) < read(y)),
                     _ => None,
                 };
-                of(What::answer(holds), self.by_both(a.by, b.by))
+                of(What::answer(holds), self.by_each(a.by, b.by))
             }
             Expr::Equal { left, right, .. } => {
                 let (a, b) = (
@@ -2007,7 +2111,7 @@ impl<'p> Run<'p> {
                     Err(_) => return Ok(of(What::Unknown, test.by)),
                 };
                 let mut value = self.operand(taken, names, here)?;
-                value.by = self.by_both(value.by, test.by);
+                value.by = self.by_each(value.by, test.by);
                 value
             }
             // Which it is hangs on what is looked for.
@@ -2066,7 +2170,7 @@ impl<'p> Run<'p> {
         // What `right` alone settles as well is settled by it.
         let right_is = self.is_true(&right).ok();
         if right_is != Some(with) {
-            right.by = self.by_both(left.by, right.by);
+            right.by = self.by_each(left.by, right.by);
             if left_is.is_none() {
                 right.what = What::Unknown;
             }
@@ -2104,7 +2208,7 @@ impl<'p> Run<'p> {
     fn shaped(&mut self, value: &Val) -> By {
         By {
             sure: self.both(value.by.sure, value.shape),
-            else_: value.by.else_,
+            ..value.by
         }
     }
 
@@ -2128,28 +2232,33 @@ impl<'p> Run<'p> {
     /// by the first part that does. `None` where that is not known.
     fn equal(&mut self, a: &Val, b: &Val) -> Got<(Option<bool>, By)> {
         self.step()?;
-        let own = self.by_both(a.by, b.by);
+        let each = self.by_each(a.by, b.by);
         let (a_shaped, b_shaped) = (self.shaped(a), self.shaped(b));
+        let each_shaped = self.by_each(a_shaped, b_shaped);
+        // What has parts hangs on those.
+        let own = self.by_both(a.by, b.by);
         let shaped = self.by_both(a_shaped, b_shaped);
         let (pairs, whole) = match (&a.what, &b.what) {
-            (What::Bool(x), What::Bool(y)) => return Ok((Some(x == y), own)),
-            (What::Int(x), What::Int(y)) => return Ok((Some(x == y), own)),
-            (What::Text(x), What::Text(y)) => return Ok((Some(x == y), own)),
-            (What::Unwritten(x), What::Unwritten(y)) => return Ok((Some(x == y), own)),
+            (What::Bool(x), What::Bool(y)) => return Ok((Some(x == y), each)),
+            (What::Int(x), What::Int(y)) => return Ok((Some(x == y), each)),
+            (What::Text(x), What::Text(y)) => return Ok((Some(x == y), each)),
+            (What::Unwritten(x), What::Unwritten(y)) => return Ok((Some(x == y), each)),
             // The program writes the one and not the other.
             (What::Text(_), What::Unwritten(_)) | (What::Unwritten(_), What::Text(_)) => {
-                return Ok((Some(false), own));
+                return Ok((Some(false), each));
             }
             (What::Dec(x), What::Dec(y)) => {
-                return Ok((x.aligned(*y).map(|(x, y, _)| x == y), own));
+                return Ok((x.aligned(*y).map(|(x, y, _)| x == y), each));
             }
-            (What::None, What::None) => return Ok((Some(true), shaped)),
+            (What::None, What::None) => return Ok((Some(true), each_shaped)),
             (What::None, What::Some(_)) | (What::Some(_), What::None) => {
-                return Ok((Some(false), shaped));
+                return Ok((Some(false), each_shaped));
             }
-            (What::Case(x, _), What::Case(y, _)) if x != y => return Ok((Some(false), shaped)),
+            (What::Case(x, _), What::Case(y, _)) if x != y => {
+                return Ok((Some(false), each_shaped));
+            }
             (What::List(x), What::List(y)) if x.len() != y.len() => {
-                return Ok((Some(false), shaped));
+                return Ok((Some(false), each_shaped));
             }
             (What::Some(x), What::Some(y)) | (What::Case(_, x), What::Case(_, y)) => {
                 (vec![(&**x, &**y)], shaped)
@@ -2363,11 +2472,16 @@ fn is_read(e: &Expr) -> bool {
 }
 
 /// The names a block may set, and what it may return.
-fn leaves<'p>(block: &'p [FnStmt], set: &mut Vec<usize>, given: &mut Vec<&'p Expr>) {
+fn leaves<'p>(
+    block: &'p [FnStmt],
+    set: &mut Vec<(usize, Option<&'p Expr>)>,
+    given: &mut Vec<&'p Expr>,
+) {
     for statement in block {
         match statement {
             FnStmt::Return(value) => given.push(value),
-            _ => set.extend(statement.sets()),
+            FnStmt::Let { slot, value } => set.push((*slot, Some(value))),
+            _ => set.extend(statement.sets().into_iter().map(|slot| (slot, None))),
         }
         for inner in statement.blocks() {
             leaves(inner, set, given);
@@ -2388,14 +2502,15 @@ fn has_site(block: &[FnStmt], site: usize) -> bool {
 }
 
 /// Whether the literal `e` gives just this value.
-fn gives(e: &Expr, what: &What) -> bool {
+fn gives(e: &Expr, what: &What) -> Option<bool> {
     match (e, what) {
         (Expr::At { of, .. }, _) => gives(of, what),
-        (Expr::Bool(x), What::Bool(y)) => x == y,
-        (Expr::Int(x), What::Int(y)) => x == y,
-        (Expr::Text(x), What::Text(y)) => **x == **y,
-        (Expr::None { .. }, What::None) => true,
-        _ => false,
+        (Expr::Bool(x), What::Bool(y)) => Some(x == y),
+        (Expr::Int(x), What::Int(y)) => Some(x == y),
+        (Expr::Text(x), What::Text(y)) => Some(**x == **y),
+        (Expr::None { .. }, What::None) => Some(true),
+        (Expr::None { .. }, What::Some(_)) | (Expr::Some(_), What::None) => Some(false),
+        _ => None,
     }
 }
 

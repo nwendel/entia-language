@@ -11134,7 +11134,10 @@ in the compiler knows what `all` or any other function does: their bodies are re
    which written parts it was made from, and which tests that came out true led to it; and, apart from those, which tests came
    out false where the other answer could have led to another result. The first are what the false answer was decided by; only where there are none
    the second. So where `any` finds nothing it is the value looked for, and where `all` finds one that is wrong it is that one, not
-   those before it that were right.
+   those before it that were right. Where an answer hangs on several conditions, this is said of each on its own: in
+   `closed implies ([1, 2] |> any(lambda each => each = size))` it is `size`, together with `closed`, as in `closed implies size = 1 or size = 2`,
+   and so it is where a loop with `if ... { return true }` or a `var` gives the answer. What the statements of the body that is checked test
+   themselves is shown only where nothing else is.
 2. *Written here.* A part is something written in this body: a value, a field's value, an item, an argument. What a function or another constant
    made has its place at the call or the name in this body, since that is what is written here.
 3. *Which part.* From the whole value (or call) down, as long as one part alone decided it. Where several items of a list did, each is
