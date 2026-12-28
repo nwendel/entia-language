@@ -1,0 +1,7 @@
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}

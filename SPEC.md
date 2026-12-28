@@ -7253,7 +7253,8 @@ changes is written through each of them. So a check that would be more than
 5,000,000 characters written out is not asked (2026-12-27), and the sum of
 a term of more than 10,000 is not worked out: both are not known. The
 backstop is far above what a proof within the step limit takes, so the
-step limit stays what decides.
+step limit stays what decides. A proof that reads the items that rounds appended to a list (§7.46.12)
+may take a fifth of the steps (2026-12-28): those found take at most about a tenth, and the rest only made a refusal take longer.
 
 ```
 warning[W0310] the invariant `total` of `Order` is proved, but the proof took 3104711 of the 5000000 steps it may take, so a small change elsewhere may make it unprovable; state what it needs as an invariant or a `requires` rule of its own
@@ -8088,7 +8089,8 @@ the order of their places, and there is one for each place that a test lets thro
 - *One item more.* The same where one list has some rounds more than the other, first or last: `big = (tags |> where(lambda n => n > 5))` stays true in an
   action that appends an item to `tags`, and to `big` where it is above 5; also for several items one after another.
 - *In each item of another list.* Lists made for each item of a list, or in each round of a loop, are compared in every round, at any depth:
-  `rows |> all(lambda row => (row |> where(f)) = (row |> where(g)))`, where `f` and `g` let the same items through.
+  `rows |> all(lambda row => (row |> where(f)) = (row |> where(g)))`, where `f` and `g` let the same items through; also with an item more in each,
+  `(row |> append(n) |> where(f)) = (row |> where(f) |> append(n))` where `n` passes.
 
 ```entia
 function longAndShort(words: List<Int>): List<Int> {
@@ -8105,7 +8107,8 @@ That the same places hold an item in both is a small proof of its own, and what 
 the way there: after `if items |> all(lambda n => n > 5)`, `(items |> where(lambda n => n > 5)) = items`.
 
 Equal lists are one list to everything that reads them: their sums and counts are equal, so are the lists that a `where` keeps of each, also where they are equal
-only because a `requires` or an `if` says so; a list that is equal to one written out (`xs = [1, 2]`) has its sum and its count; and a function that is not known gives the same for
+only because a `requires` or an `if` says so; a list that is equal to one written out has its sum and its count, however
+it was made, and so do those it is made of (`(xs |> where(f)) = [1, 2]` says that the sum of `xs |> where(f)` is 3); and a function that is not known gives the same for
 both (§7.43.5); for a list with `Decimal`s in it only where the digits are the same too (§7.30.5). A sum over the numbers up to `a` is the one up to `b` where `a = b`. And
 a list made in a round of nothing that the round has (`items |> where(...)` with a test that does not read it) is the same list in every round.
 
@@ -8115,9 +8118,8 @@ long after the proof has failed, and finds no more. So a promise that cannot be 
 
 There will always be lists that are equal for a reason the proofs do not find, such as two whose items take a calculation of their own to be seen equal: `E0311`. Not yet, and `E0311` too:
 
-- one item more *inside* each item of another list: `rows |> all(lambda row => (row |> append(n) |> where(f)) = (row |> where(f) |> append(n)))`, where `f(n)` is known;
-- the sum of a list that a loop made and that is said to be equal to one written out: `(xs |> where(f)) = [1, 2]` does not tell that the sum of `xs |> where(f)` is 3;
-- a list of trees (items that hold lists of their own type): two of them are equal to the proofs only where they are made alike;
+- a list of trees (items that hold lists of their own type) whose children are made anew, `trees |> select(lambda t => Tree { n := t.n, parts := t.parts |> where(f) })`: it is
+  equal to another only where that is made alike ("Let functions walk through trees"). Trees that are kept as they are (`trees |> where(f)`) are compared like any items;
 - lists made by loops that change what they read, as `orderBy` does ("Prove loops one step at a time").
 
 **[Lean: `Entia.Sums.same_places` proves the first rule for places of any kind with an order; `parts_listed` that the items of rounds are such a list,
@@ -8156,8 +8158,9 @@ A run that comes to something unknown does not count: a call that is not read th
 are read one by one (§7.42.6). An example with more than 300 items in its lists is not run. So `E0311` still says only that nobody knows. For an
 aggregate the run is that of the one action; whether the program ever comes to where it starts is §7.47.
 
-Not yet: the values of an example are the solver's, and not always ones that their type has. To the solver there is an `x` with `x * 3.0 = 1.0`, and no `Decimal` is that; and an
-`Int` above 9223372036854775807. So a true promise that hangs on such a value may still be `E0310`.
+Every value in an example is one that its type has. To the solver there is an `x` with `x * 3.0 = 1.0`, but no `Decimal` is that, and an `Int` above 9223372036854775807. Where its example
+has such a number, another is asked for, of `Int`s in their range and `Decimal`s of at most three digits after the point, in lists of at most 3 items; where there is none it is `E0311`. What is
+worked out on the way from such values is not looked at: a run that ends with `Overflow` (§7.62) may be the example.
 
 **[Nothing here can make a proof hold: only what is not proved is asked. That a body with given values is read as it runs is trusted, as for `entia run` (§7.19.4).]**
 

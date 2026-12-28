@@ -1,0 +1,7 @@
+function inAList(xs: List<Decimal>): Bool {
+    ensures {
+        known: result
+    }
+
+    return xs |> all(lambda x => x * 3.0 < 1.0 or x > 0.5)
+}

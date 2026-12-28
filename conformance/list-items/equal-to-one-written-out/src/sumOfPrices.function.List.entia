@@ -1,0 +1,10 @@
+function sumOfPrices(prices: List<Decimal>): Decimal {
+    requires {
+        given: (prices |> where(lambda x => x > 0.5)) = [1.5, 2.25]
+    }
+    ensures {
+        same: result = 3.75
+    }
+
+    return prices |> where(lambda x => x > 0.5) |> sum(lambda x => x)
+}

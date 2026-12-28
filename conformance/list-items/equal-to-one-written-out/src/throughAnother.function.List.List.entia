@@ -1,0 +1,7 @@
+function throughAnother(xs: List<Int>, ys: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    return (xs |> where(lambda x => x > 0)) = (ys |> select(lambda y => y + 1)) and (ys |> select(lambda y => y + 1)) = [3, 4] implies (xs |> where(lambda x => x > 0) |> sum(lambda x => x)) = 7
+}

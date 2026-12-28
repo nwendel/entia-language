@@ -994,6 +994,12 @@ fn where_all(given: &[String], said: String) -> String {
     }
 }
 
+/// The name at the start of `head`, a function with the rounds around it.
+pub(super) fn outer_name(head: &str) -> &str {
+    let end = (head.char_indices().filter(|(_, c)| *c == '|')).nth(1);
+    end.map_or(head, |(at, _)| &head[..=at])
+}
+
 /// `text` with `around` for the rounds `outer`, all at once.
 pub(super) fn in_rounds(text: &str, outer: &[String], around: &[String]) -> String {
     let held = |i: usize| format!("|outer round {i}|");
@@ -1240,6 +1246,9 @@ pub struct Sums {
     /// number of its items is how many rounds appended one, and that a sum over
     /// its places is one over the rounds (`Sums::with_more`).
     counted: Vec<(String, String)>,
+    /// The sums over every place of such lists, each with what it is over the
+    /// rounds (`Sums::over_rounds`).
+    over: Vec<Over>,
     /// How many names were given to the rounds of `made`.
     renamed: usize,
     /// The goals for which Z3 ran out of time looking for a model
@@ -1248,6 +1257,18 @@ pub struct Sums {
     /// The scripts of which no proof was found, and with how many steps at most:
     /// another try with no more of them finds none.
     pub unproved: std::sync::Arc<std::sync::Mutex<HashMap<String, u32>>>,
+}
+
+/// A sum of `text`, for `round` over every place up to `last` of a list that
+/// rounds appended to: `sum` over those rounds, where `leans` hold.
+#[derive(Debug, Clone, PartialEq)]
+struct Over {
+    last: String,
+    round: String,
+    text: String,
+    sort: Sort,
+    sum: String,
+    leans: Vec<String>,
 }
 
 /// The items that the rounds of a loop appended to a list (SPEC.md
@@ -1856,12 +1877,16 @@ impl Sums {
         here
     }
 
-    /// States each of the first `rounds` steps of the sums that read one of
-    /// `items`, the parts of the item of a list at [`PLACE`].
-    pub(super) fn first_steps(&mut self, items: &[String], rounds: usize) {
+    /// States each of the first `rounds` steps of every sum, those over the places
+    /// of a list that rounds appended to too: for a proof that has a list equal to
+    /// one of `rounds` items written out. Any of the lists added up may be that one,
+    /// or made of it.
+    pub(super) fn first_steps(&mut self, rounds: usize) {
+        for over in &self.over.clone() {
+            self.in_places(over, &over.sum);
+        }
         for k in 0..self.prefixes.len() {
-            let prefix = &self.prefixes[k];
-            if prefix.arity == 0 && items.iter().any(|item| prefix.template.contains(item)) {
+            if self.prefixes[k].arity == 0 {
                 for round in 0..rounds {
                     self.at(k, &[], &round.to_string());
                 }
@@ -1931,6 +1956,10 @@ impl Sums {
             }
         }
         self.counted.retain(|(_, fact)| known(fact));
+        self.over.retain(|over| {
+            let texts = [&over.last, &over.text, &over.sum];
+            texts.into_iter().chain(&over.leans).all(|t| known(t))
+        });
         self.wholes.retain(|whole| {
             let texts = [&whole.lo, &whole.hi, &whole.term, &whole.sum];
             texts.into_iter().all(|t| known(t)) && whole.given.iter().all(|t| known(t))
@@ -2319,6 +2348,17 @@ impl Sums {
             self.of_all = true;
             self.sum(&all.from, &all.to, &all.round, &all.text, sort);
             self.of_all = false;
+            let over = Over {
+                last: simplest(hi),
+                round: round.to_string(),
+                text: text.to_string(),
+                sort,
+                sum: sum.clone(),
+                leans: self.leans(),
+            };
+            if !self.over.contains(&over) {
+                self.over.push(over);
+            }
         }
         Some(sum)
     }
@@ -2332,14 +2372,32 @@ impl Sums {
         }
         let last = self.given_by(round, text, sort)?.last;
         let sum = self.over_rounds(&last, round, text, sort)?;
+        let over = Over {
+            last,
+            round: round.to_string(),
+            text: text.to_string(),
+            sort,
+            sum,
+            leans: self.leans(),
+        };
+        self.in_places(&over, "")
+    }
+
+    /// States that a sum over every place of such a list is the one over the rounds,
+    /// for a proof that reads it by its places, or reads `read`.
+    fn in_places(&mut self, over: &Over, read: &str) -> Option<()> {
+        let Over {
+            last, round, text, ..
+        } = over;
         let wholes = self.wholes.len();
         self.by_place = true;
-        let places = self.sum("0", &last, round, text, sort);
+        let places = self.sum("0", last, round, text, over.sort);
         self.by_place = false;
         self.wholes.truncate(wholes);
         let places = places?;
-        let fact = for_every(where_all(&self.leans(), format!("(= {places} {sum})")));
-        for p in self.prefixes.iter().filter(|p| places.contains(&p.name)) {
+        let fact = for_every(where_all(&over.leans, format!("(= {places} {})", over.sum)));
+        let reads = |p: &&Prefix| places.contains(&p.name) || read.contains(&p.name);
+        for p in self.prefixes.iter().filter(reads) {
             let told = (p.name.clone(), fact.clone());
             if !self.counted.contains(&told) {
                 self.counted.push(told);

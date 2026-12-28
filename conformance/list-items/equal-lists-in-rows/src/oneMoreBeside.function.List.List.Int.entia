@@ -1,0 +1,7 @@
+function oneMoreBeside(rows: List<List<Int>>, xs: List<Int>, n: Int): Bool {
+    ensures {
+        same: result
+    }
+
+    return rows |> all(lambda row => (xs |> append(n) |> where(lambda x => x > 5)) = joined(xs |> where(lambda x => x > 5), [n] |> where(lambda x => x > 5)))
+}

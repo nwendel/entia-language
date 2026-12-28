@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "What is known of a list that is written out is known of one equal to it (SPEC.md §7.46.14): the sum and count of what a `where` keeps, of the list it is made of, of all items of a list of lists, of `Decimal`s, and through a third list.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

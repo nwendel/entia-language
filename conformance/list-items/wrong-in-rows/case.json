@@ -1,0 +1,35 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14",
+    "7.46.4"
+  ],
+  "description": "What is not so of the rows of a list, of rounds in rounds, or of a list equal to one written out has an example (SPEC.md §7.46.14, §7.46.4).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "mayNotPass.function.List.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "otherItems.function.Int.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "otherSum.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "sumOfMore.function.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

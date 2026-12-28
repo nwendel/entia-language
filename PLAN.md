@@ -88,16 +88,15 @@ Running:
      every round of a loop keeps as many each time, and how many items the list has before a round is known at any depth (`if count(out) < most` in a loop in a loop,
      an item that is `count(out)`). An action that appends an item to a list and to the `where` kept beside it keeps the two alike; lists made for each item of another
      list are compared too; a list equal to `[1, 2]` has its sum. Of the 122 true promises of the trial 70 are accepted.
-  4. Done, but for values that their type does not have (piece 5): a true promise never gets "does not hold" (SPEC §7.46.15): the body is run on the example, every loop round by
-     round, before it is shown, in functions, commands,
+  4. Done: a true promise never gets "does not hold" (SPEC §7.46.15): the body is run on the example, every loop round by round, before it is shown, in functions, commands,
      constructors and actions. With it, false ones that were "cannot be proved" have an example: the `invariants` of a loop, what is asked after a loop, and lists that the
      solver gave up on (45 rules in 26 of the test programs).
      How a body is run on an example is in one place, `crates/entia_prove/src/example.rs` (`Runs`: the inputs with their values, and what a run leaves): "Point errors at the
      wrong list item" is to use it too.
-  5. Open, the last (SPEC §7.46.14 and §7.46.15, "Not yet"): every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`, and gets "does
-     not hold" with a third; the same for an `Int` past the largest); one item more inside each item of another list; rounds `1 to a` and `0 to a - 1` compared in a loop in a loop; the sum of a
-     list a loop made that is said to be equal to one written out; a list of trees (items that hold lists of their own type), compared only as before; and refusals that
-     still take over 10 seconds (about one in ten random programs that compare what two loops made).
+  5. Done, the last: one item more inside each item of another list, and rounds `1 to a` against `0 to a - 1` in a loop in a loop; a list equal to one written out has its sum and
+     count however it was made, and so do the lists it is made of; every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`,
+     and got "does not hold" with a third); and refusals that took over 10 seconds take less (of 170 random programs that compare what two loops made 15 did, of 210 now none).
+     Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
 - Last done, beside it: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
@@ -218,7 +217,8 @@ intrinsic.
 13. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
     `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
-    (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
+    (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`), and two lists of such trees
+    are equal where their items are (SPEC §7.46.14).
 14. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
     one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.

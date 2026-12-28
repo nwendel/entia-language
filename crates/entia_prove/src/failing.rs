@@ -967,6 +967,9 @@ impl Unit<'_> {
         z3::with_z3_config(&z3::Config::new(), || {
             let solver = z3::Solver::new();
             let script = grounded(&script).unwrap_or(script);
+            // One of short lists is enough, and found far sooner. What needs longer ones is
+            // asked again, for lists of any length, before anything is said of it.
+            let script = short_lists(&script).unwrap_or(script);
             if solver.set_params(&looking(QUICK)).is_err() || !crate::load(&solver, script) {
                 return;
             }

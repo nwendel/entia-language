@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "One more item inside each item of another list, and rounds in rounds that count from 1 or from 0, make no difference to how lists are compared (SPEC.md §7.46.14).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

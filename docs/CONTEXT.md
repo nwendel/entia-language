@@ -5959,6 +5959,9 @@ Niklas agreed 2026-12-27 to build the general rule instead of one list case at a
 - **An example is run before it is shown** (Claude, 2026-12-28, as SPARK and Why3 do; SPEC §7.46.15). The proofs know less of a loop than a run makes, so "does not
   hold" was sometimes said of what is true. Instead of a list of what is known exactly, one rule: the body is read again with the example's values, each loop round by round, and
   only what breaks there is false. The same run gives an example for the `invariants` of a loop, which never had one.
+- **A number in an example is one an `Int` or a `Decimal` can be** (Claude, 2026-12-28; SPEC §7.46.15). The solver counts with all numbers, so it "found" a third. Only its
+  example is looked at, and another asked for: said of every number from the start, it would make every proof longer.
+- **What reads made lists gets a fifth of the steps** (Claude, 2026-12-28, measured): each proof found took at most about a tenth of them, and the rest only made a refusal wait.
 
 ## A change is kept by a save (decided 2026-12-25, built 2026-12-28)
 

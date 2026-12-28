@@ -1,0 +1,21 @@
+import standard {
+    value Bool
+    value Decimal
+    value Int
+    operator "and"(Bool, Bool)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator "<"(Decimal, Decimal)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+    operator "+"(Decimal, Decimal)
+    operator "*"(Decimal, Decimal)
+}
+import standard.collections {
+    type List
+    function all(List, function)
+    function any(List, function)
+    function where(List, function)
+}

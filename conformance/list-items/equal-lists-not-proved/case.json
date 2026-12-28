@@ -3,9 +3,21 @@
   "spec": [
     "7.46.14"
   ],
-  "description": "Two lists that are equal for a reason the proofs do not find (SPEC.md §7.46.14: a limit there will always be): cannot be proved, never does not hold. A test of `entia_cli` keeps it fast.",
+  "description": "Two lists that are equal, or as long, for a reason the proofs do not find (SPEC.md §7.46.14: a limit there will always be): cannot be proved, never does not hold. A test of `entia_cli` keeps it fast.",
   "verdict": "rejected",
   "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "asManyToALimit.function.Int.Int.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "firstThreeOfAll.function.Int.Int.List.entia",
+      "line": 3,
+      "column": 9
+    },
     {
       "code": "E0311",
       "file": "twoWays.function.Int.Int.List.entia",

@@ -257,6 +257,11 @@ struct Example {
 
 /// The values of `inputs` in an example that breaks `script`.
 fn example_of(script: &str, inputs: &[Input], budget: u32) -> Option<Example> {
+    example_with(script, inputs, budget, false)
+}
+
+/// The same; `typed` where `script` asks for values that their types have.
+fn example_with(script: &str, inputs: &[Input], budget: u32, typed: bool) -> Option<Example> {
     z3::with_z3_config(&z3::Config::new(), || {
         let solver = z3::Solver::new();
         solver.set_params(&limits_of(budget)).ok()?;
@@ -265,6 +270,13 @@ fn example_of(script: &str, inputs: &[Input], budget: u32) -> Option<Example> {
             return None;
         }
         let model = solver.get_model()?;
+        // Its values are ones that their types have, or it is none.
+        if !has_values(&model.to_string()) {
+            return match typed {
+                true => None,
+                false => example_with(&with_values(script), inputs, budget, true),
+            };
+        }
         let declared: String = (script.lines())
             .filter(|line| line.starts_with("(declare-"))
             .flat_map(|line| [line, "\n"])
@@ -437,10 +449,10 @@ impl<'r, 'p> Runs<'r, 'p> {
             for limit in sums::SMALL {
                 let small = sums.small(script, limit);
                 tries.push((short_lists(&small), BUDGET / 10));
-                tries.push((Some(small), BUDGET));
+                tries.push((Some(small), whole_budget(script)));
             }
         } else {
-            tries.push((Some(script.to_string()), BUDGET));
+            tries.push((Some(script.to_string()), whole_budget(script)));
         }
         tries.into_iter().find_map(|(script, budget)| {
             let Example {

@@ -1,0 +1,7 @@
+function countInKept(xs: List<Int>): Bool {
+    ensures {
+        known: (xs |> where(lambda x => x > 0)) = [1, 2, 9] implies (xs |> where(lambda x => x > 0) |> count(lambda x => x > 1)) = 2
+    }
+
+    return true
+}
