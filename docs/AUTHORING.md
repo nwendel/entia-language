@@ -489,9 +489,10 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   A command holds an aggregate by any name, as every value: a `let`, a `var`,
   an item of a list, an `Option`, a loop's name, a parameter or what another
   command gives. `x.action(args)` calls an action on it, which changes what `x`
-  holds and nothing in a store: a stored aggregate keeps its change only by
+  holds: a stored aggregate keeps its change only by
   `FileDb.save(x)`, after the last action on it. Nothing reports a `save` that
-  is missing. `save` replaces the aggregate the store has with that identity
+  is missing. Loaded again in the same run, by `get` or `all` and in any command,
+  it is as the last change left it, saved or not. `save` replaces the aggregate the store has with that identity
   and fails with `NotFound` when there is none; a new one is given to `insert`;
   `x.purge()` calls a deletion, after which `x` cannot be used (`E0244`);
   an aggregate a store holds is deleted through that store,

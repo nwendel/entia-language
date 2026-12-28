@@ -705,6 +705,15 @@ fn link_stores(linker: &mut wasmtime::Linker<Console>) -> wasmtime::Result<()> {
                 caller.data_mut().stores.delete(store, &id)
             },
         )?;
+        // What the run made of an aggregate the store has (SPEC.md §7.28.2).
+        linker.func_wrap(
+            store,
+            "change",
+            move |mut caller: C<'_>, length: i32| -> wasmtime::Result<()> {
+                let now = text(&mut caller, length)?;
+                caller.data_mut().stores.change(store, &now)
+            },
+        )?;
         // The `commit` block of the store (SPEC.md §7.32.2).
         linker.func_wrap(
             store,

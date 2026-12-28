@@ -1,0 +1,7 @@
+command copyTo(order: Order) {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.save(order)
+}

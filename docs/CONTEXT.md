@@ -5964,8 +5964,22 @@ caller's store without naming it. Niklas: "explicit saves i think", and 2026-12-
   the `insert`: the declaration says it, as for `get`.
 - **A forgotten `save` is no error, for now.** Niklas: "wait with the rule for now, we discuss it again later". He finds it weird that the compiler would know
   kinds of effects, and a rule "give it to some effect" would be satisfied by logging the order. PLAN "To review with Niklas".
-- **The same order loaded twice is the same order**, and the error for going on with an old name (`E0303`) stays (Niklas 2026-12-28: "loading the same order twice in
-  one command should resolve to the same instance?", "ok, keep the build error"). A build of its own, the next one: until then two `get`s give two copies and the
-  later `save` wins.
 - **Two builds at once, as a trial** (Niklas 2026-12-28: "can some stuff be done in parallel and still avoid too much merge conflicts?"): this one beside
   "Know where a list's items come from", which works in the prover.
+
+## An order loaded twice is one order (decided and built from 2026-12-28)
+
+Two `get`s of one order gave two copies, and the later `save` replaced the change of the earlier one without a word. Niklas 2026-12-28: "loading the same
+order twice in one command should resolve to the same instance?" SPEC §7.28.2.
+
+- **One rule: after you change an order, keep using the name you changed it through** (Niklas: "ok, keep the build error", "fine for now i think").
+  It does not matter how the other name came about: `let b := a`, a second `get`, an item of a list. The program shows that two names are not one
+  order by an ordinary test (`if fromId = toId { fail SameAccount }`).
+- **Not chosen:** that both names see every change, as in C# (a line that changes `a` would change what is known of `b`), and that an order can be loaded only
+  once in a command (two lines of an order may have the same product).
+- **What is loaded again is the order as the run has it**, also where the change is not saved (shown to Niklas). So the store keeps the run's changed
+  orders beside its own and gives those; only a `save` moves one over (Claude). The compiled program tells the store of each change, so called commands, `all`
+  and a caught failure need nothing of their own.
+- **Each store has its own orders** (Claude, after the review of PR 109). An order is of the store that gave it, or the first one a new order was given to. Given to
+  a second store it stays where it was, and that store gets a copy as it is at that line. An order that is of both stores was tried first: then what a change reached
+  hung on the name and on whether a called command had done the `save`. Whether a store has an order is asked of that store alone.

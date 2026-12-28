@@ -1,5 +1,5 @@
 /// What is saved is what the order was at that line; a later change waits for
-/// a save of its own.
+/// a save of its own, though the command sees it already.
 command saved() {
     uses {
         Console

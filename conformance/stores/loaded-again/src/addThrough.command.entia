@@ -1,0 +1,3 @@
+command addThrough(order: Order, n: Int, limit: Int) {
+    addAll(order, n, limit)
+}

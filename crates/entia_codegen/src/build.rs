@@ -96,7 +96,7 @@ use failures::END_OF_INPUT;
 
 /// The functions a module may import (SPEC.md §7.26.6, §7.28.7), in this
 /// order: module, name, parameters, results.
-const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 32] = [
+const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 34] = [
     ("Console", "write", &[ValType::I32], &[]),
     ("Console", "prompt", &[ValType::I32], &[]),
     ("Console", "read", &[], &[ValType::I32]),
@@ -106,17 +106,20 @@ const IMPORTS: [(&str, &str, &[ValType], &[ValType]); 32] = [
         &[ValType::I32, ValType::I32],
         &[ValType::I32],
     ),
-    // The stores, in the order of `STORES`: insert, save, get, all, delete.
+    // The stores, in the order of `STORES`: insert, save, get, all, delete,
+    // change.
     ("FileDb", "insert", &[ValType::I32], &[ValType::I64]),
     ("FileDb", "save", &[ValType::I32], &[]),
     ("FileDb", "get", &[ValType::I32], &[ValType::I32]),
     ("FileDb", "all", &[ValType::I32], &[ValType::I32]),
     ("FileDb", "delete", &[ValType::I32], &[ValType::I32]),
+    ("FileDb", "change", &[ValType::I32], &[]),
     ("MemoryDb", "insert", &[ValType::I32], &[ValType::I64]),
     ("MemoryDb", "save", &[ValType::I32], &[]),
     ("MemoryDb", "get", &[ValType::I32], &[ValType::I32]),
     ("MemoryDb", "all", &[ValType::I32], &[ValType::I32]),
     ("MemoryDb", "delete", &[ValType::I32], &[ValType::I32]),
+    ("MemoryDb", "change", &[ValType::I32], &[]),
     // The cursor on what a store gave.
     ("entia", "enter", &[ValType::I32], &[]),
     ("entia", "item", &[ValType::I32], &[]),
@@ -149,22 +152,22 @@ const PROMPT: usize = 1;
 const READ: usize = 2;
 const ARGUMENT: usize = 3;
 const STORE_IMPORTS: usize = 4;
-const IMPORT_ENTER: usize = 14;
-const IMPORT_ITEM: usize = 15;
-const IMPORT_LEAVE: usize = 16;
-const IMPORT_INT: usize = 17;
-const IMPORT_BOOL: usize = 18;
-const IMPORT_IS_NULL: usize = 19;
-const IMPORT_TEXT: usize = 20;
-const IMPORT_COUNT: usize = 21;
-const IMPORT_BROKEN: usize = 22;
-const IMPORT_MARK: usize = 25;
-const IMPORT_UNDO: usize = 26;
-const IMPORT_KEEP: usize = 27;
-const IMPORT_CASE: usize = 28;
-const IMPORT_DECIMAL: usize = 29;
-const IMPORT_DATE: usize = 30;
-const IMPORT_INSTANT: usize = 31;
+const IMPORT_ENTER: usize = 16;
+const IMPORT_ITEM: usize = 17;
+const IMPORT_LEAVE: usize = 18;
+const IMPORT_INT: usize = 19;
+const IMPORT_BOOL: usize = 20;
+const IMPORT_IS_NULL: usize = 21;
+const IMPORT_TEXT: usize = 22;
+const IMPORT_COUNT: usize = 23;
+const IMPORT_BROKEN: usize = 24;
+const IMPORT_MARK: usize = 27;
+const IMPORT_UNDO: usize = 28;
+const IMPORT_KEEP: usize = 29;
+const IMPORT_CASE: usize = 30;
+const IMPORT_DECIMAL: usize = 31;
+const IMPORT_DATE: usize = 32;
+const IMPORT_INSTANT: usize = 33;
 /// A call of import `k` is written `Call(IMPORTED + k)` until the module is
 /// finished: the imports come first in the index space, and only those
 /// used are imported.
@@ -327,10 +330,10 @@ struct Shape {
     fields: Vec<Field>,
     dims: Vec<Dimension>,
     dim_base: Vec<u32>,
-    /// Whether a slot says that a store holds it, 1, or none does, 0
-    /// (SPEC.md §7.28.3). Only an aggregate a store of the program may hold
-    /// has one.
-    kept: bool,
+    /// The stores whose it may be, by their places in `STORES`. A slot says
+    /// which one's it is, by its place from 1, or 0 (SPEC.md §7.28.2); only an
+    /// aggregate a store of the program may hold has one.
+    stores: Vec<usize>,
     /// Whether it is an aggregate: its last slot is then its number among
     /// those the run made, from 1, and 0 for one a store gave (SPEC.md
     /// §12.4). A constructor sets it where it gives the aggregate, and every
@@ -339,7 +342,7 @@ struct Shape {
 }
 
 impl Shape {
-    /// The slot that says whether a store holds it.
+    /// The slot that says which store's it is.
     fn store_slot(&self) -> u32 {
         (self.fields.len() + self.dims.len()) as u32
     }
@@ -354,7 +357,7 @@ impl Shape {
 
     /// The slot of its number among the aggregates the run made.
     fn number_slot(&self) -> u32 {
-        self.store_slot() + u32::from(self.kept)
+        self.store_slot() + u32::from(!self.stores.is_empty())
     }
 
     fn slots(&self) -> u32 {
@@ -627,7 +630,7 @@ impl Gen<'_> {
                 fields: entity.fields.clone(),
                 dims: entity.dims.clone(),
                 dim_base,
-                kept: false,
+                stores: Vec::new(),
                 numbered: false,
             });
         }
@@ -639,7 +642,7 @@ impl Gen<'_> {
                 fields: aggregate.fields.clone(),
                 dims: aggregate.dims.clone(),
                 dim_base,
-                kept: stores::is_stored(program, &aggregate.name),
+                stores: stores::that_hold(program, &aggregate.name),
                 numbered: true,
             });
         }
@@ -676,7 +679,7 @@ impl Gen<'_> {
                     self.types[base as usize + 1 + s] = Some(struct_type(fields, Some(base), true));
                 }
             }
-            if shape.kept {
+            if !shape.stores.is_empty() {
                 slots.push((ValType::I32, false));
             }
             if shape.numbered {

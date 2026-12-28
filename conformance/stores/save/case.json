@@ -6,13 +6,13 @@
     "7.60.4",
     "7.52.1"
   ],
-  "description": "`FileDb.save(order)` is the only way a change is kept: without it every read still gives what was stored (`forgotten`), and each save keeps what the order is at that line (`saved`). It takes an order wherever it is: a loop's name, a `var`, what is in an `Option`, what a command gives, one a command was given (`everywhere`). It replaces the order the store has with that identity, one the command made or one of another store too (`replaced`, `otherStore`), and fails with `NotFound` when there is none, so it neither adds an order (`missing`) nor brings a deleted one back (`deleted`). What a caught command saved is undone (`undone`), and a command that fails keeps nothing (`failing`).",
+  "description": "`FileDb.save(order)` is the only way a change is kept: without it the command sees the change and the file does not have it (`forgotten`), and each save keeps what the order is at that line (`saved`). It takes an order wherever it is: a loop's name, a `var`, what is in an `Option`, what a command gives, one a command was given (`everywhere`). It replaces the order the store has with that identity, one the command made or one of another store too (`replaced`, `otherStore`), and fails with `NotFound` when there is none, so it neither adds an order (`missing`) nor brings a deleted one back (`deleted`). What a caught command saved is undone (`undone`), and a command that fails keeps nothing (`failing`).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
     {
       "command": "forgotten",
-      "stdout": "mine 15, stored 10\n",
+      "stdout": "mine 15, again 15\n",
       "db": {
         "Order": [
           {
@@ -24,7 +24,7 @@
     },
     {
       "command": "saved",
-      "stdout": "1: 15\n1: 15\n",
+      "stdout": "1: 15\n1: 115\n",
       "db": {
         "Order": [
           {
@@ -48,7 +48,7 @@
     },
     {
       "command": "replaced",
-      "stdout": "1: 30\n",
+      "stdout": "1: 31\n",
       "db": {
         "Order": [
           {
@@ -91,7 +91,7 @@
     },
     {
       "command": "otherStore",
-      "stdout": "1: 216\n1: 215\n",
+      "stdout": "1: 216\n1: 216\n",
       "db": {
         "Order": [
           {

@@ -1,0 +1,21 @@
+/// However the order is got again, it is as the command left it; what the file
+/// keeps is what was saved.
+command again() {
+    uses {
+        Console
+        FileDb
+    }
+
+    FileDb.insert(Order.create(oid(1), 10))
+    FileDb.insert(Order.create(oid(2), 20))
+    let order := FileDb.get(oid(1))
+    order.add(1)
+    Console.write("get {FileDb.get(oid(1)).total}")
+    show(FileDb.all())
+    let there := FileDb.exists(oid(1))
+    Console.write("there {there}")
+    FileDb.save(FileDb.get(oid(1)))
+    let last := FileDb.get(oid(1))
+    last.add(100)
+    Console.write("get {FileDb.get(oid(1)).total}")
+}

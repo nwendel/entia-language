@@ -1,0 +1,16 @@
+/// A change goes with the order it was made to: one made anew is another.
+command purged() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let order := MemoryDb.get(oid(1))
+    order.add(1)
+    MemoryDb.delete(order.purge())
+    let there := MemoryDb.exists(oid(1))
+    Console.write("there {there}")
+    MemoryDb.insert(Order.create(oid(1), 70))
+    show(MemoryDb.all())
+}
