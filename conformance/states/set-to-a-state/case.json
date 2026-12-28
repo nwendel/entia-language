@@ -1,0 +1,47 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.12.3",
+    "7.12.4",
+    "7.1.3"
+  ],
+  "description": "A state is set to any expression that gives a state, as any field is: one that was kept in a `let` (`tryOut`), in an option (`back`) or in a list of values (`again`), a parameter, also with some of its fields replaced (`step`), what a function gives (`go`, `reopen`), and what another dimension is in, so two can trade places (`swap`); of the aggregate, in a loop and of an entity by its identity, and as the state that a new aggregate or entity starts in (`create`). What a test or an `ensures` says of the value tells which changes are allowed.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 13,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 13,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "a",
+      "stdout": "{\"command\":\"a\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":\"O\",\"title\":\"p\",\"last\":null,\"seen\":[],\"lines\":[{\"id\":\"A\",\"life\":{\"state\":\"Paused\",\"by\":\"p\",\"days\":2}},{\"id\":\"B\",\"life\":{\"state\":\"Closed\",\"by\":\"c\",\"day\":null}}],\"life\":{\"state\":\"Paused\",\"by\":\"p\",\"days\":7},\"other\":{\"state\":\"Paused\",\"by\":\"p\",\"days\":2}}]}\n",
+      "exit": 0
+    },
+    {
+      "command": "b",
+      "stdout": "{\"command\":\"b\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":\"O\",\"title\":\"t\",\"last\":{\"state\":\"Open\",\"by\":\"you\"},\"seen\":[],\"lines\":[],\"life\":{\"state\":\"Open\",\"by\":\"you\"},\"other\":{\"state\":\"Paused\",\"by\":\"o\",\"days\":2}}]}\n",
+      "exit": 0
+    },
+    {
+      "command": "c",
+      "stdout": "{\"command\":\"c\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":\"O\",\"title\":\"again\",\"last\":null,\"seen\":[{\"was\":{\"state\":\"Open\",\"by\":\"me\"},\"day\":1}],\"lines\":[],\"life\":{\"state\":\"Open\",\"by\":\"me\"},\"other\":{\"state\":\"Open\",\"by\":\"o\"}}]}\n",
+      "exit": 0
+    }
+  ]
+}

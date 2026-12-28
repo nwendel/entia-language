@@ -1,0 +1,11 @@
+action Order.pause(days: Int) {
+    requires {
+        open: self.life is Open
+    }
+
+    self.last := self.life
+    self.life := Paused {
+        by := self.life.by
+        days := days
+    }
+}

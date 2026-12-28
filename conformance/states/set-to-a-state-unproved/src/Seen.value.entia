@@ -1,0 +1,4 @@
+value Seen {
+    was: Life
+    day: Int
+}

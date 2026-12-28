@@ -1,0 +1,60 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.12.3",
+    "7.12.4",
+    "7.1.1"
+  ],
+  "description": "No transition leads from a state it can be in to one that the value can be: E0294 at the value, for a state that was kept (`undo`), a parameter that a test says enough of (`gone`) and in a loop (`all`). A value that is never a `start` state is E0291 in what a constructor makes. What is no state of that `state` declaration is E0226: a number, an option of one, a state of another declaration.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0294",
+      "file": "Order.all.action.entia",
+      "line": 8,
+      "column": 26,
+      "found": "Closed or Gone to Closed"
+    },
+    {
+      "code": "E0291",
+      "file": "Order.closed.constructor.entia",
+      "line": 9,
+      "column": 17
+    },
+    {
+      "code": "E0294",
+      "file": "Order.gone.action.entia",
+      "line": 7,
+      "column": 18,
+      "found": "Open to Gone"
+    },
+    {
+      "code": "E0226",
+      "file": "Order.types.action.entia",
+      "line": 2,
+      "column": 18,
+      "found": "Int"
+    },
+    {
+      "code": "E0226",
+      "file": "Order.types.action.entia",
+      "line": 3,
+      "column": 18,
+      "found": "Option<Life>"
+    },
+    {
+      "code": "E0226",
+      "file": "Order.types.action.entia",
+      "line": 4,
+      "column": 18,
+      "found": "Way"
+    },
+    {
+      "code": "E0294",
+      "file": "Order.undo.action.entia",
+      "line": 12,
+      "column": 18,
+      "found": "Gone to Open"
+    }
+  ]
+}

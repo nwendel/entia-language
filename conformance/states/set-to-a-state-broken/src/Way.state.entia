@@ -1,0 +1,9 @@
+state Way {
+    start Open {
+        by: String
+    }
+
+    transitions {
+        Open to Open
+    }
+}

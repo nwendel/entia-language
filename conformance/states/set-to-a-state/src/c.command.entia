@@ -1,0 +1,9 @@
+command c() {
+    let order := Order.create("O", Open {
+        by := "me"
+    }, opened(0), [])
+    order.go()
+    order.again()
+    order.reopen(8)
+    order.again()
+}

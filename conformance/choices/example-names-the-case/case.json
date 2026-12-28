@@ -1,0 +1,17 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.19.5"
+  ],
+  "description": "An example says which case a value is by its name, and shows the fields of that case only, as they are written: `pay = Card, pay.size = 5`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "f.function.Pay.entia",
+      "line": 3,
+      "column": 9,
+      "found": "pay = Card, pay.size = 5"
+    }
+  ]
+}

@@ -377,6 +377,15 @@ impl<'a> Checker<'a> {
         scope.known.tell(&told.facts);
     }
 
+    /// Which of its `count` states `value` may be, as far as that is known here.
+    pub(super) fn may_be(&self, scope: &Scope<'_>, value: &Expr, count: usize) -> Vec<usize> {
+        let place = Expr::Let(scope.lets.len());
+        let told = self.tells(scope, &place, value, &|_| false);
+        let left = told.facts.into_iter().find(|f| f.of == place);
+        (left.map(|f| f.left).filter(|left| !left.is_empty()))
+            .unwrap_or_else(|| (0..count).collect())
+    }
+
     /// What is known of `place` once it is set to `value`, which is worked out
     /// before (SPEC.md §7.61.3): which of its few it is, as far as the value
     /// says so where it is written, and the same of each part of it; what is

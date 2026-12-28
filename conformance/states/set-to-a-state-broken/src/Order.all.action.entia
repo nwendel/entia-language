@@ -1,0 +1,11 @@
+action Order.all(to: Life) {
+    requires {
+        closed: to is Closed
+    }
+
+    for each line in self.lines {
+        if line.life is Closed or Gone {
+            line.life := to
+        }
+    }
+}

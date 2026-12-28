@@ -1,0 +1,9 @@
+aggregate Order {
+    identity id: String
+    title: String
+    life: Life
+    other: Life
+    last: Option<Life>
+    seen: List<Seen>
+    lines: List<Line>
+}

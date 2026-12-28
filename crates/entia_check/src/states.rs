@@ -1299,6 +1299,17 @@ impl State {
     }
 }
 
+/// Whether `e` is a change of the root's own, in one way or another.
+fn changes_root(e: &Expr) -> bool {
+    match bare(e) {
+        Expr::Choose {
+            then, otherwise, ..
+        } => changes_root(then) && changes_root(otherwise),
+        Expr::EntityMove { .. } | Expr::EntityWith { .. } => true,
+        _ => false,
+    }
+}
+
 /// How a loop walks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Walk {
@@ -1684,6 +1695,27 @@ impl<'m, 'p> Checker<'m, 'p> {
         let root = |e: &Expr| self.eval(&state, params, e) == Known::Root;
         let value = bare(value);
         match value {
+            // One of several new values of the root.
+            Expr::Choose {
+                cond,
+                then,
+                otherwise,
+            } if slot == 0 && changes_root(value) => {
+                let mut out = Vec::new();
+                for (state, known) in self.parts(state, params, cond) {
+                    for (e, not) in [(then, false), (otherwise, true)] {
+                        if known == Known::Bool(not) {
+                            continue;
+                        }
+                        for new in self.assign(act, state.clone(), params, slot, e)? {
+                            if !out.contains(&new) {
+                                out.push(new);
+                            }
+                        }
+                    }
+                }
+                return Ok(out);
+            }
             Expr::ListFind { of, .. } => {
                 if let Some(l) = self.list(&state, params, of) {
                     let mut out = state.picks(l, slot, self.few.is_some());
@@ -1774,14 +1806,22 @@ impl<'m, 'p> Checker<'m, 'p> {
                 let focus = state.foci[j].as_ref().filter(|f| f.list == field);
                 let mut inner = vec![Known::Entity(focus.ok_or(Lost::Unread)?.tags.clone())];
                 inner.extend_from_slice(params);
-                let known = self.eval(&state, &inner, item);
-                if let Known::Open(list, tags) = &known {
-                    return in_parts(*list, tags);
+                let mut ways = Vec::new();
+                self.ways(&state, &inner, item, &mut ways);
+                let mut out: Vec<State> = Vec::new();
+                for known in &ways {
+                    if let Known::Open(list, tags) = known {
+                        return in_parts(*list, tags);
+                    }
+                    let tags = (self.making.tags(&self.here(&state, &inner), known))
+                        .ok_or(Lost::Unread)?;
+                    let mut state = state.clone();
+                    state.foci[j].as_mut().expect("in focus").tags = tags;
+                    if !out.contains(&state) {
+                        out.push(state);
+                    }
                 }
-                let tags =
-                    (self.making.tags(&self.here(&state, &inner), &known)).ok_or(Lost::Unread)?;
-                state.foci[j].as_mut().expect("in focus").tags = tags;
-                Ok(vec![state])
+                Ok(out)
             }
             Expr::ListAppend { of, item, .. } if same(of) && !state.walked.contains(&field) => {
                 if self.few.is_some_and(|few| state.size(field) >= few) {
@@ -1827,6 +1867,23 @@ impl<'m, 'p> Checker<'m, 'p> {
                 Ok(vec![state])
             }
             _ => Err(Lost::Unread),
+        }
+    }
+
+    /// What is known of each new value that the entity `e` may be, where it is
+    /// one of several and not known which.
+    fn ways(&self, state: &State, params: &[Known], e: &Expr, out: &mut Vec<Known>) {
+        match (bare(e), self.eval(state, params, e)) {
+            (
+                Expr::Choose {
+                    then, otherwise, ..
+                },
+                Known::Nothing,
+            ) => {
+                self.ways(state, params, then, out);
+                self.ways(state, params, otherwise, out);
+            }
+            (_, known) => out.push(known),
         }
     }
 

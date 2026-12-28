@@ -495,12 +495,19 @@ impl Expr {
         parts: Vec<(K, Ty, Expr)>,
         made: impl FnOnce(Vec<Expr>) -> Expr,
     ) -> Expr {
-        // Those that do something, as they are written.
-        let mut turns: Vec<usize> = (0..parts.len()).filter(|k| !parts[*k].2.still()).collect();
-        turns.sort_by(|a, b| parts[*a].0.cmp(&parts[*b].0));
-        if turns.is_sorted() {
+        if turns(&parts).is_sorted() {
             return made(parts.into_iter().map(|(.., e)| e).collect());
         }
+        Expr::each_once(parts, made)
+    }
+
+    /// The same where `made` may read a part as often as it likes, and in any
+    /// order.
+    pub fn each_once<K: Ord>(
+        parts: Vec<(K, Ty, Expr)>,
+        made: impl FnOnce(Vec<Expr>) -> Expr,
+    ) -> Expr {
+        let turns = turns(&parts);
         let count = turns.len();
         let read = (parts.iter().enumerate()).map(|(k, (.., e))| {
             match turns.iter().position(|turn| *turn == k) {
@@ -1538,6 +1545,12 @@ pub enum Needed {
         from: String,
         to: String,
     },
+    /// The dimension that is set to a state some value is, is in one with a
+    /// transition to it.
+    Set { dimension: String },
+    /// The state that a new aggregate or entity is given for this dimension
+    /// is a `start` state (SPEC.md §7.12.4).
+    Starts(String),
     /// An entity has the identity a list is asked for.
     Found,
     /// What is appended has an identity that is new.
@@ -1567,6 +1580,13 @@ pub enum Needed {
         after: String,
         declared: (String, Span),
     },
+}
+
+/// Those of `parts` that do something, as they are written.
+fn turns<K: Ord>(parts: &[(K, Ty, Expr)]) -> Vec<usize> {
+    let mut turns: Vec<usize> = (0..parts.len()).filter(|k| !parts[*k].2.still()).collect();
+    turns.sort_by(|a, b| parts[*a].0.cmp(&parts[*b].0));
+    turns
 }
 
 /// The constructors, actions and deletions of an aggregate or an entity as

@@ -6014,4 +6014,7 @@ and was not happy with. Shown `self.lifecycle := Confirmed { ... }`: "yes this i
   can be in has a transition to the new one, it is `E0294` in the action itself.
 - **The state before is read as it is anywhere**, `self.by`, and `self.lifecycle.by` where the aggregate or another dimension has a field `by` (Claude). Nothing new was needed: the
   braces are worked out before the state is set.
+- **Any expression that gives a state may be set** (`self.lifecycle := before`), as after `:=` anywhere (rule 11): a state is a value, so nothing is said about how it was
+  come by. `transitions` still decide, from what is known of the state now and of the value; also for the start state in a constructor.
+  Inside, it is one change with the state picked by the value, not an `if` per state: a row of `if`s made the proofs of twelve states take a minute (Claude, 2026-12-28).
 - **The name after `:=` is a state of the dimension first** (Claude), also where a value or an entity has that name: the place says what is expected.

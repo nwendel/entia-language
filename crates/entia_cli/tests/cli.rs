@@ -1299,6 +1299,65 @@ fn many_set_places_stay_within_budget() {
     );
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.12.3): a state is set to one of
+/// very many, which only the run knows, line after line, and it takes little
+/// more than one that is written there.
+#[test]
+fn states_from_values_stay_within_budget() {
+    let dir = scratch("states-from-values");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    let states: Vec<String> = (0..12).map(|k| format!("S{k}")).collect();
+    let each = |line: &dyn Fn(&String) -> String| states.iter().map(line).collect::<String>();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    value String\n}\nimport standard.collections {\n    \
+         type List\n}\nimport standard.entities {\n    type Identity\n}\n"
+            .to_string(),
+    );
+    write(
+        "Life.state.entia",
+        format!(
+            "state Life {{\n{}\n    transitions {{\n{}    }}\n}}\n",
+            each(&|s| format!("    start {s} {{\n        a: Int\n    }}\n")),
+            each(&|s| format!("        {} to {s}\n", states.join(" or "))),
+        ),
+    );
+    write(
+        "Line.entity.entia",
+        "entity Line {\n    identity id: String\n    life: Life\n}\n".to_string(),
+    );
+    write(
+        "Order.aggregate.entia",
+        "aggregate Order {\n    identity id: String\n    life: Life\n    other: Life\n    \
+         lines: List<Line>\n}\n"
+            .to_string(),
+    );
+    write(
+        "Order.create.constructor.entia",
+        "constructor Order.create(id: Identity<Order>, life: Life, other: Life) {\n    return \
+         Order {\n        id := id\n        life := life\n        other := other\n        \
+         lines := []\n    }\n}\n"
+            .to_string(),
+    );
+    write(
+        "Order.set.action.entia",
+        format!(
+            "action Order.set(to: Life) {{\n    var kept := self.life\n{}}}\n",
+            "    kept := self.life\n    self.life := to\n    self.life, self.other := kept, \
+             self.life\n    for each line in self.lines {\n        line.life := kept\n    }\n"
+                .repeat(4),
+        ),
+    );
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5): what the rounds of a loop leave known
 /// is found by reading them again, which adds up over loops in loops and does
 /// not multiply (SPEC.md §7.61.3): twelve deep, where each loop loses

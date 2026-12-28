@@ -1,0 +1,13 @@
+action Order.undo() {
+    requires {
+        open: self.life is Open
+    }
+
+    let before := self.life
+    self.life := Closed {
+        by := before.by
+        day := none
+    }
+    self.life := Gone
+    self.life := before
+}

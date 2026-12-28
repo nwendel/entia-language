@@ -1,0 +1,23 @@
+state Life {
+    start Open {
+        by: String
+    }
+    start Paused {
+        by: String
+        days: Int
+    }
+    Closed {
+        by: String
+        day: Option<Int>
+    }
+    Gone {
+    }
+
+    transitions {
+        Open to Open
+        Open or Paused to Paused
+        Paused or Closed to Open
+        Open or Paused to Closed
+        Closed to Gone
+    }
+}

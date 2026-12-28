@@ -155,6 +155,19 @@ impl Gen<'_> {
             true => format!("{place} := {target} {{ why := {why} }}"),
             false => format!("{place} := {target}"),
         };
+        if self.rng.chance(20) {
+            // Back to what it was, or to that with another field.
+            self.names += 1;
+            let kept = format!("kept{}", self.names);
+            let back = match d.states.iter().all(|(_, field)| *field) && self.rng.chance(50) {
+                true => format!("{kept} with {{ why := s }}"),
+                false => kept.clone(),
+            };
+            return format!(
+                "{indent}let {kept} := {place}\n{indent}{}\n{indent}{place} := {back}\n",
+                set("s")
+            );
+        }
         if self.rng.chance(50) {
             return format!("{indent}{}\n", set("s"));
         }

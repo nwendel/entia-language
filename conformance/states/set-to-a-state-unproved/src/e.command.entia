@@ -1,0 +1,6 @@
+command e(to: Life) {
+    let order := Order.create("O", Open {
+        by := "me"
+    })
+    order.set(to)
+}

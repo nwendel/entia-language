@@ -297,6 +297,34 @@ fn appended_to(e: &Expr) -> Option<(&Expr, &Expr, usize)> {
     Some((of, item, inside))
 }
 
+/// How a report says that a value is this one of its cases: a state by its
+/// name, anything else by its type.
+fn case_name(case: &Ty) -> String {
+    match entia_check::run::state_of_case(case) {
+        Some(state) => state.to_string(),
+        None => case.text(),
+    }
+}
+
+/// `name`, a part of what `cases` say the cases of, without them:
+/// `to as Closed.by` is `to.by` where `to` is `Closed`, and `None` where it is
+/// another one.
+fn in_its_case(name: &str, cases: &[(String, String)]) -> Option<String> {
+    let mut name = name.to_string();
+    loop {
+        let within = cases.iter().find_map(|(of, case)| {
+            let part = name.strip_prefix(of.as_str())?.strip_prefix(" as ")?;
+            let part = part.strip_prefix(case.as_str());
+            let part = part.filter(|p| !p.starts_with(|c: char| c.is_alphanumeric() || c == '<'));
+            Some(part.map(|part| format!("{of}{part}")))
+        });
+        match within {
+            Some(inner) => name = inner?,
+            None => return Some(name),
+        }
+    }
+}
+
 /// A call of the function being proved to itself (SPEC.md §7.17.4).
 #[derive(Clone)]
 struct SelfCall {
@@ -333,6 +361,9 @@ struct Unit<'p> {
     /// The constants among `shown` that are the state of a dimension, with
     /// the names of its states: an example names the state.
     state_tags: Vec<(String, Vec<String>)>,
+    /// The shown constants that say which case something is, with the names of
+    /// its cases (`case_name`).
+    case_tags: Vec<(String, Vec<String>)>,
     /// The constants that stand for a text.
     text_names: Vec<String>,
     /// Text literals and the integers that stand for them.
@@ -1497,6 +1528,7 @@ impl<'p> Unit<'p> {
             shown: Vec::new(),
             kept_tags: Vec::new(),
             state_tags: Vec::new(),
+            case_tags: Vec::new(),
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
@@ -1757,6 +1789,7 @@ impl<'p> Unit<'p> {
             sums_added: after.sums_added,
             kept_tags: after.kept_tags,
             state_tags: after.state_tags,
+            case_tags: after.case_tags,
             shown: after.shown,
             text_names: after.text_names,
             texts: after.texts,
@@ -2206,30 +2239,22 @@ impl<'p> Unit<'p> {
                         cases: Vec::new(),
                     };
                 }
-                let shown = match kept {
-                    true => name.to_string(),
-                    false => tag.clone(),
-                };
-                let tag = self.constant(&tag, "Int", show.then_some(shown.as_str()));
+                let tag = self.constant(&tag, "Int", show.then_some(name));
                 if kept {
                     self.kept_tag_terms.insert(tag.clone());
                 }
-                if kept && show {
-                    let names = cases
-                        .iter()
-                        .map(|case| match case {
-                            Ty::ValueRef(name) => name.clone(),
-                            other => format!("{other:?}"),
-                        })
-                        .collect();
-                    self.kept_tags.push((tag.clone(), names));
+                let names: Vec<String> = cases.iter().map(case_name).collect();
+                if show {
+                    let tags = match kept {
+                        true => &mut self.kept_tags,
+                        false => &mut self.case_tags,
+                    };
+                    tags.push((tag.clone(), names.clone()));
                 }
                 let outer = self.inside_function;
                 self.inside_function |= kept;
-                let cases = cases
-                    .iter()
-                    .enumerate()
-                    .map(|(k, case)| self.any(case, &format!("{name} as case {k}"), show))
+                let cases = (cases.iter().zip(&names))
+                    .map(|(case, of)| self.any(case, &format!("{name} as {of}"), show))
                     .collect();
                 self.inside_function = outer;
                 Sym::Choice { tag, cases }
@@ -2966,7 +2991,12 @@ impl<'p> Unit<'p> {
                         Sym::List(Rc::new(out))
                     }
                     Sym::Items(count, Some(of)) => {
-                        let element = match item.as_ref() {
+                        let mut item = item.as_ref();
+                        // Every way gives the entity.
+                        while let Expr::Choose { then, .. } = item {
+                            item = then;
+                        }
+                        let element = match item {
                             Expr::EntityWith { entity, .. } | Expr::EntityMove { entity, .. } => {
                                 Ty::EntityRef(entity.clone())
                             }
@@ -3776,6 +3806,22 @@ impl<'p> Unit<'p> {
                 in_one.insert(format!("is `{from}`")).as_str(),
                 in_none.insert(format!("is not `{from}`")).as_str(),
                 in_none_ever.insert(format!("is never `{from}`")).as_str(),
+                "state",
+                dimension.as_str(),
+            ),
+            Needed::Set { dimension } => (
+                format!("the state that `{of}` gives `{dimension}`"),
+                "has a transition from the one it is in",
+                "has no transition from the one it is in",
+                "never has a transition from the one it is in",
+                "state",
+                dimension.as_str(),
+            ),
+            Needed::Starts(dimension) => (
+                format!("the state that `{of}` gives `{dimension}`"),
+                "is a `start` state",
+                "is not a `start` state",
+                "is never a `start` state",
                 "state",
                 dimension.as_str(),
             ),
@@ -9369,10 +9415,25 @@ impl Unit<'_> {
     /// The parameters of a model, as `name = value`, at most `limit`.
     fn example_up_to(&self, model: &str, limit: usize) -> Vec<ExampleValue> {
         let mut parts = Vec::new();
+        let named = |tags: &[(String, Vec<String>)], constant: &str, value: &str| {
+            let (_, names) = tags.iter().find(|(tag, _)| tag == constant)?;
+            names.get(value.trim().parse::<usize>().ok()?).cloned()
+        };
+        // Which case each that is one of a few is: what is known of it as
+        // another case is not shown.
+        let mut cases: Vec<(String, String)> = Vec::new();
         for (constant, name) in &self.shown {
             let Some(value) = model_value(model, constant) else {
                 continue;
             };
+            let Some(name) = in_its_case(name, &cases) else {
+                continue;
+            };
+            let name = &name;
+            let case = named(&self.case_tags, constant, value);
+            if let Some(case) = &case {
+                cases.push((name.clone(), case.clone()));
+            }
             let sort = self
                 .consts
                 .list
@@ -9381,20 +9442,12 @@ impl Unit<'_> {
                 .map_or("Int", |(_, _, s)| s);
             let text = self.texts.iter().find(|(_, id)| id.to_string() == value);
             // A function kept in a field is named (SPEC.md §7.50.6).
-            let kept = self
-                .kept_tags
-                .iter()
-                .find(|(tag, _)| tag == constant)
-                .and_then(|(_, names)| names.get(value.trim().parse::<usize>().ok()?));
-            let state = self
-                .state_tags
-                .iter()
-                .find(|(tag, _)| tag == constant)
-                .and_then(|(_, names)| names.get(value.trim().parse::<usize>().ok()?));
+            let kept = named(&self.kept_tags, constant, value);
+            let state = named(&self.state_tags, constant, value).or(case);
             if let Some(state) = state {
                 parts.push(ExampleValue {
                     name: name.clone(),
-                    value: state.clone(),
+                    value: state,
                 });
                 if parts.len() == limit {
                     break;
@@ -9419,6 +9472,10 @@ impl Unit<'_> {
                 },
                 _ => shown_value(value),
             };
+            // What it is says which case it is.
+            if cases.iter().any(|(of, _)| of == name) {
+                parts.retain(|p: &ExampleValue| p.name != *name);
+            }
             // The same argument of a function may be asked about twice.
             if parts.iter().any(|p| p.name == *name && p.value == value) {
                 continue;
