@@ -1,0 +1,9 @@
+aggregate Order {
+    identity key: Int
+    total: Int
+    marks: List<Int>
+
+    invariants {
+        up: isUp(marks)
+    }
+}

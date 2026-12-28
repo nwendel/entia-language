@@ -1,0 +1,12 @@
+constructor Order.create(key: Identity<Order>, a: Int, b: Int, c: Int) {
+    requires {
+        ab: a <= b
+        bc: b <= c
+    }
+
+    return Order {
+        key := key
+        total := 0
+        marks := [a, b, c]
+    }
+}

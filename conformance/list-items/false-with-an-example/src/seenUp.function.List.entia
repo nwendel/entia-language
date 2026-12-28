@@ -1,0 +1,13 @@
+function seenUp(xs: List<Int>): Int {
+    var seen: List<Int> := []
+    for each x in xs {
+        invariants {
+            c: isUp(seen)
+        }
+
+        if x > 5 {
+            seen := seen |> append(x)
+        }
+    }
+    return count(seen)
+}

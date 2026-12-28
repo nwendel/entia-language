@@ -73,7 +73,7 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 Running:
 
 - "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
-  known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In four pull requests:
+  known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In five pull requests:
   1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
      turned round, the first three, two items that change places, one list split into any number of them), also in an action that sets an aggregate's list; and a sum is at
      most another where each of its terms is, so some of a list of positive numbers never add up to more than all of them,
@@ -88,13 +88,14 @@ Running:
      every round of a loop keeps as many each time, and how many items the list has before a round is known at any depth (`if count(out) < most` in a loop in a loop,
      an item that is `count(out)`). An action that appends an item to a list and to the `where` kept beside it keeps the two alike; lists made for each item of another
      list are compared too; a list equal to `[1, 2]` has its sum. Of the 122 true promises of the trial 70 are accepted.
-     Open in this build (SPEC §7.46.14, "Not yet"): one item more inside each item of another list; the sum of a list a loop made that is said to be equal
-     to one written out; a list of trees (items that hold lists of their own type), compared only as before; and an example for every false promise about two lists
-     that had one: `list-items/wrong-equal-lists` has one (`inAnotherOrder`) that is `E0311` until the examples of piece 4 are there.
-  4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
-     sorted"), and so does a promise about the order of the items that a `where` keeps.
-     Until this piece is merged, so may a true promise that compares lists made in the rounds of a loop or for each row of a list
-     (`rows |> all(lambda row => ...)`), which was "cannot be proved" before the third piece. It is the next pull request.
+  4. Done: a true promise never gets "does not hold" (SPEC §7.46.15): the body is run on the example, every loop round by round, before it is shown, in functions, commands,
+     constructors and actions. With it, false ones that were "cannot be proved" have an example: the `invariants` of a loop, what is asked after a loop, and lists that the
+     solver gave up on (45 rules in 26 of the test programs).
+     How a body is run on an example is in one place, `crates/entia_prove/src/example.rs` (`Runs`: the inputs with their values, and what a run leaves): "Point errors at the
+     wrong list item" is to use it too.
+  5. Open, the last (SPEC §7.46.14, "Not yet"): one item more inside each item of another list; rounds `1 to a` and `0 to a - 1` compared in a loop in a loop; the sum of a
+     list a loop made that is said to be equal to one written out; a list of trees (items that hold lists of their own type), compared only as before; and refusals that
+     still take over 10 seconds (about one in ten random programs that compare what two loops made).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
 - Last done, beside it: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and

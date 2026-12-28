@@ -3,11 +3,11 @@
   "spec": [
     "7.47.2"
   ],
-  "description": "The search for the missing invariant ends after a fixed number of steps of the solver. Where a loop in a loop leaves much unknown it finds none, and the error is that of the proof.",
+  "description": "The search for the missing invariant ends after a fixed number of steps of the solver. Where a loop in a loop leaves much unknown it finds none, and the error is that of the proof, with an example that was run.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0311",
+      "code": "E0310",
       "file": "Box.a0.action.entia",
       "line": 1,
       "column": 12

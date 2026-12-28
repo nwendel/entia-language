@@ -1,0 +1,7 @@
+function low(xs: List<Int>): Int {
+    requires {
+        up: isUp(xs)
+    }
+
+    return count(xs)
+}

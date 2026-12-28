@@ -5952,10 +5952,13 @@ Niklas agreed 2026-12-27 to build the general rule instead of one list case at a
   which would never end.
 - **Where lists are compared, a proof is looked for before an example** (Claude, 2026-12-28): looking for an example among lists of any length took most of
   the time of a refused promise and has no end of its own. Now only short lists are tried, and a proof that failed is not
-  tried again. A few false promises are "cannot be proved" and not "does not hold" by it.
+  tried again. The examples that are lost by it are found by running (below).
 - **What a loop's own `invariants` say is known after the loop**, however the loop is read (Claude, 2026-12-28). One that cannot be proved is reported where it
   is, and what follows from it is not reported again.
 - **An example is worth a second look.** Where the solver gives up, short lists (at most 3 items) are tried, so that a false promise still gets an example.
+- **An example is run before it is shown** (Claude, 2026-12-28, as SPARK and Why3 do; SPEC §7.46.15). The proofs know less of a loop than a run makes, so "does not
+  hold" was sometimes said of what is true. Instead of a list of what is known exactly, one rule: the body is read again with the example's values, each loop round by round, and
+  only what breaks there is false. The same run gives an example for the `invariants` of a loop, which never had one.
 
 ## A change is kept by a save (decided 2026-12-25, built 2026-12-28)
 

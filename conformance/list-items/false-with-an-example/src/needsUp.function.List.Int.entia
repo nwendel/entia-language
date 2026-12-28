@@ -1,0 +1,7 @@
+function needsUp(xs: List<Int>, k: Int): Int {
+    requires {
+        given: isUp(xs)
+    }
+
+    return low(xs |> append(k) |> where(lambda x => x > 2))
+}

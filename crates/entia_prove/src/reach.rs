@@ -103,6 +103,7 @@ impl<'p> Unit<'p> {
                 false => {
                     calls.real &= plain(self.program, ty, 0);
                     let value = self.any(ty, &name, show);
+                    let value = self.input(ty, value);
                     self.valid_param(step.function, k, &value, assumed);
                     value
                 }
@@ -126,7 +127,10 @@ impl<'p> Unit<'p> {
                 self.made_entity(index, name, assumed, calls)
             }
             Ty::Option(inner) => Sym::Option {
-                some: self.constant(&format!("{name} is set"), "Bool", None),
+                some: {
+                    let set = self.constant(&format!("{name} is set"), "Bool", None);
+                    self.chosen_input(set)
+                },
                 value: Box::new(self.made_value(inner, name, assumed, calls)),
             },
             Ty::List(inner) => {
@@ -208,8 +212,11 @@ impl<'p> Unit<'p> {
         // Where these ways are in `made`: those of what they are given are
         // between them.
         let mut these = Vec::new();
+        let mut flags = Vec::new();
         for (k, way) in ways.iter().enumerate().rev() {
             let flag = self.constant(&format!("{pick} by {k}"), "Bool", None);
+            let flag = self.chosen_input(flag);
+            flags.push(flag.clone());
             let mut facts = Vec::new();
             let inner = |part: &str| format!("{name}.{}.{part}", way.name());
             let params = self.call_params(way, None, &inner, false, &mut facts, calls);
@@ -232,9 +239,7 @@ impl<'p> Unit<'p> {
         }
         calls.within.pop();
         // One of them is taken.
-        let flags: Vec<String> = (0..ways.len())
-            .map(|k| quoted(&format!("{pick} by {k}")))
-            .collect();
+        flags.reverse();
         for (k, flag) in flags.iter().enumerate() {
             let others: Vec<String> = (flags.iter().enumerate())
                 .filter(|(j, _)| *j != k)
@@ -445,13 +450,17 @@ fn deepen(
         let mut before = vec![&creates[..]];
         before.resize(length + 1, &actions[..]);
         for try_ in tries() {
-            let mut script = run_script(program, target.owner, &before, Some((target, goal)), try_);
+            let end = Some((target, goal));
+            let read = |inputs, texts| {
+                run_script(program, target.owner, &before, end, try_, inputs, texts)
+            };
+            let mut script = read(example::Inputs::Any, BTreeMap::new());
             complete &= !script.excluded;
             if script.text.len() > LARGEST {
                 return (None, false);
             }
             let lists = script.lists;
-            match script.solve() {
+            match script.solve(&read) {
                 Answer::Broken(model) => {
                     if let Some(run) = finish(script, model) {
                         return (Some(run), complete);
@@ -598,9 +607,10 @@ fn replay<'p>(
     let places: Vec<&[Step<'_>]> = places.iter().map(|p| &p[..]).collect();
     for try_ in tries() {
         *calls += places.len() + usize::from(end.is_some());
-        let mut script = run_script(program, owner, &places, end, try_);
+        let read = |inputs, texts| run_script(program, owner, &places, end, try_, inputs, texts);
+        let mut script = read(example::Inputs::Any, BTreeMap::new());
         let lists = script.lists;
-        match script.solve() {
+        match script.solve(&read) {
             Answer::Broken(model) if end.is_some() => {
                 return finish(script, model).map_or(Replay::Unknown, Replay::Run);
             }
@@ -632,6 +642,9 @@ struct RunScript<'p> {
     /// number one of a few that are written out ([`Unit::chosen`]): with
     /// ever more to choose from.
     written: Vec<String>,
+    /// What `text` assumes, and the rule that it says is broken.
+    assumed: Vec<String>,
+    obligation: Obligation,
     /// How many texts the program itself writes.
     texts: usize,
     unit: Unit<'p>,
@@ -681,34 +694,64 @@ impl<'p> Unit<'p> {
     }
 }
 
-impl RunScript<'_> {
+/// Reads the runs of a [`RunScript`] with these inputs and texts.
+type ReadRuns<'r, 'p> = dyn Fn(example::Inputs, BTreeMap<String, usize>) -> RunScript<'p> + 'r;
+
+impl<'p> RunScript<'p> {
     /// Looks for a run: first one that can be written out, which can be shown
-    /// where the proofs read what is in a text.
-    fn solve(&mut self) -> Answer {
+    /// where the proofs read what is in a text. `read` reads the same runs again.
+    fn solve(&mut self, read: &ReadRuns<'_, 'p>) -> Answer {
         for written in &self.written {
-            if let answer @ Answer::Broken(_) = solve_sums(written, &self.unit.sums) {
+            if let answer @ Answer::Broken(_) = self.run_of(written, read) {
                 return answer;
             }
         }
         // A number stands for no text of those to choose from here.
         self.unit.texts.retain(|_, code| *code < self.texts);
-        solve_sums(&self.text, &self.unit.sums)
+        self.run_of(&self.text, read)
+    }
+
+    /// A model of `script` that is a run: where less is read than a run makes, it
+    /// is run (SPEC.md §7.46.15).
+    fn run_of(&self, script: &str, read: &ReadRuns<'_, 'p>) -> Answer {
+        let answer = solve_sums(script, &self.unit.sums);
+        if !matches!(answer, Answer::Broken(_)) || !example::reads_less(script) {
+            return answer;
+        }
+        let texts = &self.unit.texts;
+        let asked = read(example::Inputs::Asked(Vec::new()), texts.clone());
+        let runs = example::Runs::new(asked.unit.inputs, |inputs| {
+            let script = read(inputs, texts.clone());
+            example::Run {
+                unit: script.unit,
+                assumed: Assumed::only(script.assumed),
+                goals: vec![(usize::MAX, script.obligation)],
+                step: None,
+            }
+        });
+        (runs.of_solver(&self.unit.sums, script, &self.obligation))
+            .map_or(Answer::Unknown, |found| Answer::Broken(found.model))
     }
 }
 
 /// The formula of the runs of one of the steps `before` at each place, of the
-/// aggregate `owner`, and then the step of `end`, which breaks its rule.
+/// aggregate `owner`, and then the step of `end`, which breaks its rule. What the
+/// calls are given is as `inputs` says; `texts` are those it may name.
 fn run_script<'p>(
     program: &'p Program,
     owner: usize,
     before: &[&[Step<'p>]],
     end: Option<(&Step<'p>, &Kept<'_>)>,
     Try { given, small }: Try,
+    inputs: example::Inputs,
+    texts: BTreeMap<String, usize>,
 ) -> RunScript<'p> {
     let owner = Owner::of(program, owner);
     let over_states = end.is_none_or(|(_, goal)| !goal.rule.data);
     let mut unit = Unit::new(program, &[]);
     unit.named = Some(Named::default());
+    unit.inputs = inputs;
+    unit.texts = texts;
     let mut assumed = Vec::new();
     let mut made = Vec::new();
     let mut places = Vec::new();
@@ -721,6 +764,7 @@ fn run_script<'p>(
     for (k, steps) in before.iter().enumerate() {
         let pick = (steps.len() > 1).then(|| {
             let pick = unit.constant(&format!("pick {k}"), "Int", None);
+            let pick = unit.chosen_input(pick);
             assumed.push(format!("(and (<= 0 {pick}) (< {pick} {}))", steps.len()));
             pick
         });
@@ -731,7 +775,12 @@ fn run_script<'p>(
             real: Vec::new(),
         };
         let mut after: Option<Sym> = None;
+        let one = pick.as_deref().and_then(literal);
         for (j, step) in steps.iter().enumerate().rev() {
+            // An example has one call here.
+            if one.is_some_and(|one| usize::try_from(one) != Ok(j)) {
+                continue;
+            }
             let chosen = match &pick {
                 Some(pick) => format!("(= {pick} {j})"),
                 None => "true".to_string(),
@@ -854,7 +903,11 @@ fn run_script<'p>(
     let texts = unit.texts.len();
     let known: Vec<String> = unit.texts.keys().cloned().collect();
     let mut written = Vec::new();
-    for all in [false, true] {
+    let ways: &[bool] = match unit.inputs {
+        example::Inputs::Any => &[false, true],
+        _ => &[],
+    };
+    for &all in ways {
         let chosen = unit.chosen(&places, &made, (&text, &known), all);
         if !chosen.is_empty() {
             let mut assumed = assumed.clone();
@@ -865,6 +918,8 @@ fn run_script<'p>(
     RunScript {
         text,
         written,
+        assumed,
+        obligation,
         texts,
         unit,
         places,
