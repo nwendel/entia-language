@@ -240,6 +240,27 @@ pub struct Db {
     /// Shared with the marks of `try`: a change after one makes a copy.
     working: Arc<Data>,
     changed: bool,
+    /// The aggregates that the run changed and has not saved, as they are now,
+    /// each with its type and identity: what `get` and `all` give in the place
+    /// of those in `working` (SPEC.md §7.28.2).
+    now: Arc<Vec<(String, Json, Json)>>,
+}
+
+impl Db {
+    /// The aggregate `item` of the type `ty` with the identity `key`, as the
+    /// run has it.
+    fn as_now(&self, ty: &str, key: &Json, item: &Json) -> Json {
+        let changed = (self.now.iter()).find(|(t, k, _)| t == ty && k == key);
+        changed.map_or(item, |(_, _, now)| now).clone()
+    }
+
+    /// What the store has with this identity is what the run made of it, or
+    /// is gone.
+    fn settled(&mut self, ty: &str, key: &Json) {
+        if self.now.iter().any(|(t, k, _)| t == ty && k == key) {
+            Arc::make_mut(&mut self.now).retain(|(t, k, _)| t != ty || k != key);
+        }
+    }
 }
 
 /// The `FileDb` of a run: the lock is held from the first use to the end
@@ -342,6 +363,7 @@ impl Stores {
         let db = Db {
             working: Arc::new(working),
             changed: false,
+            now: Arc::default(),
         };
         Ok(FileDb {
             path,
@@ -414,20 +436,41 @@ impl Stores {
         let value = read(asked.rest.unwrap_or("null").as_bytes())?;
         let db = self.db(store)?;
         db.changed = true;
+        db.settled(asked.ty, value.get(asked.field).unwrap_or(&Json::Null));
         let put = Arc::make_mut(&mut db.working).put_listed(asked.ty, asked.field, value);
         put.map_err(|reason| self.broken(reason))
     }
 
-    /// 1 and the cursor on the aggregate with this identity, or 0.
+    /// The run changed the aggregate named as for `save`, and has not saved it:
+    /// who gets it again gets this (SPEC.md §7.28.2). Nothing where the store has
+    /// none with its identity.
+    pub fn change(&mut self, store: &str, text: &str) -> Result<(), Trap> {
+        let asked = asked(text)?;
+        let value = read(asked.rest.unwrap_or("null").as_bytes())?;
+        let key = value.get(asked.field).cloned().unwrap_or(Json::Null);
+        let db = self.db(store)?;
+        let has = (db.working.listed(asked.ty))
+            .map(|items| items.iter().any(|item| item.get(asked.field) == Some(&key)));
+        if has.map_err(|reason| self.broken(reason))? {
+            let db = self.db(store)?;
+            db.settled(asked.ty, &key);
+            Arc::make_mut(&mut db.now).push((asked.ty.to_string(), key, value));
+        }
+        Ok(())
+    }
+
+    /// 1 and the cursor on the aggregate with this identity, as the run has it,
+    /// or 0.
     pub fn get(&mut self, store: &str, id: &str) -> Result<i32, Trap> {
         let asked = asked(id)?;
         let key_text = asked.rest.unwrap_or("null");
         let key = read(key_text.as_bytes())?;
-        let found = self.db(store)?.working.listed(asked.ty).map(|items| {
-            items
+        let db = self.db(store)?;
+        let found = db.working.listed(asked.ty).map(|items| {
+            let item = items
                 .iter()
-                .find(|item| item.get(asked.field) == Some(&key))
-                .cloned()
+                .find(|item| item.get(asked.field) == Some(&key))?;
+            Some(db.as_now(asked.ty, &key, item))
         });
         Ok(match found.map_err(|reason| self.broken(reason))? {
             Some(value) => {
@@ -452,17 +495,25 @@ impl Stores {
         match taken {
             Ok(taken) => {
                 db.changed |= taken;
+                db.settled(asked.ty, &key);
                 Ok(i32::from(taken))
             }
             Err(reason) => Err(self.broken(reason)),
         }
     }
 
-    /// The cursor on the type's aggregates; their count.
+    /// The cursor on the type's aggregates, as the run has them; their count.
     pub fn all(&mut self, store: &str, ty: &str) -> Result<i32, Trap> {
         let asked = asked(ty)?;
         let field = asked.field;
-        let items = self.db(store)?.working.listed(asked.ty).map(<[_]>::to_vec);
+        let db = self.db(store)?;
+        let items = db.working.listed(asked.ty).map(|items| {
+            let as_now = |item| match Json::get(item, field) {
+                Some(key) => db.as_now(asked.ty, key, item),
+                None => item.clone(),
+            };
+            items.iter().map(as_now).collect::<Vec<_>>()
+        });
         let mut items = items.map_err(|reason| self.broken(reason))?;
         sort(&mut items, field);
         let count = i32::try_from(items.len())?;

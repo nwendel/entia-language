@@ -1,0 +1,32 @@
+/// Each store has orders of its own, and an order goes from one to the other:
+/// from then on both have it, and see its changes. Each keeps what is saved to
+/// it.
+command twoStores() {
+    uses {
+        Console
+        FileDb
+        MemoryDb
+    }
+
+    let order := FileDb.get(oid(1))
+    MemoryDb.insert(order)
+    order.add(1)
+    show(MemoryDb.all())
+    show(FileDb.all())
+    MemoryDb.save(order)
+    let copy := MemoryDb.get(oid(1))
+    copy.add(1000)
+    show(MemoryDb.all())
+    show(FileDb.all())
+    let again := FileDb.get(oid(1))
+    when try MemoryDb.insert(again) {
+        is Done {
+            Console.write("inserted")
+        }
+        is AlreadyStored {
+            Console.write("there already")
+        }
+    }
+    FileDb.delete(FileDb.get(oid(1)).purge())
+    show(MemoryDb.all())
+}

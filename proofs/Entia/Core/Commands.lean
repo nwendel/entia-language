@@ -25,7 +25,8 @@ them (`AggStmt`), run here:
 - An operation of a store (§7.28.3) works on what the run has of that store,
   read when it is first used (`opened`); what `get` and `all` give is checked
   against every invariant of its type (§7.37). An action changes the aggregate
-  in its slot only; a store gets it when it is given to `save`.
+  in its slot, and what `get` and `all` give from then on (`changed`, `asNow`);
+  a store gets it when it is given to `save`.
 
 An aggregate in a let slot is a `Value.entity` with the aggregate's name,
 its fields and its dimensions, the shape of `AggVal`
@@ -36,7 +37,7 @@ What is proved besides `fail_unchanged` and effect soundness
 store as it was.
 
 TRUSTED DEFINITIONS: `Owner`, `AggProgram`, `isNow`, `aggStep`, `opened`,
-`keep`, `asked`, `notFound`, `alreadyStored`, `brokenDatabase`,
+`keep`, `asked`, `settled`, `asNow`, `changedIn`, `changed`, `notFound`, `alreadyStored`, `brokenDatabase`,
 `brokenInvariant`, `given`, `storeStep` and `aggRun`.
 They are the meaning of §12.2 for statements about aggregates and entities, and
 of §7.28 and §7.34; review them like spec text.
@@ -169,12 +170,42 @@ def opened (host : Host m) (store : Name) : ExceptT Failure m Store := do
 def asked (p : AggProgram) (r : Owner) : Asked :=
   ⟨written r.name, ((p.kinds.shape r.name).fields.getD r.key ⟨"", .bool⟩).name⟩
 
+/-- What the store has with this identity is what the run made of it, or is
+gone. -/
+def settled (store : Name) (a : Asked) (key : Data) (run : Run) : Run :=
+  { run with changes := run.changes.filter fun (s, b, now) => !(s == store && b == a && a.is key now) }
+
+/-- An aggregate a store has, as the run has it (SPEC §7.28.2). -/
+def asNow (run : Run) (store : Name) (a : Asked) (d : Data) : Data :=
+  match run.changes.find? fun (s, b, now) => s == store && b == a && a.is (a.of d) now with
+  | some (_, _, now) => now
+  | none => d
+
+/-- `now` is what the run made of the aggregate with its identity that `store`
+has, when it has one. -/
+def changedIn (a : Asked) (now : Data) (store : Name) (run : Run) : Run :=
+  match run.stores.lookup store with
+  | some s =>
+    match s.has a (a.of now) with
+    | .ok true =>
+      let run := settled store a (a.of now) run
+      { run with changes := (store, a, now) :: run.changes }
+    | _ => run
+  | none => run
+
+/-- An aggregate as an action left it: who gets it again from a store that has
+it gets this (SPEC §7.28.2). -/
+def changed (p : AggProgram) (r : Owner) (v : Ent) (run : Run) : Run :=
+  match v.holder with
+  | .stores names => names.foldr (changedIn (asked p r) (write p.kinds v.toValue)) run
+  | _ => run
+
 /-- The value of an aggregate's type that a store gives (SPEC §7.28.6), which
 the store holds. -/
-def given (p : AggProgram) (r : Owner) (d : Data) : Except String Value := do
+def given (p : AggProgram) (r : Owner) (store : Name) (d : Data) : Except String Value := do
   let path := (asked p r).type ++ "/" ++ ((asked p r).of d).compact
   let v := (← read p.kinds (.entityRef r.name) path d).toEnt
-  return .entity r.name v.fields v.dims .store
+  return .entity r.name v.fields v.dims (.stores [store])
 
 /-- One operation of a store (SPEC §7.28.3): the let slots after it. What it is
 given is worked out first. -/
@@ -184,17 +215,16 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let r := p.owners.getD o {}
     let v := (lets.getD k .none).toEnt
     let identity := v.fields.getD r.key .none
-    if v.holder = .store then throw (alreadyStored r identity)
     let s ← opened host store
     if ← orBroken (s.has (asked p r) (write p.kinds identity)) then throw (alreadyStored r identity)
-    stored store r s k { v with holder := .store } v.holder lets
+    stored store r s k { v with holder := v.holder.and store } v.holder lets
   | .save store k o, _, lets => do
     let r := p.owners.getD o {}
     let v := (lets.getD k .none).toEnt
     let identity := v.fields.getD r.key .none
     let s ← opened host store
     if ← orBroken (s.has (asked p r) (write p.kinds identity)) then
-      stored store r s k { v with holder := .store } v.holder lets
+      stored store r s k { v with holder := v.holder.and store } v.holder lets
     else throw (notFound r identity)
   | .assign store k source o, _, lets => do
     let r := p.owners.getD o {}
@@ -202,7 +232,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let s ← opened host store
     let n ← orBroken (s.next (asked p r))
     let fields := v.fields.set r.key (.int n)
-    stored store r s k { v with name := r.name, fields, holder := .store } v.holder lets
+    stored store r s k { v with name := r.name, fields, holder := .stores [store] } v.holder lets
   | .get store k o e, params, lets => do
     let r := p.owners.getD o {}
     let identity ← lift host (eval call params lets e)
@@ -210,7 +240,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     match ← orBroken (s.find (asked p r) (write p.kinds identity)) with
     | none => throw (notFound r identity)
     | some d =>
-      let v ← orBroken (given p r d)
+      let v ← orBroken (given p r store (asNow (← liftM host.now) store (asked p r) d))
       checked s!"{store}.get" (.named r.name) v
       return setSlot lets k v
   | .exist store k o e, params, lets => do
@@ -222,7 +252,8 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let r := p.owners.getD o {}
     let s ← opened host store
     let ds ← orBroken (s.all (asked p r))
-    let vs ← orBroken (ds.mapM (given p r))
+    let run ← liftM host.now
+    let vs ← orBroken (ds.mapM fun d => given p r store (asNow run store (asked p r) d))
     checked s!"{store}.all" (.list (.named r.name)) (.list vs)
     return setSlot lets k (.list vs)
   | .delete store k o, _, lets => do
@@ -233,6 +264,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     | none => throw (notFound r identity)
     | some s =>
       keep host store s
+      settle store r identity
       return setSlot lets k .none
   -- What needs no store is `Entia.Run.aggStep`.
   | _, _, _ => throw stuck
@@ -243,7 +275,11 @@ where
       (lets : List Value) : ExceptT Failure m (List Value) := do
     lift host (isNow before none)
     keep host store (← orBroken (s.put (asked p r) (write p.kinds v.toValue)))
+    settle store r (v.fields.getD r.key .none)
     return setSlot lets k v.toValue
+  settle (store : Name) (r : Owner) (identity : Value) : ExceptT Failure m Unit := do
+    let run ← liftM host.now
+    liftM (host.set (settled store (asked p r) (write p.kinds identity) run))
   /-- What comes from outside is checked before the command sees it. -/
   checked (operation : String) (t : Entia.Results.CTy) (v : Value) : ExceptT Failure m Unit := do
     match Entia.Results.check p.guards p.kinds (callFn fns (callDepth - 1)) t v with
@@ -258,8 +294,12 @@ def aggRun (host : Host m) (fns : List RFunction) (p : AggProgram)
     (step : AggStmt → List Value → ExceptT Failure m (List Value) → ExceptT Failure m (List Value))
     (s : AggStmt) (params lets : List Value) : ExceptT Failure m (List Value) := do
   step s lets (match s with
-    | .make .. | .act .. | .identify .. =>
-      lift host (aggStep (callFn fns (callDepth - 1)) p s params lets)
+    | .make .. | .identify .. => lift host (aggStep (callFn fns (callDepth - 1)) p s params lets)
+    | .act k o .. => do
+      let lets ← lift host (aggStep (callFn fns (callDepth - 1)) p s params lets)
+      let run ← liftM host.now
+      liftM (host.set (changed p (p.owners.getD o {}) (lets.getD k .none).toEnt run))
+      return lets
     | _ => storeStep host fns p s params lets)
 
 end
@@ -311,6 +351,8 @@ macro "sound" : tactic => `(tactic| repeat' with_reducible first
   | exact sound_lift _ _
   | exact sound_orBroken _
   | exact sound_keep _ _
+  | exact sound_now
+  | exact sound_set _
   | exact sound_opened (by simp)
   | refine sound_bind _ _ _ ?_ fun _ => ?_
   | split)
@@ -322,7 +364,8 @@ theorem aggWorld_sound (fns : List RFunction) (p : AggProgram) :
   intro s ps ls
   unfold aggWorld aggRun
   cases s <;>
-    simp only [storeStep, storeStep.stored, storeStep.checked, AggStmt.effects] <;>
+    simp only [storeStep, storeStep.stored, storeStep.settle, storeStep.checked,
+      AggStmt.effects] <;>
     sound
 
 /-- What a computation on the aggregates of the run does to no store. -/
@@ -338,12 +381,92 @@ theorem lift_keeps_stores {α : Type} (e : Keeping α) (w : World) :
   rw [this]
   cases e w.run.held <;> rfl
 
+/-- What the run keeps in mind of a change is in no store. -/
+theorem changedIn_stores (a : Asked) (now : Data) (names : List Name) (run : Run) :
+    (names.foldr (changedIn a now) run).stores = run.stores := by
+  induction names with
+  | nil => rfl
+  | cons store names ih =>
+    rw [List.foldr_cons, ← ih]
+    generalize names.foldr (changedIn a now) run = run'
+    unfold changedIn
+    split
+    · split <;> rfl
+    · rfl
+
+theorem changed_stores (p : AggProgram) (r : Owner) (v : Ent) (run : Run) :
+    (changed p r v run).stores = run.stores := by
+  unfold changed
+  split
+  · exact changedIn_stores _ _ _ _
+  · rfl
+
+/-- What one store gives does not follow from what another has. -/
+theorem asNow_other {a : Asked} {now d : Data} {store first : Name} (run : Run)
+    (h : first ≠ store) :
+    asNow (changedIn a now first run) store a d = asNow run store a d := by
+  have hb : (first == store) = false := by simpa using h
+  unfold changedIn
+  split
+  · split
+    · simp only [asNow, settled, List.find?_cons, hb, Bool.false_and, List.find?_filter]
+      congr 2
+      funext ⟨s, b, n⟩
+      by_cases hs : s = store
+      · subst hs
+        rw [Bool.eq_iff_iff]
+        simp [Ne.symm h]
+      · simp [hs]
+    · rfl
+  · rfl
+
+/-- **An aggregate got again is as the command left it** (SPEC §7.28.2): after an
+action on one that `store` has, that store gives what the action made of it,
+for every aggregate `d` it has with that identity. -/
+theorem asNow_changed (p : AggProgram) (r : Owner) (v : Ent) (run : Run) (names : List Name)
+    (store : Name) (s : Store) (d : Data) (hv : v.holder = .stores names) (hs : store ∈ names)
+    (hl : run.stores.lookup store = some s)
+    (hh : s.has (asked p r) ((asked p r).of (write p.kinds v.toValue)) = .ok true)
+    (hd : (asked p r).is ((asked p r).of d) (write p.kinds v.toValue) = true) :
+    asNow (changed p r v run) store (asked p r) d = write p.kinds v.toValue := by
+  unfold changed
+  rw [hv]
+  generalize write p.kinds v.toValue = now at *
+  show asNow (names.foldr _ run) store _ d = now
+  clear hv
+  induction names with
+  | nil => cases hs
+  | cons first names ih =>
+    rw [List.foldr_cons]
+    by_cases hf : first = store
+    · subst hf
+      rw [← changedIn_stores (asked p r) now names run] at hl
+      simp [changedIn, hl, hh, asNow, hd]
+    · rw [asNow_other _ hf]
+      exact ih (by simpa [Ne.symm hf] using hs)
+
 /-- An action, a constructor and `withIdentity` change what a `let` holds and
 no store: a change is kept by the store's `save` alone (§7.28.3). -/
 theorem act_keeps_stores (fns : List RFunction) (p : AggProgram) (s : AggStmt)
     (params lets : List Value) (w : World) (h : s.effects = []) :
     (runIn (aggWorld fns p s params lets) w).2.run.stores = w.run.stores := by
   cases s <;> simp only [AggStmt.effects, List.cons_ne_nil] at h
+  case act k o x args =>
+    have h := lift_keeps_stores (aggStep (callFn fns (callDepth - 1)) p (.act k o x args) params lets) w
+    simp only [aggWorld, aggRun]
+    rw [bind_run]
+    split
+    · rename_i lets' w1 heq
+      rw [heq] at h
+      have now : runIn (liftM worldHost.now : ExceptT Failure (StateM World) Run) w1 =
+        (.ok w1.run, w1) := rfl
+      rw [bind_run, now]
+      show (changed _ _ _ w1.run).stores = _
+      rw [changed_stores]
+      exact h
+    · rename_i heq
+      rw [heq] at h
+      exact h
   all_goals exact lift_keeps_stores _ w
 
 /-- `fail_unchanged`, for a command (§12.2): when its body fails, the run

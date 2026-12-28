@@ -9,7 +9,7 @@ nothing but each other and `Entia.Text`, so `entia check --certify` can
 hand them to `lean` as they are and run the reference evaluator on the
 constants of a program (SPEC.md §7.42.6.2).
 
-TRUSTED DEFINITIONS: `Holder`, `Value`, `isLambda`, `Value.eqBy`, `Value.eq`, `Failure`, `REntity`, `entitiesIn`,
+TRUSTED DEFINITIONS: `Holder`, `Holder.and`, `Value`, `isLambda`, `Value.eqBy`, `Value.eq`, `Failure`, `REntity`, `entitiesIn`,
 `firstRepeat`, `clash`. Review them like spec text.
 -/
 
@@ -19,13 +19,18 @@ open Entia.Core
 /-! ## Values -/
 
 /-- Who holds an aggregate (SPEC §12.4.1, §7.28.2): nobody yet; the run, which
-made it, by its number among those the run made, from 1; or a store, which
-gave it or was given it. -/
+made it, by its number among those the run made, from 1; or stores, which
+gave it or were given it. -/
 inductive Holder where
   | nobody
   | run (n : Nat)
-  | store
+  | stores (names : List Name)
   deriving Repr, DecidableEq, Inhabited
+
+/-- And this store too. -/
+def Holder.and (store : Name) : Holder → Holder
+  | .stores names => .stores (store :: names.filter (· != store))
+  | _ => .stores [store]
 
 /-- A value at run time. `text` is a `String`, `Date` or `Instant`; `dec` a
 `Decimal` with its digits as written; an `entity` has its fields and, per

@@ -4753,7 +4753,7 @@ command may use both.
   store's `delete` instead, §7.28.3, `E0299` otherwise). `x` is a `let`, a
   `var`, a loop's name or a parameter whose type is an
   aggregate (`E0226` otherwise). When the action succeeds, its result replaces
-  the aggregate in `x`, and nothing else: a store that has the aggregate has it
+  the aggregate in `x`. A store that has the aggregate keeps it
   as before until the command saves it (`FileDb.save(x)`, §7.28.3).
 - `x.field` reads a field of the aggregate (not a dimension, `E0224`).
 - The identity is a field like the others, `x.number`, read as an
@@ -4800,10 +4800,31 @@ command may use both.
   each to one or the other) have none in common. An aggregate that is made anew
   each time a call runs is one of its own each time: the rounds of a loop and
   the items of a `select` do not share it. What a store gives is
-  not compared with what a store gave or was given before: `FileDb.get(id)`
+  not yet compared with what a store gave or was given before: `FileDb.get(id)`
   twice, `FileDb.all()` and then `get`, an `insert` of `order` and then
-  `get(order.number)`. Two names may then hold the same aggregate, nothing is
-  reported, and the later `save` is the one the store keeps.
+  `get(order.number)`. Going on with an older name after a change by a newer one
+  is an error there too (decided by Niklas, 2026-12-28), but is not reported yet
+  (PLAN.md).
+- **An aggregate got again is as the command left it (decided by Niklas,
+  2026-12-28).** Within a run, an aggregate of a store is one, however often and
+  in whatever way it is loaded: `get` and `all` give it with every change
+  that was made to it, saved or not. So
+
+  ```entia
+  for each line in lines {
+      let product := FileDb.get(line.product)
+      product.reserve(line.quantity)
+      FileDb.save(product)
+  }
+  ```
+
+  reserves both quantities where two lines have the same product, and would without
+  the `save` too, though the store would then keep neither. A change is made to the aggregate of every store
+  that the name's aggregate is of: the one that gave it, and those it was given to
+  (`insert`, `save`). It is seen everywhere in the run: by a command that is called,
+  and by the caller of one that made it. What a call after `try` that failed changed is
+  undone (§7.60.5). The aggregates of two stores are not the same one, also with the same
+  identity: each store gives its own.
 - A parameter of a constructor or action that is a reference to an
   aggregate (`Identity<Aggregate>`, §4.2) takes an expression of that
   type.
@@ -4886,17 +4907,17 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   }
   FileDb.delete(gone)
   ```
-- An aggregate given to `insert` a second time, a stored one
-  given to `insert`, or one whose identity the store has, fails the command
-  with `AlreadyStored { id }`.
+- `insert` of an aggregate whose identity the store has (one given to it before, for
+  example) fails the command with `AlreadyStored { id }`. Only what this store has counts:
+  `MemoryDb.insert(FileDb.get(id))` puts the aggregate of `FileDb` into `MemoryDb` as well.
 
 `for each name in list { ... }` (§7.17.2) walks a list here as in a
 function, `FileDb.all()`'s too. `name` cannot be assigned; an action called on
 it changes what it holds in this round.
 
-Within a run, what a command reads is what it wrote: `get`, `exists` and
-`all` see the aggregates it inserted and saved before, and a change it has not
-saved is not in what they give.
+Within a run, what a command reads is what it did: `get`, `exists` and
+`all` see the aggregates it inserted, saved and deleted before, and each as it is after its last change
+(§7.28.2).
 
 7.28.4 **All or nothing.** What a command does to a store is kept only when
 the command ends without failing: the store's `commit` block runs then
@@ -4978,6 +4999,7 @@ done by the module through a cursor the host keeps on the JSON it found.
 | `save` | `(length: i32)` | keep the aggregate in memory, named as it is asked for (§7.33.6) |
 | `get` | `(length: i32) -> i32` | 1 and the cursor on the aggregate with the identity named in memory (§7.33.6), or 0 |
 | `all` | `(type: i32) -> i32` | the cursor on the aggregates of the type named in memory (§7.33.6); their count |
+| `change` | `(length: i32)` | the run changed the aggregate in memory, named as for `save`, and did not save it: `get` and `all` give it so, and `commit` does not keep it (§7.28.2). Nothing where the store has none with its identity |
 | `delete` | `(length: i32) -> i32` | take the aggregate with the identity named in memory (§7.33.6) out of the store: 1, or 0 when it has none |
 | `commit` | `()` | keep what the run did to the store (§7.32.2, K1) |
 | `entia.enter` | `(length: i32)` | the cursor goes to the member named in memory |
@@ -5010,7 +5032,7 @@ reference runs them all (`Entia.Run.aggRun` in
 `World` (§7.26.8) is of the terminal, and one for every store: what it holds is the
 aggregates of each type as the JSON of §7.28.6, and the run has one of its
 own per store, which its operations change. Whose an aggregate is (nobody's,
-the run's or a store's, `Holder`) is part of it, as the number of §12.4.1 is; no
+the run's or that of one or more stores, `Holder`) is part of it, as the number of §12.4.1 is; no
 program reads it. The reference executor runs this same model, and only
 fills it from `db.json` at the first operation on `FileDb` and writes the
 file when the run ended well. Proved, without `sorry`:
@@ -5025,6 +5047,8 @@ file when the run ended well. Proved, without `sorry`:
 - an action, a constructor and `withIdentity` leave every store as it was
   (`act_keeps_stores`, `proofs/Entia/Core/Commands.lean`): only the store's own operations
   change it;
+- an aggregate that a store has and an action changed is, got again from that store, as the
+  action left it (`asNow_changed`, same file);
 - **all or nothing** (`run_failed` in `proofs/Entia/Core/Effects.lean`,
   `run_failed_commands`): a run that failed leaves every store as it was
   before it; one that ended well keeps what it did (`commits_stores`), after
@@ -5041,8 +5065,7 @@ compiled side does the same, down to the bytes of the file and the words of
 a `reason`, is tested (§12.7).**]**
 
 7.28.9 **Not yet.** Queries; another place for the file;
-optimistic concurrency; what to do where the same aggregate is fetched twice
-(§7.28.2).
+optimistic concurrency; `E0303` where the same aggregate is loaded twice (§7.28.2).
 
 7.29 **Choices (decided 2026-12-10, C1; PLAN X11 choices).** A **choice** is a value that
 holds exactly one of several other values, its **cases**. Discussed with
@@ -5726,7 +5749,7 @@ are not told apart: `get` gives the first.
 7.33.6 **Running.** With the imports of §7.28.7, the module names the
 identity's field: `get` is
 given `Order/number/` and the identity as JSON (`Order/number/"A-1001"`,
-`Item/id/7`), as `delete` is; `all` is given `Order/number`, as `insert` is; and `save` is given
+`Item/id/7`), as `delete` is; `all` is given `Order/number`, as `insert` is; and `save`, as `change`, is given
 `Order/number/` and the aggregate as JSON
 (`Order/number/{"number":"A-1001",...}`).
 `insert` is called only for an `Unidentified<...>` (§7.34.5).

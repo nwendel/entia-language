@@ -1,0 +1,14 @@
+/// Changes an order its caller may have, and says what it makes of it.
+command addTo(id: Identity<Order>, n: Int, limit: Int) {
+    uses {
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    order.add(n)
+    if order.total > limit {
+        fail Refused {
+            total := order.total
+        }
+    }
+}

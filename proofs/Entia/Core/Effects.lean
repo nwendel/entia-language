@@ -68,6 +68,10 @@ structure Run where
   held : Held := #[]
   /-- What the stores it used hold now (SPEC §7.28.4). -/
   stores : List (Name × Store) := []
+  /-- The aggregates it changed and has not saved, as they are now, each with the
+  store that has it: what `get` and `all` give in the place of those (SPEC
+  §7.28.2). -/
+  changes : List (Name × Asked × Data) := []
   deriving Inhabited
 
 /-- What a host provides for the effects (SPEC §7.26.5, §7.28.5, §12.5). -/
