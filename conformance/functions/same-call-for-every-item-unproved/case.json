@@ -7,10 +7,10 @@
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0311", "file": "another.function.List.Int.entia", "line": 8, "column": 9 },
-    { "code": "E0310", "file": "changedOther.function.List.Int.Int.entia", "line": 8, "column": 9 },
-    { "code": "E0310", "file": "decimals.function.List.Int.entia", "line": 7, "column": 9 },
+    { "code": "E0310", "file": "changedOther.function.List.Int.Int.entia", "line": 11, "column": 12 },
+    { "code": "E0310", "file": "decimals.function.List.Int.entia", "line": 10, "column": 37 },
     { "code": "E0311", "file": "longerByOther.function.List.Int.Int.entia", "line": 8, "column": 9 },
-    { "code": "E0310", "file": "notChanged.function.List.Int.Int.entia", "line": 8, "column": 9 },
+    { "code": "E0310", "file": "notChanged.function.List.Int.Int.entia", "line": 11, "column": 12 },
     { "code": "E0311", "file": "someOther.function.List.Int.Int.entia", "line": 8, "column": 9 }
   ]
 }
