@@ -9,50 +9,66 @@
     {
       "code": "E0310",
       "file": "aQuarter.function.Decimal.entia",
-      "line": 3,
-      "column": 9
+      "line": 6,
+      "column": 12,
+      "related": [
+        "aQuarter.function.Decimal.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "fiveDigits.function.Decimal.entia",
-      "line": 3,
-      "column": 9
+      "line": 6,
+      "column": 12,
+      "related": [
+        "fiveDigits.function.Decimal.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "inAList.function.List.entia",
-      "line": 3,
-      "column": 9
+      "line": 6,
+      "column": 18,
+      "related": [
+        "inAList.function.List.entia:3:9"
+      ]
     },
     {
       "code": "E0310",
       "file": "justAbove.function.Decimal.entia",
-      "line": 3,
-      "column": 9
+      "line": 6,
+      "column": 12,
+      "related": [
+        "justAbove.function.Decimal.entia:3:9"
+      ]
     },
     {
       "code": "E0311",
       "file": "noLarger.function.List.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "noRoot.function.List.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "noThird.function.Decimal.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": []
     },
     {
       "code": "E0311",
       "file": "noThreeThirds.function.Decimal.Decimal.Decimal.entia",
       "line": 3,
-      "column": 9
+      "column": 9,
+      "related": []
     }
   ]
 }
