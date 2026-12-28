@@ -1,0 +1,30 @@
+function f(n: Int, xs: List<Int>): List<Int> {
+    requires {
+        req: up(xs)
+    }
+
+    ensures {
+        e0: up(result)
+    }
+
+    var s := 0
+    var u := n
+    var out: List<Int> := []
+    for each x in xs {
+        invariants {
+            v0: count(out) >= 0
+            v1: s <= count(xs)
+        }
+
+        s := need(s + 1, count(xs))
+        if u > x {
+            if u * 2 = count(out) {
+                u := s - 1
+                out := out |> append(1)
+                return out
+            }
+            return out
+        }
+    }
+    return out
+}

@@ -1,0 +1,11 @@
+/// Whether each step begins after the one before it.
+function inOrder(steps: List<Step>): Bool {
+    for each position in 1 to count(steps) - 1 {
+        let before := steps |> at(position - 1)
+        let step := steps |> at(position)
+        if step.from <= before.from {
+            return false
+        }
+    }
+    return true
+}

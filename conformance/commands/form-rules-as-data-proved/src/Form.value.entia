@@ -2,10 +2,17 @@ value Form {
     key: String
     questions: List<Question>
     rules: List<Rule>
+    levels: List<Level>
 
     invariants {
         keysOnce: questions
             |> countBy(lambda question => question.key)
             |> all(lambda counted => counted.count = 1)
+        levelsOnce: levels
+            |> countBy(lambda level => level.name)
+            |> all(lambda counted => counted.count = 1)
+        levelsInOrder: levels |> all(lambda level => level.steps |> inOrder())
+        levelsForAll: levels |> all(lambda level =>
+            level.steps |> allPaired(levels, lambda step, other => step.name = other.name))
     }
 }

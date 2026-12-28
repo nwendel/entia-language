@@ -6057,6 +6057,12 @@ causes: the proof had the fact and drowned in others, and one value had two name
 - **Least first.** Every proof is tried with what the calls gave as plain values, and constants not looked into, before anything is said of how they came about. More facts
   never made a false thing true, but they hid the short proof. The last try, of all, says of each call that it is its function on its arguments: given always, that lost other proofs.
 - **A call is known by its function and its arguments**, also for every item of a list, where a body that names something of its own has no reading that is good for all items.
+- **Ask first whether the arguments are the same** (follow-up the same day: the whole AUDIT app was still refused, though each part of it was accepted alone). An unrelated rule
+  (`cutoffsInOrder`) used up the steps of a proof about the questions, and leaving it out or changing its form won it. So for a rule that reads what a repeated call gave, "were the two given
+  the same?" is a small proof of its own, tried first; the rule then takes about a hundredth of the budget. Not chosen: a larger budget, which only moves the size of app at which it breaks.
+- **The nearest facts first.** What a proof asks on its way is tried with the facts that share a rare name with what is asked, then those near to them, and with everything only after that.
+- **A script the solver cannot read is a fault of ours, never "cannot be proved".** Z3 said nothing about 168 of them in 15 test programs; a build for tests now stops at one.
+- **What is exact is not remembered for comparing.** A call whose body is one known term is read the same when it is read again; keeping 90,000 of them made a list of 300 items slow.
 - **Equal arguments, equal results, everywhere, but last.** Comparing every call with those of its function before it (`if xs = ys { total(xs) = total(ys) }`) made the AUDIT app
   two to four times slower when it was always known. So a body is read once more with it only for what is not proved otherwise, and only for a goal that reads what
   such a call gave. That reading proves nothing about the lists on the way, only says it with its condition: proving it for each pair took minutes where the rule was false.

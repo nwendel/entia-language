@@ -1,12 +1,15 @@
-command start() {
+command start(chosen: Int) {
     uses {
         Console
     }
 
-    let key := FormKey {
-        key := "habits"
+    if chosen < 0 or chosen >= count(Forms.every.all) {
+        return
     }
-    let sent := Sent.send(key) |> withIdentity(1)
-    sent.submit(fill(formOf(key)))
+    let form := Forms.every.all |> at(chosen)
+    let sent := Sent.send(FormKey {
+        key := form.key
+    }) |> withIdentity(1)
+    sent.submit(fill(form))
     Console.write("{points(sent) |> sum(lambda point => point)} points")
 }

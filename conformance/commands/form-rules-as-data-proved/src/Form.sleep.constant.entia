@@ -16,4 +16,5 @@ constant Form.sleep := Form {
         }
     ]
     rules := []
+    levels := []
 }
