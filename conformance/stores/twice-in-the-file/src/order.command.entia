@@ -1,0 +1,9 @@
+command order(serial: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(number(2026, serial))
+    Console.write("{order.total}")
+}

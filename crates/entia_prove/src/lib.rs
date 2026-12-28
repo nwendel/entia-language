@@ -22,7 +22,9 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::sync::Arc;
 
+mod apart;
 pub mod certify;
 mod changes;
 pub mod constants;
@@ -125,7 +127,14 @@ enum Goal {
     Begins(usize),
     /// Something ends well: one of `Failing::doubts` (SPEC.md §7.62).
     Ends(usize),
+    /// What a command changes is not what another name holds that is used
+    /// after it (SPEC.md §7.28.2).
+    Apart(Said),
 }
+
+/// What is reported where something is not proved.
+#[derive(Clone, Debug)]
+struct Said(Arc<Vec<Diagnostic>>);
 
 /// A [`Need`] to prove, and what the messages say of it.
 #[derive(Clone, Debug)]
@@ -258,6 +267,10 @@ struct Held {
     /// The positions in the lists around it that are not known, each with
     /// the count of its list.
     at: Vec<(String, String)>,
+    /// What says that it is there: of an option, and of a case of a choice.
+    when: Vec<String>,
+    /// All of it, of an aggregate in a command (`Unit::aggregates`).
+    whole: Option<Sym>,
 }
 
 /// Where `e` is an aggregate with an entity appended to a list in it: the
@@ -345,6 +358,10 @@ struct Unit<'p> {
     obligations: Vec<Obligation>,
     /// The call in a command whose body is being read.
     calling: Option<Calling>,
+    /// What the commands called on the way here must not change.
+    inside: Vec<apart::Kept>,
+    /// The calls read for that.
+    read: apart::Read,
     /// Whether this is the body of an action, a constructor or a deletion
     /// itself: what it needs is tried there first (SPEC.md §7.15.1).
     tries: bool,
@@ -1442,6 +1459,8 @@ impl<'p> Unit<'p> {
             fresh: 0,
             obligations: Vec::new(),
             calling: None,
+            inside: Vec::new(),
+            read: apart::Read::default(),
             tries: false,
             keeping: None,
             unkept: false,
@@ -3809,7 +3828,7 @@ impl<'p> Unit<'p> {
         let key = Owner::of(self.program, *entity).key;
         out.push(Held {
             entity: Some((*entity, fields[key].clone())),
-            at: around.at.clone(),
+            ..around.clone()
         });
         self.held_under(item, around, out);
     }
@@ -3821,19 +3840,13 @@ impl<'p> Unit<'p> {
         let mut all = Vec::new();
         for (i, x) in a.iter().enumerate() {
             for (j, y) in b.iter().enumerate() {
-                let (Some((of, x_id)), Some((other, y_id))) = (&x.entity, &y.entity) else {
+                if same && i > j {
+                    continue;
+                }
+                let Some(equal) = self.same_identity(x, y) else {
                     continue;
                 };
-                if of != other || (same && i > j) {
-                    continue;
-                }
-                let mut binders = Vec::new();
-                let mut when = vec!["true".to_string()];
-                for (position, count) in x.at.iter().chain(&y.at) {
-                    binders.push(format!("({position} Int)"));
-                    when.push(format!("(<= 0 {position})"));
-                    when.push(format!("(< {position} {count})"));
-                }
+                let (binders, mut when) = apart::both(x, y);
                 if same && i == j {
                     // Read twice: the first is before the second.
                     let mut before = "false".to_string();
@@ -3845,11 +3858,9 @@ impl<'p> Unit<'p> {
                     }
                     when.push(before);
                 }
-                let owner = Owner::of(self.program, *of);
-                let id = owner.fields[owner.key].ty.clone();
-                let equal = self.equal(&id, x_id, y_id, false);
                 all.push(match binders.is_empty() {
-                    true => format!("(not {equal})"),
+                    true if when.len() == 1 => format!("(not {equal})"),
+                    true => format!("(=> (and {}) (not {equal}))", when.join(" ")),
                     false => format!(
                         "(forall ({}) (=> (and {}) (not {equal})))",
                         binders.join(" "),
@@ -6843,12 +6854,14 @@ impl<'p> Unit<'p> {
                     action,
                     args,
                     site,
+                    near,
                     ..
                 } => {
                     let args: Vec<Sym> = args
                         .iter()
                         .map(|a| self.eval(env, a, facts.as_deref()))
                         .collect();
+                    self.changes_one(env, near, (*slot, *site), facts.as_deref());
                     let receiver = env.lets[*slot].clone().expect("the aggregate acted on");
                     let mut given = vec![receiver];
                     given.extend(args);
@@ -6886,23 +6899,45 @@ impl<'p> Unit<'p> {
                     slot,
                     aggregate,
                     id,
-                    ..
+                    store,
+                    at,
+                    near,
                 } => {
                     let id = (id.as_ref()).map(|id| self.eval(env, id, facts.as_deref()));
+                    if let StoreOp::Save | StoreOp::Delete = op {
+                        self.changes_one(env, near, (*slot, *at), facts.as_deref());
+                    }
                     let given = match op {
-                        StoreOp::Insert | StoreOp::Save | StoreOp::Delete => None,
+                        StoreOp::Save | StoreOp::Delete => None,
+                        StoreOp::Insert if near.stored.is_empty() && self.inside.is_empty() => None,
+                        StoreOp::Insert => {
+                            let value = env.lets[*slot].clone().expect("what is given");
+                            Some(self.outcome(statement, |unit| {
+                                unit.is_new_in(env, near, (*slot, store), &value);
+                                value
+                            }))
+                        }
                         StoreOp::Get => Some(self.outcome(statement, |unit| {
-                            unit.identified(aggregate, None, id, statement)
+                            let ty = Ty::Aggregate(aggregate.clone());
+                            let identity = id.clone();
+                            let got =
+                                |unit: &mut Self| unit.identified(aggregate, None, id, statement);
+                            unit.is_as_held(env, near, &ty, got, identity.as_ref())
                         })),
                         StoreOp::Assign => Some(self.outcome(statement, |unit| {
-                            unit.identified(aggregate, id, None, statement)
+                            let given = unit.identified(aggregate, id, None, statement);
+                            unit.is_new_in(env, near, (*slot, store), &given);
+                            given
                         })),
                         StoreOp::Exists => Some(
                             self.outcome(statement, |unit| unit.answer_of(&Ty::Bool, statement)),
                         ),
                         StoreOp::All => {
                             let all = Ty::List(Box::new(Ty::Aggregate(aggregate.clone())));
-                            Some(self.outcome(statement, |unit| unit.answer_of(&all, statement)))
+                            Some(self.outcome(statement, |unit| {
+                                let got = |unit: &mut Self| unit.answer_of(&all, statement);
+                                unit.is_as_held(env, near, &all, got, None)
+                            }))
                         }
                     };
                     if let Some(given) = given {
@@ -6923,10 +6958,11 @@ impl<'p> Unit<'p> {
                 FnStmt::Command {
                     slot,
                     command,
-                    args,
+                    args: given,
                     at,
+                    near,
                 } => {
-                    let args: Vec<Sym> = args
+                    let args: Vec<Sym> = given
                         .iter()
                         .map(|a| self.eval(env, a, facts.as_deref()))
                         .collect();
@@ -6938,6 +6974,8 @@ impl<'p> Unit<'p> {
                         .iter()
                         .find(|c| c.name == *command)
                         .expect("the checker found the command");
+                    let call = (callee, given.as_slice(), args.as_slice());
+                    self.changes_inside(env, near, call, *at, facts.as_deref());
                     let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
                     let value = self.outcome(statement, |unit| {
                         if unit.rounds.len() == unit.bound && unit.bound > 0 {
@@ -7315,6 +7353,7 @@ impl<'p> Unit<'p> {
         let all = ended.is_some() && known.iter().all(Option::is_some);
         // What the rounds of a body that is called need is proved of a round.
         let needs = self.calling.is_some() && self.bound == 0 && changes::checks(body)
+            || !self.inside.is_empty()
             || self.reads_any_round(env);
         if all && path.is_none() && !needs {
             for (cell, value) in changes.cells.iter().zip(known) {
@@ -9435,6 +9474,41 @@ fn prove_subject(
             }
             continue;
         }
+        if let Goal::Apart(Said(said)) = &obligation.goal {
+            let proof = match solve_lemma(&script, &unit.sums) {
+                Answer::Proved(used, proved) if !fragile(used) => {
+                    Some(vec![proved.unwrap_or(script)])
+                }
+                Answer::Broken(_) => None,
+                _ => (unit.prove_parts(&script, 2)).map(|(_, scripts)| scripts),
+            };
+            let Some(scripts) = proof else {
+                let known = |d: &Diagnostic, out: &[Diagnostic]| {
+                    (out.iter()).any(|o| o.code == d.code && o.file == d.file && o.span == d.span)
+                };
+                for said in said.iter() {
+                    if !known(said, out) {
+                        out.push(said.clone());
+                        reported = reported.min(index);
+                    }
+                }
+                continue;
+            };
+            let (file, at) = (
+                subject.file(obligation.site),
+                subject.sites[obligation.site],
+            );
+            for script in &scripts {
+                certify::record(
+                    file,
+                    at,
+                    "that two aggregates are not the same",
+                    None,
+                    script,
+                );
+            }
+            continue;
+        }
         let what = match &obligation.goal {
             Goal::Invariant { value, name } => {
                 format!("the invariant `{name}` of `{value}`")
@@ -9466,7 +9540,7 @@ fn prove_subject(
                 function_text(function)
             ),
             Goal::Needs(need) => need.what.clone(),
-            Goal::Begins(_) | Goal::Ends(_) => unreachable!("read apart"),
+            Goal::Begins(_) | Goal::Ends(_) | Goal::Apart(_) => unreachable!("read apart"),
         };
         let rule = match &obligation.goal {
             Goal::Invariant { value, name } => Rule {
@@ -9495,7 +9569,7 @@ fn prove_subject(
                 of: declared_name(function).to_string(),
             },
             Goal::Needs(need) => need.rule.clone(),
-            Goal::Begins(_) | Goal::Ends(_) => unreachable!("read apart"),
+            Goal::Begins(_) | Goal::Ends(_) | Goal::Apart(_) => unreachable!("read apart"),
         };
         let (holds, fails, tried, written) = match &obligation.goal {
             Goal::Needs(need) => (need.holds, need.fails, need.tried, Some(&need.written)),

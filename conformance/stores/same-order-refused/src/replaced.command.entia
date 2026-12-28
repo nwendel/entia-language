@@ -1,0 +1,11 @@
+command replaced(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let old := MemoryDb.get(id)
+    let made := Order.create(id, 1)
+    MemoryDb.save(made)
+    Console.write("{old.total}")
+}

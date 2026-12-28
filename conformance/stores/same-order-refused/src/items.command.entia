@@ -1,0 +1,13 @@
+command items() {
+    uses {
+        MemoryDb
+    }
+
+    let all: List<Order> := MemoryDb.all()
+    if count(all) >= 2 {
+        let first := all |> at(0)
+        let same := all |> at(0)
+        first.add(1)
+        same.add(1)
+    }
+}

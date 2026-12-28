@@ -1,0 +1,12 @@
+command outside(ids: List<Identity<Order>>, id: Identity<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    for each one in ids {
+        let got := MemoryDb.get(one)
+        got.add(1)
+    }
+    order.add(1)
+}

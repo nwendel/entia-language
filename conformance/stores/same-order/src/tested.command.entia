@@ -1,0 +1,16 @@
+/// The test may be made of the orders themselves, at any time before the change.
+command tested(from: Identity<Order>, to: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let one := MemoryDb.get(from)
+    let other := MemoryDb.get(to)
+    if one.number /= other.number {
+        one.add(1)
+        other.add(2)
+    }
+    Console.write("{one.total} {other.total}")
+}

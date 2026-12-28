@@ -1,0 +1,9 @@
+command item(id: Identity<Item>) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let item := FileDb.get(id)
+    Console.write("{item.count}")
+}

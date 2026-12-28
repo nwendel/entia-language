@@ -567,6 +567,7 @@ mod tests {
                     aggregate: "Order".into(),
                     id: None,
                     at: 0,
+                    near: crate::run::Near::default(),
                 });
             }
         }

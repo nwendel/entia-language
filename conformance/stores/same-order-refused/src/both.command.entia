@@ -1,0 +1,7 @@
+command both(id: Identity<Order>, other: Identity<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    addBoth(MemoryDb.get(id), MemoryDb.get(other))
+}

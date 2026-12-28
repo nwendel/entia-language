@@ -5,7 +5,7 @@
     "7.60.4",
     "7.52.1"
   ],
-  "description": "A call that failed is undone where it changed and saved what it was given: the order the store holds is as before it, and so is the one the caller has (`inMemory`, `inFile`), through another command too (`deep`). What is given to the call is done before the `try` and stays (`argument`). Saving an order that was deleted fails with `NotFound` (`gone`).",
+  "description": "A call that failed is undone where it changed and saved what it was given: the order the store holds is as before it, and so is the one the caller has (`inMemory`, `inFile`), through another command too (`deep`). What is given to the call is done before the `try` and stays (`argument`). Saving an order the store does not have fails with `NotFound` (`gone`).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -27,7 +27,7 @@
     },
     {
       "command": "gone",
-      "stdout": "gone\n"
+      "stdout": "gone\n{\"command\":\"gone\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":10}]}\n"
     }
   ]
 }

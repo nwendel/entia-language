@@ -1,0 +1,9 @@
+command items() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let all: List<Item> := FileDb.all()
+    Console.write("{count(all)}")
+}

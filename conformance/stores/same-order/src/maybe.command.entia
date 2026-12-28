@@ -1,0 +1,22 @@
+/// One that may be none.
+command maybe(id: Identity<Order>, other: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    var found: Option<Order> := none
+    if MemoryDb.exists(id) {
+        found := MemoryDb.get(id)
+    }
+    if id = other {
+        return
+    }
+    let order := MemoryDb.get(other)
+    order.add(1)
+    if found is none {
+        return
+    }
+    Console.write("{found.total}")
+}

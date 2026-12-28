@@ -1,0 +1,4 @@
+command addBoth(one: Order, other: Order) {
+    one.add(1)
+    other.add(1)
+}

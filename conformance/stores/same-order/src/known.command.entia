@@ -1,0 +1,23 @@
+/// What is known of an order is known when it is got again: after a change, a `save` and an `insert`.
+command known(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(id)
+    if order.total <= 10 {
+        order.add(1)
+        let again := MemoryDb.get(id)
+        Console.write("{atMost(again.total, 11)}")
+        again.add(1)
+        MemoryDb.save(again)
+        let last := MemoryDb.get(again.number)
+        Console.write("{atMost(last.total, 12)}")
+    }
+    let made := Order.create(oid(9), 90)
+    MemoryDb.insert(made)
+    let got := MemoryDb.get(oid(9))
+    Console.write("{atMost(got.total, 90)}")
+}

@@ -49,6 +49,49 @@ fn sort(items: &mut [Json], field: &str) {
     items.sort_by(|a, b| key(a).order(&key(b)));
 }
 
+/// Whether an aggregate whose identity is `have` is the one with the identity
+/// `key`, which the module wrote: members that it does not know are ignored
+/// (SPEC.md §7.28.6).
+fn is(key: &Json, have: Option<&Json>) -> bool {
+    match (key, have) {
+        (Json::Object(members), Some(have @ Json::Object(_))) => {
+            (members.iter()).all(|(name, value)| have.get(name) == Some(value))
+        }
+        (key, have) => have == Some(key),
+    }
+}
+
+/// The first of some aggregates, in their order, whose identity `field` one after
+/// it has too (SPEC.md §7.33.5). A member of an identity that only one of the two
+/// has is none that the program knows, or the aggregate cannot be read.
+fn twice<'j>(items: &'j [Json], field: &str) -> Option<&'j Json> {
+    let null = &Json::Null;
+    let keys: Vec<&Json> = (items.iter())
+        .map(|item| item.get(field).unwrap_or(null))
+        .collect();
+    let alike = |a: &Json, b: &Json| match (a, b) {
+        (Json::Object(members), Json::Object(_)) => {
+            (members.iter()).all(|(name, value)| b.get(name).is_none_or(|other| other == value))
+        }
+        (a, b) => a == b,
+    };
+    let after = |(k, a): (usize, &&'j Json)| {
+        let mut rest = keys[k + 1..].iter();
+        match a {
+            Json::Object(_) => rest.any(|b| alike(a, b)),
+            // Those that are the same are side by side.
+            _ => rest.next().is_some_and(|b| alike(a, b)),
+        }
+    };
+    let at = keys.iter().enumerate().position(after)?;
+    Some(keys[at])
+}
+
+/// Why a store gives none of some that have the identity `key`.
+fn is_twice(ty: &str, key: &Json) -> String {
+    format!("{ty}/{key} is there more than once")
+}
+
 impl Data {
     /// The aggregates of a type.
     fn listed(&self, ty: &str) -> Result<&[Json], String> {
@@ -109,7 +152,7 @@ impl Data {
             return Err(object(ty));
         };
         let key = value.get(field).cloned().unwrap_or(Json::Null);
-        match items.iter().position(|item| item.get(field) == Some(&key)) {
+        match items.iter().position(|item| is(&key, item.get(field))) {
             Some(at) => items[at] = value,
             None => items.push(value),
         }
@@ -127,7 +170,7 @@ impl Data {
             Kept::Listed(items) => {
                 let before = items.len();
                 let highest = items.iter().filter_map(|item| item.get(field)?.int()).max();
-                items.retain(|item| item.get(field) != Some(key));
+                items.retain(|item| !is(key, item.get(field)));
                 if items.len() == before {
                     return Ok(false);
                 }
@@ -250,7 +293,7 @@ impl Db {
     /// The aggregate `item` of the type `ty` with the identity `key`, as the
     /// run has it.
     fn as_now(&self, ty: &str, key: &Json, item: &Json) -> Json {
-        let changed = (self.now.iter()).find(|(t, k, _)| t == ty && k == key);
+        let changed = (self.now.iter()).find(|(t, k, _)| t == ty && is(k, Some(key)));
         changed.map_or(item, |(_, _, now)| now).clone()
     }
 
@@ -450,7 +493,7 @@ impl Stores {
         let key = value.get(asked.field).cloned().unwrap_or(Json::Null);
         let db = self.db(store)?;
         let has = (db.working.listed(asked.ty))
-            .map(|items| items.iter().any(|item| item.get(asked.field) == Some(&key)));
+            .map(|items| items.iter().any(|item| is(&key, item.get(asked.field))));
         if has.map_err(|reason| self.broken(reason))? {
             let db = self.db(store)?;
             db.settled(asked.ty, &key);
@@ -466,11 +509,15 @@ impl Stores {
         let key_text = asked.rest.unwrap_or("null");
         let key = read(key_text.as_bytes())?;
         let db = self.db(store)?;
-        let found = db.working.listed(asked.ty).map(|items| {
-            let item = items
-                .iter()
-                .find(|item| item.get(asked.field) == Some(&key))?;
-            Some(db.as_now(asked.ty, &key, item))
+        let found = db.working.listed(asked.ty).and_then(|items| {
+            let mut found = (items.iter()).filter(|item| is(&key, item.get(asked.field)));
+            let Some(item) = found.next() else {
+                return Ok(None);
+            };
+            match found.next() {
+                Some(_) => Err(is_twice(asked.ty, item.get(asked.field).unwrap_or(&key))),
+                None => Ok(Some(db.as_now(asked.ty, &key, item))),
+            }
         });
         Ok(match found.map_err(|reason| self.broken(reason))? {
             Some(value) => {
@@ -507,15 +554,19 @@ impl Stores {
         let asked = asked(ty)?;
         let field = asked.field;
         let db = self.db(store)?;
-        let items = db.working.listed(asked.ty).map(|items| {
-            let as_now = |item| match Json::get(item, field) {
-                Some(key) => db.as_now(asked.ty, key, item),
-                None => item.clone(),
+        let items = db.working.listed(asked.ty).and_then(|items| {
+            let mut items = items.to_vec();
+            sort(&mut items, field);
+            if let Some(key) = twice(&items, field) {
+                return Err(is_twice(asked.ty, key));
+            }
+            let as_now = |item: Json| match item.get(field) {
+                Some(key) => db.as_now(asked.ty, key, &item),
+                None => item,
             };
-            items.iter().map(as_now).collect::<Vec<_>>()
+            Ok(items.into_iter().map(as_now).collect::<Vec<_>>())
         });
-        let mut items = items.map_err(|reason| self.broken(reason))?;
-        sort(&mut items, field);
+        let items = items.map_err(|reason| self.broken(reason))?;
         let count = i32::try_from(items.len())?;
         let frame = Frame {
             paths: Some(

@@ -1,0 +1,16 @@
+/// What is known of one is not known of another, nor of the one in another store.
+command unknown(id: Identity<Order>, other: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+        MemoryDb
+    }
+
+    let one := MemoryDb.get(id)
+    if one.total <= 10 {
+        let got := MemoryDb.get(other)
+        Console.write("{atMost(got.total, 10)}")
+        let filed := FileDb.get(id)
+        Console.write("{atMost(filed.total, 10)}")
+    }
+}

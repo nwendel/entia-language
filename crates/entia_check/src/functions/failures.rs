@@ -5,7 +5,7 @@
 use super::{Cx, Scope, Typed, ty_text};
 use crate::Checker;
 use crate::core::Ty;
-use crate::run::{Caught, Expr, FnStmt as Stmt};
+use crate::run::{Caught, Expr, FnStmt as Stmt, Near};
 use crate::standard::{self, StoreOp};
 use crate::steps;
 use entia_diagnostics::{Code, Diagnostic, Span};
@@ -716,6 +716,7 @@ impl<'a> Checker<'a> {
                     command,
                     args,
                     at: self.site(call.ungrouped().span),
+                    near: Near::default(),
                 };
                 (vec![made], gives.then_some(given))
             }

@@ -1,0 +1,10 @@
+/// Changes one in a loop, by another command.
+command through(id: Identity<Order>, n: Int) {
+    uses {
+        MemoryDb
+    }
+
+    for each step in 1 to 2 {
+        touch(id, n)
+    }
+}

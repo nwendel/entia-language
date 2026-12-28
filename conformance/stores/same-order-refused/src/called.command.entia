@@ -1,0 +1,10 @@
+command called(id: Identity<Order>, other: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    through(other, 1)
+    Console.write("{order.total}")
+}

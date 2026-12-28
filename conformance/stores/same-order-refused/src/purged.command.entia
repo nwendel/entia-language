@@ -1,0 +1,11 @@
+command purged(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let one := MemoryDb.get(id)
+    let again := MemoryDb.get(id)
+    MemoryDb.delete(again.purge())
+    Console.write("{one.total}")
+}

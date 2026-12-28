@@ -1,0 +1,3 @@
+value SameOrder {
+    id: Identity<Order>
+}

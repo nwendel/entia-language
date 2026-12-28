@@ -1,0 +1,10 @@
+command mixed(id: Identity<Order>, other: Identity<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    let two := [MemoryDb.get(id), MemoryDb.get(other)]
+    for each order in two {
+        order.add(1)
+    }
+}

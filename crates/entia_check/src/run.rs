@@ -1240,6 +1240,8 @@ pub enum FnStmt {
         /// The place of the call.
         #[serde(skip)]
         at: usize,
+        #[serde(skip)]
+        near: Near,
     },
     /// `repeat { body }` in a command (SPEC.md §7.51): runs
     /// `body` again and again until it returns.
@@ -1279,6 +1281,8 @@ pub enum FnStmt {
         /// The place where `x` is named.
         #[serde(skip)]
         at: usize,
+        #[serde(skip)]
+        near: Near,
     },
     /// An operation of a store (SPEC.md §7.28.3): `insert` and `save` take the
     /// aggregate in `slot`; `get`, `exists` and `all` put their value in
@@ -1292,6 +1296,8 @@ pub enum FnStmt {
         /// The place of what `insert`, `save` and `delete` are given.
         #[serde(skip)]
         at: usize,
+        #[serde(skip)]
+        near: Near,
     },
     /// `let x := withIdentity(unidentified, identity)` (SPEC.md §7.34.7):
     /// the aggregate in slot `source`, which has no identity, with
@@ -1304,6 +1310,58 @@ pub enum FnStmt {
         #[serde(skip)]
         at: usize,
     },
+}
+
+/// What the names of a command hold beside the aggregate that a statement of
+/// it changes, stores or gets (SPEC.md §7.28.2): what [`crate::held`] found
+/// and the proofs read. Nothing of it is run.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Near {
+    /// What has to be shown to be another than what is changed here, before it
+    /// is changed.
+    pub apart: Vec<Apart>,
+    /// The slots with aggregates that the store has just as they are there.
+    pub current: Vec<usize>,
+    /// The slots with aggregates that the store has.
+    pub stored: Vec<usize>,
+    /// Where what is changed or stored here comes from; for a call of a
+    /// command, each thing it is given.
+    pub from: Vec<Origin>,
+}
+
+/// Where an aggregate in a command comes from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// The parameters that may have given it.
+    pub params: Vec<usize>,
+    /// The stores that may have it, a bit for each, where it may be none that
+    /// a parameter gave.
+    pub stores: u8,
+}
+
+/// Two that must not be the same aggregate (SPEC.md §7.28.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Apart {
+    pub of: Changed,
+    /// The value with the others.
+    pub other: Expr,
+    /// The store that has those others, a bit for each; 0 where it is not known.
+    pub sure: u8,
+    /// What is reported where it is not shown.
+    pub said: Vec<entia_diagnostics::Diagnostic>,
+}
+
+/// What [`Apart`] is about.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Changed {
+    /// What the statement changes. For a call, all that the command changes, itself
+    /// or by those it calls: of what it is given, these parameters; and of what
+    /// it gets itself, what is of these stores.
+    Here { params: Vec<usize>, stores: u8 },
+    /// The argument with this number.
+    Given(usize),
+    /// The others in the same value.
+    Within,
 }
 
 /// A failure a `Try` catches: its declared type, and the slot its value

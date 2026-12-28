@@ -1,0 +1,17 @@
+/// Two stores have orders of their own.
+command stores(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+        MemoryDb
+    }
+
+    seed()
+    let one := MemoryDb.get(id)
+    let made := Order.create(id, 5)
+    FileDb.insert(made)
+    let other := FileDb.get(id)
+    one.add(1)
+    other.add(2)
+    Console.write("{one.total} {other.total}")
+}

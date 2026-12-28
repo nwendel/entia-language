@@ -1,0 +1,20 @@
+/// A loop that gets an order in each turn, maybe the same one again.
+command each(first: Identity<Order>, second: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    for each id in [first, second] {
+        let order := MemoryDb.get(id)
+        order.add(1)
+        MemoryDb.save(order)
+        Console.write("{order.total}")
+    }
+    for each id in [first, second] {
+        touch(id, 1)
+    }
+    let all: List<Order> := MemoryDb.all()
+    show(all)
+}

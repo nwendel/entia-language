@@ -89,20 +89,20 @@ Running:
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
-- Beside it: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
+- Last done, beside it: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
   then `get`, `insert(order)` and then `get(order.number)`, in a loop, in a called command), and after a change by one name every other name that may hold it
   is out of date (`E0303`; Niklas: "ok, keep the build error"), unless the program shows that the two are different orders. One path for every way that two names come
-  to hold one order, and for every store. In three pull requests:
+  to hold one order, and for every store. In two pull requests:
   1. Done: what is loaded again is the order as the command left it, saved or not, in called commands too; what a caught failure changed is undone. Lean runs
      the same (`asNow_changed`). With it: an order can go from one store to the other (`MemoryDb.insert(order)` of one `FileDb` gave was `AlreadyStored`).
-  2. Open: `E0303` where the two names were loaded (and `E0244` after a deletion by one of them; today a change by the old name lands on a new order with that number),
-     and the build finds out from what the program tests that two orders differ
-     (`if fromId = toId { fail SameAccount }`). What is known of an order stays known when it is loaded again; today two
-     `get`s of one order are two unknown orders to the proofs, which even say "does not hold" (`E0310`) of a promise that their totals are equal. Until then nothing is
-     reported where an older name is changed after a newer one: the last change is what the run goes on with and what a later `save` keeps.
-  3. Open: the same where a called command loads an order that its caller holds, and for the items of lists.
-- Last done, beside it: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:
+  2. Done: `E0303` (and `E0244` after a deletion) for every pair of names that may hold one order of a store, by `get`, `all`, `insert`, `save`, in lists, loops,
+     options and called commands, unless the build proves the two different: from a test (`if fromId = toId { fail SameAccount }`), from an `insert` that did not fail,
+     as items of one list or of a list divided in two. What a called command changes is read from its body. What is known of an order stays known when it is loaded
+     again. A `db.json` written by hand with one identity twice is `BrokenDatabase` where it is read (`all_apart`).
+  Left: the items of a list in another order (`orderBy`) are not known to be different orders, so changing them in a loop is `E0303`: that `orderBy` gives each item
+  once is step 2 of the list work ("Prove loops one step at a time"). The test has to come before the change, since that is where the build asks (a rule, not a gap).
+- Before that: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:
   `FileDb.save(order)` is the only way a change is kept, for both stores and wherever the order comes from (a loop, a list, an option, another command); an action changes
   what its name holds and no store. A command that changes a store names it in its `uses`, always. `save` replaces the order the store has with that identity and fails with `NotFound` where
   there is none. Lean runs the same (`act_keeps_stores`: an action, a constructor and `withIdentity` leave every store as it was).
@@ -184,7 +184,7 @@ intrinsic.
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-4. (Running, see above: "Make an order loaded twice the same".)
+4. (Done, see above: "Make an order loaded twice the same".)
 5. "Change states with an assignment": `order.status := before`.
 6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
@@ -574,9 +574,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     `requires { positive: n > 0 }`, `[1, 2] |> select(lambda k => need(n))`
     is `E0310` when `need` asks for `n > 0`.
   Left by 3a-2 (rule 9; not queued):
-  - Two items of one list may be the same aggregate for all the build knows:
-    after `first.confirm()`, where `first := orders |> at(0)`, `orders |>
-    at(1)` is `E0303`. A loop over the list changes them all.
+  - (Closed 2026-12-28 by "Make an order loaded twice the same": two items of one list are two where their
+    identities are known to be, and so are the parts of a list divided in two.)
   - After a loop that changes the items of a list the list itself is out of
     date (`E0303`): there is no list of the changed ones unless the loop
     builds one (`done := done |> append(order)`).
@@ -585,12 +584,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     round, so `a.add(1)` puts `b` out of date (`E0303`).
   - A list put in another order (`orders |> orderBy(...)`) and then walked by a
     loop that changes the items is `E0303`: that `orderBy` gives each item once
-    is not known. The loop can walk `orders` itself.
-  - A list divided in two (`where` twice, or a loop that adds each order to
-    `large` or to `small`): after a change to the items of the one, the other is
-    `E0303`, since they may share an order for all the build knows.
-  - The same aggregate twice from a store is not reported and the later `save`
-    stays: step 4 of "Next".
+    is not known (step 2 of the list work). The loop can walk `orders` itself.
   - (Closed 2026-12-28 by "Save changed orders explicitly": a command that changes a store
     names it in its `uses` block, and a command that only calls actions on an order it is given cannot fail with `NotFound`.)
   Left by 3a-1 (rule 9):
@@ -1275,6 +1269,11 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- Queries of a database and what a command has changed (Niklas 2026-12-28: "some of the loading stuff might get tricky when we start to do queries"). A query
+  searches what is saved, while the command may have changed an order and not saved it. What it gives can then hold an order that no longer matches, as the
+  command has it (SPEC §7.28.2), or miss one that now does, and the proofs must not take it that every item matches. Open, for when queries are designed. An idea of
+  Claude's, not decided: a build error for a query while an order of that type is changed and not saved. An SQL database sees the saves of its own transaction;
+  the indexes of RavenDB can lag even after a save.
 - Typing more than one word for an argument after `entia run`: a value with several fields, an identity of several fields, a
   choice, a list or an option (Niklas 2026-12-25: "lets skip that support for now, the program level command don't need to support
   it for now"; SPEC §7.26.4). Such a command runs when another command calls it.
