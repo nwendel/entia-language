@@ -1,0 +1,12 @@
+command inserted() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let made := Order.create(oid(1), 1)
+    MemoryDb.insert(made)
+    let got := MemoryDb.get(made.number)
+    got.add(1)
+    Console.write("{made.total}")
+}

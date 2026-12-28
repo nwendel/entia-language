@@ -4,7 +4,7 @@
     "§7.16.2",
     "§7.28.2"
   ],
-  "description": "The name of a loop over a list holds the same aggregate as the list: it may be inserted, changed or given its identity in the loop, and after the loop the list is not the one to go on with: a second loop over it finds what was inserted (`E0289`) or is out of date (`E0303`)",
+  "description": "The name of a loop over a list holds the same aggregate as the list: one without an identity may be inserted in the loop, and after it the list is not the one to go on with: a second loop over it finds what was inserted (`E0289`)",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -12,18 +12,6 @@
       "file": "go.command.entia",
       "line": 10,
       "column": 23
-    },
-    {
-      "code": "E0303",
-      "file": "go.command.entia",
-      "line": 17,
-      "column": 23
-    },
-    {
-      "code": "E0303",
-      "file": "go.command.entia",
-      "line": 20,
-      "column": 18
     }
   ]
 }

@@ -1,0 +1,18 @@
+/// What a store takes with `insert` is another than those it has.
+command stored() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let first := MemoryDb.get(oid(1))
+    let made := Order.create(oid(7), 70)
+    MemoryDb.insert(made)
+    let next := Order.create(oid(8), 80)
+    MemoryDb.insert(next)
+    made.add(1)
+    next.add(2)
+    first.add(3)
+    Console.write("{first.total} {made.total} {next.total}")
+}

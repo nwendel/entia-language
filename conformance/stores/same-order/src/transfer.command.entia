@@ -1,0 +1,21 @@
+/// Two orders that a test shows to be two: each is changed by its own name.
+command transfer(from: Identity<Order>, to: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    if from = to {
+        fail SameOrder {
+            id := from
+        }
+    }
+    seed()
+    let giver := MemoryDb.get(from)
+    let taker := MemoryDb.get(to)
+    giver.add(1)
+    taker.add(2)
+    MemoryDb.save(giver)
+    MemoryDb.save(taker)
+    Console.write("{giver.total} {taker.total}")
+}

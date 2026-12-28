@@ -2454,7 +2454,7 @@ rules hold, the aggregate in `x` is gone: a later use of `x`, as a
 receiver or in an expression, is `E0244 used-after-delete`, at the name,
 with the deletion in `related`; after an `if` or `when`, `x` is gone when
 one of its branches deleted it. So is a later use by any other name that may
-hold the same aggregate (§7.28.2). A deletion inside a loop of an aggregate
+hold the same aggregate, unless the identities are shown to be different (§7.28.2). A deletion inside a loop of an aggregate
 got before the loop is `E0244` too: it would run on every round. An
 aggregate no store holds (one made by a constructor or given its
 identity in this command, and not given to `insert`) is deleted by its
@@ -4791,20 +4791,45 @@ command may use both.
 
   Each round changes its own item, so all is well inside the loop; after it
   `orders` and `newest` are out of date.
-- Two names may hold the same aggregate when both came from one place: the
-  same constructor's call, the same call of a store, the same list. That two
-  items of one list are not the same one (`orders |> at(0)`, `orders |> at(1)`)
-  is not known, so after a change to the one the other is `E0303`; neither is it
-  known of the items of a list that was put in another order (`orderBy`), nor
-  that two lists made of the items of one (`where` twice, or a loop that adds
-  each to one or the other) have none in common. An aggregate that is made anew
-  each time a call runs is one of its own each time: the rounds of a loop and
-  the items of a `select` do not share it. What a store gives is
-  not yet compared with what a store gave or was given before: `FileDb.get(id)`
-  twice, `FileDb.all()` and then `get`, an `insert` of `order` and then
-  `get(order.number)`. Going on with an older name after a change by a newer one
-  is an error there too (decided by Niklas, 2026-12-28), but is not reported yet
+- **Which names may hold the same aggregate (decided by Niklas, 2026-12-28).** It does not
+  matter how a name came to hold it. Names hold the same one when it went from one to the other
+  (`let same := order`, an item and its list, what a command is given and gives back). Two that a store gave,
+  or was given, may hold the same one too: `FileDb.get(id)` twice, `FileDb.all()` and then `get`, an
+  `insert` of `order` and then `get(order.number)`, two items of one list, a parameter and what the
+  command gets itself. They do unless the program shows that their identities are different, by any test that
+  comes before the change:
+
+  ```entia
+  command transfer(fromId: Identity<Account>, toId: Identity<Account>, amount: Int) {
+      if fromId = toId {
+          fail SameAccount
+      }
+      let from := FileDb.get(fromId)
+      let to := FileDb.get(toId)
+      from.withdraw(amount)
+      to.deposit(amount)
+      FileDb.save(from)
+      FileDb.save(to)
+  }
+  ```
+
+  Without the test, `to` is `E0303` where it is used after `from.withdraw(amount)`. It is proved as a
+  promise is (§7.19), where the change is made, so a test after the change is too late. What is known of a store
+  counts: no two aggregates that `all` gives have the same identity, and one that `insert`
+  took has an identity that no other had. So two items of `FileDb.all()` are two
+  (`orders |> at(0)`, `orders |> at(1)`), and the parts of a list divided in two (`where` with a test and with its opposite) have none in
+  common. That a list in another order (`orderBy`) has each item once is not known yet
   (PLAN.md).
+- Made anew each time a call runs, an aggregate is one of its own each time: the rounds of a loop and
+  the items of a `select` do not share it. Two that no store has are two, whatever their identities, and so are
+  two of different stores.
+- **A called command** may change what its caller holds without being given it, by getting it
+  from the store itself: after `reserveAll(id)` an `order` got before is `E0303`, unless that command and those it calls
+  are shown to change no aggregate with its identity: their bodies are read for it, up to 1,000 calls for one call in a
+  command, and past that it is not shown. To two parameters of which it changes one, a command is not given the same
+  aggregate: that is shown where it is called (`E0303`), and in its body the parameters are two.
+- A list that may hold an aggregate twice is not walked by a loop that changes the items: the second round
+  would have the one from before the first (`E0303`, at the list).
 - **An aggregate got again is as the command left it (decided by Niklas,
   2026-12-28).** Within a run, an aggregate of a store is one, however often and
   in whatever way it is loaded: `get` and `all` give it with every change
@@ -4821,7 +4846,12 @@ command may use both.
   reserves both quantities where two lines have the same product, and would without
   the `save` too, though the store would then keep neither. A change is
   seen everywhere in the run: by a command that is called, and by the caller of
-  one that made it. What a call after `try` that failed changed is undone
+  one that made it. What is known of an aggregate is known of it when it is got again: after
+  `if order.total <= 10`, `FileDb.get(order.number).total <= 10` is known. So it is of one that a called command got from that store and
+  gives back, where its `ensures` says which it is (`result.number = id`), and where others were changed or deleted since,
+  also by called commands, that are shown to be others. Where they may be the same one, nothing is known by it. In a
+  loop, that those changed in the turns before are others is shown where the first name is read after the change (`order`
+  here; then it is asked of every turn). What a call after `try` that failed changed is undone
   (§7.60.5).
 - **Each store has its own aggregates.** An aggregate is of one store: the one that
   gave it, or the first that a made one was given to (`insert`, `save`). Given to
@@ -5021,8 +5051,10 @@ the function `$trace` of type `() -> i32` that a module with a store exports:
 it leaves them in memory from address 0 and gives their length.
 
 7.28.8 **Proofs, the run form and Lean.** The arguments of constructors
-and actions carry the obligations of §7.23.3; nothing is known about an
-aggregate a store gives, beyond its type. What a constructor makes is
+and actions carry the obligations of §7.23.3. About an aggregate a store gives its type is
+known, and what the command holds of the store already: one with the same identity is the same one (§7.28.2). That
+two identities are different is proved where §7.28.2 asks for it; the body of a called command is read for that, with those it
+calls. What a constructor makes is
 known from its arguments, and what a call needs is proved (§7.16.4); what an action gives back is known from its body, as what
 a function gives back is.
 The run form carries every command, with its constructors, actions
@@ -5052,6 +5084,8 @@ file when the run ended well. Proved, without `sorry`:
   change it;
 - an aggregate that a store has and an action changed is, got again from that store, as the
   action left it (`asNow_changed`, same file);
+- no two aggregates that `all` gives have the same identity, whatever is in the file
+  (`all_apart`, `Stores.lean`), and what `get` gives is the one the store has with it (`one_eq_find`);
 - **all or nothing** (`run_failed` in `proofs/Entia/Core/Effects.lean`,
   `run_failed_commands`): a run that failed leaves every store as it was
   before it; one that ended well keeps what it did (`commits_stores`), after
@@ -5068,7 +5102,7 @@ compiled side does the same, down to the bytes of the file and the words of
 a `reason`, is tested (§12.7).**]**
 
 7.28.9 **Not yet.** Queries; another place for the file;
-optimistic concurrency; `E0303` where the same aggregate is loaded twice (§7.28.2).
+optimistic concurrency.
 
 7.29 **Choices (decided 2026-12-10, C1; PLAN X11 choices).** A **choice** is a value that
 holds exactly one of several other values, its **cases**. Discussed with
@@ -5745,9 +5779,10 @@ identity among its fields, in the order of §7.33.4:
 A type the file has as an object with aggregates in it (how a store kept
 the ids it gave before I8, §7.36) fails the command that uses it with
 `BrokenDatabase`, and is left as it is while no command uses it; an empty
-object is read as a type without aggregates. Two
-aggregates of one type with the same identity in a file written by hand
-are not told apart: `get` gives the first.
+object is read as a type without aggregates. A store has each identity once, which the
+proofs of a command use (§7.28.8). Where a file written by hand has two
+aggregates of one type with the same identity, `all` of the type and `get` of that identity fail with
+`BrokenDatabase` (`Order/1 is there more than once`; until 2026-12-28 `get` gave the first). The others can be got.
 
 7.33.6 **Running.** With the imports of §7.28.7, the module names the
 identity's field: `get` is
@@ -6081,8 +6116,7 @@ invariant at every place of the value and nothing else (`mem_check`), so
 it is empty exactly when everything holds (`check_nil`), in the order of the places
 (`spots_order`). The reference executor runs this check on what a store gives.
 
-7.37.4 **Not yet.** Two aggregates of one type with the same identity in
-the file (§7.33.5); a value given by an operation of an effect written in Entia.
+7.37.4 **Not yet.** A value given by an operation of an effect written in Entia.
 
 7.38 **Chains: `|>` (decided 2026-12-12, P1).** Niklas, 2026-12-12: the
 dot is for the fields of a value only (`order.lines`; widened 2026-12-22,
@@ -8941,7 +8975,7 @@ command that changes, stores or deletes the aggregate it is given does so for
 its caller: what the caller holds by any name is then as after that change
 (`E0303`, `E0244`, `E0289`, §7.28.2), and what the command gives back is the
 one to go on with (`let confirmed := confirm(order)`). Given to two parameters
-of which one is changed so, it is `E0303`. Whether the command deletes with the
+of which one is changed so, it is `E0303`, and so it is where two that may be the same are given (§7.28.2). Whether the command deletes with the
 store or without it must fit what the caller gives (`E0299`, at the argument).
 What a command does with its parameters is worked out from its body; nothing is
 written for it. No store changes without the command that changes it naming it: one that only calls

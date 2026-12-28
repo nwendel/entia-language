@@ -1,0 +1,10 @@
+/// Deletes an order and stores another with its number.
+command replace(id: Identity<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    let order := MemoryDb.get(id)
+    MemoryDb.delete(order.purge())
+    MemoryDb.insert(Order.create(id, 4))
+}

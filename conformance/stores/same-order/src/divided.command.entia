@@ -1,0 +1,32 @@
+/// A list divided in two, by `where` and by a loop: each order is in one of them.
+command divided() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let all: List<Order> := MemoryDb.all()
+    let large := all |> where(lambda order => order.total > 15)
+    let small := all |> where(lambda order => order.total <= 15)
+    for each order in large {
+        order.add(1)
+    }
+    show(small)
+    var odd: List<Order> := []
+    var even: List<Order> := []
+    let now: List<Order> := MemoryDb.all()
+    for each order in now {
+        if order.total > 25 {
+            odd := odd |> append(order)
+        } else {
+            even := even |> append(order)
+        }
+    }
+    for each order in odd {
+        order.add(1)
+    }
+    show(even)
+    let end: List<Order> := MemoryDb.all()
+    show(end)
+}

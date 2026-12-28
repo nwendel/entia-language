@@ -1,0 +1,166 @@
+{
+  "milestone": "G17",
+  "spec": [
+    "7.28.2",
+    "7.52.1",
+    "7.60.4"
+  ],
+  "description": "Two names of orders that the program shows to be two orders: by a test of the identities (`transfer`, `tested`, `others`, `stores` of two stores), by an `insert` that did not fail (`stored`), as two items of what a store gives or of a list (`items`), or as the parts of a list divided in two (`divided`). Each is changed by its own name and the other stays as it is, also where a called command makes the change (`called`), where that is caught (`tried`), and for an `Option` (`maybe`). A loop may get one order in two turns (`each`). What is known of an order is known of it when it is got again (`known`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "transfer",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "11 22\n"
+    },
+    {
+      "command": "transfer",
+      "arguments": [
+        "2",
+        "2"
+      ],
+      "stdout": "{\"command\":\"transfer\",\"result\":\"failed\",\"failure\":{\"name\":\"SameOrder\",\"fields\":{\"id\":2}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "tested",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "11 22\n"
+    },
+    {
+      "command": "tested",
+      "arguments": [
+        "3",
+        "3"
+      ],
+      "stdout": "30 30\n"
+    },
+    {
+      "command": "others",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "2: 21\n"
+    },
+    {
+      "command": "stored",
+      "stdout": "13 71 82\n"
+    },
+    {
+      "command": "items",
+      "stdout": "1: 11\n2: 22\n3: 30\n4: 41\n5: 52\n{\"command\":\"items\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":4,\"total\":41},{\"aggregate\":\"Order\",\"number\":5,\"total\":52}]}\n"
+    },
+    {
+      "command": "divided",
+      "stdout": "1: 10\n1: 10\n2: 21\n1: 10\n2: 21\n3: 32\n"
+    },
+    {
+      "command": "called",
+      "arguments": [
+        "1",
+        "3"
+      ],
+      "stdout": "10\n1: 13\n2: 20\n3: 35\n"
+    },
+    {
+      "command": "called",
+      "arguments": [
+        "1",
+        "1"
+      ],
+      "stdout": "1: 13\n2: 20\n3: 30\n"
+    },
+    {
+      "command": "tried",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "10\n"
+    },
+    {
+      "command": "tried",
+      "arguments": [
+        "1",
+        "4"
+      ],
+      "stdout": "none\n10\n"
+    },
+    {
+      "command": "tried",
+      "arguments": [
+        "1",
+        "1"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "maybe",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "10\n"
+    },
+    {
+      "command": "maybe",
+      "arguments": [
+        "4",
+        "2"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "each",
+      "arguments": [
+        "1",
+        "1"
+      ],
+      "stdout": "11\n12\n1: 14\n2: 20\n3: 30\n"
+    },
+    {
+      "command": "each",
+      "arguments": [
+        "1",
+        "2"
+      ],
+      "stdout": "11\n21\n1: 12\n2: 22\n3: 30\n"
+    },
+    {
+      "command": "known",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "11\n12\n90\n"
+    },
+    {
+      "command": "known",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "90\n"
+    },
+    {
+      "command": "stores",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "21 7\n",
+      "db": {
+        "Order": [
+          {
+            "number": 2,
+            "total": 5
+          }
+        ]
+      }
+    }
+  ]
+}

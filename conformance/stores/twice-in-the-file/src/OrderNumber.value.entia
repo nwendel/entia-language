@@ -1,0 +1,4 @@
+value OrderNumber {
+    year: Int
+    serial: Int
+}

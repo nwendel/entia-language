@@ -1,0 +1,12 @@
+/// Changes an order it gets itself.
+command touch(id: Identity<Order>, n: Int) {
+    uses {
+        MemoryDb
+    }
+
+    if n > 0 {
+        let order := MemoryDb.get(id)
+        order.add(n)
+        MemoryDb.save(order)
+    }
+}

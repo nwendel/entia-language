@@ -500,7 +500,9 @@ command shipOrder(number: Identity<Order>, quantity: Int) {
   `let gone := x.purge()` and later `FileDb.delete(gone)`, once on every run
   that goes on (`E0299`, `E0244`).
   After a change go on with the name it was made by: every other name that may
-  hold the same aggregate is out of date (`E0303`). So change the items of a
+  hold the same aggregate is out of date (`E0303`), also one that was loaded on its own
+  (`FileDb.get(id)` twice, `all()` and then `get`, one that a called command loads). Where two are meant to be
+  different, test it before the change: `if fromId = toId { fail SameAccount }`. So change the items of a
   list in a loop over it, and read what you need of the list before or inside
   that loop. A command that changes what it is given gives it back:
   `let order := confirm(draft)`, and `FileDb.save(order)` where a store has it

@@ -1,0 +1,14 @@
+/// The order is found, changed and saved with what the program knows of its
+/// number.
+command addToOrder(serial: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(number(2026, serial))
+    order.add(1)
+    let again := FileDb.get(order.number)
+    Console.write("{again.total}")
+    FileDb.save(again)
+}

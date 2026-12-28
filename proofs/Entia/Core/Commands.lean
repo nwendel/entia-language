@@ -177,7 +177,7 @@ def settled (store : Name) (a : Asked) (key : Data) (run : Run) : Run :=
 
 /-- An aggregate a store has, as the run has it (SPEC §7.28.2). -/
 def asNow (run : Run) (store : Name) (a : Asked) (d : Data) : Data :=
-  match run.changes.find? fun (s, b, now) => s == store && b == a && a.is (a.of d) now with
+  match run.changes.find? fun (s, b, now) => s == store && b == a && a.is (a.of now) d with
   | some (_, _, now) => now
   | none => d
 
@@ -237,7 +237,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let r := p.owners.getD o {}
     let identity ← lift host (eval call params lets e)
     let s ← opened host store
-    match ← orBroken (s.find (asked p r) (write p.kinds identity)) with
+    match ← orBroken (s.one (asked p r) (write p.kinds identity)) with
     | none => throw (notFound r identity)
     | some d =>
       let v ← orBroken (given p r store (asNow (← liftM host.now) store (asked p r) d))
@@ -422,7 +422,7 @@ theorem asNow_changed (p : AggProgram) (r : Owner) (v : Ent) (run : Run)
     (store : Name) (s : Store) (d : Data) (hv : v.holder = .store store)
     (hl : run.stores.lookup store = some s)
     (hh : s.has (asked p r) ((asked p r).of (write p.kinds v.toValue)) = .ok true)
-    (hd : (asked p r).is ((asked p r).of d) (write p.kinds v.toValue) = true) :
+    (hd : (asked p r).is ((asked p r).of (write p.kinds v.toValue)) d = true) :
     asNow (changed p r v run) store (asked p r) d = write p.kinds v.toValue := by
   unfold changed
   rw [hv]

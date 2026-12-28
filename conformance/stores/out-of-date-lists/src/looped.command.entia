@@ -1,0 +1,15 @@
+/// After a loop over a list the items are changed as the loop's name.
+command looped() {
+    uses {
+        MemoryDb
+    }
+
+    let orders := [Order.create(1, 10), Order.create(2, 20)]
+    for each order in orders {
+        order.add(1)
+    }
+    for each order in orders {
+        MemoryDb.insert(order)
+    }
+    let total := orders |> count()
+}

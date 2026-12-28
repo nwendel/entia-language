@@ -1,0 +1,4 @@
+aggregate Item {
+    identity id: Int
+    count: Int
+}

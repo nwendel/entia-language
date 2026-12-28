@@ -1,0 +1,17 @@
+/// One of the turns changed it.
+command turns() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(oid(1))
+    let before := order.total
+    for each k in 1 to 3 {
+        let other := MemoryDb.get(oid(k))
+        other.add(1)
+    }
+    let again := MemoryDb.get(oid(1))
+    Console.write("{same(again.total, before)}")
+}

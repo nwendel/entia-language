@@ -1,0 +1,17 @@
+/// What a called command loads is the order that is held, as it was changed.
+command loaded(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(id)
+    order.add(1)
+    let again := load(id)
+    let once := load(id)
+    let last := MemoryDb.get(id)
+    Console.write(
+        "{same(again.total, order.total)} {same(once.total, again.total)} {same(last.total, order.total)}"
+    )
+}

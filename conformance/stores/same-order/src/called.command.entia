@@ -1,0 +1,18 @@
+/// Another is changed by a called command, and by one that calls it in a loop.
+command called(id: Identity<Order>, other: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(id)
+    if other /= id {
+        touch(other, 1)
+        through(other, 2)
+        Console.write("{order.total}")
+    }
+    order.add(3)
+    let all: List<Order> := MemoryDb.all()
+    show(all)
+}

@@ -8,7 +8,7 @@ use super::bodies::root;
 use super::{Cx, Scope, Typed, ty_text, whole_aggregate};
 use crate::Checker;
 use crate::core::Ty;
-use crate::run::{Expr, FnStmt as Stmt};
+use crate::run::{Expr, FnStmt as Stmt, Near};
 use crate::standard::StoreOp;
 use crate::suggestion;
 use entia_diagnostics::{Code, Diagnostic, Span};
@@ -495,6 +495,7 @@ impl<'a> Checker<'a> {
             args,
             site: self.sites.len() - 1,
             at,
+            near: Near::default(),
         })
     }
 
@@ -712,6 +713,7 @@ impl<'a> Checker<'a> {
             aggregate,
             id: None,
             at,
+            near: Near::default(),
         })
     }
 
@@ -765,6 +767,7 @@ impl<'a> Checker<'a> {
             aggregate,
             id: None,
             at: read_slot(&read).expect("a place").1,
+            near: Near::default(),
         })
     }
 
@@ -916,6 +919,7 @@ impl<'a> Checker<'a> {
                     aggregate,
                     id: Some(Expr::Let(source)),
                     at,
+                    near: Near::default(),
                 };
                 (Some(stmt), Some(ty))
             }
@@ -997,6 +1001,7 @@ impl<'a> Checker<'a> {
                     aggregate,
                     id: Some(id),
                     at: 0,
+                    near: Near::default(),
                 });
                 (stmt, Some(ty))
             }
@@ -1017,6 +1022,7 @@ impl<'a> Checker<'a> {
                             aggregate: String::new(),
                             id: None,
                             at: 0,
+                            near: Near::default(),
                         };
                         return (Some(stmt), None);
                     }
@@ -1046,6 +1052,7 @@ impl<'a> Checker<'a> {
                     aggregate,
                     id: None,
                     at: 0,
+                    near: Near::default(),
                 };
                 (Some(stmt), Some(ty))
             }

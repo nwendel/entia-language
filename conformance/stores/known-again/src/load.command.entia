@@ -1,0 +1,12 @@
+/// An order out of `MemoryDb`.
+command load(id: Identity<Order>): Order {
+    uses {
+        MemoryDb
+    }
+
+    ensures {
+        it: result.number = id
+    }
+
+    return MemoryDb.get(id)
+}

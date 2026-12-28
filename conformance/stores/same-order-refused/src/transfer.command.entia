@@ -1,0 +1,10 @@
+command transfer(from: Identity<Order>, to: Identity<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    let giver := MemoryDb.get(from)
+    let taker := MemoryDb.get(to)
+    giver.add(1)
+    taker.add(1)
+}

@@ -10,12 +10,4 @@ command go() {
     for each draft in drafts {
         let order := withIdentity(draft, 7)
     }
-    let orders := [Order.restore(1, "c"), Order.restore(2, "d")]
-    for each order in orders {
-        order.confirm()
-    }
-    for each order in orders {
-        MemoryDb.insert(order)
-    }
-    let total := orders |> count()
 }

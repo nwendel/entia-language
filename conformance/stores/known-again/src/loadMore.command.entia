@@ -1,0 +1,14 @@
+/// An order out of `MemoryDb`, changed.
+command loadMore(id: Identity<Order>): Order {
+    uses {
+        MemoryDb
+    }
+
+    ensures {
+        it: result.number = id
+    }
+
+    let order := MemoryDb.get(id)
+    order.add(1)
+    return order
+}

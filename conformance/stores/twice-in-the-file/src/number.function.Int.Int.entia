@@ -1,0 +1,8 @@
+function number(year: Int, serial: Int): Identity<Order> {
+    return Identity<Order> {
+        value := OrderNumber {
+            year := year
+            serial := serial
+        }
+    }
+}

@@ -1,0 +1,107 @@
+{
+  "milestone": "G17",
+  "spec": [
+    "7.33.5",
+    "7.28.6"
+  ],
+  "description": "A file written by hand may have two aggregates of one type with the same identity. `all` of the type (`items`, `orders`) and `get` of that identity (`item 1`, `order 1`) fail with `BrokenDatabase`: a store has each identity once, which the proofs of a command use. The others can be read. Members of an identity that the program does not know are ignored: such an order is found, changed and saved (`order 2`, `addToOrder`), and refused as a new one (`insertOrder`).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "items",
+      "stdout": "{\"command\":\"items\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Item/1 is there more than once\"}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "item",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"item\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Item/1 is there more than once\"}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "item",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "2\n"
+    },
+    {
+      "command": "orders",
+      "stdout": "{\"command\":\"orders\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/{\\\"serial\\\":1,\\\"year\\\":2026,\\\"note\\\":\\\"by hand\\\"} is there more than once\"}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "order",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"order\",\"result\":\"failed\",\"failure\":{\"name\":\"BrokenDatabase\",\"fields\":{\"reason\":\"Order/{\\\"year\\\":2026,\\\"serial\\\":1} is there more than once\"}},\"aggregates\":[]}\n",
+      "exit": 1
+    },
+    {
+      "command": "order",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "30\n"
+    },
+    {
+      "command": "addToOrder",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "31\n",
+      "db": {
+        "Item": [
+          {
+            "id": 1,
+            "count": 1
+          },
+          {
+            "id": 2,
+            "count": 2
+          },
+          {
+            "id": 1,
+            "count": 3
+          }
+        ],
+        "Order": [
+          {
+            "number": {
+              "serial": 1,
+              "year": 2026,
+              "note": "by hand"
+            },
+            "total": 20
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 1
+            },
+            "total": 10
+          },
+          {
+            "number": {
+              "year": 2026,
+              "serial": 2
+            },
+            "total": 31
+          }
+        ]
+      }
+    },
+    {
+      "command": "insertOrder",
+      "arguments": [
+        "2"
+      ],
+      "stdout": "{\"command\":\"insertOrder\",\"result\":\"failed\",\"failure\":{\"name\":\"AlreadyStored\",\"fields\":{\"id\":{\"year\":2026,\"serial\":2}}},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

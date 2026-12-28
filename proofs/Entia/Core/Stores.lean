@@ -16,9 +16,11 @@ What is proved:
   none with that identity after a deletion took it out;
 - `next_new`: the number a store gives (§7.34.5) is one no aggregate it holds
   has;
-- `next_take`: nor is it one a deletion took out.
+- `next_take`: nor is it one a deletion took out;
+- `all_apart`: no two that `all` gives have the same identity, which the proofs
+  of a command use (§7.28.8).
 
-TRUSTED DEFINITIONS: `Kept`, `Store` and its operations (`listed`, `find`,
+TRUSTED DEFINITIONS: `Kept`, `Store` and its operations (`listed`, `find`, `one`,
 `next`, `put`, `take`, `all`, `ofData`, `toData`). They are §7.28.3 to §7.28.6
 and §7.34.5; review them like spec text.
 -/
@@ -65,8 +67,31 @@ def Asked.number (a : Asked) (item : Data) : Option Int :=
   | .int n => some n
   | _ => none
 
-/-- `item` is the one with the identity `key`. -/
-def Asked.is (a : Asked) (key item : Data) : Bool := (a.of item).same key
+/-- `item` is the one with the identity `key`, which the program wrote: members
+of the item's identity that it does not know are ignored (SPEC §7.28.6). -/
+def Asked.is (a : Asked) (key item : Data) : Bool :=
+  match key, a.of item with
+  | .object ks, .object ms => Data.sameMembers ks ms
+  | k, i => k.same i
+
+/-- The two have the same identity: a member of it that only one has is none
+that the program knows, or the aggregate cannot be read. -/
+def Asked.alike (a : Asked) (x y : Data) : Bool :=
+  match a.of x, a.of y with
+  | .object as, .object bs => as.all fun (k, v) =>
+    match bs.lookup k with
+    | some w => v.same w
+    | none => true
+  | v, w => v.same w
+
+/-- One that another after it is alike. -/
+def Asked.twice (a : Asked) : List Data → Option Data
+  | [] => none
+  | d :: ds => if ds.any (a.alike d) then some d else a.twice ds
+
+/-- Why a store gives none of some that have one identity. -/
+def Asked.isTwice (a : Asked) (item : Data) : String :=
+  s!"{a.type}/{(a.of item).compact} is there more than once"
 
 /-- The highest of some numbers, and 0 at least. -/
 def highest (ns : List Int) : Int := ns.foldr max 0
@@ -89,6 +114,13 @@ def find (s : Store) (a : Asked) (key : Data) : Except String (Option Data) := d
 /-- Whether there is one with the identity `key`. -/
 def has (s : Store) (a : Asked) (key : Data) : Except String Bool := do
   return (← s.find a key).isSome
+
+/-- As `find`, where there is no other with that identity (SPEC §7.33.5). -/
+def one (s : Store) (a : Asked) (key : Data) : Except String (Option Data) := do
+  match (← s.listed a.type).filter (a.is key) with
+  | [] => return none
+  | [item] => return some item
+  | item :: _ => throw (a.isTwice item)
 
 /-- The highest number a deletion took out. -/
 def taken (s : Store) (a : Asked) : Int := (s.given.lookup s!"{a.type}/{a.identity}").getD 0
@@ -129,9 +161,12 @@ def take (s : Store) (a : Asked) (key : Data) : Except String (Option Store) := 
     else s.given
   return some { types, given, changed := true }
 
-/-- Every aggregate of a type, in the order of their identities. -/
+/-- Every aggregate of a type, in the order of their identities, which are all
+different (SPEC §7.33.5). -/
 def all (s : Store) (a : Asked) : Except String (List Data) := do
-  return sorted a (← s.listed a.type)
+  let items ← s.listed a.type
+  if let some item := a.twice (sorted a items) then throw (a.isTwice item)
+  return sorted a items
 
 /-- What a file with this JSON holds, or why it is not a store's. -/
 def ofData : Data → Except String Store
@@ -220,7 +255,15 @@ theorem has_put {s s' : Store} {a : Asked} {item : Data} {K : Kinds} {t : Ty} {i
     subst h
     simp only [has, find, listed_set, bind, Except.bind, pure, Except.pure, Except.ok.injEq,
       List.find?_isSome]
-    exact ⟨item, (List.mergeSort_perm _ _).mem_iff.2 (mem_replace a item items), hk⟩
+    refine ⟨item, (List.mergeSort_perm _ _).mem_iff.2 (mem_replace a item items), ?_⟩
+    unfold Asked.is
+    split
+    · rename_i h₁ h₂
+      rw [h₁] at h₂ hk
+      cases h₂
+      simp only [Data.same, Bool.and_eq_true] at hk
+      exact hk.2
+    · exact hk
 
 /-- **What a deletion took out is gone** (SPEC §7.28.3): the store has none
 with that identity. -/
@@ -239,6 +282,62 @@ theorem has_take {s s' : Store} {a : Asked} {key : Data} (h : s.take a key = .ok
       simp only [ne_eq, List.find?_isSome, List.mem_filter, not_exists, not_and]
       intro x hx
       simpa using hx.2
+
+theorem number_of_is {a : Asked} {n : Int} {item : Data} (h : a.is (.int n) item = true) :
+    a.number item = some n := by
+  unfold Asked.is at h
+  unfold Asked.number
+  generalize a.of item = have' at h ⊢
+  cases have' with
+  | int m => simp only [Data.same, beq_iff_eq] at h; rw [h]
+  | _ => simp [Data.same] at h
+
+theorem twice_none {a : Asked} : ∀ {ds : List Data}, a.twice ds = none →
+    ds.Pairwise fun x y => a.alike x y = false
+  | [], _ => .nil
+  | d :: ds, h => by
+    unfold Asked.twice at h
+    split at h
+    · cases h
+    · rename_i hany
+      refine .cons (fun y hy => ?_) (twice_none h)
+      cases hd : a.alike d y with
+      | false => rfl
+      | true => exact absurd (List.any_eq_true.2 ⟨y, hy, hd⟩) hany
+
+/-- **No two that `all` gives have the same identity** (SPEC §7.28.3), whatever
+is in the file. -/
+theorem all_apart {s : Store} {a : Asked} {ds : List Data} (h : s.all a = .ok ds) :
+    ds.Pairwise fun x y => a.alike x y = false := by
+  unfold all at h
+  cases hl : s.listed a.type with
+  | error => simp [hl, bind, Except.bind] at h
+  | ok items =>
+    simp only [hl, bind, Except.bind, pure, Except.pure] at h
+    split at h
+    · cases h
+    · rename_i hn
+      cases h
+      apply twice_none
+      cases ht : a.twice (sorted a items) with
+      | none => rfl
+      | some d => simp [ht] at hn
+
+/-- **What `get` gives is what the store has with that identity**, when it has
+one of it. -/
+theorem one_eq_find {s : Store} {a : Asked} {key : Data} {found : Option Data}
+    (h : s.one a key = .ok found) : s.find a key = .ok found := by
+  unfold one at h
+  cases hl : s.listed a.type with
+  | error => simp [hl, bind, Except.bind] at h
+  | ok items =>
+    simp only [hl, bind, Except.bind, pure, Except.pure] at h
+    simp only [find, hl, bind, Except.bind, pure, Except.pure, Except.ok.injEq]
+    rw [← List.head?_filter]
+    split at h
+    · rename_i hf; cases h; rw [hf]; rfl
+    · rename_i hf; cases h; rw [hf]; rfl
+    · cases h
 
 /-- What `next` gives, when it gives one. -/
 theorem next_eq {s : Store} {a : Asked} {n : Int} (h : s.next a = .ok n) :
@@ -262,10 +361,7 @@ theorem next_new {s : Store} {a : Asked} {n : Int} (h : s.next a = .ok n) :
   rw [Bool.eq_false_iff]
   simp only [ne_eq, List.find?_isSome, not_exists, not_and]
   intro item hi his
-  have : a.number item = some n := by
-    unfold Asked.is at his
-    unfold Asked.number
-    cases hd : a.of item <;> simp_all [Data.same]
+  have : a.number item = some n := number_of_is his
   have := le_highest (List.mem_filterMap.2 ⟨item, hi, this⟩)
   omega
 
@@ -283,10 +379,7 @@ theorem next_take {s s' : Store} {a : Asked} {m n : Int} (h : s.take a (.int m) 
     · rename_i hany
       simp only [Bool.not_eq_true', Bool.not_eq_false] at hany
       obtain ⟨item, hi, his⟩ := List.any_eq_true.1 hany
-      have hm : a.number item = some m := by
-        unfold Asked.is at his
-        unfold Asked.number
-        cases hd : a.of item <;> simp_all [Data.same]
+      have hm : a.number item = some m := number_of_is his
       have hm := le_highest (List.mem_filterMap.2 ⟨item, hi, hm⟩)
       cases h
       rw [listed_set] at hl'

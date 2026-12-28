@@ -1,0 +1,7 @@
+function same(a: Int, b: Int): Int {
+    requires {
+        same: a = b
+    }
+
+    return a
+}
