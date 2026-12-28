@@ -93,6 +93,8 @@ Running:
      that had one: `list-items/wrong-equal-lists` has one (`inAnotherOrder`) that is `E0311` until the examples of piece 4 are there.
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
+     Until this piece is merged, so may a true promise that compares lists made in the rounds of a loop or for each row of a list
+     (`rows |> all(lambda row => ...)`), which was "cannot be proved" before the third piece. It is the next pull request.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
 - Beside it: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
