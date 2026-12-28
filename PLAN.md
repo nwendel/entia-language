@@ -108,6 +108,8 @@ Running:
      `definitionOf(key)`, which finds one of the program's constants. With it: time that does not grow with the number or size of constants a proof does not need (the app
      with 2 definitions takes 19 s and with 18 100 s), with a test program of many large constants and one of many definitions; and why an action that
      changes nothing of the answers takes 15 s and more to check.
+     Also here: a call on a list that a loop over written numbers makes (`grown(xs, k)` with `for each i in 1 to 3`), and a call inside what is said of
+     every item (`rows |> all(lambda row => total(row |> append(k)) > 3)`, then the same call on `rows |> at(i)`): both are the same call and not yet seen as it.
   3. Open: a call is one value of its arguments also where a command's loop is compared with a function's, for any test (`answers |> any(...)`), so skip rules can be
      data; and the same `lambda` written twice is one function, so `where` with it gives one list.
 - "Change states with an assignment", beside it (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
