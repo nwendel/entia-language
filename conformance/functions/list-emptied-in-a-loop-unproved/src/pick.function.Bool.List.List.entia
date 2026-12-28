@@ -1,0 +1,6 @@
+function pick(d: Bool, xs: List<Int>, ys: List<Int>): List<Int> {
+    if d {
+        return xs
+    }
+    return ys
+}

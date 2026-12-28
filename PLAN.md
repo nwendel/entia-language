@@ -103,6 +103,8 @@ Running:
   because the body can be read or because more is known. No name of a function or a type in the prover. In three pull requests:
   1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
      `[]`), so a call on it is the same call. A function that `requires` `sheet.life is Closed` may use what the aggregate's invariants say of `sheet.life.answers`.
+     With it an older mistake, found by the build's random programs: a loop that makes a list empty in some rounds (`if d { lines := [] }`) was read as one that leaves it as it
+     was, so a false rule about its count or its items could be proved, also an invariant of an aggregate (`functions/list-emptied-in-a-loop-unproved`).
   2. Open: what a call gave is first taken as a plain value, and its body is read only where that is not enough. Today a proof drowns in how the called functions'
      loops made their lists: `firstOrNone` in a round of a loop, a rule beside the one that matters added or taken away, and
      `definitionOf(key)`, which finds one of the program's constants. With it: time that does not grow with the number or size of constants a proof does not need (the app

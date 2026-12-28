@@ -1,0 +1,9 @@
+aggregate Basket {
+    identity key: String
+    items: List<Int>
+    size: Int
+
+    invariants {
+        sized: size = count(items)
+    }
+}

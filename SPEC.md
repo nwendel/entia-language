@@ -7689,7 +7689,8 @@ whose rounds only append to one list declared
 before it, where neither the items nor whether they are appended read what
 that list holds, is read exactly (as a loop that only adds is, §7.46.1).
 Here a round appends at most one item; one that appends several is
-§7.46.13:
+§7.46.13. A round that makes the list empty (`kept := []`), under an `if` or in a
+function it calls, does more than append, so its loop is not read this way:
 
 ```entia
 function positives(items: List<Int>): List<Int> {

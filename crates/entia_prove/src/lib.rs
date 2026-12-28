@@ -6504,7 +6504,8 @@ impl<'p> Unit<'p> {
     /// What the round appended to the list `list`, which was the list `marker`
     /// before it, with `spot` for the spot of an item: one item after another,
     /// and what the rounds of a loop inside it appended. `None` when it did more
-    /// than append.
+    /// than append: also where it made the list empty on one side of an `if`, which
+    /// the items of the other side stand for ([`Self::choose_on`]).
     fn appended(&mut self, list: usize, marker: usize, spot: &str) -> Option<Appended> {
         if list == marker {
             return Some(Appended {
@@ -6560,7 +6561,7 @@ impl<'p> Unit<'p> {
                 cond,
                 then,
                 otherwise,
-            } => {
+            } if then != otherwise => {
                 let a = self.appended(then, marker, spot)?;
                 let b = self.appended(otherwise, marker, spot)?;
                 // Where one side only appends to what the other is, the items of that
@@ -6847,6 +6848,11 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
             )),
+            (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise)))
+                if a == b && then == otherwise =>
+            {
+                Sym::Items(a, Some(then))
+            }
             (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise))) => {
                 let count = self.ite_count(cond, &a, &b);
                 self.derived(

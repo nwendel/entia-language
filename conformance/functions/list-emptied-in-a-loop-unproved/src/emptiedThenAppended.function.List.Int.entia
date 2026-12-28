@@ -1,0 +1,14 @@
+function emptiedThenAppended(xs: List<Int>, most: Int): List<Int> {
+    ensures {
+        same: count(result) = count(xs)
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        if x > most {
+            out := []
+        }
+        out := out |> append(x)
+    }
+    return out
+}
