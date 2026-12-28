@@ -1,0 +1,7 @@
+function longer(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    return xs |> append(1)
+}

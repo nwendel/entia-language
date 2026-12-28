@@ -1,0 +1,13 @@
+function twiceEach(xs: List<Int>): List<Int> {
+    ensures {
+        same: count(result) = 2 * count(xs)
+        sameTwice: result = joinedtwice(xs)
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(x)
+        out := out |> append(x)
+    }
+    return out
+}

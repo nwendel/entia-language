@@ -1,0 +1,18 @@
+function keptOfTwo(xs: List<Int>, ys: List<Int>): List<Int> {
+    ensures {
+        same: result = (joined(xs, ys) |> where(lambda x => x > 5) |> select(lambda x => x + 1))
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        if x > 5 {
+            out := out |> append(x + 1)
+        }
+    }
+    for each y in ys {
+        if y > 5 {
+            out := out |> append(y + 1)
+        }
+    }
+    return out
+}

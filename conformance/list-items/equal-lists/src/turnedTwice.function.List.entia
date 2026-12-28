@@ -1,0 +1,7 @@
+function turnedTwice(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    return reversed(reversed(xs))
+}

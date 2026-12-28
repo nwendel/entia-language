@@ -1,0 +1,13 @@
+function rowsOneByOne(grid: List<List<Int>>): List<Int> {
+    ensures {
+        same: result = flatby(grid)
+    }
+
+    var out: List<Int> := []
+    for each row in grid {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

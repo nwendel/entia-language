@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.13"
+  ],
+  "description": "How many items a list has before a round is known in a loop at any depth, and an item may be that count (SPEC.md §7.46.13): no more than a limit asks, no more than there are to take, places that count from 0, and the item at a known place where a round appends two.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

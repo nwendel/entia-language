@@ -1,0 +1,17 @@
+function sameEveryRound(rows: List<Int>, xs: List<Int>): List<List<Int>> {
+    ensures {
+        same: result |> all(lambda a => a = (xs |> where(lambda x => x > 5)))
+    }
+
+    var out: List<List<Int>> := []
+    for each row in rows {
+        var mine: List<Int> := []
+        for each x in xs {
+            if x > 5 {
+                mine := mine |> append(x)
+            }
+        }
+        out := out |> append(mine)
+    }
+    return out
+}

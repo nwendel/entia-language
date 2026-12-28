@@ -1,0 +1,10 @@
+function allRowsPass(rows: List<List<Int>>): Bool {
+    requires {
+        given: rows |> all(lambda row => row |> all(lambda x => x > 5))
+    }
+    ensures {
+        same: result
+    }
+
+    return (rows |> select(lambda row => row |> where(lambda x => x > 5))) = rows
+}

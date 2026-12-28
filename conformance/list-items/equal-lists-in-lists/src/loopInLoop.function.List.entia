@@ -1,0 +1,7 @@
+function loopInLoop(grid: List<List<Int>>): List<List<Int>> {
+    ensures {
+        same: result = grid
+    }
+
+    return grid |> select(lambda row => reversed(reversed(row)))
+}

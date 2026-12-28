@@ -1,0 +1,7 @@
+function keptTurned(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = (reversed(xs) |> where(lambda x => x > 5))
+    }
+
+    return reversed(xs |> where(lambda x => x > 5))
+}

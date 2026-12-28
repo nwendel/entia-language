@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "Lists that rounds appended several items to, and lists in lists, are compared by the same rule (SPEC.md §7.46.14): rows joined by one loop or by two, the items that pass of all rows, rows turned round, two items for each, rows kept whole, rows that a test of their count keeps, and lists five deep.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

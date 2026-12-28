@@ -13,6 +13,7 @@ mod common;
 mod replay;
 
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -256,6 +257,32 @@ fn program(rng: &mut Rng, dir: &Path) {
     }
 }
 
+/// The report on the program in `dir`, without the lines that set a state from
+/// none that may become it (`E0294`): the generator does not follow which one
+/// a dimension is in.
+fn allowed(dir: &Path) -> Value {
+    loop {
+        let report = replay::check(dir.to_str().expect("utf-8 path"));
+        let mut lines: BTreeMap<&str, BTreeSet<u64>> = BTreeMap::new();
+        for d in report["diagnostics"].as_array().expect("diagnostics") {
+            if d["code"] == "E0294" {
+                let line = d["span"]["start"]["line"].as_u64().expect("line");
+                let file = d["file"].as_str().expect("file");
+                lines.entry(file).or_default().insert(line);
+            }
+        }
+        if lines.is_empty() {
+            return report;
+        }
+        for (file, wrong) in lines {
+            let text = std::fs::read_to_string(dir.join(file)).expect("reads");
+            let kept = text.lines().zip(1..).filter(|(_, n)| !wrong.contains(n));
+            let kept: String = kept.map(|(line, _)| format!("{line}\n")).collect();
+            std::fs::write(dir.join(file), kept).expect("writes");
+        }
+    }
+}
+
 /// The states and actions that a warning says no run gets to, but that a run
 /// an error shows does. No two levels of these programs share the name of a
 /// state.
@@ -301,7 +328,7 @@ fn every_run_shown_breaks_its_rule() {
         let path = dir.to_str().expect("utf-8 path");
         assert_eq!(replay::entia(&["library", "add", "standard", path]).0, 0);
         common::add_imports(dir);
-        let report = replay::check(path);
+        let report = allowed(dir);
         let wrong = contradicted(&report);
         assert!(
             wrong.is_empty(),

@@ -1,0 +1,35 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14",
+    "7.46.4"
+  ],
+  "description": "What is not so of two lists with one more item, of the rows of a list or of what a function that is not known gives is refused (SPEC.md §7.46.14, §7.46.4).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "countOfThree.function.List.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "mayNotPass.function.List.Int.entia",
+      "line": 6,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "rowsTurned.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "turned.function.Rater.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

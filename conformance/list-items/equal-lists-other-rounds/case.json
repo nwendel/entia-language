@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "How the rounds of a loop are numbered makes no difference to what is known of its list (SPEC.md §7.46.14): from 0, from 1 or from 3, also of texts.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

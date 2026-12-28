@@ -1,0 +1,10 @@
+function sameSum(xs: List<Int>, ys: List<Int>): Int {
+    requires {
+        given: xs = ys
+    }
+    ensures {
+        same: result = (ys |> sum(lambda x => x))
+    }
+
+    return xs |> sum(lambda x => x)
+}

@@ -1,0 +1,14 @@
+function secondOfTwo(xs: List<Int>): List<Int> {
+    requires {
+        given: count(xs) > 1
+    }
+    ensures {
+        known: (result |> at(1)) = (xs |> at(1))
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(x) |> append(x)
+    }
+    return out
+}

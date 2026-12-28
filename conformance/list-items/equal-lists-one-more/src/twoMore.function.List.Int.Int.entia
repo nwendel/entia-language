@@ -1,0 +1,11 @@
+function twoMore(xs: List<Int>, n: Int, m: Int): Bool {
+    requires {
+        given: n > 5
+        also: m > 5
+    }
+    ensures {
+        same: result
+    }
+
+    return (xs |> append(n) |> append(m) |> where(lambda x => x > 5)) = (xs |> where(lambda x => x > 5) |> append(n) |> append(m))
+}

@@ -1,0 +1,7 @@
+constructor Basket.create(number: Identity<Basket>, first: Int) {
+    return Basket {
+        number := number
+        tags := [first]
+        big := [first] |> where(lambda n => n > 5)
+    }
+}

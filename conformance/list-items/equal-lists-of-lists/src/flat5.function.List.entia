@@ -1,0 +1,17 @@
+function flat5(g: List<List<List<List<List<Int>>>>>): List<Int> {
+    var out: List<Int> := []
+    for each a in g {
+        for each b in a {
+            for each c in b {
+                for each d in c {
+                    for each e in d {
+                        if e > 3 {
+                            out := out |> append(e)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return out
+}

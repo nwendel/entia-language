@@ -1,0 +1,11 @@
+function twoOfEach(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = flat(xs |> select(lambda x => [x, x + 1]))
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(x) |> append(x + 1)
+    }
+    return out
+}

@@ -1,0 +1,7 @@
+function twoTests(rows: List<List<Int>>): Bool {
+    ensures {
+        same: result
+    }
+
+    return (rows |> select(lambda row => row |> where(lambda x => x > 5) |> where(lambda x => x < 9))) = (rows |> select(lambda row => row |> where(lambda x => x > 5 and x < 9)))
+}

@@ -1,0 +1,11 @@
+function sameSumOnly(xs: List<Int>, ys: List<Int>): Bool {
+    requires {
+        given: count(xs) = count(ys)
+        also: (xs |> sum(lambda x => x)) = (ys |> sum(lambda x => x))
+    }
+    ensures {
+        same: result
+    }
+
+    return xs = ys
+}

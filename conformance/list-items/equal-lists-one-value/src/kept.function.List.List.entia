@@ -1,0 +1,7 @@
+function kept(xs: List<Int>, ys: List<Int>): Bool {
+    ensures {
+        sameTwice: xs = ys implies result
+    }
+
+    return (xs |> where(lambda x => x > 0)) = (ys |> where(lambda x => x > 0))
+}

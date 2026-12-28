@@ -1,0 +1,7 @@
+function passTurned(rows: List<List<Int>>): List<Int> {
+    ensures {
+        same: result = (reversed(flat(rows)) |> where(lambda x => x > 3))
+    }
+
+    return reversed(flat(rows |> select(lambda row => row |> where(lambda x => x > 3))))
+}

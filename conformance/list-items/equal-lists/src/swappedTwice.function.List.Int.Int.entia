@@ -1,0 +1,10 @@
+function swappedTwice(xs: List<Int>, i: Int, j: Int): List<Int> {
+    requires {
+        given: i >= 0 and i < count(xs) and j >= 0 and j < count(xs)
+    }
+    ensures {
+        same: result = xs
+    }
+
+    return swapped(swapped(xs, i, j), i, j)
+}

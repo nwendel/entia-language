@@ -1,0 +1,12 @@
+function whereItPasses(xs: List<Int>, n: Int): Bool {
+    ensures {
+        same: result
+    }
+
+    let more := xs |> append(n)
+    let big := xs |> where(lambda x => x > 5)
+    if n > 5 {
+        return (more |> where(lambda x => x > 5)) = (big |> append(n))
+    }
+    return (more |> where(lambda x => x > 5)) = big
+}

@@ -1,0 +1,10 @@
+function allPassAsked(xs: List<Int>): List<Int> {
+    requires {
+        given: xs |> all(lambda x => x > 5)
+    }
+    ensures {
+        same: result = xs
+    }
+
+    return xs |> where(lambda x => x > 5)
+}

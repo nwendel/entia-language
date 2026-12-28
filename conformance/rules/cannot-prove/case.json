@@ -3,13 +3,13 @@
   "spec": [
     "7.19.3"
   ],
-  "description": "Little is known about lists the proof does not know item by item: that two of them are equal item by item (`allPaired`) does not tell that they are equal as lists, so the invariant comparing one with `[1]` is not proved for the copy, though it holds. That is a rejection, not a run-time check.",
+  "description": "No prover proves everything that is true: that two cubes never add up to a third, but where one of the numbers is 0, is `E0311`, a rejection and not a run-time check.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0311",
-      "file": "same.function.Bag.Bag.entia",
-      "line": 6,
+      "file": "cubes.function.Int.Int.Int.entia",
+      "line": 2,
       "column": 12
     }
   ]

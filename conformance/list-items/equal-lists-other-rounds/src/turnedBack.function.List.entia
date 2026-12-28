@@ -1,0 +1,7 @@
+function turnedBack(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    return turnedFrom1(turnedFrom3(xs))
+}

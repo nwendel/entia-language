@@ -1,0 +1,11 @@
+function countedUp(xs: List<Int>): List<Int> {
+    ensures {
+        known: result |> all(lambda x => x < 2)
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(count(out))
+    }
+    return out
+}

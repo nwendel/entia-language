@@ -1,0 +1,9 @@
+function joinedtwice(xs: List<Int>): List<Int> {
+    var out: List<Int> := []
+    for each x in xs {
+        for each i in 1 to 2 {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

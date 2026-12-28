@@ -1,0 +1,18 @@
+function rowsOfTwo(a: List<List<Int>>, b: List<List<Int>>): List<Int> {
+    ensures {
+        same: result = joined(flat(a), flat(b))
+    }
+
+    var out: List<Int> := []
+    for each row in a {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    for each row in b {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

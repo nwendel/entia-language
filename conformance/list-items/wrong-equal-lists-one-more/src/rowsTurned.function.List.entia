@@ -1,0 +1,7 @@
+function rowsTurned(rows: List<List<Int>>): Bool {
+    ensures {
+        same: result
+    }
+
+    return (rows |> select(lambda row => reversed(row))) = rows
+}

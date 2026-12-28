@@ -1,0 +1,7 @@
+function inAnotherOrder(a: List<Int>, b: List<Int>, c: List<Int>, d: List<Int>): List<Int> {
+    ensures {
+        known: result = (joined(joined(joined(a, b), c), d) |> where(lambda x => x > 5))
+    }
+
+    return joined(joined(joined(a |> where(lambda x => x > 5), b |> where(lambda x => x > 5)), d |> where(lambda x => x > 5)), c |> where(lambda x => x > 5))
+}

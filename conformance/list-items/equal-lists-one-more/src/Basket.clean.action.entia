@@ -1,0 +1,3 @@
+action Basket.clean() {
+    self.tags := self.big
+}

@@ -1,0 +1,10 @@
+function countOfThree(xs: List<Int>): Bool {
+    requires {
+        given: xs = [1, 2, 7]
+    }
+    ensures {
+        sameTwice: (xs |> count(lambda x => x > 1)) = 3
+    }
+
+    return true
+}

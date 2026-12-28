@@ -530,6 +530,8 @@ fn prove_step_as<'p>(
             of: owner.name.to_string(),
         };
         let what = format!("the invariant `{name}` of `{}`", owner.name);
+        // What the lists that the rule compares have in common (SPEC.md §7.46.14).
+        unit.settle_merges(&|_| &assumed[..], path, site);
         let script = unit.script(usize::MAX, &assumed, &obligation);
         let answer = solve_sums(&script, &unit.sums);
         if !matches!(answer, Answer::Proved(..)) && !kept.rule.data {

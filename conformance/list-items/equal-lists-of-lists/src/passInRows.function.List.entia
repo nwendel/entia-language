@@ -1,0 +1,15 @@
+function passInRows(rows: List<List<Int>>): List<Int> {
+    ensures {
+        same: result = (flat(rows) |> where(lambda x => x > 5))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            if x > 5 {
+                out := out |> append(x)
+            }
+        }
+    }
+    return out
+}

@@ -1,0 +1,7 @@
+function keptOfJoined(xs: List<Int>, ys: List<Int>): List<Int> {
+    ensures {
+        same: result = joined(xs |> where(lambda x => x > 5), ys |> where(lambda x => x > 5))
+    }
+
+    return joined(xs, ys) |> where(lambda x => x > 5)
+}

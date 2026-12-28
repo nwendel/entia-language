@@ -1,0 +1,15 @@
+function fiveARow(rows: List<List<Int>>, most: Int): List<Int> {
+    ensures {
+        known: count(result) <= 5 * count(rows)
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each i in 0 to 4 {
+            if count(out) < most {
+                out := out |> append(i)
+            }
+        }
+    }
+    return out
+}

@@ -5943,6 +5943,13 @@ Niklas agreed 2026-12-27 to build the general rule instead of one list case at a
   two commands took 60 seconds and not 3 in the trial.
 - **A round appends a part of the list, not an item** (Claude, 2026-12-28; SPEC §7.46.13): how many items, and which one at each spot. "At most one item" is the
   case of a part of 0 or 1, so there is one rule for a `where`, two appends in a round and a list of lists made one, and nothing was added for lists in lists.
+- **`=` on two lists is read as what it means** (Claude, 2026-12-28; SPEC §7.46.14): as many items, equal at each position. Before, the proofs had it as an unknown
+  answer, the same for the same two lists. That two loops made the same list then needs one rule: the same places (a round, a spot in it, and so on) hold an item in both.
+  It replaces a rule for each pair of ways to make a list; `reversed`, `where` and rows in rows are instances. The old way stays only for a list in items of its own type,
+  which would never end.
+- **Where lists are compared, a proof is looked for before an example** (Claude, 2026-12-28): looking for an example among lists of any length took most of
+  the time of a refused promise and has no end of its own. Now only short lists are tried, and a proof that failed is not
+  tried again. A few false promises are "cannot be proved" and not "does not hold" by it.
 - **What a loop's own `invariants` say is known after the loop**, however the loop is read (Claude, 2026-12-28). One that cannot be proved is reported where it
   is, and what follows from it is not reported again.
 - **An example is worth a second look.** Where the solver gives up, short lists (at most 3 items) are tried, so that a false promise still gets an example.

@@ -1,0 +1,9 @@
+aggregate Basket {
+    identity number: String
+    tags: List<Int>
+    big: List<Int>
+
+    invariants {
+        bigOnes: big = (tags |> where(lambda n => n > 5))
+    }
+}

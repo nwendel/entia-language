@@ -1,0 +1,17 @@
+function splitAndJoined(xs: List<Int>, k: Int): List<Int> {
+    requires {
+        given: k >= 0 and k <= count(xs)
+    }
+    ensures {
+        same: result = xs
+    }
+
+    var out: List<Int> := []
+    for each i in 0 to k - 1 {
+        out := out |> append(xs |> at(i))
+    }
+    for each i in k to count(xs) - 1 {
+        out := out |> append(xs |> at(i))
+    }
+    return out
+}
