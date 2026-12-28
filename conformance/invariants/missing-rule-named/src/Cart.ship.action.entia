@@ -1,8 +1,8 @@
 action Cart.ship() {
-    self.phase: Placed to Shipped
+    self.phase := Shipped
     for each line in self.lines {
         if line.sending is Waiting {
-            line.sending: Waiting to Sent
+            line.sending := Sent
         }
     }
 }

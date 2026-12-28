@@ -4,5 +4,5 @@ action Board.gotasks0x3(id: Identity<Task>) {
         s: self.tasks[id].d0 is S3
     }
 
-    self.tasks[id].d0: S3 to S4
+    self.tasks[id].d0 := S4
 }

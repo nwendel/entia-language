@@ -26,24 +26,10 @@ fn as_written(e: &ValueExpr) -> String {
         Kind::None => "none".to_string(),
         Kind::Try { .. } => "try".to_string(),
         Kind::Call { name, .. } => format!("call {}", name.text),
-        Kind::Record {
-            name,
-            args,
-            fields,
-            start,
-        } => {
+        Kind::Record { name, args, fields } => {
             let args: Vec<String> = args.iter().flatten().map(type_text).collect();
-            let start = (start.iter()).map(|s| {
-                format!(
-                    "{}: {} {}",
-                    s.dimension.text,
-                    s.state.text,
-                    named(&s.fields)
-                )
-            });
-            let start: Vec<String> = start.collect();
             let args = args.join(", ");
-            format!("new {}<{args}> {} {start:?}", name.text, named(fields))
+            format!("new {}<{args}> {}", name.text, named(fields))
         }
         Kind::With { fields, .. } => format!("with {}", named(fields)),
         Kind::Field { field, .. } => format!(".{}", field.text),

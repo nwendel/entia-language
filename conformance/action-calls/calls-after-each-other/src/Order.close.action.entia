@@ -3,5 +3,5 @@ action Order.close() {
         some: self.total > 0
     }
 
-    self.status: Open to Closed
+    self.status := Closed
 }

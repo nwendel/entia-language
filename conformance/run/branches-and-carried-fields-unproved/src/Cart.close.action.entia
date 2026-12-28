@@ -3,6 +3,6 @@ action Cart.close() {
         isUnbilled: self.billing is Unbilled
     }
 
-    self.phase: Approved or Rejected to Closed
+    self.phase := Closed
     self.finishItems()
 }

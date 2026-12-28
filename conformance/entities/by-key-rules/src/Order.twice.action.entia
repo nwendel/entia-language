@@ -1,6 +1,6 @@
 action Order.twice(lineId: Identity<OrderLine>, quantity: Int) {
-    self.lines[lineId].status: Open to Picked
-    self.lines[lineId].status: Picked to Shipped
+    self.lines[lineId].status := Picked
+    self.lines[lineId].status := Shipped
     self.lines[lineId].quantity := quantity
     self.lines[lineId].quantity := quantity
 }

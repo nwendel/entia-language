@@ -1,5 +1,7 @@
 action Order.shipPaid() {
     for each line in self.lines where line.payment is Paid {
-        line.status: Open to Shipped
+        if line.status is Open {
+            line.status := Shipped
+        }
     }
 }

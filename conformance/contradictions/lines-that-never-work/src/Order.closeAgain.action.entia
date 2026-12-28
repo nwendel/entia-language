@@ -1,9 +1,0 @@
-action Order.closeAgain(by: Int) {
-    requires {
-        closed: self.status is Closed
-    }
-
-    self.status: Open to Closed {
-        by := by
-    }
-}

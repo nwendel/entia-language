@@ -5437,9 +5437,6 @@ needed one more rule; each was named by the error. Claude's choices (mechanics):
 
 ## Noted for later (2026-12-22)
 
-- The syntax of state moves (`slot.status: Open to Empty`, the "for now"
-  pick of 2026-12-12): Niklas is not happy with how it looks; to be
-  redesigned. Not started.
 - `lambda`: kept for now; Niklas wants to revisit it ("sometimes () sometimes
   not", and `()` reads as an argument list). Ideas so far: `{ line => ...
   }`, `|line| ...` (clashes with `|>`), `given line => ...`. Not started.
@@ -5991,3 +5988,20 @@ order twice in one command should resolve to the same instance?" SPEC §7.28.2.
   arguments is read once, and after 1000 calls read for one call the build takes it that anything may have changed.
 - **The proofs use that a store has each identity once.** The compiled program keeps it so, but a file written by hand need not: `all` and `get` therefore
   refuse a type with one identity twice (`BrokenDatabase`), and Lean states it (`all_apart`).
+
+## A state is set by an assignment (decided 2026-12-25 and 2026-12-28, built from 2026-12-28)
+
+A state was changed by a statement of its own, `self.lifecycle: Draft to Confirmed { ... }`, which Niklas had taken "for now to see how it feels" (2026-12-12)
+and was not happy with. Shown `self.lifecycle := Confirmed { ... }`: "yes this is what i want something that looks more like an assignment". SPEC §7.12.3.
+
+- **`:=` sets a state as it sets a field**, on every place that has one. The states it may come from are not written in the action: `transitions` in the state's own
+  file say it, so they are said once. An action for fewer states than that asks for it in its `requires`.
+- **Every field of the new state is written** (Niklas: "i liked the automatic moving of fields between states", then "i am not sure tho, since it is less explicit
+  than the rest of the language", then "ok, lets go with write them out"). A forgotten one is a build error that names it. Both ways of
+  taking a field along are gone, also the one that made an option of it.
+- **A loop does not skip**: `if line.status is Picked { line.status := Shipped }`. The old form left out every line in another state without a word.
+- **The state before is proved, as everything a call needs** (Claude): in the action where a test says it, or else at every call. Where no state the dimension
+  can be in has a transition to the new one, it is `E0294` in the action itself.
+- **The state before is read as it is anywhere**, `self.by`, and `self.lifecycle.by` where the aggregate or another dimension has a field `by` (Claude). Nothing new was needed: the
+  braces are worked out before the state is set.
+- **The name after `:=` is a state of the dimension first** (Claude), also where a value or an entity has that name: the place says what is expected.

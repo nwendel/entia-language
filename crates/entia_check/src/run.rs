@@ -1531,9 +1531,13 @@ pub struct Need {
 pub enum Needed {
     /// The rule of a `requires` with this name.
     Rule(String),
-    /// The dimension of this move, as it is written, is in one of its
-    /// sources.
-    Move(String),
+    /// The dimension that is set to the state `to` is in a state with a
+    /// transition there, one of `from` (SPEC.md §7.12.3).
+    Move {
+        dimension: String,
+        from: String,
+        to: String,
+    },
     /// An entity has the identity a list is asked for.
     Found,
     /// What is appended has an identity that is new.

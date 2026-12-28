@@ -1,5 +1,5 @@
 //! The state checker on random programs (SPEC.md §11.2): their rules read
-//! states only, and their bodies have every form (moves, `if`, `for each`
+//! states only, and their bodies have every form (a state set, `if`, `for each`
 //! inside `for each`, changes by identity, appends, drops, `requires`). Every
 //! run an error shows must break its rule when the Lean executor runs it
 //! (`replay.rs`), and no state or action of such a run may have a warning that
@@ -32,7 +32,7 @@ impl Rng {
     }
 }
 
-/// A place whose state a body may read and move: its text, and its level
+/// A place whose state a body may read and set: its text, and its level
 /// (the aggregate, a line, a parcel).
 type Place = (&'static str, usize);
 
@@ -97,7 +97,7 @@ impl Gen<'_> {
             let place = *places.last().expect("a place");
             match self.0.below(if depth < 4 { 9 } else { 3 }) {
                 0..=2 => {
-                    // Mostly a move that a test allows, so that runs go on.
+                    // Mostly one that a test allows, so that runs go on.
                     let from = self.state(place.1);
                     let to = self.state(place.1);
                     if from == to {
@@ -107,10 +107,10 @@ impl Gen<'_> {
                     if self.0.chance(80) {
                         let _ = writeln!(
                             out,
-                            "{pad}if {dim} is {from} {{\n{pad}    {dim}: {from} to {to}\n{pad}}}"
+                            "{pad}if {dim} is {from} {{\n{pad}    {dim} := {to}\n{pad}}}"
                         );
                     } else {
-                        let _ = writeln!(out, "{pad}{dim}: {from} to {to}");
+                        let _ = writeln!(out, "{pad}{dim} := {to}");
                     }
                 }
                 3 | 4 => {
@@ -123,7 +123,7 @@ impl Gen<'_> {
                     }
                     let _ = writeln!(out, "{pad}}}");
                 }
-                // Over the list of the one loop around it; only moves are in
+                // Over the list of the one loop around it; only states are set in
                 // it.
                 5 | 6 if places.len() == 2 && depth == 1 && self.0.chance(30) => {
                     let (list, name) = (Self::list(places[0]), "other");
@@ -153,7 +153,7 @@ impl Gen<'_> {
                     let _ = match from == to {
                         true => writeln!(out, "{pad}{one}.drop()"),
                         false => {
-                            writeln!(out, "{pad}{one}.{}: {from} to {to}", DIMS[place.1 + 1].0)
+                            writeln!(out, "{pad}{one}.{} := {to}", DIMS[place.1 + 1].0)
                         }
                     };
                 }
@@ -218,7 +218,7 @@ fn program(rng: &mut Rng, dir: &Path) {
             &format!("{owner}.create.constructor.entia"),
             format!(
                 "constructor {owner}.create(key: Identity<{owner}>{param}) {{\n    return {owner} \
-                 {{\n        key := key\n{field}        {dim}: {}\n    }}\n}}\n",
+                 {{\n        key := key\n{field}        {dim} := {}\n    }}\n}}\n",
                 states[0]
             ),
         );

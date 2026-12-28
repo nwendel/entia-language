@@ -7,6 +7,6 @@ constructor Slot.create(slotId: Identity<Slot>, count: Int, notes: List<Int>) {
         slotId := slotId
         count := count
         notes := notes
-        status: Open
+        status := Open
     }
 }

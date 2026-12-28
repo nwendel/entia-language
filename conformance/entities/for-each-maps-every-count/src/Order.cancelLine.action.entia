@@ -3,5 +3,5 @@ action Order.cancelLine(lineId: Identity<OrderLine>) {
         isPending: self.fulfillment is Pending
     }
 
-    self.lines[lineId].status: Open or Picked to Cancelled
+    self.lines[lineId].status := Cancelled
 }

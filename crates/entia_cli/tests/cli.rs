@@ -183,7 +183,7 @@ fn check_reports_counterexample_and_core_exports_ir() {
     .unwrap();
     std::fs::write(
         dir.join("Task.finish.action.entia"),
-        "action Task.finish() {\n    self.lifecycle: Open to Done\n}\n",
+        "action Task.finish() {\n    self.lifecycle := Done\n}\n",
     )
     .unwrap();
     let path = dir.to_str().unwrap();
@@ -1736,7 +1736,7 @@ import standard.entities {
     return Line {
         key := key
         quantity := quantity
-        status: Open
+        status := Open
     }
 }
 ",
@@ -1767,11 +1767,11 @@ import standard.entities {
     for each first in self.lines {
         for each second in self.lines {
             for each third in self.lines {
-                third.status: Open or Shipped to Shipped
+                third.status := Shipped
             }
-            second.status: Shipped to Open
+            second.status := Open
         }
-        first.status: Open or Shipped to Shipped
+        first.status := Shipped
     }
 }
 ",

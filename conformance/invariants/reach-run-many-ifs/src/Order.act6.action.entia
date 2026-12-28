@@ -9,7 +9,7 @@ action Order.act6(a: Int, b: Int, t: Int) {
                         line.qty := a + a
                     } else {
                         if line.status is Open {
-                            line.status: Open to Shipped
+                            line.status := Shipped
                         } else {
                             line.qty := 2
                         }

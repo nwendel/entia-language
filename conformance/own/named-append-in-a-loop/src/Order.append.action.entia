@@ -1,5 +1,5 @@
 action Order.append(day: Int) {
-    self.status: Open or Closed to Closed {
+    self.status := Closed {
         day := day
         note := "closed"
     }

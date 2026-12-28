@@ -1,5 +1,5 @@
 action Order.cancel(reason: String) {
-    self.lifecycle: Placed to Cancelled { reason := reason }
+    self.lifecycle := Cancelled { reason := reason }
     self.ping()
     self.ping()
 }

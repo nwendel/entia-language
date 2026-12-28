@@ -1,5 +1,5 @@
 //! Differential test of running commands (PLAN.md W1b): random programs
-//! with values, entities, owned lists, moves with supplied and carried
+//! with values, entities, owned lists, states set with given and kept
 //! fields, field and list edits, changes by key, `for each`, `if`, `when`,
 //! `var`, early `return`, several places at once, `requires`,
 //! called actions and deletions, each with random commands, are run
@@ -145,22 +145,29 @@ impl Gen<'_> {
             .collect()
     }
 
-    /// `d: A | B to C { why: s }`: the target's field is supplied, or
-    /// carried when every source has it (SPEC.md §7.12.3).
-    fn mv(&mut self, prefix: &str, d: &Dim) -> String {
-        let sources = self.rng.subset(d.states.len());
-        let target = self.rng.below(d.states.len());
-        let carries = sources.iter().all(|s| d.states[*s].1);
-        let supply = if d.states[target].1 && !(carries && self.rng.chance(50)) {
-            " { why := s }"
-        } else {
-            ""
+    /// The lines, at `indent`, that set the dimension `d` of `place` to one
+    /// of its states: often under a test of the one before, whose field the
+    /// new one is then given now and then (SPEC.md §7.12.3).
+    fn set_state(&mut self, place: &str, d: &Dim, indent: &str) -> String {
+        let place = format!("{place}.{}", d.name);
+        let (target, field) = d.states[self.rng.below(d.states.len())].clone();
+        let set = |why: &str| match field {
+            true => format!("{place} := {target} {{ why := {why} }}"),
+            false => format!("{place} := {target}"),
+        };
+        if self.rng.chance(50) {
+            return format!("{indent}{}\n", set("s"));
+        }
+        let before = self.rng.subset(d.states.len());
+        let kept = format!("{place}.why");
+        let why = match before.iter().all(|s| d.states[*s].1) && self.rng.chance(60) {
+            true => &kept,
+            false => "s",
         };
         format!(
-            "{prefix}{}: {} to {}{supply}",
-            d.name,
-            states(d, &sources),
-            d.states[target].0
+            "{indent}if {place} is {} {{\n{indent}    {}\n{indent}}}\n",
+            states(d, &before),
+            set(why)
         )
     }
 
@@ -346,8 +353,7 @@ impl Gen<'_> {
             match self.rng.below(8) {
                 0 | 1 if !shape.entity_dims.is_empty() => {
                     let d = self.rng.below(shape.entity_dims.len());
-                    let mv = self.mv("x.", &shape.entity_dims[d]);
-                    let _ = writeln!(out, "{indent}{mv}");
+                    out.push_str(&self.set_state("x", &shape.entity_dims[d], indent));
                 }
                 2 => {
                     let (field, value) = self.entity_edit();
@@ -407,8 +413,7 @@ impl Gen<'_> {
             match self.rng.below(16) {
                 0 | 1 if !shape.dims.is_empty() => {
                     let d = self.rng.below(shape.dims.len());
-                    let mv = self.mv("self.", &shape.dims[d]);
-                    let _ = writeln!(out, "{indent}{mv}");
+                    out.push_str(&self.set_state("self", &shape.dims[d], indent));
                 }
                 2 => {
                     // Several places at once: every value is what it was
@@ -449,8 +454,8 @@ impl Gen<'_> {
                     for _ in 0..1 + self.rng.below(3) {
                         if self.rng.chance(60) && !shape.entity_dims.is_empty() {
                             let d = self.rng.below(shape.entity_dims.len());
-                            let mv = self.mv(&format!("self.{list}[k]."), &shape.entity_dims[d]);
-                            let _ = writeln!(out, "{indent}{mv}");
+                            let one = format!("self.{list}[k]");
+                            out.push_str(&self.set_state(&one, &shape.entity_dims[d], indent));
                         } else {
                             let (field, value) = self.entity_edit();
                             let _ = writeln!(out, "{indent}self.{list}[k].{field} := {value}");
@@ -848,7 +853,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
     let first: String = shape
         .entity_dims
         .iter()
-        .map(|d| format!("        {}: {}\n", d.name, d.states[0].0))
+        .map(|d| format!("        {} := {}\n", d.name, d.states[0].0))
         .collect();
     let picked: String = shape
         .entity_dims
@@ -857,11 +862,11 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
             let (name, why) = &d.states[rng.below(d.states.len())];
             if *why {
                 format!(
-                    "        {}: {name} {{\n            why := note\n        }}\n",
+                    "        {} := {name} {{\n            why := note\n        }}\n",
                     d.name
                 )
             } else {
-                format!("        {}: {name}\n", d.name)
+                format!("        {} := {name}\n", d.name)
             }
         })
         .collect();
@@ -922,7 +927,7 @@ fn program(rng: &mut Rng, dir: &Path) -> Vec<Run> {
         };
         let (state, why) = &d.states[pick];
         let supply = if *why { " { why := title }" } else { "" };
-        let _ = writeln!(create, "        {}: {state}{supply}", d.name);
+        let _ = writeln!(create, "        {} := {state}{supply}", d.name);
     }
     create.push_str("    }\n}\n");
     write("Agg.create", create);

@@ -5,7 +5,7 @@
     "12.3",
     "7.15.1"
   ],
-  "description": "Actions work values out (A2): a `let`, expressions after `:=` and in a move's supplies (reading fields as they were before the step), rules on data in `requires` (with a function call), and `if` on data. `everyday` runs; `depositNothing` lists a broken rule on states and one on data; `overdraw` breaks a rule on data; `overflow` fails with Overflow while working out `total`; `settleBoth` takes both ways of an `if` on data; in `closedSettle` the chosen branch moves from a state the account is not in.",
+  "description": "Actions work values out (A2): a `let`, expressions after `:=` and in the fields of a state (reading those of the state before), rules on data in `requires` (with a function call), and `if` on data. `everyday` runs; `depositNothing` lists a broken rule on states and one on data; `overdraw` breaks a rule on data; `overflow` fails with Overflow while working out `total`; `settleBoth` takes both ways of an `if` on data; in `closedSettle` the chosen branch moves from a state the account is not in.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

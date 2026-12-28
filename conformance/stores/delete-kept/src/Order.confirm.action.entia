@@ -3,5 +3,5 @@ action Order.confirm() {
         isDraft: self.status is Draft
     }
 
-    self.status: Draft to Confirmed
+    self.status := Confirmed
 }

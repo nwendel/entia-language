@@ -3,6 +3,6 @@ constructor Line.create(id: Identity<Line>, quantity: Int, price: Int) {
         id := id
         quantity := quantity
         price := price
-        status: Waiting
+        status := Waiting
     }
 }

@@ -3,20 +3,20 @@
   "spec": [
     "7.12.3"
   ],
-  "description": "A target-state field that does not carry from every source state must be supplied (E0223 at the target state).",
+  "description": "A field of the new state that is not written is E0223 at the state's name, one report for all that are missing.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0223",
       "file": "Order.confirm.action.entia",
       "line": 2,
-      "column": 31
+      "column": 23
     },
     {
       "code": "E0223",
       "file": "Order.skip.action.entia",
       "line": 2,
-      "column": 40
+      "column": 23
     }
   ]
 }

@@ -1,4 +1,4 @@
 action Order.keyAndAppend(lineId: Identity<OrderLine>, line: OrderLine) {
-    self.lines[lineId].status: Open to Picked
+    self.lines[lineId].status := Picked
     self.lines.append(line)
 }

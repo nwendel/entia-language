@@ -9,7 +9,7 @@ constructor Order.create(key: Identity<Order>, lines: List<OrderLine>) {
     return Order {
         key := key
         lines := lines
-        lifecycle: Draft
-        fulfillment: Pending
+        lifecycle := Draft
+        fulfillment := Pending
     }
 }

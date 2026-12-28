@@ -1,7 +1,7 @@
 action Order.keep() {
     let held := self
     if held.status is Held and self.status is Held {
-        self.status: Held to Open {
+        self.status := Open {
             hint := self.by
         }
         self.total := held.by + held.hint

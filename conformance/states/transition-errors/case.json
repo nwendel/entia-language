@@ -3,20 +3,32 @@
   "spec": [
     "7.1.1"
   ],
-  "description": "A state declaration lists the transitions its actions may make (A2). A move with a source that has no transition to its target is E0294 transition-not-allowed, once per source (`Draft` and `Confirmed` to `Draft`); a transition naming an unknown state is E0206 (`Canceled`); a state without a `transitions` block is E0293 missing-transitions (`OrderPayment`).",
+  "description": "A state declaration lists the transitions its actions may make (A2). Setting a state is E0294 transition-not-allowed where no transition leads to it from any state the dimension can be in there: none leads to it at all (`reopen`), or not from the state a rule, a test or the line before says it is in (`confirmAgain`, `cancelTwice`); a transition naming an unknown state is E0206 (`Canceled`); a state without a `transitions` block is E0293 missing-transitions (`OrderPayment`).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0294",
-      "file": "Order.reopen.action.entia",
-      "line": 2,
-      "column": 21
+      "file": "Order.cancelTwice.action.entia",
+      "line": 3,
+      "column": 27
+    },
+    {
+      "code": "E0294",
+      "file": "Order.cancelTwice.action.entia",
+      "line": 6,
+      "column": 23
+    },
+    {
+      "code": "E0294",
+      "file": "Order.confirmAgain.action.entia",
+      "line": 6,
+      "column": 23
     },
     {
       "code": "E0294",
       "file": "Order.reopen.action.entia",
       "line": 2,
-      "column": 30
+      "column": 23
     },
     {
       "code": "E0206",

@@ -2,6 +2,6 @@ constructor Board.create(id: Identity<Board>) {
     return Board {
         id := id
         tasks := []
-        phase: Open
+        phase := Open
     }
 }

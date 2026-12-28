@@ -1,0 +1,19 @@
+action Order.pickAll(by: String) {
+    for each line in self.lines {
+        if line.pick is Open {
+            line.pick := Picked {
+                box := line.box
+                by := by
+            }
+        }
+        for each parcel in line.parcels where parcel.pick is Open {
+            parcel.pick := Picked {
+                box := parcel.box + line.box
+                by := line.id.value
+            }
+            parcel.pick := Shipped {
+                box := parcel.pick.box
+            }
+        }
+    }
+}

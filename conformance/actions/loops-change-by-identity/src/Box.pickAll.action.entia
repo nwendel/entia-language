@@ -4,6 +4,6 @@ action Box.pickAll(keys: List<Identity<Line>>) {
             positive: self.lines |> all(lambda line => line.quantity >= 0)
         }
 
-        self.lines[key].status: Open to Picked
+        self.lines[key].status := Picked
     }
 }

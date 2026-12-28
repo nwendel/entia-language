@@ -4,7 +4,7 @@
     "7.15.1",
     "7.16.4"
   ],
-  "description": "What a call needs is proved where it is written (SPEC §7.15.1): rules on states and on data, each its own error with an example, and a move that does not start from its state.",
+  "description": "What a call needs is proved where it is written (SPEC §7.15.1): rules on states and on data, each its own error with an example, and a state set from one without a transition to it.",
   "verdict": "rejected",
   "diagnostics": [
     {

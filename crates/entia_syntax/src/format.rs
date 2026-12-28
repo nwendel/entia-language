@@ -1173,66 +1173,12 @@ fn if_chain(
     }
 }
 
-/// Writes a member that supplies fields (a move, a start state, a `fail`):
-/// the part before the `{` is the header line, and each supplied field is on
-/// its own line (SPEC.md §8.2).
-fn supplies_block(
-    out: &mut Writer,
-    node: &SyntaxNode,
-    supplies: &SyntaxNode,
-    indent: usize,
-    trailing: Option<String>,
-) {
-    // The supplied fields are the last braces of the member: what stands
-    // before them is the header, and comments outside them move before it.
-    let mut hoisted = Vec::new();
-    let mut header = Vec::new();
-    let mut before = true;
-    for element in node.children_with_tokens() {
-        if element.as_node() == Some(supplies) {
-            before = false;
-            continue;
-        }
-        hoisted.extend(element_comments(&element));
-        if before {
-            header.extend(significant(&element));
-        }
-    }
-    let children: Vec<SyntaxElement> = supplies.children_with_tokens().collect();
-    let (open, close) = braces(&children);
-    for element in children[..open].iter().chain(&children[close + 1..]) {
-        hoisted.extend(element_comments(element));
-    }
-    for comment in hoisted {
-        out.line(indent, comment);
-    }
-    let Body {
-        items,
-        pending,
-        open_comment,
-    } = body(&children[open + 1..close]);
-    let open_suffix = open_comment.map(|c| format!(" {c}")).unwrap_or_default();
-    header.push(Tok::plain(SyntaxKind::LeftBrace, "{"));
-    write_header(out, &header, indent, "", &open_suffix);
-    members(out, items, pending, indent + 1, false);
-    out.line(indent, "}");
-    if let Some(comment) = trailing {
-        out.append_to_last(&comment);
-    }
-}
-
 fn member(out: &mut Writer, item: Item, indent: usize) {
     for comment in &item.leading {
         out.line(indent, comment);
     }
     if is_multi_line(item.node.kind()) {
         block(out, &item.node, indent, "", item.trailing);
-    } else if let Some(supplies) = item
-        .node
-        .children()
-        .find(|n| n.kind() == SyntaxKind::Supplies)
-    {
-        supplies_block(out, &item.node, &supplies, indent, item.trailing);
     } else {
         // A member ends at the end of its line: the `,` that closes each
         // member inside the formatter's token stream is not written (§3).
@@ -1561,7 +1507,7 @@ function f(n: Int): Int {
     fn a_comma_inside_a_field_does_not_end_it() {
         assert_eq!(
             fmt(
-                "function f(): Rule {\n    return Rule { limit := lambda a, b => a + b, pair := Pair<A, B> { }, open: Open { }, last: Done { } }\n}\n"
+                "function f(): Rule {\n    return Rule { limit := lambda a, b => a + b, pair := Pair<A, B> { }, open := Open { }, last := Done { } }\n}\n"
             ),
             "\
 function f(): Rule {
@@ -1569,25 +1515,25 @@ function f(): Rule {
         limit := lambda a, b => a + b
         pair := Pair<A, B> {
         }
-        open: Open {
+        open := Open {
         }
-        last: Done {
+        last := Done {
         }
     }
 }
 "
         );
-        // In the header of a move that gives fields too.
+        // In the place of a state that is given fields too.
         assert_eq!(
             fmt(
-                "action A.f() {\n    lines[Key { a := 1, less := lambda a, b => a < b }].status: Open to Done { by := 1 }\n}\n"
+                "action A.f() {\n    lines[Key { a := 1, less := lambda a, b => a < b }].status := Done { by := 1 }\n}\n"
             ),
             "\
 action A.f() {
     lines[Key {
         a := 1
         less := lambda a, b => a < b
-    }].status: Open to Done {
+    }].status := Done {
         by := 1
     }
 }
@@ -1762,14 +1708,14 @@ value Tag { // open
 
     #[test]
     fn actions() {
-        let input = "action  Order.confirm ( by :User , n:List< Int >, ) {requires{ok:s is A  or  B},s:A to C{f:=by},n:=m,lines . append ( line )}";
+        let input = "action  Order.confirm ( by :User , n:List< Int >, ) {requires{ok:s is A  or  B},s:=C{f:=by},n:=m,lines . append ( line )}";
         let expected = "\
 action Order.confirm(by: User, n: List<Int>) {
     requires {
         ok: s is A or B
     }
 
-    s: A to C {
+    s := C {
         f := by
     }
     n := m
@@ -1783,14 +1729,14 @@ action Order.confirm(by: User, n: List<Int>) {
             "deletion O.purge() {\n    requires {\n        gone: not (s is A)\n    }\n}\n"
         );
         assert_eq!(
-            fmt("constructor O.place(c:C){return O{c:=c,s:A{x:=c},t:B}}"),
+            fmt("constructor O.place(c:C){return O{c:=c,s:=A{x:=c},t:=B}}"),
             "constructor O.place(c: C) {
     return O {
         c := c
-        s: A {
+        s := A {
             x := c
         }
-        t: B
+        t := B
     }
 }
 "
@@ -1805,27 +1751,27 @@ action Order.confirm(by: User, n: List<Int>) {
 
     #[test]
     fn lines_and_logic() {
-        let input = "action  Order.ship( id:String ){requires{gone:not(lines|>any(lambda line=>line . status is Open))}\nlines [ id ] . status:Open to Picked{by:=id},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:Picked  or  Open to Shipped,if line.status is Open{line.n:=id}},if lines |> all(lambda line=>line.status is Shipped){s:A to B}else if s is C{t:A to B}else{},if s is A{},lines.remove(id)}";
+        let input = "action  Order.ship( id:String ){requires{gone:not(lines|>any(lambda line=>line . status is Open))}\nlines [ id ] . status:=Picked{by:=id},lines[id].n:=id,for each line in lines where line.status is Picked{line.status:=Shipped,if line.status is Open{line.n:=id}},if lines |> all(lambda line=>line.status is Shipped){s:=B}else if s is C{t:=B}else{},if s is A{},lines.remove(id)}";
         let expected = "\
 action Order.ship(id: String) {
     requires {
         gone: not (lines |> any(lambda line => line.status is Open))
     }
 
-    lines[id].status: Open to Picked {
+    lines[id].status := Picked {
         by := id
     }
     lines[id].n := id
     for each line in lines where line.status is Picked {
-        line.status: Picked or Open to Shipped
+        line.status := Shipped
         if line.status is Open {
             line.n := id
         }
     }
     if lines |> all(lambda line => line.status is Shipped) {
-        s: A to B
+        s := B
     } else if s is C {
-        t: A to B
+        t := B
     } else {
     }
     if s is A {
@@ -1843,7 +1789,7 @@ action Order.ship(id: String) {
 
     #[test]
     fn comments_in_if_chains_are_kept() {
-        let input = "action O.a() {\n    // before\n    if s is A { // open\n        // inner\n        t: A to B // why\n    } // after then\n    else // dangling\n    if s is B {\n    } else { // last\n        t: A to B\n        // end\n    } // done\n}\n";
+        let input = "action O.a() {\n    // before\n    if s is A { // open\n        // inner\n        t := B // why\n    } // after then\n    else // dangling\n    if s is B {\n    } else { // last\n        t := B\n        // end\n    } // done\n}\n";
         let once = fmt(input);
         assert_eq!(fmt(&once), once);
         for comment in [
@@ -1867,7 +1813,7 @@ action Order.ship(id: String) {
     fn an_if_inside_an_else_block_stays_a_statement_of_it() {
         let text = "function f(a: Int): Int {\n    if a < 0 {\n        return 0\n    } else {\n        let b := a\n        if b < 1 {\n            return 1\n        }\n        return b\n    }\n}\n";
         assert_eq!(fmt(text), text);
-        let action = "action O.a() {\n    if s is A {\n    } else {\n        t: A to B\n        if s is B {\n            u: A to B\n        }\n    }\n}\n";
+        let action = "action O.a() {\n    if s is A {\n    } else {\n        t := B\n        if s is B {\n            u := B\n        }\n    }\n}\n";
         assert_eq!(fmt(action), action);
     }
 

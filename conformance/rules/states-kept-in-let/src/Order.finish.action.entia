@@ -1,6 +1,6 @@
 action Order.finish() {
     let picked := self.lines |> all(lambda line => line.status is Picked)
     if picked {
-        self.lifecycle: Draft to Done
+        self.lifecycle := Done
     }
 }

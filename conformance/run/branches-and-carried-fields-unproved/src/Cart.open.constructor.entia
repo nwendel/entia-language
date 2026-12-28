@@ -21,7 +21,7 @@ constructor Cart.open(
         flags := flags
         amounts := amounts
         items := items
-        phase: Open
-        billing: Unbilled
+        phase := Open
+        billing := Unbilled
     }
 }

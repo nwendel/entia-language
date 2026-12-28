@@ -2,6 +2,6 @@ constructor Shelf.create(key: Identity<Shelf>) {
     return Shelf {
         key := key
         slots := []
-        mode: Active
+        mode := Active
     }
 }

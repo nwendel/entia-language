@@ -1,7 +1,7 @@
 action Order.cancel() {
     for each line in self.lines {
         if line.status is Open and self.total > 10 {
-            line.status: Open to Picked
+            line.status := Picked
         }
     }
 }

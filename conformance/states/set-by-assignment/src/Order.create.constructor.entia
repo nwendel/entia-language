@@ -1,0 +1,11 @@
+constructor Order.create(number: Identity<Order>) {
+    return Order {
+        number := number
+        day := 7
+        lines := [Line.create("a", 1), Line.create("b", 2)]
+        life := Draft
+        pay := Unpaid {
+            by := "nobody"
+        }
+    }
+}

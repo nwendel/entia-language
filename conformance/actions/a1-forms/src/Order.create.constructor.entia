@@ -4,6 +4,6 @@ constructor Order.create(key: Identity<Order>, number: String, note: Option<Stri
         number := number
         note := note
         lines := lines
-        lifecycle: Draft
+        lifecycle := Draft
     }
 }

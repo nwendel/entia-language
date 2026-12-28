@@ -3,5 +3,5 @@ action Shipment.pay() {
         done: self.lifecycle is Done
     }
 
-    self.payment: Unpaid to Paid
+    self.payment := Paid
 }

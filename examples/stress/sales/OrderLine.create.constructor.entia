@@ -9,6 +9,6 @@ constructor OrderLine.create(
         item := item
         quantity := quantity
         unitPrice := unitPrice
-        status: Open
+        status := Open
     }
 }

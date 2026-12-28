@@ -1,6 +1,6 @@
 action Door.lock(code: String) {
-    self.lock: Open to Locked
+    self.lock := Locked
     if self.lock is Open and self.alarm is Off {
-        self.alarm: Off to On { code := code }
+        self.alarm := On { code := code }
     }
 }

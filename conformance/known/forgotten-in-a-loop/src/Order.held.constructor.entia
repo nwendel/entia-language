@@ -12,7 +12,7 @@ constructor Order.held(
         pay := pay
         lines := lines
         spare := []
-        status: Held {
+        status := Held {
             by := by
             hint := 7
         }

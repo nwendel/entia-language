@@ -5,6 +5,6 @@ constructor Order.open(key: Identity<Order>, a: Bool) {
     return Order {
         key := key
         total := 1
-        lifecycle: Rush
+        lifecycle := Rush
     }
 }

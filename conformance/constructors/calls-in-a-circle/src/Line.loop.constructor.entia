@@ -4,6 +4,6 @@ constructor Line.loop(n: Int) {
         lineId := "a"
         qty := line.qty
         parcels := []
-        status: Open
+        status := Open
     }
 }

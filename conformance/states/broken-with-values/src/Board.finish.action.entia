@@ -5,5 +5,5 @@ action Board.finish(price: Money, day: Date, by: Payment) {
         card: by is Card
     }
 
-    self.phase: Open to Done
+    self.phase := Done
 }

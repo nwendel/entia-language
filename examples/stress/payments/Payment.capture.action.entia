@@ -1,4 +1,6 @@
-/// The PSP's reference carries over from `Authorized` (SPEC.md §7.12.3).
+/// The reference the PSP gave when it authorized the payment is kept.
 action Payment.capture() {
-    self.status: Authorized to Captured
+    self.status := Captured {
+        pspReference := self.pspReference
+    }
 }

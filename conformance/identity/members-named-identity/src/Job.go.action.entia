@@ -3,5 +3,5 @@ action Job.go() {
         waiting: self.identity is Waiting
     }
 
-    self.identity: Waiting to Going
+    self.identity := Going
 }

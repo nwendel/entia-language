@@ -1,3 +1,0 @@
-action Order.cancelDraft() {
-    self.lifecycle: Draft to Cancelled
-}

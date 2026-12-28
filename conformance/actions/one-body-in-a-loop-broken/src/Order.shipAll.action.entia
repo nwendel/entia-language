@@ -6,12 +6,14 @@ action Order.shipAll() {
     for each line in self.lines {
         let before := line.quantity
         line.quantity := before + count(self.lines)
-        line.status: Open to Shipped
+        if line.status is Open {
+            line.status := Shipped
+        }
         self.shipped := self.shipped + before - 2
         if before > 1 {
             let size := sizeOf(line)
             self.note(size)
         }
     }
-    self.stage: Placed to Closed
+    self.stage := Closed
 }

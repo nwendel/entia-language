@@ -199,7 +199,7 @@ impl Steps<'_> {
                 }
             }
             // Only an action moves a state.
-            Statement::Move { .. } | Statement::Stop(_) => {}
+            Statement::Stop(_) => {}
         }
     }
 

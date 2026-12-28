@@ -4,7 +4,7 @@ action Order.pick(line: Identity<Line>, by: Int) {
         waiting: self.lines[line].status is Waiting
     }
 
-    self.lines[line].status: Waiting to Picked {
+    self.lines[line].status := Picked {
         by := by + self.lines[line].quantity
     }
 }

@@ -627,9 +627,9 @@ pub enum ValueExprKind {
         /// type arguments, if any. `Unidentified<Order> { ... }` is a new
         /// `Order` without its identity (SPEC.md §7.34.2).
         args: Option<Vec<TypeRef>>,
+        /// Of a new aggregate or entity also the state each dimension starts
+        /// in (SPEC.md §7.25.1).
         fields: Vec<(Name, ValueExpr)>,
-        /// The states a new aggregate or entity starts in (SPEC.md §7.25.1).
-        start: Vec<NewState>,
     },
     With {
         base: Box<ValueExpr>,
@@ -741,10 +741,7 @@ macro_rules! parts {
             ValueExprKind::Call { args, .. } | ValueExprKind::Operation { args, .. } => {
                 args.$iter().collect()
             }
-            ValueExprKind::Record { fields, start, .. } => (fields.$iter())
-                .chain(start.$iter().flat_map(|s| s.fields.$iter()))
-                .map(|(_, e)| e)
-                .collect(),
+            ValueExprKind::Record { fields, .. } => fields.$iter().map(|(_, e)| e).collect(),
             ValueExprKind::With { base, fields } => std::iter::once(base.$unbox())
                 .chain(fields.$iter().map(|(_, e)| e))
                 .collect(),
@@ -771,16 +768,6 @@ pub struct ValueExpr {
 }
 
 impl ValueExpr {
-    /// What a new aggregate or entity is given: its fields, and those of
-    /// the states it starts in.
-    pub fn given<'e>(
-        fields: &'e [(Name, ValueExpr)],
-        start: &'e [NewState],
-    ) -> impl Iterator<Item = &'e ValueExpr> {
-        let held = start.iter().flat_map(|s| &s.fields);
-        fields.iter().chain(held).map(|(_, e)| e)
-    }
-
     /// The expressions directly inside this one, in the order they are read.
     pub fn parts(&self) -> Vec<&ValueExpr> {
         parts!(&self.kind, iter, as_ref)
@@ -815,14 +802,6 @@ impl ValueExpr {
     }
 }
 
-/// `status: Draft { note := n }` of a new aggregate or entity.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewState {
-    pub dimension: Name,
-    pub state: Name,
-    pub fields: Vec<(Name, ValueExpr)>,
-}
-
 /// A statement of a function body (SPEC.md §7.17.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Statement {
@@ -838,20 +817,12 @@ pub enum Statement {
         ty: Option<TypeRef>,
         value: ValueExpr,
     },
-    /// `place := value`: a `var`, or in an action a field of the aggregate
-    /// or of an entity in it (SPEC.md §7.12.11). A place is an expression
+    /// `place := value`: a `var`, or in an action a field or a state of the
+    /// aggregate or of an entity in it (SPEC.md §7.12.3, §7.12.11). A place is an expression
     /// of names, `.field` and `[identity]`.
     Assign {
         place: ValueExpr,
         value: ValueExpr,
-    },
-    /// `place: S or T to U { f := e }` (SPEC.md §7.12.3).
-    Move {
-        /// The dimension.
-        place: ValueExpr,
-        sources: Vec<Name>,
-        target: Name,
-        fields: Vec<(Name, ValueExpr)>,
     },
     /// `let a, b: T := x, y` and, with `var`, `var a, b := x, y`: a `Let`
     /// or a `Var` for each name, no name in scope before the last value.
@@ -992,10 +963,6 @@ impl Statement {
                 }
                 Statement::Stop(_) => {}
                 Statement::Assign { place, value } => out.extend([place, value]),
-                Statement::Move { place, fields, .. } => {
-                    out.push(place);
-                    out.extend(fields.iter().map(|(_, e)| e));
-                }
                 Statement::AssignMany { places, values } => {
                     out.extend(places);
                     out.extend(values);
@@ -2301,19 +2268,6 @@ impl Lower<'_> {
                         },
                     })
                 }
-                SyntaxKind::Move => out.push(Statement::Move {
-                    place: self.value_expr(&child.children().next()?)?,
-                    sources: self.state_set(
-                        &child
-                            .children()
-                            .find(|n| n.kind() == SyntaxKind::StateSet)?,
-                    ),
-                    target: tokens(&child)
-                        .filter(|t| t.kind() == SyntaxKind::UpperName)
-                        .last()
-                        .map(|t| self.token_name(&t))?,
-                    fields: self.supplies(&child)?,
-                }),
                 SyntaxKind::FunctionFor
                     if child
                         .children()
@@ -2575,17 +2529,6 @@ impl Lower<'_> {
                             .collect()
                     }),
                 fields: self.field_values(node)?,
-                start: node
-                    .children()
-                    .filter(|n| n.kind() == SyntaxKind::StartState)
-                    .map(|n| {
-                        Some(NewState {
-                            dimension: self.name(&n, SyntaxKind::LowerName)?,
-                            state: self.name(&n, SyntaxKind::UpperName)?,
-                            fields: self.supplies(&n)?,
-                        })
-                    })
-                    .collect::<Option<Vec<_>>>()?,
             },
             SyntaxKind::WithExpr => ValueExprKind::With {
                 base: Box::new(exprs()?.into_iter().next()?),
@@ -2788,14 +2731,6 @@ impl Lower<'_> {
                 end: self.index.span(last.text_range()).end,
             },
             _ => self.index.span(node.text_range()),
-        }
-    }
-
-    /// The supplied fields of a move or a start state.
-    fn supplies(&self, node: &SyntaxNode) -> Option<Vec<(Name, ValueExpr)>> {
-        match node.children().find(|n| n.kind() == SyntaxKind::Supplies) {
-            Some(supplies) => self.field_values(&supplies),
-            None => Some(Vec::new()),
         }
     }
 
@@ -3044,7 +2979,7 @@ mod tests {
     /// What a line changes.
     fn place(statement: &Statement) -> String {
         match statement {
-            Statement::Assign { place, .. } | Statement::Move { place, .. } => text(place),
+            Statement::Assign { place, .. } => text(place),
             other => panic!("a change, not {other:?}"),
         }
     }
@@ -3063,7 +2998,7 @@ mod tests {
     #[test]
     fn lowers_actions() {
         let file = lower_text(
-            "action Order.confirm(by: User) {\n    requires {\n        isA: p is A\n    }\n    s: A or B to C { f := by }\n    n := by\n    lines.append(by)\n}\n",
+            "action Order.confirm(by: User) {\n    requires {\n        isA: p is A\n    }\n    s := C { f := by }\n    n := by\n    lines.append(by)\n}\n",
         );
         let a = file.action.unwrap();
         assert_eq!(a.dotted_name(), "Order.confirm");
@@ -3072,13 +3007,12 @@ mod tests {
         assert_eq!(a.requires[0].name.text, "isA");
         assert_eq!(a.body.len(), 3);
         assert_eq!(place(&a.body[0]), "s");
-        assert!(
-            matches!(&a.body[0], Statement::Move { sources, target, fields, .. }
-            if sources.len() == 2 && target.text == "C" && fields[0].0.text == "f")
-        );
+        assert!(matches!(&a.body[0], Statement::Assign { value, .. }
+            if matches!(&value.kind, ValueExprKind::Record { name, fields, .. }
+                if name.text == "C" && fields[0].0.text == "f")));
         assert_eq!(called(&a.body[2]), ("lines".to_string(), "append"));
         let file = lower_text(
-            "constructor Order.place(c: C) { return Order { c := c, s: A { x := c } } }",
+            "constructor Order.place(c: C) { return Order { c := c, s := A { x := c } } }",
         );
         let a = file.action.unwrap();
         assert_eq!(a.kind, ActionKind::New);
@@ -3087,8 +3021,8 @@ mod tests {
             panic!("a return");
         };
         assert!(matches!(&value.kind,
-            ValueExprKind::Record { name, args: None, fields, start }
-                if name.text == "Order" && fields[0].0.text == "c" && start[0].state.text == "A"));
+            ValueExprKind::Record { name, args: None, fields }
+                if name.text == "Order" && fields[0].0.text == "c" && fields[1].0.text == "s"));
         let a = lower_text("deletion Order.purge() { requires { a: s is A, b: t is B } }")
             .action
             .unwrap();
@@ -3105,7 +3039,7 @@ mod tests {
     #[test]
     fn lowers_lines_and_logic() {
         let file = lower_text(
-            "action Order.ship(id: String) {\n    requires {\n        noneOpen: not (lines |> any(lambda line => line.status is Open))\n    }\n    lines[id].status: Open to Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status: Picked to Shipped\n        if line.status is Open { line.quantity := id }\n    }\n    if lines |> all(lambda line => line.status is Shipped) { s: A to B } else if s is C { t: B to C } else { t: A to B }\n}\n",
+            "action Order.ship(id: String) {\n    requires {\n        noneOpen: not (lines |> any(lambda line => line.status is Open))\n    }\n    lines[id].status := Picked\n    lines[id].quantity := id\n    for each line in lines where line.status is Picked {\n        line.status := Shipped\n        if line.status is Open { line.quantity := id }\n    }\n    if lines |> all(lambda line => line.status is Shipped) { s := B } else if s is C { t := C } else { t := B }\n}\n",
         );
         let a = file.action.unwrap();
         assert!(!a.has_broken_members);

@@ -2,7 +2,7 @@ constructor Box.create(id: Identity<Box>) {
     return Box {
         id := id
         lines := []
-        packing: Open
-        sending: Waiting
+        packing := Open
+        sending := Waiting
     }
 }

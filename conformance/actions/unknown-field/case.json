@@ -4,7 +4,7 @@
     "7.12.2",
     "7.12.3"
   ],
-  "description": "Edits name top-level fields (a dimension changes only by a move); supplied fields belong to the target state.",
+  "description": "Edits name top-level fields , a dimension gets one of its states (E0226 for a text), and what is in the braces of a state are fields of it.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -14,16 +14,16 @@
       "column": 10
     },
     {
-      "code": "E0224",
+      "code": "E0226",
       "file": "Order.edit.action.entia",
       "line": 3,
-      "column": 10
+      "column": 21
     },
     {
       "code": "E0224",
       "file": "Order.edit.action.entia",
       "line": 4,
-      "column": 55
+      "column": 48
     }
   ]
 }

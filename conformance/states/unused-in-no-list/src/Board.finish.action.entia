@@ -3,5 +3,5 @@ action Board.finish() {
         open: self.phase is Open
     }
 
-    self.phase: Open to Done
+    self.phase := Done
 }

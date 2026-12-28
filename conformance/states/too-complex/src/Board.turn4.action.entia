@@ -1,7 +1,7 @@
 action Board.turn4() {
     if self.flag4 is Off {
-        self.flag4: Off to On
+        self.flag4 := On
     } else {
-        self.flag4: On to Off
+        self.flag4 := Off
     }
 }

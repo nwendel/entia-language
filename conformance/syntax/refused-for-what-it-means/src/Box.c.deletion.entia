@@ -1,7 +1,7 @@
 deletion Box.c() {
     self.total := 1
     self.tags.append("x")
-    self.lifecycle: Draft to Sent
+    self.lifecycle := Sent
     self.lines["a"].quantity := 1
     var n := 1
     n := 2

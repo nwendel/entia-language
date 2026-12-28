@@ -2,6 +2,6 @@ constructor Cart.create(id: Identity<Cart>, lines: List<Line>) {
     return Cart {
         id := id
         lines := lines
-        phase: Draft
+        phase := Draft
     }
 }

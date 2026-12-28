@@ -2,7 +2,7 @@ constructor Order.seed(key: Identity<Order>, note: String) {
     return Order {
         key := key
         note := note
-        lifecycle: Placed
-        fulfillment: Picking
+        lifecycle := Placed
+        fulfillment := Picking
     }
 }

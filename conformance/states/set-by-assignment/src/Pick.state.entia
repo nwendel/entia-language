@@ -1,0 +1,17 @@
+state Pick {
+    start Open {
+        box: Int
+    }
+    Picked {
+        box: Int
+        by: String
+    }
+    Shipped {
+        box: Int
+    }
+
+    transitions {
+        Open to Picked
+        Picked to Shipped
+    }
+}

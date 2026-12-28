@@ -3,7 +3,7 @@ action Entity.close(by: Int) {
         open: self.deal is NotFound
     }
 
-    self.deal: NotFound to Done {
+    self.deal := Done {
         by := by
     }
 }

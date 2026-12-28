@@ -3,26 +3,26 @@
   "spec": [
     "7.12.3"
   ],
-  "description": "A supply is given once in its braces (E0222). Outside them a field and a dimension can change again: each line sees the one above, so `self.lifecycle: Placed to Confirmed` goes on from `Placed`; it is checked like any move (E0223 for the missing supply, E0294 for the transition the state does not list).",
+  "description": "A field is given once in the braces of a state (E0222). Outside them a field and a dimension can change again: each line sees the one above, so `self.lifecycle := Confirmed` goes on from `Placed`, from which no transition leads there (E0294); what is in the braces is checked too (E0224).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0222",
       "file": "Order.place.action.entia",
       "line": 2,
-      "column": 55
+      "column": 48
     },
     {
       "code": "E0294",
       "file": "Order.place.action.entia",
       "line": 3,
-      "column": 21
+      "column": 23
     },
     {
-      "code": "E0223",
+      "code": "E0224",
       "file": "Order.place.action.entia",
-      "line": 3,
-      "column": 31
+      "line": 5,
+      "column": 29
     }
   ]
 }

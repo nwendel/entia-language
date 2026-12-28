@@ -3,6 +3,6 @@ action Order.finishChained() {
     let picked := self.lines |> all(lambda line => line.status is Picked)
     let both := draft and picked
     if both {
-        self.lifecycle: Draft to Done
+        self.lifecycle := Done
     }
 }

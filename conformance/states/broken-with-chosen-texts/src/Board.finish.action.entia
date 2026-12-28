@@ -18,5 +18,5 @@ action Board.finish(
         soon: at > "2030-01-01T23:59:59Z" and at < "2030-01-02T00:00:02Z"
     }
 
-    self.phase: Open to Done
+    self.phase := Done
 }

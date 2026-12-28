@@ -1,0 +1,7 @@
+command a() {
+    let order := Order.create("o1")
+    order.pickOne("a")
+    order.pickAll("me")
+    order.confirm("you")
+    order.settle("they")
+}

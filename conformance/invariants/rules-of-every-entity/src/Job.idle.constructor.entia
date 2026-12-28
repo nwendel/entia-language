@@ -1,7 +1,7 @@
 constructor Job.idle(id: Identity<Job>) {
     return Job {
         id := id
-        a: Idle
-        b: Idle
+        a := Idle
+        b := Idle
     }
 }

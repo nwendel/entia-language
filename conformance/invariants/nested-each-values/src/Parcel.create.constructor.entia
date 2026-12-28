@@ -7,6 +7,6 @@ constructor Parcel.create(parcelId: Identity<Parcel>, weight: Int, cost: Int) {
         parcelId := parcelId
         weight := weight
         cost := cost
-        shipping: Packed
+        shipping := Packed
     }
 }

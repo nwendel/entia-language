@@ -3629,13 +3629,17 @@ impl<'p> Unit<'p> {
                 "requires",
                 name.as_str(),
             ),
-            Needed::Move(moved) => (
-                format!("the move `{moved}` in `{of}`"),
+            Needed::Move {
+                dimension,
+                from,
+                to,
+            } => (
+                format!("the change of `{dimension}` from `{from}` to `{to}` in `{of}`"),
                 "starts from its state",
                 "does not start from its state",
                 "never starts from its state",
-                "move",
-                moved.as_str(),
+                "state",
+                dimension.as_str(),
             ),
             Needed::Found => (
                 format!("the identity `{of}` looks up"),

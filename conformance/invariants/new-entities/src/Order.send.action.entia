@@ -3,10 +3,10 @@ action Order.send() {
         waiting: self.sending is Waiting
     }
 
-    self.sending: Waiting to Sent
+    self.sending := Sent
     for each line in self.lines {
         if line.sending is Waiting {
-            line.sending: Waiting to Sent
+            line.sending := Sent
         }
     }
 }

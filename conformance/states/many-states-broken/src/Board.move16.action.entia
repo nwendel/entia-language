@@ -17,5 +17,5 @@ action Board.move16(task: Identity<Task>) {
         ready: self.tasks[task].step is Step16
     }
 
-    self.tasks[task].step: Step16 to Step17
+    self.tasks[task].step := Step17
 }

@@ -1,5 +1,5 @@
 action Ticket.open(fallback: String, estimate: Option<Int>) {
-    self.lifecycle: Draft to Open {
+    self.lifecycle := Open {
         owner := self.owner else fallback
         points := self.points else estimate
     }

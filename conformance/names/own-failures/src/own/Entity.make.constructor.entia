@@ -4,6 +4,6 @@ constructor Entity.make(name: String, count: Int) {
             value := name
         }
         count := count
-        deal: NotFound
+        deal := NotFound
     }
 }

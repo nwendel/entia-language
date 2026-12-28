@@ -8,10 +8,12 @@ action Order.close() {
         line.rank := (self.lines |> count(lambda other => other.rank > 0)) + 1
         for each parcel in line.parcels {
             for each label in parcel.labels {
-                label.status: Open to Shipped
+                if label.status is Open {
+                    label.status := Shipped
+                }
                 self.pieces := self.pieces + label.pieces
             }
         }
     }
-    self.stage: Draft to Closed
+    self.stage := Closed
 }

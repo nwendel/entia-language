@@ -12,7 +12,7 @@ constructor Tour.create(key: Identity<Tour>) {
         empty := false
         size := 0
         lines := []
-        trip: Home {
+        trip := Home {
             since := 1
         }
     }
@@ -24,7 +24,7 @@ constructor Tour.create(key: Identity<Tour>) {
         empty := false
         size := draft.note + draft.pay.due + draft.box.of + draft.since
         lines := []
-        trip: Home {
+        trip := Home {
             since := none
         }
     }

@@ -2,9 +2,9 @@ constructor Order.restore(key: Identity<Order>, lines: List<OrderLine>, source: 
     return Order {
         key := key
         lines := lines
-        lifecycle: Imported {
+        lifecycle := Imported {
             source := source
         }
-        payment: Unpaid
+        payment := Unpaid
     }
 }

@@ -4,6 +4,6 @@ constructor Box.make(name: String) {
             value := name
         }
         lines := [Line.make(1)]
-        status: Filling
+        status := Filling
     }
 }

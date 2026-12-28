@@ -37,13 +37,13 @@
       "code": "E0100",
       "file": "Order.pipe.action.entia",
       "line": 2,
-      "column": 27
+      "column": 19
     },
     {
       "code": "E0291",
       "file": "OrderLine.create.constructor.entia",
       "line": 5,
-      "column": 17
+      "column": 19
     }
   ]
 }

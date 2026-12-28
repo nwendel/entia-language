@@ -3,5 +3,5 @@ action Order.cancel() {
         isNotShipped: self.fulfillment is NotShipped
     }
 
-    self.lifecycle: Draft or Confirmed to Cancelled
+    self.lifecycle := Cancelled
 }

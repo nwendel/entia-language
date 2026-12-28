@@ -1,3 +1,0 @@
-action Cart.reopen() {
-    self.phase: Approved or Rejected to Review
-}

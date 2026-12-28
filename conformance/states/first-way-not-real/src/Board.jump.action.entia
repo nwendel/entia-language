@@ -5,7 +5,7 @@ action Board.jump() {
 
     for each task in self.tasks {
         if task.step is S1 {
-            task.step: S1 to S12
+            task.step := S12
         }
     }
 }

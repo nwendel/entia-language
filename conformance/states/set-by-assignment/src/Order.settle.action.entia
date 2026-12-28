@@ -1,0 +1,14 @@
+action Order.settle(by: String) {
+    requires {
+        both: self.life is Confirmed and self.pay is Unpaid
+    }
+
+    self.life, self.pay := Cancelled {
+        by := self.pay.by
+        day := self.life.day
+        confirmedBy := self.life.by
+    }, Paid {
+        by := by
+        day := self.life.day
+    }
+}

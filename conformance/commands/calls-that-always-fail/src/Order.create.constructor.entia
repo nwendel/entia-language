@@ -13,6 +13,6 @@ constructor Order.create(
         total := total
         lines := lines
         backorders := backorders
-        status: Open
+        status := Open
     }
 }

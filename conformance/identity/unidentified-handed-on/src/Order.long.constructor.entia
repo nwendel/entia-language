@@ -8,6 +8,6 @@ constructor Order.long(note: String, n: Int) {
     return Unidentified<Order> {
         note := note
         quantity := n
-        status: Draft
+        status := Draft
     }
 }

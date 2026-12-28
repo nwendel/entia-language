@@ -8,6 +8,6 @@ constructor Item.create(itemId: Identity<Item>, count: Int, cost: Int, parts: Li
         count := count
         cost := cost
         parts := parts
-        status: Packed
+        status := Packed
     }
 }

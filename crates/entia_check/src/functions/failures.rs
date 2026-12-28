@@ -212,7 +212,6 @@ impl Owed<'_> {
                 | Statement::Let { .. }
                 | Statement::Var { .. }
                 | Statement::Assign { .. }
-                | Statement::Move { .. }
                 | Statement::AssignMany { .. }
                 | Statement::Do(_)
                 | Statement::Defer { .. } => {}

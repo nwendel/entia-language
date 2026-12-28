@@ -1,7 +1,7 @@
 action Order.advance(by: Int) {
     when self.status {
         is Open {
-            self.status: Open to Held {
+            self.status := Held {
                 by := self.by else by
                 why := "new"
             }
@@ -13,7 +13,7 @@ action Order.advance(by: Int) {
     }
     for each line in self.lines {
         if line.st is New {
-            line.st: New to Picked {
+            line.st := Picked {
                 by := line.qty + by
             }
             line.qty := line.by

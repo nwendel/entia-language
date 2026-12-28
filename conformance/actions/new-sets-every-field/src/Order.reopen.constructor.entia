@@ -4,7 +4,7 @@ constructor Order.reopen(key: Identity<Order>, number: String, lines: List<Int>,
         number := number
         note := note
         lines := lines
-        lifecycle: Placed
-        payment: Unpaid
+        lifecycle := Placed
+        payment := Unpaid
     }
 }

@@ -7,8 +7,8 @@ constructor Order.start(
         number := number
         customer := customer
         lines := lines
-        lifecycle: Draft
-        billing: Unpaid
-        fulfillment: NotStarted
+        lifecycle := Draft
+        billing := Unpaid
+        fulfillment := NotStarted
     }
 }

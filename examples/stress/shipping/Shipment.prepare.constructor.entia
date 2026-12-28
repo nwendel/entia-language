@@ -7,6 +7,6 @@ constructor Shipment.prepare(
         trackingNumber := trackingNumber
         order := order
         carrier := carrier
-        status: Preparing
+        status := Preparing
     }
 }

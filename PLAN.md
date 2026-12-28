@@ -89,7 +89,16 @@ Running:
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
-- Last done, beside it: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
+- "Change states with an assignment", beside it (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
+  build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
+  expression that gives a state; `transitions` say which changes are allowed, and the build proves that. In two pull requests:
+  1. Done: `self.lifecycle := Confirmed { ... }` for a state that is written out, of the aggregate, of an entity by its identity or in a loop, several at once, and as
+     the start state in what a constructor makes. Every field is written; a field of the state before is no longer taken along by itself ("lets go with write
+     them out"). A loop no longer skips the entities that are in another state: it asks. `self.lifecycle: Draft to Confirmed` and `lifecycle: Draft` are gone. A change
+     that is never allowed where it stands, also in a loop because of what stands before it, is `E0294`.
+  2. Open: any other expression that gives a state: one that was kept (`self.lifecycle := before`), a parameter, what a function or an `if` gives,
+     also as a start state. Until then it is `E0900`, which says to write the state.
+- Last done: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
   then `get`, `insert(order)` and then `get(order.number)`, in a loop, in a called command), and after a change by one name every other name that may hold it
   is out of date (`E0303`; Niklas: "ok, keep the build error"), unless the program shows that the two are different orders. One path for every way that two names come
@@ -179,14 +188,13 @@ intrinsic.
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
     Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
     deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
-    And (left by G11) a move in a loop that never starts from its state, as the line before the loop left it, is found: closed before the loop, closed again in every round.
 3. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
 4. (Done, see above: "Make an order loaded twice the same".)
-5. "Change states with an assignment": `order.status := before`.
+5. (Running, see above: "Change states with an assignment".)
 6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
 7. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
@@ -536,8 +544,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
-  - A state value that is kept is not the dimension: `order.status := before` is
-    no move (`E0224`); a move names its states, so that `transitions` can be checked.
+  - (Second pull request of "Change states with an assignment": a kept state given to the dimension, `self.status := before`.)
   - A value that holds itself through an `Option`, a case or a state (`value Tree {
     left: Option<Tree> }`) is `E0900`; before, it was accepted and the build
     crashed where it was used. The prover has to learn it (SPEC §5.3); a `List`
@@ -1248,10 +1255,10 @@ named here):
 - Commands ("Left by 3a-1"): `defer` before an operation that gives a value; and
   what the proofs do not see of loops that add up answers or return early.
 - What is known after a test ("Left by 3b-1"): a test of what a command or a store gives is not remembered without a `let`; the
-  state of a line that a function of the order found, after its move; `self.by else
-  3` in a move whose states all have `by` is refused. Inside the compiler: two forms
+  state of a line that a function of the order found, after it was set; `self.by else
+  3` where the state before always has `by` is refused. Inside the compiler: two forms
   of `when`, and two ways to find the type of an argument.
-- States, choices and texts ("Left by 3b-2"): `order.status := before`; a state or a
+- States, choices and texts ("Left by 3b-2"): a state or a
   choice in a text; `let s := Open` without its type; a value that holds itself
   through an `Option`, a choice or a state; `Size or Int`; a state as a side of a
   combination; `var next := pay` where `pay is Card`; the order of texts by
@@ -1326,9 +1333,6 @@ Noted for later, not queued (Niklas brings them up):
   functions) to be confusing. Also then: in an action, `tags.append(x)`
   and `tags := tags |> append(x)` both append (rule 9).
 
-- The syntax of state moves (`slot.status: Open to Empty`, the "for now"
-  pick of 2026-12-12): Niklas is not happy with how it looks; to be
-  redesigned.
 - Another form than `lambda` (Niklas 2026-12-22, "we leave lambda for
   now, but lets revisit it later"): he dislikes that parentheses are
   sometimes there and sometimes not.

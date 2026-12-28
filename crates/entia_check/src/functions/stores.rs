@@ -1231,7 +1231,7 @@ fn no_field(path: &str, owner: &str, decl: &Decl, field: &Name) -> Diagnostic {
     } else if let Some((dimension, state)) = of_state {
         format!(
             "`{name}` is a field of the state `{state}` of `{owner}`; it is read where a test, a \
-             rule or a move says that `{dimension}` is in a state that has it, as in the block of \
+             rule or a line before it says that `{dimension}` is in a state that has it, as in the block of \
              `if place.{dimension} is {state} {{ ... }}`"
         )
     } else {

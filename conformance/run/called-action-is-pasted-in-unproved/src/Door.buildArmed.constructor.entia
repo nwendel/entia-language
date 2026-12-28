@@ -2,10 +2,10 @@ constructor Door.buildArmed(key: Identity<Door>, name: String, code: String) {
     return Door {
         key := key
         name := name
-        lock: Locked
-        alarm: On {
+        lock := Locked
+        alarm := On {
             code := code
         }
-        power: Mains
+        power := Mains
     }
 }
