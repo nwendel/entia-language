@@ -1,0 +1,11 @@
+function sameItem(xs: List<Int>, ys: List<Int>): Int {
+    requires {
+        given: xs = ys
+        also: count(xs) > 2
+    }
+    ensures {
+        same: result = (ys |> at(1))
+    }
+
+    return xs |> at(1)
+}

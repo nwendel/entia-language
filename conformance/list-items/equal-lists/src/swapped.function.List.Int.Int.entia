@@ -1,0 +1,19 @@
+function swapped(xs: List<Int>, i: Int, j: Int): List<Int> {
+    requires {
+        given: i >= 0 and i < count(xs) and j >= 0 and j < count(xs)
+    }
+
+    var out: List<Int> := []
+    for each p in 0 to count(xs) - 1 {
+        if p = i {
+            out := out |> append(xs |> at(j))
+        } else {
+            if p = j {
+                out := out |> append(xs |> at(i))
+            } else {
+                out := out |> append(xs |> at(p))
+            }
+        }
+    }
+    return out
+}

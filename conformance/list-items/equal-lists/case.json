@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "Two lists are equal where they hold the same items in the same order, however each is made (SPEC.md §7.46.14): a list turned round twice, copied, split and joined, kept whole by a `where`, two tests one after the other in either order or at once, a loop of the program and the standard library, two items that change places twice, two lists joined and turned round, and what is known on the way to a comparison. No loop has invariants.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

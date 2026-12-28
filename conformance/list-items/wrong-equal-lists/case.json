@@ -1,0 +1,71 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14",
+    "7.46.4"
+  ],
+  "description": "Two lists that differ in an item, in the order or in how many there are are not equal, and an example shows it (SPEC.md §7.46.14, §7.46.4).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "inAnotherOrder.function.List.List.List.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "keptTurned.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "longer.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "otherTest.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "otherWayRound.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "passing.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "sameSumOnly.function.List.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "squared.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "turned.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "turnedJoined.function.List.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

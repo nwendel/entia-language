@@ -1,0 +1,7 @@
+function oneMore(xs: List<Int>): Bool {
+    ensures {
+        same: not result
+    }
+
+    return xs = (xs |> append(1))
+}

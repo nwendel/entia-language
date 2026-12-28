@@ -35,6 +35,9 @@ the integers and for the numbers the prover reads decimals as):
   numbers from 0 on is at least each of them.
 - `part_ranks`, `sumRange_parts`: rounds that append several items each, and
   the sum over those items (SPEC.md §7.46.13);
+- `same_places`, `parts_listed`, `through_places`, `backward_places`,
+  `places_split`: two lists compared by the places of their items (SPEC.md
+  §7.46.14);
 - `ite_split`, `ind_not`, `ind_and`, `ind_sq`: an `if` is `b + [c] * (a -
   b)`, and how indicators of conditions combine; that is all the normal
   form of the prover uses besides the ring laws.
@@ -761,13 +764,14 @@ theorem parts_reach (P : Int → Int) (lo : Int) :
 
 /-- The rounds that each append `size` items, with the spots of those items,
 and the places 0 to the sum of the sizes less one are one to one: what the
-prover states of `rank`, `spot` and `place`. -/
+prover states of `rank`, `spot` and `place`, and that an item is after those
+of the rounds before its own. -/
 theorem part_ranks (size P : Int → Int) (hP : ∀ t, P t - P (t - 1) = size t)
     (h : ∀ i, 0 ≤ size i) (lo hi : Int) :
     ∃ (rank spot : Int → Int) (place : Int → Int → Int),
       (∀ j, 0 ≤ j → j < P hi - P (lo - 1) →
         lo ≤ rank j ∧ rank j ≤ hi ∧ 0 ≤ spot j ∧ spot j < size (rank j) ∧
-          place (rank j) (spot j) = j) ∧
+          place (rank j) (spot j) = j ∧ P (rank j - 1) - P (lo - 1) + spot j = j) ∧
       (∀ p k, lo ≤ p → p ≤ hi → 0 ≤ k → k < size p →
         0 ≤ place p k ∧ place p k < P hi - P (lo - 1) ∧
           rank (place p k) = p ∧ spot (place p k) = k) := by
@@ -796,7 +800,7 @@ theorem part_ranks (size P : Int → Int) (hP : ∀ t, P t - P (t - 1) = size t)
       simp only [rank, dif_pos ex]; exact Classical.choose_spec ex
     obtain ⟨a, b, c, d⟩ := r
     have s := hP (rank j)
-    refine ⟨a, b, ?_, ?_, ?_⟩ <;> dsimp only <;> omega
+    refine ⟨a, b, ?_, ?_, ?_, ?_⟩ <;> dsimp only <;> omega
   · intro p k a b c d
     have s := hP p
     have u := parts_up size P hP h (lo - 1) (p - 1) (by omega)
@@ -982,6 +986,171 @@ theorem picked_same_rounds (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t 
   · exact l
   · have u := steps_up f P hP h (r2 j) (r1 j - 1) (by omega)
     have s := hP (r2 j)
+    omega
+
+/-! ## Two lists compared by what made them (SPEC.md §7.46.14)
+
+A place is a round, a spot of it, and so on: here any type with an order in
+which no place is before itself. `Lists n C at` says that `at 0`, ..., `at (n -
+1)` are the places of which `C` holds, in order, each once. -/
+
+/-- `place` goes through the places of which `C` holds, in order. -/
+structure Lists {β : Type} (before : β → β → Prop) (n : Int) (C : β → Prop)
+    (place : Int → β) : Prop where
+  count : 0 ≤ n
+  up : ∀ i j, 0 ≤ i → i < j → j < n → before (place i) (place j)
+  holds : ∀ j, 0 ≤ j → j < n → C (place j)
+  all : ∀ x, C x → ∃ j, 0 ≤ j ∧ j < n ∧ place j = x
+
+theorem same_until {β : Type} {before : β → β → Prop} (irrefl : ∀ x, ¬ before x x)
+    (trans : ∀ x y z, before x y → before y z → before x z)
+    {n m : Int} {C : β → Prop} {a b : Int → β}
+    (ha : Lists before n C a) (hb : Lists before m C b) :
+    ∀ k : Nat, (k : Int) < n → (k : Int) < m → a k = b k := by
+  intro k
+  induction k using Nat.strongRecOn with
+  | ind k ih =>
+    intro kn km
+    obtain ⟨i, i1, i2, i3⟩ := hb.all _ (ha.holds k (by omega) kn)
+    obtain ⟨j, j1, j2, j3⟩ := ha.all _ (hb.holds k (by omega) km)
+    rcases Int.lt_trichotomy i k with l | l | l
+    · have same := ih i.toNat (by omega) (by omega) (by omega)
+      rw [Int.toNat_of_nonneg i1] at same
+      have := ha.up i k i1 l kn
+      rw [same, i3] at this
+      exact absurd this (irrefl _)
+    · rw [← i3, l]
+    · have u := hb.up k i (by omega) l i2
+      rw [i3] at u
+      rcases Int.lt_trichotomy j k with r | r | r
+      · have same := ih j.toNat (by omega) (by omega) (by omega)
+        rw [Int.toNat_of_nonneg j1] at same
+        have := hb.up j k j1 r km
+        rw [← same, j3] at this
+        exact absurd this (irrefl _)
+      · rw [← j3, r]
+      · have v := ha.up k j (by omega) r j2
+        rw [j3] at v
+        exact absurd (trans _ _ _ u v) (irrefl _)
+
+/-- Where the same places hold an item in two lists, they hold as many, and
+each item is of the same place: for places of any number of parts. -/
+theorem same_places {β : Type} {before : β → β → Prop} (irrefl : ∀ x, ¬ before x x)
+    (trans : ∀ x y z, before x y → before y z → before x z)
+    {n m : Int} {C D : β → Prop} {a b : Int → β}
+    (ha : Lists before n C a) (hb : Lists before m D b) (same : ∀ x, C x ↔ D x) :
+    n = m ∧ ∀ j, 0 ≤ j → j < n → a j = b j := by
+  obtain rfl : C = D := funext fun x => propext (same x)
+  have no_more : ∀ {n m : Int} {a b : Int → β}, Lists before n C a → Lists before m C b →
+      ¬ n < m := by
+    intro n m a b ha hb l
+    obtain ⟨j, j1, j2, j3⟩ := ha.all _ (hb.holds n ha.count l)
+    have e := same_until irrefl trans ha hb j.toNat (by omega) (by omega)
+    rw [Int.toNat_of_nonneg j1] at e
+    have := hb.up j n j1 j2 l
+    rw [← e, j3] at this
+    exact irrefl _ this
+  have e : n = m := by
+    have := no_more ha hb
+    have := no_more hb ha
+    omega
+  refine ⟨e, fun j j1 j2 => ?_⟩
+  have := same_until irrefl trans ha hb j.toNat (by omega) (by omega)
+  rwa [Int.toNat_of_nonneg j1] at this
+
+/-- The items that rounds appended are in the order of their rounds, those of
+one round in the order of its spots, and there is one for each spot. -/
+theorem parts_listed (size P : Int → Int) (hP : ∀ t, P t - P (t - 1) = size t)
+    (h : ∀ i, 0 ≤ size i) (lo hi : Int) (up : lo ≤ hi + 1) (rank spot : Int → Int)
+    (at_place : ∀ j, 0 ≤ j → j < P hi - P (lo - 1) →
+      lo ≤ rank j ∧ rank j ≤ hi ∧ 0 ≤ spot j ∧ spot j < size (rank j) ∧
+        P (rank j - 1) - P (lo - 1) + spot j = j) :
+    Lists (fun x y : Int × Int => x.1 < y.1 ∨ x.1 = y.1 ∧ x.2 < y.2) (P hi - P (lo - 1))
+      (fun x => lo ≤ x.1 ∧ x.1 ≤ hi ∧ 0 ≤ x.2 ∧ x.2 < size x.1)
+      (fun j => (rank j, spot j)) := by
+  have one : ∀ p k q l, 0 ≤ k → k < size p → 0 ≤ l → l < size q →
+      P (p - 1) + k ≤ P (q - 1) + l → p < q ∨ p = q ∧ k ≤ l := by
+    intro p k q l k1 k2 l1 l2 le
+    rcases Int.lt_trichotomy p q with r | r | r
+    · exact .inl r
+    · subst r; exact .inr ⟨rfl, by omega⟩
+    · have := parts_up size P hP h q (p - 1) (by omega)
+      have := hP q
+      omega
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · have := parts_up size P hP h (lo - 1) hi (by omega); omega
+  · intro i j i1 l j2
+    obtain ⟨_, _, a3, a4, a5⟩ := at_place i i1 (by omega)
+    obtain ⟨_, _, b3, b4, b5⟩ := at_place j (by omega) j2
+    rcases one (rank i) (spot i) (rank j) (spot j) a3 a4 b3 b4 (by omega) with r | ⟨r, _⟩
+    · exact .inl r
+    · refine .inr ⟨r, ?_⟩
+      dsimp only
+      rw [r] at a5
+      omega
+  · intro j j1 j2
+    obtain ⟨a1, a2, a3, a4, _⟩ := at_place j j1 j2
+    exact ⟨a1, a2, a3, a4⟩
+  · rintro ⟨p, k⟩ ⟨p1, p2, k1, k2⟩
+    dsimp only at p1 p2 k1 k2
+    have u := parts_up size P hP h (lo - 1) (p - 1) (by omega)
+    have v := parts_up size P hP h p hi p2
+    have s := hP p
+    refine ⟨P (p - 1) - P (lo - 1) + k, by omega, by omega, ?_⟩
+    obtain ⟨_, _, a3, a4, a5⟩ := at_place (P (p - 1) - P (lo - 1) + k) (by omega) (by omega)
+    have x := one _ _ _ _ a3 a4 k1 k2 (by omega)
+    have y := one _ _ _ _ k1 k2 a3 a4 (by omega)
+    refine Prod.ext ?_ ?_ <;> dsimp only <;> omega
+
+/-- A list that goes through the items of another holds an item for the places
+those are of: a part of a place is replaced by the parts that it is of, which
+keeps the order. -/
+theorem through_places {β γ : Type} {before : β → β → Prop} {earlier : γ → γ → Prop}
+    {n : Int} {C : β → Prop} {place : Int → β} (h : Lists before n C place) (g : β → γ)
+    (keeps : ∀ x y, C x → C y → before x y → earlier (g x) (g y)) :
+    Lists earlier n (fun y => ∃ x, C x ∧ g x = y) (fun j => g (place j)) where
+  count := h.count
+  up i j i1 l j2 := keeps _ _ (h.holds i i1 (by omega)) (h.holds j (by omega) j2)
+    (h.up i j i1 l j2)
+  holds j j1 j2 := ⟨_, h.holds j j1 j2, rfl⟩
+  all := by
+    rintro y ⟨x, cx, rfl⟩
+    obtain ⟨j, j1, j2, rfl⟩ := h.all x cx
+    exact ⟨j, j1, j2, rfl⟩
+
+/-- The same list read from its last item: each part of a place counted from
+the end as well, which turns the order round. -/
+theorem backward_places {β γ : Type} {before : β → β → Prop} {earlier : γ → γ → Prop}
+    {n : Int} {C : β → Prop} {place : Int → β} (h : Lists before n C place) (g : β → γ)
+    (turns : ∀ x y, C x → C y → before x y → earlier (g y) (g x)) :
+    Lists earlier n (fun y => ∃ x, C x ∧ g x = y) (fun j => g (place (n - 1 - j))) where
+  count := h.count
+  up i j i1 l j2 := turns _ _ (h.holds _ (by omega) (by omega)) (h.holds _ (by omega) (by omega))
+    (h.up (n - 1 - j) (n - 1 - i) (by omega) (by omega) (by omega))
+  holds j j1 j2 := ⟨_, h.holds _ (by omega) (by omega), rfl⟩
+  all := by
+    rintro y ⟨x, cx, rfl⟩
+    obtain ⟨j, j1, j2, rfl⟩ := h.all x cx
+    exact ⟨n - 1 - j, by omega, by omega, by
+      show g (place (n - 1 - (n - 1 - j))) = _
+      rw [show n - 1 - (n - 1 - j) = j by omega]⟩
+
+/-- The items of the rounds before `k` are the first items: as many as those
+rounds appended. -/
+theorem places_split (size P : Int → Int) (hP : ∀ t, P t - P (t - 1) = size t)
+    (h : ∀ i, 0 ≤ size i) (lo k j : Int) (rank spot : Int → Int)
+    (at_place : 0 ≤ spot j ∧ spot j < size (rank j) ∧
+      P (rank j - 1) - P (lo - 1) + spot j = j) :
+    rank j < k ↔ j < P (k - 1) - P (lo - 1) := by
+  obtain ⟨a, b, c⟩ := at_place
+  have s := hP (rank j)
+  constructor
+  · intro l
+    have := parts_up size P hP h (rank j) (k - 1) (by omega)
+    omega
+  · intro l
+    refine Int.not_le.mp fun r => ?_
+    have := parts_up size P hP h (k - 1) (rank j - 1) (by omega)
     omega
 
 end Entia.Sums

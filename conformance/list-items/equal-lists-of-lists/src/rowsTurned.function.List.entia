@@ -1,0 +1,7 @@
+function rowsTurned(rows: List<List<Int>>): List<Int> {
+    ensures {
+        same: result = flat(reversed(rows) |> select(lambda row => reversed(row)))
+    }
+
+    return reversed(flat(rows))
+}

@@ -1,0 +1,9 @@
+function flat(rows: List<List<Int>>): List<Int> {
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

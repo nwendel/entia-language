@@ -1018,7 +1018,7 @@ impl Unit<'_> {
         // steps there are: a place no run comes to never fails.
         let no_run = |index: usize, guards: &[&[String]]| {
             let script = asked(index, guards, "false");
-            follows(&script) || solved_directly(&script, BUDGET).is_some()
+            follows(&script) || solved_directly(&script, BUDGET, false).is_some()
         };
         let not = |term: &str| format!("(not {term})");
         let settled = self.settled(assumed);

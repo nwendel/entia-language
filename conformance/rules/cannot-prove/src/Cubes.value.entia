@@ -1,0 +1,9 @@
+value Cubes {
+    a: Int
+    b: Int
+    c: Int
+
+    invariants {
+        oneIsZero: a * a * a + b * b * b = c * c * c implies a * b * c = 0
+    }
+}

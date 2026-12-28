@@ -82,9 +82,11 @@ Running:
      at any depth, with items before or after each row. With it: a sum is at most another in lists of lists of any depth; what a loop's own
      `invariants` say is known after it, also of a loop that adds or appends; and a promise that cannot be proved is refused faster (`functions/first-rounds-unproved`
      in 11 s, was 15 s before this build). Of the 122 true promises of the trial 66 are accepted.
-  3. Open: two lists compared item by item (`reversed(reversed(items)) = items`, a `where` that keeps all), also where rounds append several. With it: the same
-     `where` in every round of a loop is not yet known to keep as many each time. And how many items the list has before a round is known at any depth:
-     `if count(out) < most` in a loop in a loop, and an item that is `count(out)`, at least 0 and at most as many as there are at the end.
+  3. Done: two lists are compared item by item (SPEC §7.46.14): `reversed(reversed(items)) = items`, a `where` that keeps all, two tests in either order or at once, rows
+     joined in one loop or in two, also in lists of lists and where that is known only after an `if`; what is known of a list is known of one equal to it. With it: the same `where` in
+     every round of a loop keeps as many each time, and how many items the list has before a round is known at any depth (`if count(out) < most` in a loop in a loop,
+     an item that is `count(out)`). Of the 122 true promises of the trial 70 are accepted. A limit: a list of trees (items that hold lists of their own type) is compared
+     only as before.
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.

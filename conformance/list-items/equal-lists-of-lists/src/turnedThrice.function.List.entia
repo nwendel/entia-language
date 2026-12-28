@@ -1,0 +1,7 @@
+function turnedThrice(rows: List<List<Int>>): List<Int> {
+    ensures {
+        same: result = (reversed(reversed(reversed(flat(rows)))) |> where(lambda x => x > 5))
+    }
+
+    return reversed(flat(rows) |> where(lambda x => x > 5))
+}

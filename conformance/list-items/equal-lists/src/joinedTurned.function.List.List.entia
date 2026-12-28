@@ -1,0 +1,7 @@
+function joinedTurned(xs: List<Int>, ys: List<Int>): List<Int> {
+    ensures {
+        same: result = joined(reversed(ys), reversed(xs))
+    }
+
+    return reversed(joined(xs, ys))
+}

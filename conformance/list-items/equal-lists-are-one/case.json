@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "What is known of a list is known of one equal to it (SPEC.md §7.46.14): its sums and counts, the item at a position, and that it equals a third; and two lists whose items are the same place by place (`allPaired`) are one, also to a rule of a value. A `where` that reads nothing of a round keeps as many in every round.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

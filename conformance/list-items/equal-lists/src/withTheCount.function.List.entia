@@ -1,0 +1,11 @@
+function withTheCount(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = (xs |> select(lambda x => x))
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(x + count(out) - count(out))
+    }
+    return out
+}

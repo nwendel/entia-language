@@ -1,0 +1,7 @@
+function upAndDown(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    return xs |> select(lambda x => x + 1) |> select(lambda x => x - 1)
+}

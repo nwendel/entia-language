@@ -1,0 +1,29 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.13",
+    "7.46.4"
+  ],
+  "description": "What a count so far does not say is refused (SPEC.md §7.46.13, §7.46.4), with an example where one is found: a limit below 0 is not kept to by a list of no items, items that count from 0 go above 1, and the second of two items of each round is that of the first round.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "belowTheLimit.function.List.Int.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "countedUp.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "secondOfTwo.function.List.entia",
+      "line": 6,
+      "column": 9
+    }
+  ]
+}

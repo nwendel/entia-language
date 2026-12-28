@@ -1,0 +1,7 @@
+function squared(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    return xs |> select(lambda x => x * x)
+}

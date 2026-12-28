@@ -1,0 +1,7 @@
+function otherTest(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = (xs |> where(lambda x => x > 6))
+    }
+
+    return xs |> where(lambda x => x > 5)
+}

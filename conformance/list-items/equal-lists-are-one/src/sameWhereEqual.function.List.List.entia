@@ -1,0 +1,10 @@
+function sameWhereEqual(xs: List<Int>, ys: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    if xs = ys {
+        return (xs |> sum(lambda x => x)) = (ys |> sum(lambda x => x)) and count(xs |> where(lambda x => x > 5)) = count(ys |> where(lambda x => x > 5))
+    }
+    return true
+}
