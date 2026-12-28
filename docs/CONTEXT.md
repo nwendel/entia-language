@@ -6057,7 +6057,7 @@ causes: the proof had the fact and drowned in others, and one value had two name
 - **A call is known by its function and its arguments**, also for every item of a list, where a body that names something of its own has no reading that is good for all items.
 - **Equal arguments, equal results, everywhere, but last.** Comparing every call with those of its function before it (`if xs = ys { total(xs) = total(ys) }`) made the AUDIT app
   two to four times slower when it was always known. So a body is read once more with it only for what is not proved otherwise, and only for a goal that reads what
-  such a call gave.
+  such a call gave. That reading proves nothing about the lists on the way, only says it with its condition: proving it for each pair took minutes where the rule was false.
 - **Functions that do the same are one function here**, so a `lambda` written twice is one. It is about proofs only: `=` between two kept functions still asks where they
   were written (SPEC §7.50.8).
 - **What a second reading of a call names is what the first named**, one name by one, so what is made of it is one value too.

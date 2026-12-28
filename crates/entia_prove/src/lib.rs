@@ -7028,9 +7028,15 @@ impl<'p> Unit<'p> {
                 break;
             }
         }
-        let left = merges.into_iter().filter(|m| m.compared);
-        self.merged_where
-            .extend(left.map(|m| (format!("(=> {} {})", m.premise, m.conclusion), m.from, true)));
+        self.merge_where(merges);
+    }
+
+    /// What lists that are compared have in common, each where its premise holds.
+    fn merge_where(&mut self, merges: Vec<Merge>) {
+        let compared = merges.into_iter().filter(|m| m.compared);
+        (self.merged_where).extend(
+            compared.map(|m| (format!("(=> {} {})", m.premise, m.conclusion), m.from, true)),
+        );
     }
 
     /// The proof of `script` that is found in few steps where there is one: with
@@ -11149,34 +11155,25 @@ impl<'p> Compared<'p> {
 
     /// The proof of `asked`, which is the obligation `index` of another reading of the
     /// same.
-    fn again(
-        &mut self,
-        index: usize,
-        asked: &Obligation,
-        (path, span): (&str, Span),
-    ) -> Option<(u32, String)> {
+    fn again(&mut self, index: usize, asked: &Obligation) -> Option<(u32, String)> {
         let obligation = (self.unit.obligations.get(index))
             .filter(|o| joins::goal_key(o) == joins::goal_key(asked))?
             .clone();
-        self.proved(index, &obligation, (path, span))
+        self.proved(index, &obligation)
     }
 
     /// The proof of `obligation` of this reading, at `index`, where it is about what
     /// one of the compared calls gave.
-    fn proved(
-        &mut self,
-        index: usize,
-        obligation: &Obligation,
-        (path, span): (&str, Span),
-    ) -> Option<(u32, String)> {
+    fn proved(&mut self, index: usize, obligation: &Obligation) -> Option<(u32, String)> {
         if !self.unit.compared_calls || !self.reads_call(&obligation.term) {
             return None;
         }
-        let assumed = &self.assumed;
-        if !self.unit.compares_none() {
-            (self.unit).settle_merges(&|from| assumed.at(from), path, span);
-        }
-        let assumed = assumed.at(index);
+        // There are many lists to compare here: none of what they have in common is
+        // proved first, which could take minutes where the goal is false.
+        self.unit.compare_later();
+        let merges = std::mem::take(&mut self.unit.merges);
+        self.unit.merge_where(merges);
+        let assumed = self.assumed.at(index);
         let script = self.unit.script(index, assumed, obligation);
         // Without that it was tried before.
         (self.unit).proved_tied(index, &script, &[assumed, &obligation.path])
@@ -11524,7 +11521,7 @@ fn prove_subject(
         let answer = match answer {
             Answer::Unknown => match (compared
                 .get_or_insert_with(|| Compared::whole(program, subject, settled)))
-            .again(index, obligation, (file, span))
+            .again(index, obligation)
             {
                 Some((used, script)) => {
                     certify::record(file, span, &what, Some(&rule), &script);

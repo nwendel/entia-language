@@ -1731,6 +1731,83 @@ fn more_constants_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(60), "{took:?}");
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.43.5): what is not proved
+/// is refused soon, however many calls there are to compare: 18 of one function,
+/// each on a list of its own, once took three times as long.
+#[test]
+fn unproved_calls_on_many_lists_stay_within_budget() {
+    let dir = scratch("many-calls-compared");
+    let imports = "import standard {
+    value Int
+    operator \"*\"(Int, Int)
+    operator \"+\"(Int, Int)
+    operator \"-\"(Int, Int)
+    operator \"=\"(Item, Item)
+    operator \">\"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function where(List, function)
+}
+";
+    std::fs::write(dir.join("imports.entia"), imports).unwrap();
+    let score = "function score(xs: List<Int>): Int {
+    var sum := 0
+    for each x in xs {
+        sum := sum * 3 + x
+        if sum > 20 {
+            return sum - 25
+        }
+    }
+    return sum
+}
+";
+    std::fs::write(dir.join("score.function.List.entia"), score).unwrap();
+    for k in 0..9 {
+        let kept = format!(
+            "function kept{k}(answers: List<Int>): List<Int> {{
+    var out: List<Int> := []
+    for each answer in answers {{
+        if answer * answer > {} * answer {{
+            out := out |> append(answer + {k})
+        }}
+    }}
+    return out
+}}
+",
+            k + 2
+        );
+        std::fs::write(dir.join(format!("kept{k}.function.List.entia")), kept).unwrap();
+    }
+    let scores = |of: &str| {
+        let each: Vec<String> = (0..9).map(|k| format!("score(kept{k}({of}))")).collect();
+        each.join(" + ")
+    };
+    let total = format!(
+        "function total(answers: List<Int>, other: List<Int>): Int {{
+    requires {{
+        alike: (answers |> where(lambda a => a * a > a)) = (other |> where(lambda a => a * a > a))
+    }}
+
+    ensures {{
+        same: result = {}
+    }}
+
+    return {}
+}}
+",
+        scores("other"),
+        scores("answers")
+    );
+    std::fs::write(dir.join("total.function.List.List.entia"), total).unwrap();
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("E0311"), "{out}");
+    assert!(took < std::time::Duration::from_secs(35), "{took:?}");
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
 /// whose conditions on the loop entity's own lists split its entities is
 /// checked quickly, however many ways its body has: 24 of them once ran out
