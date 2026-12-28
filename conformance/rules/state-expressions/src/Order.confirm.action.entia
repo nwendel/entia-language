@@ -4,5 +4,5 @@ action Order.confirm() {
         positive: self.total > 0
     }
 
-    self.lifecycle: Draft to Confirmed
+    self.lifecycle := Confirmed
 }

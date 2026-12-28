@@ -1,7 +1,7 @@
 constructor Gate.build(key: Identity<Gate>, code: String) {
     return Gate {
         key := key
-        latch: Locked {
+        latch := Locked {
             code := code
         }
     }

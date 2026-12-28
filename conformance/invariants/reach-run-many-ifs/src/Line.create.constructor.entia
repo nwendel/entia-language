@@ -8,6 +8,6 @@ constructor Line.create(key: Identity<Line>, qty: Int, tags: List<Int>) {
         key := key
         qty := qty
         tags := tags
-        status: Open
+        status := Open
     }
 }

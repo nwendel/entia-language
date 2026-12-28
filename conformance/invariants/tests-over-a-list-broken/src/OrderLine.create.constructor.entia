@@ -6,6 +6,6 @@ constructor OrderLine.create(key: Identity<OrderLine>, quantity: Int) {
     return OrderLine {
         key := key
         quantity := quantity
-        status: Open
+        status := Open
     }
 }

@@ -1,7 +1,7 @@
 constructor Job.both(id: Identity<Job>) {
     return Job {
         id := id
-        a: Busy
-        b: Busy
+        a := Busy
+        b := Busy
     }
 }

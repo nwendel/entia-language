@@ -3,5 +3,5 @@ action Big.finish() {
         fits: self.b <= self.c
     }
 
-    self.status: S3 to Done
+    self.status := Done
 }

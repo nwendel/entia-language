@@ -1,5 +1,5 @@
 action Order.place(placement: Placement) {
-    self.lifecycle: Draft to Placed {
+    self.lifecycle := Placed {
         placement := placement
     }
 }

@@ -1,3 +1,0 @@
-action Cart.bill(total: Money) {
-    self.billing: Unbilled to Billed { total := total }
-}

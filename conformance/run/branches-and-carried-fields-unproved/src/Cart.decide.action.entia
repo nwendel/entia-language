@@ -4,8 +4,15 @@ action Cart.decide(note: String) {
     }
 
     if self.items |> all(lambda item => item.status is Done) {
-        self.phase: Review to Approved { note := note }
+        self.phase := Approved {
+            note := note
+            reviewer := self.reviewer
+            at := self.at
+        }
     } else {
-        self.phase: Review to Rejected
+        self.phase := Rejected {
+            reviewer := self.reviewer
+            at := self.at
+        }
     }
 }

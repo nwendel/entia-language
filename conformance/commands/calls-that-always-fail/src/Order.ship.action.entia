@@ -3,5 +3,5 @@ action Order.ship() {
         enough: self.total > 10
     }
 
-    self.status: Open to Shipped
+    self.status := Shipped
 }

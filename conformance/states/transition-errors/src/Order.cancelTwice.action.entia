@@ -1,0 +1,7 @@
+action Order.cancelTwice() {
+    if self.lifecycle is Cancelled {
+        self.lifecycle := Cancelled
+    }
+    self.lifecycle := Confirmed
+    self.lifecycle := Cancelled
+}

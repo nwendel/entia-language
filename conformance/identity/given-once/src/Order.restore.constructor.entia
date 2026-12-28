@@ -2,6 +2,6 @@ constructor Order.restore(number: Identity<Order>, note: String) {
     return Order {
         number := number
         note := note
-        status: Draft
+        status := Draft
     }
 }

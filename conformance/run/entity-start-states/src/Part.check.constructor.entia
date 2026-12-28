@@ -1,7 +1,7 @@
 constructor Part.check(partId: Identity<Part>, by: String) {
     return Part {
         partId := partId
-        status: Checked {
+        status := Checked {
             by := by
         }
     }

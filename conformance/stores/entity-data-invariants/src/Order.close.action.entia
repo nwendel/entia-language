@@ -1,6 +1,8 @@
 action Order.close() {
     for each line in self.lines {
-        line.status: Open to Shipped
+        if line.status is Open {
+            line.status := Shipped
+        }
     }
-    self.status: Open to Closed
+    self.status := Closed
 }

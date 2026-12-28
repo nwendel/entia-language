@@ -1,7 +1,7 @@
 constructor Ticket.draft(key: Identity<Ticket>, owner: Option<String>, points: Option<Int>) {
     return Ticket {
         key := key
-        lifecycle: Draft {
+        lifecycle := Draft {
             owner := owner
             points := points
         }

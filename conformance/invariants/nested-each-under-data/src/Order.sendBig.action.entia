@@ -2,9 +2,13 @@ action Order.sendBig(limit: Int) {
     for each line in self.lines {
         for each parcel in line.parcels {
             if parcel.weight > limit {
-                parcel.shipping: Packed to Sent
+                if parcel.shipping is Packed {
+                    parcel.shipping := Sent
+                }
                 for each item in parcel.items {
-                    item.shipping: Packed to Sent
+                    if item.shipping is Packed {
+                        item.shipping := Sent
+                    }
                 }
             }
         }

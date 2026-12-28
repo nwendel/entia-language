@@ -3,7 +3,7 @@ action Order.recordAuthorization(payment: Identity<Payment>) {
         isPlaced: self.lifecycle is Placed
     }
 
-    self.billing: Unpaid to Authorized {
+    self.billing := Authorized {
         payment := payment
     }
 }

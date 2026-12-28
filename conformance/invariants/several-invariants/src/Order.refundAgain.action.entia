@@ -1,3 +1,7 @@
 action Order.refundAgain() {
-    self.payment: Refunded to Refunded
+    requires {
+        fromRefunded: self.payment is Refunded
+    }
+
+    self.payment := Refunded
 }

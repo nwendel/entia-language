@@ -4,7 +4,7 @@
     "7.15.1",
     "7.16.4"
   ],
-  "description": "A move that may not start from its state, after an `if`.",
+  "description": "A state that may be set from one without a transition to it, after an `if`.",
   "verdict": "rejected",
   "diagnostics": [
     {

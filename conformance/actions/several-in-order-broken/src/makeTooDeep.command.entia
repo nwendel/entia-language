@@ -1,0 +1,3 @@
+command makeTooDeep() {
+    let order := Order.tooDeepFirst(1, 2)
+}

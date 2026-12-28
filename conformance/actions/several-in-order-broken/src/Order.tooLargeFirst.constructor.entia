@@ -1,0 +1,9 @@
+constructor Order.tooLargeFirst(key: Identity<Order>, n: Int) {
+    return Order {
+        key := key
+        total := 9223372036854775807 + n
+        life := Open {
+            hint := deep(n + 5000)
+        }
+    }
+}

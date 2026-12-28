@@ -1,4 +1,4 @@
 action Order.edit(text: String) {
     self.number := txt
-    self.lifecycle: Draft to Placed { placedOn := day }
+    self.lifecycle := Placed { placedOn := day }
 }

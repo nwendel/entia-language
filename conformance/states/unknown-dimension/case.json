@@ -3,11 +3,11 @@
   "spec": [
     "7.3"
   ],
-  "description": "A move names a dimension of its aggregate.",
+  "description": "What a line sets is a field or a dimension of its aggregate.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0205",
+      "code": "E0224",
       "file": "Task.finish.action.entia",
       "line": 2,
       "column": 10

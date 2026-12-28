@@ -5,9 +5,9 @@ import standard.collections {
 action Board.mark5() {
     if self.tasks |> any(lambda task => task.step is Step6) {
         if self.flag5 is Off {
-            self.flag5: Off to On
+            self.flag5 := On
         }
     } else if self.flag5 is On {
-        self.flag5: On to Off
+        self.flag5 := Off
     }
 }

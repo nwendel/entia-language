@@ -1,3 +1,5 @@
 action Order.recordCapture() {
-    self.billing: Authorized to Paid
+    self.billing := Paid {
+        payment := self.payment
+    }
 }

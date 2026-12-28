@@ -5,6 +5,6 @@ action Order.twice(q: Parcel) {
         l.lineId = "L1" and not (l.parcels |> any(lambda p => p.parcelId = q.parcelId))) {
         self.lines["L1"].parcels.append(q)
         self.lines["L1"].parcels[q.parcelId].note := "x"
-        self.lines["L1"].parcels[q.parcelId].shipping: Packed to Sent
+        self.lines["L1"].parcels[q.parcelId].shipping := Sent
     }
 }

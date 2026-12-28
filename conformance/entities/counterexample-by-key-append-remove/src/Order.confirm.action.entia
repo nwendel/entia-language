@@ -3,5 +3,5 @@ action Order.confirm() {
         anyOpen: self.lines |> any(lambda line => line.status is Open)
     }
 
-    self.lifecycle: Draft to Confirmed
+    self.lifecycle := Confirmed
 }

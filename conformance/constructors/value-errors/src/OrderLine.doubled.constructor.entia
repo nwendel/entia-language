@@ -2,6 +2,6 @@ constructor OrderLine.doubled(lineId: Identity<OrderLine>, quantity: Int) {
     return OrderLine {
         lineId := lineId
         quantity := quantity + quantity
-        status: Open
+        status := Open
     }
 }

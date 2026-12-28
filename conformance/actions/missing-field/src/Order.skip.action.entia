@@ -1,3 +1,5 @@
 action Order.skip(by: String) {
-    self.lifecycle: Draft or Placed to Confirmed { confirmedBy := by }
+    self.lifecycle := Confirmed {
+        confirmedBy := by
+    }
 }

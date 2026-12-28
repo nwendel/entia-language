@@ -3,7 +3,7 @@
   "spec": [
     "7.14.3"
   ],
-  "description": "Lines that address one entity by its identity: the identity has the entity's type (E0225, E0226), the list is owned (E0224), dimension and states exist (E0205, E0206), a move is one the state lists (E0294), and the identity itself cannot be assigned yet (E0900). A field can be set again, and two entities of one list can change in one action (`twice`, `twoKeys`).",
+  "description": "Lines that address one entity by its identity: the identity has the entity's type (E0225, E0226), the list is owned (E0224), what is changed and the states exist (E0224, E0206), a change of state is one the state lists (E0294), and the identity itself cannot be assigned yet (E0900). A field can be set again, and two entities of one list can change in one action (`twice`, `twoKeys`).",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -22,13 +22,13 @@
       "code": "E0294",
       "file": "Order.twice.action.entia",
       "line": 3,
-      "column": 32
+      "column": 34
     },
     {
       "code": "E0294",
       "file": "Order.twoKeys.action.entia",
       "line": 3,
-      "column": 32
+      "column": 34
     },
     {
       "code": "E0225",
@@ -37,7 +37,7 @@
       "column": 16
     },
     {
-      "code": "E0205",
+      "code": "E0224",
       "file": "Order.unknownNames.action.entia",
       "line": 2,
       "column": 24
@@ -46,7 +46,7 @@
       "code": "E0206",
       "file": "Order.unknownNames.action.entia",
       "line": 3,
-      "column": 40
+      "column": 34
     },
     {
       "code": "E0224",

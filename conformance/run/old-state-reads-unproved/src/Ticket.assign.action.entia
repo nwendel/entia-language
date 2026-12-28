@@ -1,5 +1,5 @@
 action Ticket.assign(fallback: String, day: Int) {
-    self.status: Open to Assigned {
+    self.status := Assigned {
         owner := self.owner else fallback
         since := day
     }

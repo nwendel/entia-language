@@ -2,11 +2,11 @@ constructor Ticket.open(note: String, urgent: Bool) {
     if urgent {
         return Unidentified<Ticket> {
             note := note
-            priority: High
+            priority := High
         }
     }
     return Unidentified<Ticket> {
         note := note
-        priority: Low
+        priority := Low
     }
 }

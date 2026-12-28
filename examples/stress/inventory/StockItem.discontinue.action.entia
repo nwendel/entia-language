@@ -3,5 +3,5 @@ action StockItem.discontinue() {
         nothingReserved: self.reserved = 0
     }
 
-    self.status: Active to Discontinued
+    self.status := Discontinued
 }

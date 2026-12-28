@@ -4,6 +4,6 @@ constructor Account.open(key: Identity<Account>, balance: Int, pending: Int, not
         balance := balance
         pending := pending
         notes := notes
-        status: Open
+        status := Open
     }
 }

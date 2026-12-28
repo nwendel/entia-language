@@ -3,7 +3,7 @@ action Order.ship(on: Date) {
         allowed: self.lifecycle is Confirmed and self.payment is Captured
     }
 
-    self.fulfillment: NotShipped to Shipped {
+    self.fulfillment := Shipped {
         shippedAt := on
     }
 }

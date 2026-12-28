@@ -8,6 +8,6 @@ constructor Pick.create(number: Identity<Pick>, line: Identity<OrderLine>) {
             line := line
         }
         steps := [Step.create(1, line)]
-        progress: Open
+        progress := Open
     }
 }

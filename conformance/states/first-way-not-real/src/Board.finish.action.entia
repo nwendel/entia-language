@@ -4,5 +4,5 @@ action Board.finish() {
         l: self.tasks |> any(lambda t => t.step is S12)
     }
 
-    self.phase: Open to Done
+    self.phase := Done
 }

@@ -5,8 +5,10 @@ action Order.place() {
         anyOpen: self.lines |> any(lambda line => line.status is Open)
     }
 
-    self.lifecycle: Draft to Placed
+    self.lifecycle := Placed
     for each line in self.lines {
-        line.status: Open to Reserved
+        if line.status is Open {
+            line.status := Reserved
+        }
     }
 }

@@ -3,13 +3,13 @@ constructor Order.noElse(key: Identity<Order>, a: Bool, b: Bool) {
         return Order {
             key := key
             total := 1
-            lifecycle: Rush
+            lifecycle := Rush
         }
     } else if b {
         return Order {
             key := key
             total := 2
-            lifecycle: Rush
+            lifecycle := Rush
         }
     }
 }

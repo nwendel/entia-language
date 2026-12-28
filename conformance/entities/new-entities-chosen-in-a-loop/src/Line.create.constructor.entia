@@ -2,6 +2,6 @@ constructor Line.create(code: Identity<Line>, quantity: Int) {
     return Line {
         code := code
         quantity := quantity
-        status: Open
+        status := Open
     }
 }

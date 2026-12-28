@@ -1,0 +1,6 @@
+action Order.pickOne(id: Identity<Line>) {
+    self.lines[id].pick := Picked {
+        box := self.lines[id].box
+        by := "one"
+    }
+}

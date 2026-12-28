@@ -8,5 +8,5 @@ action Board.finish() {
         ready: self.tasks |> any(lambda task => task.step is Step3)
     }
 
-    self.phase: Open to Done
+    self.phase := Done
 }

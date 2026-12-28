@@ -8,6 +8,6 @@ constructor Parcel.create(key: Identity<Parcel>, weight: Int, cost: Int) {
         key := key
         weight := weight
         cost := cost
-        packing: Packed
+        packing := Packed
     }
 }

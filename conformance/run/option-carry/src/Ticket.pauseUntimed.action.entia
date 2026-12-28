@@ -1,3 +1,0 @@
-action Ticket.pauseUntimed(at: Option<Instant>) {
-    self.phase: Confirmed to Paused { at := at }
-}

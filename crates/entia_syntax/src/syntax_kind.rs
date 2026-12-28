@@ -96,12 +96,6 @@ pub enum SyntaxKind {
     ConstructorDecl,
     /// `deletion Aggregate.name(params) { requires { ... } }` (SPEC.md §7.25.2).
     DeletionDecl,
-    /// `d: A | B to C { field := param }` in a change action.
-    Move,
-    /// `{ field := param }` after a move or a start state.
-    Supplies,
-    /// `d: State { ... }` in a `new` action.
-    StartState,
     /// `where c` of a `for each`.
     Where,
     /// `if c { ... } [else ...]` (SPEC.md §7.14.6).
@@ -236,7 +230,7 @@ pub enum SyntaxKind {
     Error,
 }
 
-const ALL: [SyntaxKind; 130] = {
+const ALL: [SyntaxKind; 127] = {
     use SyntaxKind::*;
     [
         Whitespace,
@@ -305,9 +299,6 @@ const ALL: [SyntaxKind; 130] = {
         Marker,
         ConstructorDecl,
         DeletionDecl,
-        Move,
-        Supplies,
-        StartState,
         Where,
         IfMember,
         IfCond,

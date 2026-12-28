@@ -1,6 +1,6 @@
 action Account.settle(limit: Int) {
     if self.balance > limit {
-        self.status: Open to Closed {
+        self.status := Closed {
             finalBalance := self.balance
         }
     } else {

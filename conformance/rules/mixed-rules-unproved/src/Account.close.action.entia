@@ -3,5 +3,5 @@ action Account.close() {
         settled: self.balance > 0 implies self.status is Frozen
     }
 
-    self.status: Open or Frozen to Closed
+    self.status := Closed
 }

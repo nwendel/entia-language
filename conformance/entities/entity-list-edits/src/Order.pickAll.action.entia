@@ -3,6 +3,8 @@ action Order.pickAll(note: String) {
         if line.status is Open {
             line.notes.append(note)
         }
-        line.status: Open to Picked
+        if line.status is Open {
+            line.status := Picked
+        }
     }
 }

@@ -4,7 +4,7 @@
     "7.45.8",
     "7.45.9"
   ],
-  "description": "An aggregate invariant may read the data of its entities through ordinary list functions: `lines |> all(lambda line => line.quantity < 100)`, `count(lines) <= 10`, alone or with a test of the aggregate's own states (`shippedIsPriced`). It is proved for every change of an owned list: `append` (`addLine`, with its `requires` on the new line and the list), a change by identity (`changeQuantity`), a removal (`removeLine`) and `for each` (`ship`, where a move is a filter and `line.price := price` sets every line). Nothing is checked when the program runs.",
+  "description": "An aggregate invariant may read the data of its entities through ordinary list functions: `lines |> all(lambda line => line.quantity < 100)`, `count(lines) <= 10`, alone or with a test of the aggregate's own states (`shippedIsPriced`). It is proved for every change of an owned list: `append` (`addLine`, with its `requires` on the new line and the list), a change by identity (`changeQuantity`), a removal (`removeLine`) and `for each` (`ship`, which sets the state of some lines and where `line.price := price` sets every line). Nothing is checked when the program runs.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

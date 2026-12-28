@@ -4,6 +4,6 @@ constructor Order.first(line: Identity<Line>, lines: List<Line>) {
         total := lines[line].quantity
         lines := lines
         spare := []
-        status: Open
+        status := Open
     }
 }

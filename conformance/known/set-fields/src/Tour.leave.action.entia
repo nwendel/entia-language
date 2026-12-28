@@ -3,7 +3,7 @@ action Tour.leave(n: Int) {
         home: self.trip is Home
     }
 
-    self.trip: Home to Away {
+    self.trip := Away {
         by := n
         paid := Bill {
             due := n

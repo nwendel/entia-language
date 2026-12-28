@@ -114,12 +114,12 @@ pass:
 | --- | --- |
 | `requires` rules, invariants before | assumptions |
 | field edit `self.f := e` | `f' = e` (e reads the aggregate as the lines above left it, as everywhere in a body) |
-| state move `self.d: A to B { x := e }` | `d = A` on the path, `d' = B`, carried fields per §7.12.3 |
+| state `self.d := B { x := e }` | `d' = B` with `e` in `x`; that `d` is in a state with a transition to `B` is an obligation of its own (SPEC §7.15.1) |
 | `if c { ... } else { ... }` | both branches, with `c` / `not c` as path conditions |
 | `self.lines.append(x)` | `lines' = lines ++ [x]` |
 | `self.lines[k].drop()` | `lines'` = `lines` without the element whose identity is `k` |
 | `self.lines[k].f := e` | element with key `k` changed, every other element unchanged; that the key is there is an obligation of its own (SPEC §7.15.1) |
-| `for each x in self.lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])`; elements in other states are unchanged (the move filters) |
+| `for each x in self.lines { body }` | `length lines' = length lines` and for every `i`, `lines'[i] = body(lines[i])` |
 | call to another action | its body, run on the aggregate as it is at the call; then each invariant is an obligation there, and known after it |
 | integer overflow | a failure (the semantics contract makes it a checked error), so the success path carries the in-range facts and the proof can use mathematical integers |
 
@@ -546,7 +546,7 @@ conformance cases and Lean statements.
   the action, never from the entity's own data), so one step per change
   action and owned list (at any depth) proves "one entity that keeps its
   invariants before, keeps them after": the entity a member by identity
-  names, or any one a `for each` walks (moves are filters there).
+  names, or any one a `for each` walks.
   Unchanged entities are framed for free, `append` adds an entity a
   constructor made, `remove` takes one away. Constructors of entities
   got `requires`, proved for a command's literal arguments at build
@@ -555,7 +555,7 @@ conformance cases and Lean statements.
   nothing by name. The prover learned entities (an item of a list of
   entities is an entity that keeps its invariants) and what each change
   of an owned list leaves (`append`, `drop`, by identity, `for each` as
-  a map with moves as filters), so `all`/`count`/`any` stay plain Entia
+  a map), so `all`/`count`/`any` stay plain Entia
   read through the prover's exact loop reading (Y1). Lean proves the
   aggregate's steps for owned lists sound (`action_sound`). *V2d built
   2026-12-13:* Lean proves entity steps sound (`entity_sound`,

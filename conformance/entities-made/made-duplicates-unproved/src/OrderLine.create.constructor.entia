@@ -15,6 +15,6 @@ constructor OrderLine.create(
         quantity := quantity
         price := total
         parcels := parcels
-        status: Open
+        status := Open
     }
 }

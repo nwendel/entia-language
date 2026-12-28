@@ -33,5 +33,5 @@ action Board.reset() {
         isOpen: self.phase is Open
     }
 
-    self.flag0: On to Off
+    self.flag0 := Off
 }

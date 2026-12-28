@@ -1,0 +1,5 @@
+aggregate Order {
+    identity key: Int
+    total: Int
+    life: Life
+}

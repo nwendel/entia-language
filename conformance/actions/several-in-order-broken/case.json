@@ -1,0 +1,39 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.17.3",
+    "7.62"
+  ],
+  "description": "The build names the failure that comes first in a run where two always come: that of what is written first, also when one of them is what a state holds, in several places set at once and in what a constructor makes.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0305",
+      "file": "makeTooDeep.command.entia",
+      "line": 2,
+      "column": 24,
+      "found": "TooDeep"
+    },
+    {
+      "code": "E0305",
+      "file": "makeTooLarge.command.entia",
+      "line": 2,
+      "column": 24,
+      "found": "Overflow"
+    },
+    {
+      "code": "E0305",
+      "file": "setTooDeep.command.entia",
+      "line": 3,
+      "column": 11,
+      "found": "TooDeep"
+    },
+    {
+      "code": "E0305",
+      "file": "setTooLarge.command.entia",
+      "line": 3,
+      "column": 11,
+      "found": "Overflow"
+    }
+  ]
+}

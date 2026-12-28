@@ -1,3 +1,7 @@
 action Ticket.finish() {
-    self.stage: Started to Closed
+    requires {
+        fromStarted: self.stage is Started
+    }
+
+    self.stage := Closed
 }

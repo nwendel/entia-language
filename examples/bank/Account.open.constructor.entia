@@ -3,6 +3,6 @@ constructor Account.open(key: Identity<Account>, balance: Int) {
         key := key
         balance := balance
         largeDeposits := 0
-        status: Open
+        status := Open
     }
 }

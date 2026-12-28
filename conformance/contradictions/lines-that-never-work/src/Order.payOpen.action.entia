@@ -3,5 +3,5 @@ action Order.payOpen() {
         closed: self.status is Closed
     }
 
-    self.pay: Unpaid to Paid
+    self.pay := Paid
 }

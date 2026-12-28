@@ -1,23 +1,53 @@
 action Order.shipSent() {
     for each line in self.lines {
         if line.parcels |> all(lambda parcel => parcel.shipping is Sent) {
-            line.status: S0 to S1
-            line.status: S1 to S2
-            line.status: S2 to S3
-            line.status: S3 to S4
-            line.status: S4 to S5
-            line.status: S5 to S6
-            line.status: S6 to S7
-            line.status: S7 to S0
+            if line.status is S0 {
+                line.status := S1
+            }
+            if line.status is S1 {
+                line.status := S2
+            }
+            if line.status is S2 {
+                line.status := S3
+            }
+            if line.status is S3 {
+                line.status := S4
+            }
+            if line.status is S4 {
+                line.status := S5
+            }
+            if line.status is S5 {
+                line.status := S6
+            }
+            if line.status is S6 {
+                line.status := S7
+            }
+            line.status := S0
         } else {
-            line.status: S0 to S3
-            line.status: S1 to S4
-            line.status: S2 to S5
-            line.status: S3 to S6
-            line.status: S4 to S7
-            line.status: S5 to S0
-            line.status: S6 to S1
-            line.status: S7 to S2
+            if line.status is S0 {
+                line.status := S3
+            }
+            if line.status is S1 {
+                line.status := S4
+            }
+            if line.status is S2 {
+                line.status := S5
+            }
+            if line.status is S3 {
+                line.status := S6
+            }
+            if line.status is S4 {
+                line.status := S7
+            }
+            if line.status is S5 {
+                line.status := S0
+            }
+            if line.status is S6 {
+                line.status := S1
+            }
+            if line.status is S7 {
+                line.status := S2
+            }
         }
     }
 }

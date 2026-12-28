@@ -3,6 +3,6 @@ action Ticket.advance() {
         primed: self.flag is Up
     }
 
-    self.stage: Early to Late
+    self.stage := Late
     self.count := 1
 }

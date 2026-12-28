@@ -1,0 +1,6 @@
+action Ticket.pauseUntimed(at: Option<Instant>) {
+    self.phase := Paused {
+        at := at
+        weight := self.weight
+    }
+}

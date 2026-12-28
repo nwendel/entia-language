@@ -3,5 +3,5 @@ action Account.close() {
         fewNotes: count(self.notes) <= 3
     }
 
-    self.status: Frozen to Closed
+    self.status := Closed
 }

@@ -1,5 +1,9 @@
 action Order.cancel(reason: String) {
-    self.lifecycle: Placed to Cancelled { reason := reason }
-    self.fulfillment: Picking to Stopped { note := reason }
+    requires {
+        fromPicking: self.fulfillment is Picking
+    }
+
+    self.lifecycle := Cancelled { reason := reason }
+    self.fulfillment := Stopped { note := reason }
     self.stopFulfillment(reason)
 }

@@ -3,8 +3,10 @@ action Order.afterIf(lineId: Identity<OrderLine>, quantity: Int) {
         self.lines[lineId].quantity := quantity
     } else {
         for each line in self.lines {
-            line.status: Open to Shipped
+            if line.status is Open {
+                line.status := Shipped
+            }
         }
     }
-    self.lines[lineId].status: Open to Picked
+    self.lines[lineId].status := Picked
 }

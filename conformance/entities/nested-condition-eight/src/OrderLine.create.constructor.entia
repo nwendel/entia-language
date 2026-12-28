@@ -2,6 +2,6 @@ constructor OrderLine.create(lineId: Identity<OrderLine>, parcels: List<Parcel>)
     return OrderLine {
         lineId := lineId
         parcels := parcels
-        status: S0
+        status := S0
     }
 }

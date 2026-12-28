@@ -1,0 +1,41 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.12.3",
+    "7.15.1"
+  ],
+  "description": "That a state is set from one with a transition to it is proved: where the action does not show it, at the call (`confirm` twice, `pickOne` twice).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Pick.state.entia",
+      "line": 5,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "c.command.entia",
+      "line": 4,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "c.command.entia",
+      "line": 5,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "c.command.entia",
+      "line": 6,
+      "column": 11
+    },
+    {
+      "code": "E0310",
+      "file": "c.command.entia",
+      "line": 7,
+      "column": 11
+    }
+  ]
+}

@@ -2,6 +2,6 @@ constructor Tour.create(id: Identity<Tour>, stops: Int) {
     return Tour {
         id := id
         stops := stops
-        a: Busy
+        a := Busy
     }
 }

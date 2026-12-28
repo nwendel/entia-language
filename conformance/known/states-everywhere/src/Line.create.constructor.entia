@@ -3,6 +3,6 @@ constructor Line.create(code: Identity<Line>, qty: Int, extra: Option<Int>) {
         code := code
         qty := qty
         extra := extra
-        st: New
+        st := New
     }
 }

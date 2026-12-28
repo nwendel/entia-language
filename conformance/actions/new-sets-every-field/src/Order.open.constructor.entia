@@ -2,7 +2,7 @@ constructor Order.open(key: Identity<Order>, number: String) {
     return Order {
         key := key
         number := number
-        lifecycle: Draft
-        payment: Unpaid
+        lifecycle := Draft
+        payment := Unpaid
     }
 }

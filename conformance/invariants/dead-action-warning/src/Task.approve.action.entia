@@ -3,5 +3,5 @@ action Task.approve() {
         allowed: self.lifecycle is Archived
     }
 
-    self.review: Pending to Approved
+    self.review := Approved
 }

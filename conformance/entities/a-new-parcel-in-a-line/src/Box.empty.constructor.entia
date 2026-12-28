@@ -8,6 +8,6 @@ constructor Box.empty(code: Identity<Box>) {
         size := Small {
             grams := 1
         }
-        lifecycle: Draft
+        lifecycle := Draft
     }
 }

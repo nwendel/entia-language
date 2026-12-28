@@ -4,5 +4,5 @@ action Order.confirm() {
         nonePicked: not (self.lines |> any(lambda line => line.status is Picked))
     }
 
-    self.lifecycle: Draft to Confirmed
+    self.lifecycle := Confirmed
 }

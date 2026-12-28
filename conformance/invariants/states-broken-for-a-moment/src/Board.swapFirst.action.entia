@@ -5,7 +5,7 @@ action Board.swapFirst(id: Identity<Task>) {
         second: self.tasks[id].b is Idle
     }
 
-    self.tasks[id].a: Busy to Idle
-    self.tasks[id].b: Idle to Busy
+    self.tasks[id].a := Idle
+    self.tasks[id].b := Busy
     self.worth := worth(self.tasks[id])
 }

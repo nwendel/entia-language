@@ -3,7 +3,7 @@ action Order.capture(at: Instant) {
         isPlacedOrConfirmed: self.lifecycle is Placed or Confirmed
     }
 
-    self.payment: Unpaid to Captured {
+    self.payment := Captured {
         capturedAt := at
     }
 }

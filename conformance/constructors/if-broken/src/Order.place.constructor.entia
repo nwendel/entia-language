@@ -10,14 +10,14 @@ constructor Order.place(key: Identity<Order>, quantity: Int, express: Bool, toda
             key := key
             quantity := quantity
             total := base + fee
-            lifecycle: Rush
+            lifecycle := Rush
         }
     } else if express {
         return Order {
             key := key
             quantity := quantity
             total := base
-            lifecycle: Open {
+            lifecycle := Open {
                 day := today
             }
         }
@@ -28,7 +28,7 @@ constructor Order.place(key: Identity<Order>, quantity: Int, express: Bool, toda
         key := key
         quantity := quantity
         total := base + fee
-        lifecycle: Open {
+        lifecycle := Open {
             day := late
         }
     }

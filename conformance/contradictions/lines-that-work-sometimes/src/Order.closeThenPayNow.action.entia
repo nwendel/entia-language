@@ -3,7 +3,7 @@ action Order.closeThenPayNow() {
         unpaid: self.pay is Unpaid
     }
 
-    self.status: Open to Closed {
+    self.status := Closed {
         by := 1
     }
     self.payAfterNoRounds()

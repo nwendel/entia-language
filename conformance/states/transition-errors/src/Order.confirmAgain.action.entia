@@ -1,0 +1,7 @@
+action Order.confirmAgain() {
+    requires {
+        isConfirmed: self.lifecycle is Confirmed
+    }
+
+    self.lifecycle := Confirmed
+}

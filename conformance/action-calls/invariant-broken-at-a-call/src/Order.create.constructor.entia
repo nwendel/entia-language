@@ -4,7 +4,7 @@ constructor Order.create(key: Identity<Order>) {
         total := 0
         note := ""
         items := []
-        status: Open
-        payment: Unpaid
+        status := Open
+        payment := Unpaid
     }
 }

@@ -3,5 +3,5 @@ action Order.send() {
         out: self.phase is Shipped or Delivered
     }
 
-    self.sending: Waiting to Sent
+    self.sending := Sent
 }

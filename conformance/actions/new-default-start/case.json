@@ -4,7 +4,7 @@
     "7.6",
     "7.12.4"
   ],
-  "description": "A constructor that chooses no start state starts every dimension in its first state, so nothing reaches Open or Done: `neverOpen` says so, and with it `neverDone` is proved. So `finish`, which moves from Open, never can (`E0310`).",
+  "description": "A constructor that chooses no start state starts every dimension in its first state, so nothing reaches Open or Done: `neverOpen` says so, and with it `neverDone` is proved. So `finish`, which needs Open, never can (`E0310`).",
   "verdict": "rejected",
   "diagnostics": [
     {

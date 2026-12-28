@@ -11,7 +11,7 @@ constructor Line.create(code: Identity<Line>, sizes: List<Int>, parcels: List<Pa
         code := code
         quantity := 0
         parcels := parcels
-        status: Open
+        status := Open
     }
     if total = 0 {
         return made
@@ -25,6 +25,6 @@ constructor Line.create(code: Identity<Line>, sizes: List<Int>, parcels: List<Pa
         code := code
         quantity := 3
         parcels := parcels
-        status: Open
+        status := Open
     }
 }

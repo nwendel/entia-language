@@ -1,0 +1,5 @@
+action Order.cancel(closedOn: Option<Date>) {
+    self.lifecycle := Cancelled {
+        closedOn := closedOn
+    }
+}
