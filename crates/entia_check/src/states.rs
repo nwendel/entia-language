@@ -273,7 +273,8 @@ fn over(every: bool, list: usize, each: impl Iterator<Item = (Tags, bool, Known)
 /// list how many entities it has, where the literal shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Literal {
-    tags: Tags,
+    /// Per dimension, those it may start in: one, or some for a value.
+    states: Vec<Vec<usize>>,
     sizes: Vec<Option<usize>>,
 }
 
@@ -655,8 +656,8 @@ impl<'p> Making<'p> {
                 made_in(&bodies.owner, &create.body, &mut made);
                 for one in made {
                     if let Expr::Entity { fields, start, .. } = one {
-                        let literal = making.literal(&bodies.owner, fields, start);
                         let name = create.name.rsplit('.').next().unwrap_or_default();
+                        let literal = making.literal(&bodies.owner, fields, start);
                         literals.push((name, literal));
                     }
                 }
@@ -689,15 +690,20 @@ impl<'p> Making<'p> {
         }
     }
 
-    /// The states `tags` of `entity`, as far as they are followed.
-    fn shown(&self, entity: &str, tags: &Tags) -> Tags {
+    /// One of `states` of each dimension of `entity`, in every way, as far as
+    /// they are followed.
+    fn shown(&self, entity: &str, states: &[Vec<usize>]) -> Vec<Tags> {
         let asked = |dim: usize| match &self.asked {
             Some(parts) => parts.contains(&Part::State(entity.to_string(), dim)),
             None => true,
         };
-        (tags.iter().enumerate())
-            .map(|(dim, state)| if asked(dim) { *state } else { HIDDEN })
-            .collect()
+        let states: Vec<Vec<usize>> = (states.iter().enumerate())
+            .map(|(dim, states)| match asked(dim) {
+                true => states.clone(),
+                false => vec![HIDDEN],
+            })
+            .collect();
+        choices(&states)
     }
 
     /// Whether what `function` returns may have an entity that one of the
@@ -715,9 +721,9 @@ impl<'p> Making<'p> {
         self.owned.get(name).map_or(&[], |lists| lists)
     }
 
-    fn literal(&self, entity: &str, fields: &[Expr], start: &[(usize, Vec<Expr>)]) -> Literal {
+    fn literal(&self, entity: &str, fields: &[Expr], start: &[Expr]) -> Literal {
         Literal {
-            tags: start.iter().map(|(s, _)| *s).collect(),
+            states: start.iter().map(Expr::states).collect(),
             sizes: (self.owned(entity).iter())
                 .map(|(f, _)| match bare(&fields[*f]) {
                     Expr::List { items, .. } => Some(items.len()),
@@ -729,14 +735,11 @@ impl<'p> Making<'p> {
 
     /// The states an entity made outside an aggregate may be in.
     pub fn starts(&self, entity: &str) -> Vec<Tags> {
-        let mut out: Vec<Tags> = Vec::new();
-        for (_, literal) in self.literals.get(entity).into_iter().flatten() {
-            let tags = self.shown(entity, &literal.tags);
-            if !out.contains(&tags) {
-                out.push(tags);
-            }
-        }
-        out
+        let mut seen: HashSet<Tags> = HashSet::new();
+        (self.literals.get(entity).into_iter().flatten())
+            .flat_map(|(_, literal)| self.shown(entity, &literal.states))
+            .filter(|tags| seen.insert(tags.clone()))
+            .collect()
     }
 
     /// The name of the constructor `create` of [`By::Create`].
@@ -768,8 +771,9 @@ impl<'p> Making<'p> {
                     }
                 })
                 .collect();
-            for lists in choices(&counts) {
-                out.push((k, self.shown(name, &literal.tags), lists));
+            let lists = choices(&counts);
+            for tags in self.shown(name, &literal.states) {
+                out.extend(lists.iter().map(|lists| (k, tags.clone(), lists.clone())));
             }
         }
         out
@@ -922,7 +926,7 @@ impl<'p> Making<'p> {
                 (self.literals.get(entity.as_str()))
                     .is_some_and(|known| known.iter().any(|(_, l)| *l == literal))
                     && fields.iter().all(sub)
-                    && start.iter().all(|(_, held)| held.iter().all(sub))
+                    && start.iter().all(sub)
             }
             Expr::ListMap { of, item, .. } | Expr::Once { of, item, .. } => {
                 let of = sub(of);

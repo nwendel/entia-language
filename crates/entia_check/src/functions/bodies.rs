@@ -3380,50 +3380,49 @@ impl<'a> Checker<'a> {
         };
         Some(in_turn(parts, |mut fields: Vec<Expr>| {
             let held = fields.split_off(own);
-            self.started(of, decl, &fields, &held, &starts, Vec::new())
+            Expr::Entity {
+                entity: of.to_string(),
+                fields,
+                start: (starts.iter().enumerate())
+                    .map(|(dim, (at, start))| self.started(of, decl, dim, start, &held[at.clone()]))
+                    .collect(),
+            }
         }))
     }
 
-    /// The aggregate or entity `of` with these fields, which starts in `known` and
-    /// then in `starts`, whose values are in `held`: where one is a value, one
-    /// for each state it may be.
+    /// The state that dimension `dim` of a new `of` starts in: `start`, whose
+    /// values are `held`. Where it is a value, the one of its cases that it is.
     fn started(
         &self,
         of: &str,
         decl: &Decl,
-        fields: &[Expr],
+        dim: usize,
+        start: &Result<usize, GivenStart>,
         held: &[Expr],
-        starts: &[(std::ops::Range<usize>, Result<usize, GivenStart>)],
-        known: Vec<(usize, Vec<Expr>)>,
     ) -> Expr {
-        let Some(((at, start), rest)) = starts.split_first() else {
-            return Expr::Entity {
-                entity: of.to_string(),
-                fields: fields.to_vec(),
-                start: known,
-            };
-        };
-        let made = |state: usize, values: Vec<Expr>| {
-            let known = known.iter().cloned().chain([(state, values)]);
-            self.started(of, decl, fields, held, rest, known.collect())
+        let in_state = |state: usize, fields: Vec<Expr>| Expr::State {
+            entity: of.to_string(),
+            dim,
+            state,
+            fields,
         };
         let (ty, cases, site) = match start {
-            Ok(state) => return made(*state, held[at.clone()].to_vec()),
+            Ok(state) => return in_state(*state, held.to_vec()),
             Err(given) => given,
         };
         let Ty::Choice(choice) = ty else {
             unreachable!("the state of a dimension")
         };
-        let dimension = &decl.dimensions[known.len()];
+        let dimension = &decl.dimensions[dim];
         let choice = self.choice_index(choice);
-        let value = &held[at.start];
+        let value = &held[0];
         let is = |case: usize| Expr::IsCase {
             choice,
             case,
             of: Box::new(value.clone()),
         };
-        let one = |case: &usize| made(*case, self.fields_kept(ty, value, dimension, *case));
-        let mut ways: Vec<(usize, Expr)> = cases.iter().map(|c| (*c, one(c))).collect();
+        let one = |case: usize| in_state(case, self.fields_kept(ty, value, dimension, case));
+        let mut ways: Vec<(usize, Expr)> = cases.iter().map(|c| (*c, one(*c))).collect();
         // No run comes to the last one, which is asked.
         if let Some(site) = site {
             let (state, last) = ways.last().cloned().expect("a start state");
@@ -3769,8 +3768,13 @@ impl<'a> Checker<'a> {
                 body: vec![Stmt::Return(Expr::Entity {
                     entity: owner.to_string(),
                     fields: each.by_ref().take(decl.fields.len()).collect(),
-                    start: (start.iter())
-                        .map(|(at, fields)| (*at, each.by_ref().take(fields.len()).collect()))
+                    start: (start.iter().enumerate())
+                        .map(|(dim, (state, fields))| Expr::State {
+                            entity: owner.to_string(),
+                            dim,
+                            state: *state,
+                            fields: each.by_ref().take(fields.len()).collect(),
+                        })
                         .collect(),
                 })],
                 commits: Vec::new(),

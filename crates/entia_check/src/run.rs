@@ -299,12 +299,20 @@ pub enum Expr {
         index: usize,
     },
     /// A new aggregate or entity: its fields in declaration order, and per
-    /// dimension the state it starts in with that state's fields (SPEC.md
-    /// §7.25.1).
+    /// dimension the state it starts in (SPEC.md §7.25.1): a [`Expr::State`],
+    /// or a choice between some.
     Entity {
         entity: String,
         fields: Vec<Expr>,
-        start: Vec<(usize, Vec<Expr>)>,
+        start: Vec<Expr>,
+    },
+    /// The state `state` of the dimension `dim` of `entity` with its fields.
+    /// Only the `start` of an [`Expr::Entity`] has it.
+    State {
+        entity: String,
+        dim: usize,
+        state: usize,
+        fields: Vec<Expr>,
     },
     /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
@@ -423,10 +431,8 @@ macro_rules! children {
             Expr::EntityMove { of, fields, .. } => {
                 std::iter::once(of.$unbox()).chain(fields.$iter()).collect()
             }
-            Expr::Entity { fields, start, .. } => fields
-                .$iter()
-                .chain(start.$iter().flat_map(|(_, held)| held))
-                .collect(),
+            Expr::Entity { fields, start, .. } => fields.$iter().chain(start.$iter()).collect(),
+            Expr::State { fields, .. } => fields.$iter().collect(),
             Expr::EntityWith { of, fields, .. } => std::iter::once(of.$unbox())
                 .chain(fields.$iter().map(|(_, e)| e))
                 .collect(),
@@ -460,6 +466,26 @@ macro_rules! children {
 }
 
 impl Expr {
+    /// The states that one of the `start` of an [`Expr::Entity`] may be.
+    pub(crate) fn states(&self) -> Vec<usize> {
+        match self {
+            Expr::State { state, .. } => vec![*state],
+            Expr::At { of, .. } => of.states(),
+            Expr::Choose {
+                then, otherwise, ..
+            } => {
+                let mut all = then.states();
+                for state in otherwise.states() {
+                    if !all.contains(&state) {
+                        all.push(state);
+                    }
+                }
+                all
+            }
+            other => unreachable!("a start state: {other:?}"),
+        }
+    }
+
     /// The expressions directly inside this one.
     pub fn children(&self) -> Vec<&Expr> {
         children!(self, iter, as_ref)
@@ -834,7 +860,18 @@ impl Expr {
             } => Expr::Entity {
                 entity: entity.clone(),
                 fields: all(fields),
-                start: start.iter().map(|(s, held)| (*s, all(held))).collect(),
+                start: all(start),
+            },
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => Expr::State {
+                entity: entity.clone(),
+                dim: *dim,
+                state: *state,
+                fields: all(fields),
             },
             Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
                 of: m(of),

@@ -4571,7 +4571,7 @@ host. `entia --executor ...` runs a command as §12.7 says. One kind of run the
 reference does not say the end of: it works out the rules a program is
 proved to keep, and a rule whose numbers grow past the largest `Int` on the
 way (`n + 1 > n`) ends no run of the compiled module (§12.3); the reference
-stops there with exit code 2.
+stops there with exit code 2, unless the run itself ends with `Overflow` or `TooDeep` after it.
 
 7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
@@ -11331,8 +11331,9 @@ that a state is set from one with a transition to it, that `list[k]` names an en
 and that what is appended is new is proved (§7.15.1): nothing of it is
 tested here, nor worked out, so a rule whose numbers grow past the
 largest `Int` on the way (`requires { more: n + 1 > n }`) ends no run. The
-Lean reference does work it out, to show a wrong proof; where a limit of
-the machine keeps it from that, it does not say how the run ends:
+Lean reference does work it out, to show a wrong proof. Where a limit of
+the machine keeps it from that and the statements after it end with a limit too, as
+where they work out the same number, the run ends so. Otherwise it does not say how the run ends:
 `entia-ref run` stops with exit code 2 (the error `unchecked`). Only `Overflow` and `TooDeep` can end it, and `a` is then what
 the caller still has:
 

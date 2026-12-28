@@ -1926,6 +1926,7 @@ impl Gen<'_> {
             } => self.shape_of(entity).dims[*dim].states[*state].fields[*index]
                 .ty
                 .clone(),
+            Expr::State { .. } => unreachable!("a state is only in the entity it is of"),
             Expr::ListMap { to, .. } => Ty::List(Box::new(to.clone())),
             Expr::ListAll { .. } | Expr::ForEvery { .. } => Ty::Bool,
             Expr::Param(p) => match p.checked_sub(self.items.len()) {
@@ -2146,8 +2147,17 @@ impl Gen<'_> {
                 then,
                 otherwise,
             } => {
-                let ty = self.expr_ty(function, then);
-                let rep = self.rep(&ty);
+                let mut one = &**then;
+                while let Expr::At { of, .. } | Expr::Choose { then: of, .. } = one {
+                    one = of;
+                }
+                let rep = match one {
+                    Expr::State { entity, dim, .. } => rf(self.shape_of(entity).dim_base[*dim]),
+                    _ => {
+                        let ty = self.expr_ty(function, one);
+                        self.rep(&ty)
+                    }
+                };
                 self.expr(f, function, lets, cond);
                 f.op(I::If(BlockType::Result(rep)));
                 self.expr(f, function, lets, then);
@@ -2222,6 +2232,7 @@ impl Gen<'_> {
             | Expr::EntityMove { .. }
             | Expr::StateField { .. }
             | Expr::Entity { .. }
+            | Expr::State { .. }
             | Expr::ListRemoveAt { .. } => self.change_expr(f, function, lets, e),
             // Whether every item keeps a rule, tested on a constant (SPEC.md
             // §7.63.7).

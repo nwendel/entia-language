@@ -165,7 +165,7 @@ inductive ExprTy (env : Env) : Ctx → (Nat → Prop) → Expr → Ty → Prop
       ExprTy env Γ D of (.entityRef n) → ExprTy env Γ D (.entityState of d) .int
   /-- A new entity: its fields, and in every dimension a state with that
   state's fields (SPEC §7.12.4). -/
-  | entity {Γ : Ctx} {D : Nat → Prop} {n : Name} {ts : List Ty} {fs : List Expr} {ds : List (Nat × List Expr)} :
+  | entity {Γ : Ctx} {D : Nat → Prop} {n : Name} {ts : List Ty} {fs : List Expr} {ds : List Expr} :
       env.entities n = some ts → ExprsTy env Γ D fs ts → StartsTy env Γ D ds (env.states n) →
       ExprTy env Γ D (.entity n fs ds) (.entityRef n)
   /-- An entity with fields set (SPEC §7.12.11). -/
@@ -308,14 +308,23 @@ inductive FieldsTy (env : Env) : Ctx → (Nat → Prop) →
       ts[i]? = some t → ExprTy env Γ D e t → FieldsTy env Γ D ts rest →
       FieldsTy env Γ D ts ((i, e) :: rest)
 
-/-- Each dimension starts in one of its states, with that state's fields. -/
+/-- A start state is one of `states`, with that state's fields, or a choice
+between such. -/
+inductive StateTy (env : Env) : Ctx → (Nat → Prop) → Expr → List (List Ty) → Prop
+  | state {Γ : Ctx} {D : Nat → Prop} {c n m : Name} {s : Nat} {es : List Expr} {states : List (List Ty)}
+      {hts : List Ty} :
+      states[s]? = some hts → ExprsTy env Γ D es hts → StateTy env Γ D (.inCase c s n (.record m es)) states
+  | choose {Γ : Ctx} {D : Nat → Prop} {c thn els : Expr} {states : List (List Ty)} :
+      ExprTy env Γ D c .bool → StateTy env Γ D thn states → StateTy env Γ D els states →
+      StateTy env Γ D (.choose c thn els) states
+
+/-- Each dimension starts in one of its states. -/
 inductive StartsTy (env : Env) : Ctx → (Nat → Prop) →
-    List (Nat × List Expr) → List (List (List Ty)) → Prop
+    List Expr → List (List (List Ty)) → Prop
   | nil {Γ : Ctx} {D : Nat → Prop} : StartsTy env Γ D [] []
-  | cons {Γ : Ctx} {D : Nat → Prop} {s : Nat} {es : List Expr} {ds : List (Nat × List Expr)} {states : List (List Ty)}
-      {hts : List Ty} {rest : List (List (List Ty))} :
-      states[s]? = some hts → ExprsTy env Γ D es hts → StartsTy env Γ D ds rest →
-      StartsTy env Γ D ((s, es) :: ds) (states :: rest)
+  | cons {Γ : Ctx} {D : Nat → Prop} {e : Expr} {ds : List Expr} {states : List (List Ty)}
+      {rest : List (List (List Ty))} :
+      StateTy env Γ D e states → StartsTy env Γ D ds rest → StartsTy env Γ D (e :: ds) (states :: rest)
 end
 
 /-! ## Typing rules of a function's body (SPEC §7.17.2) -/
@@ -658,7 +667,7 @@ theorem eval_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp :
   | .entity hn hf hd => by
     simp only [eval]
     exact Safe.bind (evalTys_sound hc hp hl hf) fun vs hvs =>
-      Safe.bind (evalDims_sound hc hp hl hd) fun ds hds => HasTy.entity hn hvs hds
+      Safe.bind (evalStarts_sound hc hp hl hd) fun ds hds => HasTy.entity hn hvs hds
   | .entityWith ho hn hf => by
     simp only [eval]
     refine Safe.bind (eval_sound hc hp hl ho) fun v hv => ?_
@@ -985,14 +994,35 @@ theorem evalFields_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call)
     · subst e; exact ⟨_, hi, hv⟩
     · exact hcs c hm
 
-theorem evalDims_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp : HasTys env params Γ.params)
-    (hl : LetsOk env Γ D lets) {ds : List (Nat × List Expr)} {states : List (List (List Ty))} :
-    StartsTy env Γ D ds states → Safe (DimsTy env · states) (evalDims call params lets ds)
-  | .nil => by simp only [evalDims]; exact DimsTy.nil
-  | .cons hs h hds => by
-    simp only [evalDims]
-    exact Safe.bind (evalTys_sound hc hp hl h) fun vs hvs =>
-      Safe.bind (evalDims_sound hc hp hl hds) fun ds hds => DimsTy.cons hs hvs hds
+theorem evalState_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp : HasTys env params Γ.params)
+    (hl : LetsOk env Γ D lets) {e : Expr} {states : List (List Ty)} :
+    StateTy env Γ D e states → Safe (fun v => ∃ hts, states[v.state.1]? = some hts ∧ HasTys env v.state.2 hts)
+      (eval call params lets e)
+  | .state (m := m) (hts := hts) hs h => by
+    simp only [eval]
+    refine Safe.bind (P := fun v => ∃ held, v = .record m held ∧ HasTys env held hts)
+      (Safe.bind (evalTys_sound hc hp hl h) fun vs hvs => ⟨vs, rfl, hvs⟩) fun v hv => ?_
+    obtain ⟨held, hv, hheld⟩ := hv
+    subst hv
+    exact ⟨hts, hs, hheld⟩
+  | .choose hcnd ht he => by
+    simp only [eval]
+    refine Safe.bind (eval_sound hc hp hl hcnd) fun v hv => ?_
+    cases hv with
+    | bool b =>
+      cases b
+      · exact evalState_sound hc hp hl he
+      · exact evalState_sound hc hp hl ht
+
+theorem evalStarts_sound {Γ : Ctx} {params : List Value} (hc : CallOk env call) (hp : HasTys env params Γ.params)
+    (hl : LetsOk env Γ D lets) {ds : List Expr} {states : List (List (List Ty))} :
+    StartsTy env Γ D ds states →
+      Safe (fun vs => DimsTy env (vs.map Value.state) states) (evalAll call params lets ds)
+  | .nil => by simp only [evalAll]; exact DimsTy.nil
+  | .cons h hds => by
+    simp only [evalAll]
+    exact Safe.bind (evalState_sound hc hp hl h) fun v ⟨_, hs, hvs⟩ =>
+      Safe.bind (evalStarts_sound hc hp hl hds) fun ds hds => DimsTy.cons hs hvs hds
 end
 
 end
@@ -1065,7 +1095,14 @@ theorem block_sound (hc : CallOk env call) (hp : HasTys env params Γ.params)
     · rename_i f he
       rw [he] at hs
       split
-      · exact .inr (.inr (.inr rfl))
+      · have hr := ih hl
+        split
+        · rename_i g hg
+          rw [hg] at hr
+          split
+          · exact hr
+          · exact .inr (.inr (.inr rfl))
+        · exact .inr (.inr (.inr rfl))
       · exact hs
   | ifS hcnd _ _ _ iht ihe ihr =>
     intro lets hl
@@ -1483,13 +1520,20 @@ def fieldsOk (Γ : Ctx) (ts : List Ty) : List (Nat × Expr) → Bool
     | some t => decide (infer Γ e (some t) = some t) && fieldsOk Γ ts rest
     | none => false
 
-/-- Each dimension starts in one of its states, with that state's fields. -/
-def startsOk (Γ : Ctx) : List (Nat × List Expr) → List (List (List Ty)) → Bool
-  | [], [] => true
-  | (s, es) :: ds, states :: rest =>
+/-- A start state is one of `states`, with that state's fields, or a choice
+between such. -/
+def stateOk (Γ : Ctx) (states : List (List Ty)) : Expr → Bool
+  | .inCase _ s _ (.record _ es) =>
     match states[s]? with
-    | some hts => tysOk Γ es hts && startsOk Γ ds rest
+    | some hts => tysOk Γ es hts
     | none => false
+  | .choose c thn els => decide (infer Γ c (some .bool) = some .bool) && stateOk Γ states thn && stateOk Γ states els
+  | _ => false
+
+/-- Each dimension starts in one of its states. -/
+def startsOk (Γ : Ctx) : List Expr → List (List (List Ty)) → Bool
+  | [], [] => true
+  | e :: ds, states :: rest => stateOk Γ states e && startsOk Γ ds rest
   | _, _ => false
 end
 end
@@ -1517,18 +1561,25 @@ theorem tysOk_cons (Γ : Ctx) (e : Expr) (es : List Expr) (t : Ty) (ts : List Ty
     tysOk env d Γ (e :: es) (t :: ts) =
       (decide (infer env d Γ e (some t) = some t) && tysOk env d Γ es ts) := rfl
 
+theorem stateOk_state (Γ : Ctx) (states : List (List Ty)) (c n m : Name) (s : Nat) (es : List Expr) :
+    stateOk env d Γ states (.inCase c s n (.record m es)) =
+      match states[s]? with
+      | some hts => tysOk env d Γ es hts
+      | none => false := rfl
+
+theorem stateOk_choose (Γ : Ctx) (states : List (List Ty)) (c thn els : Expr) :
+    stateOk env d Γ states (.choose c thn els) =
+      (decide (infer env d Γ c (some .bool) = some .bool) && stateOk env d Γ states thn &&
+        stateOk env d Γ states els) := rfl
+
 theorem startsOk_none (Γ : Ctx) (h : List (List Ty)) (hs : List (List (List Ty))) :
     startsOk env d Γ [] (h :: hs) = false := rfl
 
-theorem startsOk_left (Γ : Ctx) (x : Nat × List Expr) (xs : List (Nat × List Expr)) :
+theorem startsOk_left (Γ : Ctx) (x : Expr) (xs : List Expr) :
     startsOk env d Γ (x :: xs) [] = false := rfl
 
-theorem startsOk_cons (Γ : Ctx) (s : Nat) (es : List Expr) (ds : List (Nat × List Expr))
-    (states : List (List Ty)) (rest : List (List (List Ty))) :
-    startsOk env d Γ ((s, es) :: ds) (states :: rest) =
-      match states[s]? with
-      | some hts => tysOk env d Γ es hts && startsOk env d Γ ds rest
-      | none => false := rfl
+theorem startsOk_cons (Γ : Ctx) (e : Expr) (ds : List Expr) (states : List (List Ty)) (rest : List (List (List Ty))) :
+    startsOk env d Γ (e :: ds) (states :: rest) = (stateOk env d Γ states e && startsOk env d Γ ds rest) := rfl
 
 mutual
 /-- The checker follows the typing rules: a type it infers is one the
@@ -1983,18 +2034,26 @@ theorem fieldsOk_sound : ∀ (ts : List Ty) (fs : List (Nat × Expr)),
       exact .cons hi (infer_sound e _ _ h.1) (fieldsOk_sound ts rest h.2)
     · cases h
 
-theorem startsOk_sound : ∀ (ds : List (Nat × List Expr)) (states : List (List (List Ty))),
+theorem stateOk_sound : ∀ (states : List (List Ty)) (e : Expr),
+    stateOk env d Γ states e = true → StateTy env Γ (fun k => d k = true) e states
+  | states, .inCase _ _ _ (.record _ es), h => by
+    rw [stateOk_state] at h
+    split at h
+    · rename_i hts hs
+      exact .state hs (tysOk_sound es hts h)
+    · cases h
+  | states, .choose c thn els, h => by
+    simp only [stateOk_choose, Bool.and_eq_true, decide_eq_true_eq] at h
+    exact .choose (infer_sound c _ _ h.1.1) (stateOk_sound states thn h.1.2) (stateOk_sound states els h.2)
+
+theorem startsOk_sound : ∀ (ds : List Expr) (states : List (List (List Ty))),
     startsOk env d Γ ds states = true → StartsTy env Γ (fun k => d k = true) ds states
   | [], [], _ => .nil
   | [], _ :: _, h => by simp [startsOk_none] at h
   | _ :: _, [], h => by simp [startsOk_left] at h
-  | (s, es) :: ds, states :: rest, h => by
-    simp only [startsOk_cons] at h
-    split at h
-    · rename_i hts hs
-      simp only [Bool.and_eq_true] at h
-      exact .cons hs (tysOk_sound es hts h.1) (startsOk_sound ds rest h.2)
-    · cases h
+  | e :: ds, states :: rest, h => by
+    simp only [startsOk_cons, Bool.and_eq_true] at h
+    exact .cons (stateOk_sound states e h.1) (startsOk_sound ds rest h.2)
 end
 end
 

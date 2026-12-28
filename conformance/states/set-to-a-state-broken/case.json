@@ -5,7 +5,7 @@
     "7.12.4",
     "7.1.1"
   ],
-  "description": "No transition leads from a state it can be in to one that the value can be: E0294 at the value, for a state that was kept (`undo`), a parameter that a test says enough of (`gone`) and in a loop (`all`). A value that is never a `start` state is E0291 in what a constructor makes. What is no state of that `state` declaration is E0226: a number, an option of one, a state of another declaration.",
+  "description": "No transition leads from a state it can be in to one that the value can be: E0294 at the value, for a state that was kept (`undo`), a parameter that a test says enough of (`gone`) and in a loop (`all`). A value that is never a `start` state is E0291 in what a constructor makes: a parameter that a test says enough of (`closed`), a `let` (`kept`). What is no state of that `state` declaration is E0226: a number, an option of one, a state of another declaration.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -27,6 +27,18 @@
       "line": 7,
       "column": 18,
       "found": "Open to Gone"
+    },
+    {
+      "code": "E0291",
+      "file": "Order.kept.constructor.entia",
+      "line": 9,
+      "column": 17
+    },
+    {
+      "code": "E0291",
+      "file": "Order.kept.constructor.entia",
+      "line": 10,
+      "column": 18
     },
     {
       "code": "E0226",

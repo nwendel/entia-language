@@ -5,7 +5,7 @@
     "7.12.4",
     "7.1.3"
   ],
-  "description": "A state is set to any expression that gives a state, as any field is: one that was kept in a `let` (`tryOut`), in an option (`back`) or in a list of values (`again`), a parameter, also with some of its fields replaced (`step`), what a function gives (`go`, `reopen`), and what another dimension is in, so two can trade places (`swap`); of the aggregate, in a loop and of an entity by its identity, and as the state that a new aggregate or entity starts in (`create`). What a test or an `ensures` says of the value tells which changes are allowed.",
+  "description": "A state is set to any expression that gives a state, as any field is: one that was kept in a `let` (`tryOut`), in an option (`back`) or in a list of values (`again`), a parameter, also with some of its fields replaced (`step`), what a function gives (`go`, `reopen`), and what another dimension is in, so two can trade places (`swap`); of the aggregate, in a loop and of an entity by its identity, and as the state that a new aggregate or entity starts in (`create`). A value that cannot be worked out ends the run as anywhere (`d`). What a test or an `ensures` says of the value tells which changes are allowed.",
   "verdict": "accepted",
   "diagnostics": [
     {
@@ -42,6 +42,14 @@
       "command": "c",
       "stdout": "{\"command\":\"c\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":\"O\",\"title\":\"again\",\"last\":null,\"seen\":[{\"was\":{\"state\":\"Open\",\"by\":\"me\"},\"day\":1}],\"lines\":[],\"life\":{\"state\":\"Open\",\"by\":\"me\"},\"other\":{\"state\":\"Open\",\"by\":\"o\"}}]}\n",
       "exit": 0
+    },
+    {
+      "command": "d",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "{\"command\":\"d\",\"result\":\"failed\",\"failure\":{\"step\":1,\"action\":\"Order.late\",\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
     }
   ]
 }

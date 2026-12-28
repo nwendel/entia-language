@@ -1,0 +1,14 @@
+constructor Order.late(id: Identity<Order>, by: Int) {
+    let life: Life := Open {
+        by := "l"
+    }
+    return Order {
+        id := id
+        title := "t"
+        life := life
+        other := opened(9223372036854775807 + by)
+        last := none
+        seen := []
+        lines := []
+    }
+}

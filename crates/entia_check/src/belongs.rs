@@ -168,11 +168,8 @@ impl<'p> Belongs<'p> {
                 entity,
                 fields,
                 start,
-            } => {
-                self.is_aggregate(entity)
-                    || fields.iter().any(has)
-                    || start.iter().any(|(_, held)| held.iter().any(has))
-            }
+            } => self.is_aggregate(entity) || fields.iter().any(has) || start.iter().any(has),
+            Expr::State { fields, .. } => fields.iter().any(has),
             Expr::EntityWith { of, fields, .. } => has(of) || fields.iter().any(|(_, e)| has(e)),
             Expr::EntityMove { of, fields, .. } => has(of) || fields.iter().any(has),
             Expr::ListUpdate { of, item, .. } => {
@@ -246,18 +243,19 @@ impl<'p> Belongs<'p> {
             self.making.dims(entity)[dim].states[state].fields.iter()
         };
         match e {
-            Expr::Entity {
-                entity,
-                fields,
-                start,
-            } => {
+            Expr::Entity { entity, fields, .. } => {
                 for (field, e) in self.making.fields(entity).iter().zip(fields) {
                     put(&field.ty, e);
                 }
-                for (dim, (state, held)) in start.iter().enumerate() {
-                    for (field, e) in states(entity, dim, *state).zip(held) {
-                        put(&field.ty, e);
-                    }
+            }
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => {
+                for (field, e) in states(entity, *dim, *state).zip(fields) {
+                    put(&field.ty, e);
                 }
             }
             Expr::EntityWith { entity, fields, .. } => {

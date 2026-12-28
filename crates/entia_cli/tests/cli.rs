@@ -1306,7 +1306,7 @@ fn many_set_places_stay_within_budget() {
 fn states_from_values_stay_within_budget() {
     let dir = scratch("states-from-values");
     let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
-    let states: Vec<String> = (0..12).map(|k| format!("S{k}")).collect();
+    let states: Vec<String> = (0..8).map(|k| format!("S{k}")).collect();
     let each = |line: &dyn Fn(&String) -> String| states.iter().map(line).collect::<String>();
     write(
         "imports.entia",
@@ -1339,20 +1339,38 @@ fn states_from_values_stay_within_budget() {
          lines := []\n    }\n}\n"
             .to_string(),
     );
+    // One of eight in each of six dimensions: 262,144 ways to start.
+    let six = |line: &dyn Fn(usize) -> String| (0..6).map(line).collect::<String>();
+    write(
+        "Wide.aggregate.entia",
+        format!(
+            "aggregate Wide {{\n    identity id: String\n{}}}\n",
+            six(&|k| format!("    d{k}: Life\n")),
+        ),
+    );
+    write(
+        "Wide.create.constructor.entia",
+        format!(
+            "constructor Wide.create(id: Identity<Wide>{}) {{\n    return Wide {{\n        id := \
+             id\n{}    }}\n}}\n",
+            six(&|k| format!(", d{k}: Life")),
+            six(&|k| format!("        d{k} := d{k}\n")),
+        ),
+    );
     write(
         "Order.set.action.entia",
         format!(
             "action Order.set(to: Life) {{\n    var kept := self.life\n{}}}\n",
             "    kept := self.life\n    self.life := to\n    self.life, self.other := kept, \
              self.life\n    for each line in self.lines {\n        line.life := kept\n    }\n"
-                .repeat(4),
+                .repeat(2),
         ),
     );
     let started = std::time::Instant::now();
     let (code, out, _) = entia_in(&dir, &["check"]);
     assert_eq!(code, 0, "{out}");
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
+        started.elapsed() < std::time::Duration::from_secs(5),
         "{:?}",
         started.elapsed()
     );

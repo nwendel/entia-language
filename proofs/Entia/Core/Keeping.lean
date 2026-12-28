@@ -46,6 +46,12 @@ theorem plainAll_map : ∀ vs : List Value, Value.plainAll vs = vs.map Value.pla
 /-- A state with its fields, without the numbers in them. -/
 def plainDim (d : DimVal) : DimVal := (d.1, d.2.map Value.plain)
 
+/-- A start state says the same of its dimension. -/
+theorem state_plain (v : Value) : v.plain.state = plainDim v.state := by
+  cases v <;> try rfl
+  rename_i n i v
+  cases v <;> simp [Value.plain, Value.state, plainDim, plainAll_map]
+
 theorem plainDims_map : ∀ ds : List DimVal, Value.plainDims ds = ds.map plainDim
   | [] => rfl
   | (s, vs) :: ds => by simp [Value.plainDims, plainDims_map ds, plainAll_map, plainDim]
@@ -448,7 +454,8 @@ theorem eval_keeping (hc : ∀ i args, Gives Value.plain (c i (args.map Value.pl
   | .entity n es ds, P, L => by
     simp only [eval]
     exact Gives.bind (evalAll_keeping hc es P L) fun vs =>
-      Gives.bind (evalDims_keeping hc ds P L) fun ws => by ends
+      Gives.bind (evalAll_keeping hc ds P L) fun ws =>
+        Gives.pure (by simp [Function.comp_def, state_plain])
   | .entityState e d, P, L => by
     simp only [eval]
     refine Gives.bind (eval_keeping hc e P L) fun v => ?_
@@ -567,17 +574,6 @@ theorem evalFields_keeping
     simp only [evalFields]
     exact Gives.bind (eval_keeping hc e P L) fun v =>
       Gives.bind (evalFields_keeping hc fs P L) fun vs => by ends
-
-theorem evalDims_keeping
-    (hc : ∀ i args, Gives Value.plain (c i (args.map Value.plain)) (k i args)) :
-    ∀ (ds : List (Nat × List Expr)) (P L : List Value),
-      Gives (List.map plainDim) (evalDims c (P.map Value.plain) (L.map Value.plain) ds)
-        (evalDims k P L ds)
-  | [], _, _ => by simp only [evalDims]; ends
-  | (s, es) :: ds, P, L => by
-    simp only [evalDims]
-    exact Gives.bind (evalAll_keeping hc es P L) fun vs =>
-      Gives.bind (evalDims_keeping hc ds P L) fun ws => by ends
 end
 
 /-- How a block ended, without the numbers in the values. -/
@@ -626,7 +622,12 @@ theorem block_keeping (hc : ∀ i args, Gives Value.plain (c i (args.map Value.p
     cases r with
     | error f =>
       simp only [Except.map]
-      split <;> exact Gives.stop _
+      split
+      · refine Gives.bind (ih L).asked fun r => ?_
+        cases r with
+        | error g => simp only [Except.map]; split <;> exact Gives.stop _
+        | ok _ => exact Gives.stop _
+      · exact Gives.stop _
     | ok v =>
       cases v <;> try exact Gives.stop _
       rename_i t

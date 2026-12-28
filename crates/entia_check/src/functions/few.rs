@@ -377,13 +377,27 @@ impl<'a> Checker<'a> {
         scope.known.tell(&told.facts);
     }
 
-    /// Which of its `count` states `value` may be, as far as that is known here.
+    /// Which of its `count` states `value` may be, as far as that is known here,
+    /// by all that is: it takes nothing away from the expression (`asked_first`).
     pub(super) fn may_be(&self, scope: &Scope<'_>, value: &Expr, count: usize) -> Vec<usize> {
         let place = Expr::Let(scope.lets.len());
-        let told = self.tells(scope, &place, value, &|_| false);
-        let left = told.facts.into_iter().find(|f| f.of == place);
-        (left.map(|f| f.left).filter(|left| !left.is_empty()))
-            .unwrap_or_else(|| (0..count).collect())
+        let left = |scope: &Scope<'_>| {
+            let told = self.tells(scope, &place, value, &|_| false);
+            told.facts.into_iter().find(|f| f.of == place)
+        };
+        [
+            scope.with(scope.known.all().clone()),
+            scope.with(scope.known.clone()),
+        ]
+        .iter()
+        .filter_map(left)
+        .map(|f| f.left)
+        .fold((0..count).collect(), |left: Vec<usize>, more| {
+            match left.iter().any(|s| more.contains(s)) {
+                true => left.into_iter().filter(|s| more.contains(s)).collect(),
+                false => left,
+            }
+        })
     }
 
     /// What is known of `place` once it is set to `value`, which is worked out
@@ -439,13 +453,13 @@ impl<'a> Checker<'a> {
             told.facts.extend(either(&of(a), &of(b)));
         };
         match value {
-            Expr::None { .. } => told.facts.push(Fact::set(place, 0)),
+            Expr::None { .. } => told.facts.push(Fact::set(place, vec![0])),
             Expr::Some(of) => {
-                told.facts.push(Fact::set(place.clone(), 1));
+                told.facts.push(Fact::set(place.clone(), vec![1]));
                 part(Expr::Held(at()), of, told);
             }
             Expr::Case { choice, case, of } => {
-                told.facts.push(Fact::set(place.clone(), *case));
+                told.facts.push(Fact::set(place.clone(), vec![*case]));
                 let held = Expr::CaseOf {
                     of: at(),
                     choice: *choice,
@@ -492,14 +506,18 @@ impl<'a> Checker<'a> {
                 for (field, of) in fields.iter().enumerate() {
                     part(self.field_of(place.clone(), entity, field), of, told);
                 }
-                for (dim, (state, held)) in start.iter().enumerate() {
+                for (dim, start) in start.iter().enumerate() {
                     let dimension = Expr::EntityState {
                         of: at(),
                         entity: entity.clone(),
                         dim,
                     };
-                    told.facts.push(Fact::set(dimension, *state));
-                    for (index, of) in held.iter().enumerate() {
+                    let Expr::State { state, fields, .. } = start else {
+                        told.facts.push(Fact::set(dimension, start.states()));
+                        continue;
+                    };
+                    told.facts.push(Fact::set(dimension, vec![*state]));
+                    for (index, of) in fields.iter().enumerate() {
                         let read = Expr::StateField {
                             of: at(),
                             entity: entity.clone(),

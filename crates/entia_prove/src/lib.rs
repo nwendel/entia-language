@@ -2923,22 +2923,50 @@ impl<'p> Unit<'p> {
                         _ => self.eval(env, value, path),
                     })
                     .collect();
-                let mut held = Vec::new();
-                for (d, (state, given)) in start.iter().enumerate() {
-                    for (s, inner) in owner.dims[d].states.iter().enumerate() {
-                        for (k, field) in inner.fields.iter().enumerate() {
-                            held.push(match s == *state {
-                                true => self.eval(env, &given[k], path),
-                                false => self.unread(&field.ty),
-                            });
+                let (mut tags, mut held) = (Vec::new(), Vec::new());
+                for state in start {
+                    match self.eval(env, state, path) {
+                        Sym::Choice { tag, cases } => {
+                            tags.push(tag);
+                            for of_state in cases {
+                                match of_state {
+                                    Sym::List(fields) => held.extend(Rc::unwrap_or_clone(fields)),
+                                    other => unreachable!("the fields of a state: {other:?}"),
+                                }
+                            }
                         }
+                        other => unreachable!("a state: {other:?}"),
                     }
                 }
                 Sym::Entity {
                     entity: index,
                     fields,
-                    tags: start.iter().map(|(s, _)| s.to_string()).collect(),
+                    tags,
                     held,
+                }
+            }
+            // As a choice with the fields of every state, of which the entity
+            // around it takes its part.
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => {
+                let owner = self.owner(self.owner_index(entity));
+                let mut cases = Vec::new();
+                for (s, inner) in owner.dims[*dim].states.iter().enumerate() {
+                    let of_state = (inner.fields.iter().enumerate())
+                        .map(|(k, field)| match s == *state {
+                            true => self.eval(env, &fields[k], path),
+                            false => self.unread(&field.ty),
+                        })
+                        .collect();
+                    cases.push(Sym::List(Rc::new(of_state)));
+                }
+                Sym::Choice {
+                    tag: state.to_string(),
+                    cases,
                 }
             }
             Expr::Choose {

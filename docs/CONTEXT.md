@@ -6017,4 +6017,7 @@ and was not happy with. Shown `self.lifecycle := Confirmed { ... }`: "yes this i
 - **Any expression that gives a state may be set** (`self.lifecycle := before`), as after `:=` anywhere (rule 11): a state is a value, so nothing is said about how it was
   come by. `transitions` still decide, from what is known of the state now and of the value; also for the start state in a constructor.
   Inside, it is one change with the state picked by the value, not an `if` per state: a row of `if`s made the proofs of twelve states take a minute (Claude, 2026-12-28).
+  A new aggregate is made once in the same way, with the state of each dimension picked on its own, so the ways to start do not multiply.
+- **The Lean reference follows a run past a rule it cannot work out** when the run then ends with `Overflow` or `TooDeep` itself, as where a value too large
+  is set (Claude, SPEC.md §12.3): only where the run would go on does it say nothing.
 - **The name after `:=` is a state of the dimension first** (Claude), also where a value or an entity has that name: the place says what is expected.

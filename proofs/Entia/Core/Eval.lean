@@ -123,7 +123,7 @@ inductive Expr where
   -- `Entia.Run.execS` makes it.
   /-- A new entity or aggregate `name` (SPEC §7.12.4): its fields, and per
   dimension the state it starts in with the fields of that state. -/
-  | entity (name : Name) (fields : List Expr) (dims : List (Nat × List Expr))
+  | entity (name : Name) (fields : List Expr) (dims : List Expr)
   /-- The index of the state dimension `dim` of the entity `e` is in. -/
   | entityState (e : Expr) (dim : Nat)
   /-- The entity `e` with the fields `fields` set, in order. -/
@@ -621,7 +621,7 @@ def eval (call : Nat → List Value → m Value) (params lets : List Value) :
     | .none => stop stuck
   | .entity name fields dims => do
     let vs ← evalAll call params lets fields
-    return .entity name vs (← evalDims call params lets dims)
+    return .entity name vs ((← evalAll call params lets dims).map Value.state)
   | .entityState e d => do
     let v ← eval call params lets e
     return .int (stateOf v.toEnt.dims d)
@@ -717,14 +717,12 @@ def evalFields (call : Nat → List Value → m Value) (params lets : List Value
   | (i, e) :: rest => do
     let v ← eval call params lets e
     return (i, v) :: (← evalFields call params lets rest)
-
-def evalDims (call : Nat → List Value → m Value) (params lets : List Value) :
-    List (Nat × List Expr) → m (List (Nat × List Value))
-  | [] => return []
-  | (s, es) :: rest => do
-    let vs ← evalAll call params lets es
-    return (s, vs) :: (← evalDims call params lets rest)
 end
+
+/-- The state `index` of a dimension with its fields, as an entity starts in
+it (SPEC §7.12.4). -/
+@[reducible] def Expr.state (index : Nat) (fields : List Expr) : Expr :=
+  .inCase "" index "" (.record "" fields)
 
 /-- The let slots with slot `k` set to `v`. Slots are numbered in the
 order the lets are written, so a slot before `k` may be unset (its let is
@@ -771,14 +769,21 @@ def evalBlock (call : Nat → List Value → m Value) (params : List Value) :
     let v ← eval call params lets e
     evalBlock call params (setSlot lets k v) rest
   -- No compiled run tests it (SPEC §12.3): only a false one says that a
-  -- proof was wrong, and where a limit of the machine keeps it from being
-  -- worked out, this evaluator does not say how the run ends.
+  -- proof was wrong. Where a limit of the machine keeps it from being
+  -- worked out, the run ends as it does without it when it meets a limit
+  -- too, as where the line after it works out the same; otherwise this
+  -- evaluator does not say how it ends.
   | lets, .check cond rest => do
     match ← asked (eval call params lets cond) with
     | .ok (.bool true) => evalBlock call params lets rest
     | .ok (.bool false) => stop unproved
     | .ok _ => stop stuck
-    | .error f => if f.isLimit then stop unchecked else stop f
+    | .error f =>
+      if f.isLimit then
+        match ← asked (evalBlock call params lets rest) with
+        | .error g => if g.isLimit then stop g else stop unchecked
+        | .ok _ => stop unchecked
+      else stop f
   | lets, .ifS c thn els rest => do
     match ← eval call params lets c with
     | .bool true =>

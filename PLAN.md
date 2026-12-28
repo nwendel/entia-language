@@ -108,8 +108,8 @@ Running:
      that is never allowed where it stands, also in a loop because of what stands before it, is `E0294`.
   2. Done: any other expression that gives a state: one that was kept (`self.lifecycle := before`), a parameter, a field of a value, what a function gives, another
      dimension of the same `state` (two trade places in one line), also as a start state. What a test or an `ensures` says of the value counts; what is not known is asked of
-     the call (SPEC §7.15.1). With it: an example names the case a value is (`to = Closed`; it was `to case = 2`), of every choice. Time: a state of 12, set
-     from a value 16 times in one action, is checked in 2 s (a budget test).
+     the call (SPEC §7.15.1). With it: an example names the case a value is (`to = Closed`; it was `to case = 2`), of every choice. Time: a state of 8, set
+     from a value 8 times in one action, is checked in under a second, and so is a constructor that is given one of 8 states in each of six dimensions (a budget test).
   Left: a parameter's state that the action asks nothing of is an error at the call, not in the action (a rule, not a gap: SPEC §7.15.1).
 - Before that: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
