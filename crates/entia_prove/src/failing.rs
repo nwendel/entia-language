@@ -965,14 +965,19 @@ impl Unit<'_> {
         let script = declared + &self.script(index, assumed, &every);
         let obligations = &self.obligations;
         z3::with_z3_config(&z3::Config::new(), || {
-            let solver = z3::Solver::new();
             let script = grounded(&script).unwrap_or(script);
             // One of short lists is enough, and found far sooner. What needs longer ones is
             // asked again, for lists of any length, before anything is said of it.
             let script = short_lists(&script).unwrap_or(script);
-            if solver.set_params(&looking(QUICK)).is_err() || !crate::load(&solver, script) {
-                return;
-            }
+            // So few steps take a tenth of a second.
+            let mut limits = looking(QUICK);
+            limits.set_u32("timeout", TIMEOUT_MS / 20);
+            let ready = || {
+                let solver = z3::Solver::new();
+                (solver.set_params(&limits).is_ok() && crate::load(&solver, script.clone()))
+                    .then_some(solver)
+            };
+            let Some(mut solver) = ready() else { return };
             for index in (0..end).rev() {
                 let obligation = &obligations[index];
                 if settled[index] || obligation.term == "false" {
@@ -994,6 +999,12 @@ impl Unit<'_> {
                     z3::SatResult::Unknown => {
                         for (other, settled) in obligations.iter().zip(&mut settled) {
                             *settled |= other.path.iter().all(|g| obligation.path.contains(g));
+                        }
+                        // One that was stopped while it looked may crash when it is asked
+                        // again (Z3 5.4.1): the next question gets a new one.
+                        match ready() {
+                            Some(new) => solver = new,
+                            None => return,
                         }
                     }
                 }
@@ -1021,7 +1032,11 @@ impl Unit<'_> {
         // steps there are: a place no run comes to never fails.
         let no_run = |index: usize, guards: &[&[String]]| {
             let script = asked(index, guards, "false");
-            follows(&script) || matches!(solved_directly(&script, BUDGET, false), Direct::Proved(_))
+            follows(&script)
+                || matches!(
+                    solved_directly(&script, BUDGET, Models::Any),
+                    Direct::Proved(_)
+                )
         };
         let not = |term: &str| format!("(not {term})");
         let settled = self.settled(assumed);
