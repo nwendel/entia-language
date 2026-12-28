@@ -73,9 +73,9 @@ step_lean() {
   fi
 }
 
-# The Rust implementation against the Lean reference, in three parts that CI
-# runs in jobs of their own, as each takes minutes on every processor. All need
-# `entia-ref` from the `lean` step.
+# The Rust implementation against the Lean reference, in parts that CI runs in
+# jobs of their own (the last one in two), as each takes minutes on every
+# processor. All need `entia-ref` from the `lean` step.
 step_reference() {
   step_reference-tests
   step_reference-replays
