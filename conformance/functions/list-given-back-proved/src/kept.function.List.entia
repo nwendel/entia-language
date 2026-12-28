@@ -1,0 +1,6 @@
+function kept(xs: List<Int>): List<Int> {
+    if count(xs) > 3 {
+        return []
+    }
+    return xs
+}

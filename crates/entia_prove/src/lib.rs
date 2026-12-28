@@ -1368,15 +1368,27 @@ fn with_calls(script: &str, calls: &[NamedCall]) -> Option<String> {
             _ => false,
         }
     }
-    type Test<'a> = (S, &'a str, &'a NamedCall);
+    type Test<'a> = (S, S, &'a NamedCall);
+    /// `name` with what each round of the call is here, all at once; `None` where
+    /// the body does not say what one is.
+    fn there(name: &S, call: &NamedCall, rounds: &Rounds<'_>) -> Option<S> {
+        Some(match name {
+            S::Atom(a) if call.rounds.contains(a) => (*rounds.get(a.as_str())?).clone(),
+            S::Atom(_) => name.clone(),
+            S::List(items) => {
+                let items = items.iter().map(|s| there(s, call, rounds));
+                S::List(items.collect::<Option<_>>()?)
+            }
+        })
+    }
     fn within(s: &S, calls: &[Test<'_>], found: &mut bool) -> String {
         for (body, name, call) in calls {
             let mut rounds = HashMap::new();
-            if same(body, s, call, &mut rounds) {
+            if same(body, s, call, &mut rounds)
+                && let Some(name) = there(name, call, &rounds)
+            {
                 *found = true;
-                return (rounds.iter()).fold(name.to_string(), |name, (round, is)| {
-                    name.replace(round, &sums::print(is))
-                });
+                return sums::print(&name);
             }
         }
         match s {
@@ -1390,7 +1402,7 @@ fn with_calls(script: &str, calls: &[NamedCall]) -> Option<String> {
     let calls: Vec<Test<'_>> = (calls.iter())
         .filter_map(|call| {
             let (body, name) = call.test.as_ref()?;
-            Some((sums::parse(body)?, &name[..], call))
+            Some((sums::parse(body)?, sums::parse(name)?, call))
         })
         .collect();
     let mut found = false;
@@ -3188,11 +3200,16 @@ impl<'p> Unit<'p> {
         let same = format!("(and {counts} {equal})");
         // Lists whose decimals are written differently are equal, and not the
         // same to a function (`digits`).
+        let list = a;
         if let (Sym::Items(_, Some(a)), Sym::Items(_, Some(b))) = (a, b)
             && (digits || !self.has_decimal(element, &mut Vec::new()))
-            && !self.same_lists.iter().any(|(.., said)| *said == same)
+            && !(self.same_lists.iter())
+                .any(|(c, d, said)| (c, d) == (a, b) && said.contains(&same))
         {
-            self.same_lists.push((*a, *b, same.clone()));
+            // What stands for a list of no items says nothing (`list_term`).
+            let any = format!("(not (= {} 0))", Self::count(list));
+            self.same_lists
+                .push((*a, *b, format!("(and {any} {same})")));
         }
         Some(same)
     }
@@ -4888,6 +4905,12 @@ impl<'p> Unit<'p> {
     /// what else it is made from, so that lists made in the same way from the same
     /// are one. `None` for one made in a reading "for every position" that is not
     /// told by those positions.
+    ///
+    /// It tells the items of a list that has any, and not whether it has: a list that
+    /// one side of an `if` makes empty is told as the other side is. So whoever reads
+    /// it says how many items there are too (`flatten`), or that there are some
+    /// (`same_lists`); and of a list made from others with more items than one of
+    /// those, that one is read under its count.
     fn list_term(&mut self, list: usize) -> Option<String> {
         let list = self.one_value.list(list);
         if let Some(term) = self.list_terms.get(&list) {
@@ -4985,13 +5008,23 @@ impl<'p> Unit<'p> {
 
     /// Notes for each list that a loop made in `result` that the call of
     /// `function` on `args` gave it, unless one inside it did.
-    fn note_made(&mut self, function: usize, args: &[Sym], result: &Sym, place: &mut Vec<usize>) {
+    /// The lists before `since` were there before the call, which may give back one
+    /// it was given.
+    fn note_made(
+        &mut self,
+        function: usize,
+        args: &[Sym],
+        since: usize,
+        result: &Sym,
+        place: &mut Vec<usize>,
+    ) {
         match result {
             Sym::Items(_, Some(list))
-                if matches!(
-                    self.lists[*list],
-                    ListDef::Picked { .. } | ListDef::Walked { .. }
-                ) =>
+                if *list >= since
+                    && matches!(
+                        self.lists[*list],
+                        ListDef::Picked { .. } | ListDef::Walked { .. }
+                    ) =>
             {
                 self.made_by.entry(*list).or_insert_with(|| MadeBy {
                     function,
@@ -5002,7 +5035,7 @@ impl<'p> Unit<'p> {
             Sym::Record(_, fields) => {
                 for (k, field) in fields.iter().enumerate() {
                     place.push(k);
-                    self.note_made(function, args, field, place);
+                    self.note_made(function, args, since, field, place);
                     place.pop();
                 }
             }
@@ -5296,6 +5329,7 @@ impl<'p> Unit<'p> {
             (self.bound > self.rounds.len() || !self.position.is_empty()).then(|| self.stated());
         let fresh = self.fresh;
         let named = (self.consts.list.len(), self.funs.list.len());
+        let lists = self.lists.len();
         // What it needs was asked before it.
         let calling = self.calling.take();
         let result = match callee.asks() {
@@ -5335,7 +5369,10 @@ impl<'p> Unit<'p> {
             matches!(&result, Sym::Bool(t) if t.contains("(exists ") || t.contains("(forall "));
         let exact =
             !(unknown || quantified || named != (self.consts.list.len(), self.funs.list.len()));
-        self.name_call(function, &given, &result, exact);
+        if self.position.is_empty() && self.bound == self.rounds.len() {
+            self.note_made(function, &given, lists, &result, &mut Vec::new());
+            self.name_call(function, &given, &result, exact);
+        }
         result
     }
 
@@ -5354,10 +5391,6 @@ impl<'p> Unit<'p> {
     /// call is met again it is seen to give the same, though its items are not
     /// the same terms there. `exact` says that all of it is said by its arguments.
     fn name_call(&mut self, function: usize, args: &[Sym], result: &Sym, exact: bool) {
-        if !self.position.is_empty() || self.bound != self.rounds.len() {
-            return;
-        }
-        self.note_made(function, args, result, &mut Vec::new());
         let call = ReadCall {
             function: self.program.first_alike(function),
             args: args.to_vec(),

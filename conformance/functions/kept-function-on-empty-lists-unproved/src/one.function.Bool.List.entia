@@ -1,0 +1,6 @@
+function one(c: Bool, xs: List<Int>): List<Int> {
+    if c {
+        return xs
+    }
+    return []
+}
