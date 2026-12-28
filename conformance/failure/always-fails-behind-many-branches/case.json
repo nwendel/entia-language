@@ -1,0 +1,24 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.62"
+  ],
+  "description": "A calculation that always overflows, behind 20 `if`s that read a list or with most of them after it, is reported (SPEC.md §7.62.4).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0305",
+      "file": "atTheEnd.function.List.Int.Int.entia",
+      "line": 65,
+      "column": 34,
+      "found": "Overflow"
+    },
+    {
+      "code": "E0305",
+      "file": "inTheMiddle.function.List.Int.Int.entia",
+      "line": 14,
+      "column": 34,
+      "found": "Overflow"
+    }
+  ]
+}

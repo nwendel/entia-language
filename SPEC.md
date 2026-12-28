@@ -10266,7 +10266,9 @@ reported. Then:
 decides, and nothing is assumed of how one works); a depth or a sum that takes a proof by
 induction (`deep(n)` where `n > 2000`); and a round after the first of a loop whose numbers are not
 known, as `x := x + 1` from 9223372036854775806 in `for each i in 1 to n` where `n > 1`, or of a `repeat`. Looking for
-runs that end well takes at most half of the steps of one proof where the body reads lists (2026-12-28): what is left then is not reported either.
+runs that end well takes at most half of the steps of one proof where the body reads lists
+(2026-12-28). A call it did not get to is still reported where what is known when a run comes to
+it says that it fails (an `Overflow` in the middle of 40 `if`s), and not where that takes a long proof.
 
 7.62.5 **Proofs and Lean.** The reading is apart from the proofs, comes after them and
 gives them nothing: no proof rests on it, and a mistake in it could only refuse a program, or

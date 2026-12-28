@@ -968,7 +968,8 @@ impl Unit<'_> {
         let index = if end < count { end - 1 } else { count };
         let script = declared + &self.script(index, assumed, &every);
         let obligations = &self.obligations;
-        z3::with_z3_config(&z3::Config::new(), || {
+        // Those before this one are left when it has stopped too often.
+        let left = z3::with_z3_config(&z3::Config::new(), || {
             let script = grounded(&script).unwrap_or(script);
             // One of short lists is enough, and found far sooner. What needs longer ones is
             // asked again, for lists of any length, before anything is said of it.
@@ -981,7 +982,9 @@ impl Unit<'_> {
                 (solver.set_params(&limits).is_ok() && crate::load(&solver, script.clone()))
                     .then_some(solver)
             };
-            let Some(mut solver) = ready() else { return };
+            let Some(mut solver) = ready() else {
+                return 0;
+            };
             let mut stops = 0;
             for index in (0..end).rev() {
                 let obligation = &obligations[index];
@@ -1013,10 +1016,9 @@ impl Unit<'_> {
                             stops += 1;
                             match ready() {
                                 Some(new) if stops < STOPS => solver = new,
-                                // Nothing says that no run comes to the others either.
                                 _ => {
-                                    settled.fill(true);
-                                    return;
+                                    settled[index] = true;
+                                    return index;
                                 }
                             }
                         }
@@ -1024,28 +1026,53 @@ impl Unit<'_> {
                 }
                 settled[index] = true;
             }
+            0
         });
+        // Of these only what fails by what is known where it stands is found, without a
+        // look at how a run goes on.
+        for index in 0..left {
+            let obligation = &self.obligations[index];
+            settled[index] = settled[index]
+                || obligation.term != "false" && {
+                    let fails = format!("(not {})", obligation.term);
+                    let script = self.question(index, assumed, &[&obligation.path], &fails);
+                    !matches!(
+                        solved_directly(&script, QUICK / 10, Models::None),
+                        Direct::Proved(_)
+                    )
+                };
+        }
         settled
+    }
+
+    /// The script that asks whether `term` holds of every run that comes to the doubt
+    /// at `index` by `guards`.
+    fn question(
+        &self,
+        index: usize,
+        assumed: &[String],
+        guards: &[&[String]],
+        term: &str,
+    ) -> String {
+        let obligation = Obligation {
+            site: 0,
+            goal: Goal::Ends(0),
+            path: vec![all_of(&guards.concat())],
+            term: term.to_string(),
+            approximate: false,
+        };
+        self.script(index, assumed, &obligation)
     }
 
     /// Says which of the doubts are false of every run that comes to them.
     fn judge(&self, assumed: &[String], found: &AllFound) {
-        let asked = |index: usize, guards: &[&[String]], term: &str| {
-            let obligation = Obligation {
-                site: 0,
-                goal: Goal::Ends(0),
-                path: vec![all_of(&guards.concat())],
-                term: term.to_string(),
-                approximate: false,
-            };
-            self.script(index, assumed, &obligation)
+        let proves = |index: usize, guards: &[&[String]], term: &str| {
+            follows(&self.question(index, assumed, guards, term))
         };
-        let proves =
-            |index: usize, guards: &[&[String]], term: &str| follows(&asked(index, guards, term));
         // Said of nothing but what is about to be reported, so with all the
         // steps there are: a place no run comes to never fails.
         let no_run = |index: usize, guards: &[&[String]]| {
-            let script = asked(index, guards, "false");
+            let script = self.question(index, assumed, guards, "false");
             follows(&script)
                 || matches!(
                     solved_directly(&script, BUDGET, Models::Any),

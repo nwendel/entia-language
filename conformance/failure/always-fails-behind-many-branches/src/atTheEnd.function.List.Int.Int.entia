@@ -1,0 +1,68 @@
+function atTheEnd(xs: List<Int>, n: Int, a: Int): Int {
+    let kept := xs |> where(lambda x => n < x)
+    var x := count(kept)
+    if xs |> any(lambda y => y = x + 0) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 1) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 2) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 3) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 4) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 5) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 6) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 7) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 8) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 9) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 10) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 11) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 12) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 13) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 14) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 15) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 16) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 17) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 18) {
+        x := x + 1
+    }
+    if xs |> any(lambda y => y = x + 19) {
+        x := x + 1
+    }
+    if a > 3 {
+        x := 9223372036854775807 + (n - n + 1)
+    }
+    return x
+}
