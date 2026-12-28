@@ -1,0 +1,8 @@
+/// The large and the negative ones.
+function either(numbers: List<Int>): List<Int> {
+    ensures {
+        adds: (result |> sum(lambda item => item)) = (numbers |> where(lambda item => item > 3) |> sum(lambda item => item)) + (numbers |> where(lambda item => item < 0) |> sum(lambda item => item))
+    }
+
+    return numbers |> where(lambda item => item > 3 or item < 0)
+}

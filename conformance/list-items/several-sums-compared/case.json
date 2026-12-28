@@ -1,0 +1,10 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.2",
+    "7.46.12"
+  ],
+  "description": "What one side of a comparison adds up of several sums over the same items, each any number of times, with a number for each item, is compared item by item (SPEC.md \u00a77.46.2): items of at most 10 add up to at most 10 times how many there are, items counted as at least 3 to at least 3 times, a list split in three to the three parts together, and what passes one of two tests that exclude each other to both.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

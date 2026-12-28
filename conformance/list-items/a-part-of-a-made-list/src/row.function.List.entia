@@ -1,0 +1,8 @@
+/// What passes every test.
+function row(numbers: List<Int>): List<Int> {
+    ensures {
+        fewer: count(result) <= count(numbers)
+    }
+
+    return numbers |> where(lambda item => item > 0) |> where(lambda item => item > 1) |> where(lambda item => item > 2) |> where(lambda item => item > 3) |> where(lambda item => item > 4) |> where(lambda item => item > 5) |> where(lambda item => item > 6) |> where(lambda item => item > 7) |> where(lambda item => item > 8) |> where(lambda item => item > 9) |> where(lambda item => item > 10) |> where(lambda item => item > 11)
+}

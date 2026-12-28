@@ -1159,25 +1159,29 @@ fn round_at(rank: &str, j: &str) -> String {
 }
 
 /// Whether `term` is how many of something there are, so not below 0, by how
-/// it is written: a number of the program may be below 0.
-fn is_count(term: &str) -> bool {
+/// it is written: a number of the program may be below 0. `counts`: names
+/// that stand for such a term.
+fn is_count(term: &str, counts: &HashSet<String>) -> bool {
+    let also = |term: &str| is_count(term, counts);
     match parts(term).as_deref() {
         None => {
             let kinds = ["|count(", "|appended "];
-            kinds.iter().any(|kind| term.starts_with(kind)) || literal(term).is_some_and(|n| n >= 0)
+            kinds.iter().any(|kind| term.starts_with(kind))
+                || counts.contains(term)
+                || literal(term).is_some_and(|n| n >= 0)
         }
-        Some(["+", all @ ..]) => all.iter().all(|term| is_count(term)),
-        Some(["ite", _, a, b]) => is_count(a) && is_count(b),
-        Some([head, ..]) => head.starts_with('|') && is_count(head),
+        Some(["+", all @ ..]) => all.iter().all(|term| also(term)),
+        Some(["ite", _, a, b]) => also(a) && also(b),
+        Some([head, ..]) => head.starts_with('|') && also(head),
         _ => false,
     }
 }
 
 /// How many items the list has that the rounds from 0 to `to` go through
 /// (`count - 1`); `None` where that may be a number below 0.
-fn counted_to(to: &str) -> Option<String> {
+fn counted_to(to: &str, counts: &HashSet<String>) -> Option<String> {
     match parts(to)?.as_slice() {
-        ["-", count, "1"] if is_count(count) => Some(count.to_string()),
+        ["-", count, "1"] if is_count(count, counts) => Some(count.to_string()),
         _ => None,
     }
 }
@@ -5108,7 +5112,7 @@ impl<'p> Unit<'p> {
             let added_name = quoted(&format!("appended {}", self.fresh));
             // One item for each of a list is as many as that has.
             let all = self.spelled(to, true);
-            let all = counted_to(&all).filter(|_| each && from == "0");
+            let all = counted_to(&all, &self.sums.counts).filter(|_| each && from == "0");
             let added = match outer.is_empty() {
                 _ if let Some(all) = &all => all.clone(),
                 true => self.constant(&format!("appended {}", self.fresh), "Int", None),
@@ -7497,6 +7501,9 @@ impl<'p> Unit<'p> {
                 this.named_decimal(&name, &term);
             }
             if sort == "Int" {
+                if is_count(&term, &this.sums.counts) {
+                    this.sums.counts.insert(name.clone());
+                }
                 this.named_ints.insert(name.clone(), term);
             }
             name

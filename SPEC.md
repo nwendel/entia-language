@@ -7406,12 +7406,15 @@ one round adds, as a term in the round's number, by the facts of
 - a count is between 0 and the number of rounds (`sumRange_indicator`);
 - a sum is at most another over the same numbers when each term of it is at most the
   other's (`sumRange_le`; G16, 2026-12-27). The other may be a sum the proof reads, or the sum
-  of 0s, or that of 1s, which is the number of rounds (`sumRange_nonneg`, `sumRange_nonpos`,
-  `sumRange_count`): so `self.shipped := self.shipped + line.quantity` for each line keeps
+  of 0s (`sumRange_nonneg`, `sumRange_nonpos`); and where what is to be proved compares several sums over the
+  same numbers, each any number of times, and a number for each round, what one side has more
+  than the other is one sum (`sumRange_add`, `sumRange_mul`, `sumRange_count`), compared with the sum of 0s: so
+  the items a `where` keeps when they are at most 10 add up to at most `10 * count(result)`, and `self.shipped := self.shipped + line.quantity` for each line keeps
   `shipped >= 0` when a line says `quantity >= 1`, and keeps it at least the number of lines. The
   proofs are given this only when they do not succeed without it: first the sums of a proof
   against each other, at most 12 pairs with those of what is to be proved first, then each
-  against 0 and 1. A sum that was worked out with what the lines before the loop tell (`k <= n` in an `if`) is
+  against 0, and that a count for each item of a list is at least 1 where one of its rounds counts
+  (`sumRange_one`). A sum that was worked out with what the lines before the loop tell (`k <= n` in an `if`) is
   compared only where that holds.
 
 The items of a list are read as in §7.43.5 and §7.45.9, so what a change
@@ -7869,7 +7872,10 @@ up over what made it:
 - as many items were appended as rounds appended one (`made_count`);
 - a sum over a list that had items before the loop is the sum over those and the sum over the
   appended ones (`sumRange_split`). Where a loop of a program writes such a range itself, `0 to k + count(kept) - 1`,
-  that is so only where `k` is not below 0, and the proofs say so.
+  that is so only where `k` is not below 0, and the proofs say so;
+- a sum over a part of the places, as from the second one on, is over no rounds that are known: it is read place by
+  place, and the sum over all places so read is the one over the rounds. So what a loop adds up of the last item of
+  `kept` and then of the ones before it is what `sum` gives of `kept`.
 
 A count is such a sum, so how often one item is in a list is known too. The rules are used again for the
 list the rounds went through, until a list is reached that nothing is known of, so they hold for any number of

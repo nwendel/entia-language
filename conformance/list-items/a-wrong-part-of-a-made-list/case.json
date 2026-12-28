@@ -1,0 +1,23 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.4",
+    "7.46.12"
+  ],
+  "description": "A part of the places of a list that `where` made is not all of them (SPEC.md \u00a77.46.12): all but the last one, and the first ones with one more taken away again.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "lastFirst.function.List.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "twoParts.function.List.Int.entia",
+      "line": 4,
+      "column": 9
+    }
+  ]
+}

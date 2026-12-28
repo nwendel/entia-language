@@ -1,0 +1,13 @@
+/// Without the last one.
+function allButLast(numbers: List<Int>): Int {
+    ensures {
+        atMost: result <= (numbers |> where(lambda item => item > 5) |> sum(lambda item => item))
+    }
+
+    let kept := numbers |> where(lambda item => item > 5)
+    var total := 0
+    for each place in 0 to count(kept) - 2 {
+        total := total + (kept |> at(place))
+    }
+    return total
+}

@@ -74,9 +74,10 @@ Running:
 - "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
   known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In four pull requests:
   1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
-     turned round, the first three, two items that change places, one list split in two), also in an action that sets an aggregate's list; and a sum is at
-     most another where each of its terms is, so some of a list of positive numbers never add up to more than all of them. Of the 122 true promises of the
-     trial 62 are accepted, was 40.
+     turned round, the first three, two items that change places, one list split into any number of them), also in an action that sets an aggregate's list; and a sum is at
+     most another where each of its terms is, so some of a list of positive numbers never add up to more than all of them,
+     and items of at most 10 to at most 10 times how many there are. Of the 122 true promises of the
+     trial 64 are accepted, was 40.
   2. Open: rounds that append several items, two appends in a round, and a list of lists made one.
   3. Open: two lists compared item by item (`reversed(reversed(items)) = items`, a `where` that keeps all).
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still

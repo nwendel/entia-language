@@ -1,0 +1,16 @@
+/// All but the last one.
+function lastFirst(numbers: List<Int>): Int {
+    ensures {
+        all: result - (numbers |> where(lambda item => item > 5) |> sum(lambda item => item)) = 0
+    }
+
+    let kept := numbers |> where(lambda item => item > 5)
+    if count(kept) = 0 {
+        return 0
+    }
+    var total := kept |> at(count(kept) - 1)
+    for each place in 0 to count(kept) - 2 {
+        total := total + (kept |> at(place))
+    }
+    return total - (kept |> at(count(kept) - 1))
+}

@@ -31,7 +31,8 @@ the integers and for the numbers the prover reads decimals as):
   of numbers (for the integers).
 - `sumRange_nonneg`, `sumRange_nonpos`: a sum has the sign all its terms
   have (for every ordered ring), and `sumRange_le`: it is at most another
-  over the same numbers where each of its terms is.
+  over the same numbers where each of its terms is; `sumRange_one`: one of
+  numbers from 0 on is at least each of them.
 - `ite_split`, `ind_not`, `ind_and`, `ind_sq`: an `if` is `b + [c] * (a -
   b)`, and how indicators of conditions combine; that is all the normal
   form of the prover uses besides the ring laws.
@@ -469,6 +470,19 @@ theorem sumRange_le [LE α] [Std.IsPreorder α] [OrderedAdd α]
       intro hn
       exact OrderedAdd.add_le_add (ih (by omega)) (h (lo + n) (by omega) (by omega))
   exact this _ (by omega)
+
+/-- A sum of numbers from 0 on is at least each of them: a count is at least
+1 where one of its rounds counts. -/
+theorem sumRange_one [LE α] [Std.IsPreorder α] [OrderedAdd α]
+    (f : Int → α) (lo hi k : Int) (h : ∀ i, lo ≤ i → i ≤ hi → 0 ≤ f i)
+    (hlo : lo ≤ k) (hhi : k ≤ hi) : f k ≤ sumRange f lo hi := by
+  have := sumRange_le (fun i => if i = k then f i else 0) f lo hi (by
+    intro i h1 h2
+    show (if i = k then f i else 0) ≤ f i
+    split
+    · exact Std.le_refl _
+    · exact h i h1 h2)
+  rwa [sumRange_point, if_pos ⟨hlo, hhi⟩] at this
 
 /-- The rounds that appended an item are as many as the items (SPEC.md
 §7.46.12). -/
