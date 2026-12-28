@@ -1,0 +1,15 @@
+/// An order from one store is saved to another, which has to have one.
+command otherStore() {
+    uses {
+        Console
+        FileDb
+        MemoryDb
+    }
+
+    let order := FileDb.get(oid(1))
+    MemoryDb.insert(Order.create(oid(1), 1))
+    order.add(1)
+    MemoryDb.save(order)
+    show(MemoryDb.all())
+    show(FileDb.all())
+}

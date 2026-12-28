@@ -7,4 +7,5 @@ command loaded() {
     let o: Order := MemoryDb.get(oid(1))
     let p := Order.create(oid(1), 10)
     o.add(1)
+    MemoryDb.save(o)
 }

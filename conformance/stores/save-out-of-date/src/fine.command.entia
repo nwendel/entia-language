@@ -1,0 +1,13 @@
+/// Saving one the store gave makes no other name of it out of date: both say
+/// what the store has.
+command fine() {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    let same := order
+    FileDb.save(order)
+    same.add(1)
+    FileDb.save(same)
+}

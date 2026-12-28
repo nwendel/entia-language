@@ -10,6 +10,7 @@ command store(number: Int) {
     }, "first")
     FileDb.insert(tag)
     tag.rename("second")
+    FileDb.save(tag)
     MemoryDb.insert(Tag.make(Identity<Tag> {
         value := number
     }, "third"))
@@ -18,6 +19,7 @@ command store(number: Int) {
     })
     FileDb.insert(plan)
     plan.go()
+    FileDb.save(plan)
     let note := FileDb.insert(Note.write("a"))
     let last := FileDb.insert(Note.write("b"))
     let gone := last.drop()

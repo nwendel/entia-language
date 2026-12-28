@@ -8,4 +8,5 @@ command anonymizeCustomer(email: Identity<Customer>) {
         fail CustomerErased
     }
     customer.anonymize()
+    FileDb.save(customer)
 }

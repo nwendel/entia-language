@@ -1,0 +1,82 @@
+{
+  "milestone": "G2",
+  "spec": [
+    "7.28.3"
+  ],
+  "description": "What `save` cannot be: it is given one aggregate that has an identity, so an `Unidentified<...>`, a number, a list, an `Option` not taken apart and an action's call are refused (`E0226`), and so is a second argument (`E0230`). It gives no value (`E0226`), is not deferred (`E0288`), needs its effect in `uses` (`E0276`), and is called by commands only: not in an action, a function or a `lambda` (`E0277`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0277",
+      "file": "Order.keep.action.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "anAction.command.entia",
+      "line": 7,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "asValue.command.entia",
+      "line": 7,
+      "column": 18
+    },
+    {
+      "code": "E0277",
+      "file": "inFunction.function.Order.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0277",
+      "file": "inLambda.command.entia",
+      "line": 7,
+      "column": 44
+    },
+    {
+      "code": "E0288",
+      "file": "later.command.entia",
+      "line": 7,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "list.command.entia",
+      "line": 7,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "maybe.command.entia",
+      "line": 11,
+      "column": 17
+    },
+    {
+      "code": "E0276",
+      "file": "noUses.command.entia",
+      "line": 2,
+      "column": 5
+    },
+    {
+      "code": "E0226",
+      "file": "number.command.entia",
+      "line": 6,
+      "column": 17
+    },
+    {
+      "code": "E0230",
+      "file": "two.command.entia",
+      "line": 7,
+      "column": 29
+    },
+    {
+      "code": "E0226",
+      "file": "unidentified.command.entia",
+      "line": 6,
+      "column": 17
+    }
+  ]
+}

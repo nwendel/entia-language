@@ -8,4 +8,5 @@ command suspendCustomer(email: Identity<Customer>, reason: String) {
         fail CustomerNotActive
     }
     customer.suspend(reason)
+    FileDb.save(customer)
 }

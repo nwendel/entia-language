@@ -1,0 +1,4 @@
+function inFunction(order: Order): Int {
+    FileDb.save(order)
+    return 1
+}

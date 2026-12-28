@@ -25,7 +25,3 @@ import standard.console {
 import standard.entities {
     type Identity
 }
-
-import standard.failures {
-    value NotFound
-}

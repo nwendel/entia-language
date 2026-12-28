@@ -1,0 +1,8 @@
+command two() {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    FileDb.save(order, order)
+}

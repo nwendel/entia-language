@@ -8,5 +8,6 @@ command taken() {
     let first := orders |> at(0)
     MemoryDb.insert(first)
     first.add(1)
+    MemoryDb.save(first)
     show(MemoryDb.all())
 }

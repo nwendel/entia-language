@@ -1,0 +1,10 @@
+command maybeKept(order: Order, keeps: Bool): Order {
+    uses {
+        FileDb
+    }
+
+    if keeps {
+        FileDb.save(order)
+    }
+    return order
+}

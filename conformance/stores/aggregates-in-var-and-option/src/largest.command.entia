@@ -14,5 +14,6 @@ command largest() {
     best.add(100)
     MemoryDb.insert(best)
     best.add(1000)
+    MemoryDb.save(best)
     show(MemoryDb.all())
 }

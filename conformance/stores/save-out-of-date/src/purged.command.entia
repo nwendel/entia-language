@@ -1,0 +1,9 @@
+command purged() {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    FileDb.delete(order.purge())
+    FileDb.save(order)
+}

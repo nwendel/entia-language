@@ -1,0 +1,31 @@
+/// Saved where it is: the name of a loop, an item of a list, a `var`, an
+/// `Option`, the result of a command, and one a command is given.
+command everywhere() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    for each n in [1, 2, 3, 4, 5] {
+        MemoryDb.insert(Order.create(oid(n), n * 10))
+    }
+    let orders: List<Order> := MemoryDb.all()
+    for each order in orders {
+        order.add(1)
+        MemoryDb.save(order)
+    }
+    var best: Option<Order> := none
+    let changed: List<Order> := MemoryDb.all()
+    for each order in changed {
+        if order.total > 50 {
+            best := order
+        }
+    }
+    if best is Order {
+        best.add(1)
+        MemoryDb.save(best)
+    }
+    MemoryDb.save(raised(MemoryDb.get(oid(1))))
+    raise(MemoryDb.get(oid(2)))
+    show(MemoryDb.all())
+}

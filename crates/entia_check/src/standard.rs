@@ -27,7 +27,7 @@ macro_rules! file {
 
 /// Every file of the standard library, in path order: its path and its
 /// text.
-pub const FILES: [(&str, &str); 102] = [
+pub const FILES: [(&str, &str); 104] = [
     file!("Addable.shape.entia"),
     file!("Bool.value.entia"),
     file!("Decimal.value.entia"),
@@ -109,6 +109,7 @@ pub const FILES: [(&str, &str); 102] = [
     file!("storage/FileDb.get.operation.entia"),
     file!("storage/FileDb.insert.operation.Unidentified.entia"),
     file!("storage/FileDb.insert.operation.entia"),
+    file!("storage/FileDb.save.operation.entia"),
     file!("storage/MemoryDb.all.operation.entia"),
     file!("storage/MemoryDb.delete.operation.entia"),
     file!("storage/MemoryDb.effect.entia"),
@@ -116,6 +117,7 @@ pub const FILES: [(&str, &str); 102] = [
     file!("storage/MemoryDb.get.operation.entia"),
     file!("storage/MemoryDb.insert.operation.Unidentified.entia"),
     file!("storage/MemoryDb.insert.operation.entia"),
+    file!("storage/MemoryDb.save.operation.entia"),
     file!("text/StructuredString.value.entia"),
     file!("text/StructuredStringPlaceholder.value.entia"),
     file!("text/StructuredStringTemplate.value.entia"),
@@ -246,6 +248,9 @@ pub enum Kind {
 #[serde(rename_all = "camelCase")]
 pub enum StoreOp {
     Insert,
+    /// What the store has with the identity of the aggregate given becomes
+    /// that aggregate.
+    Save,
     Get,
     Exists,
     All,
@@ -276,7 +281,7 @@ pub const DONE: &str = "Done";
 
 /// Each operation of a store: its name, what it does, what it can fail
 /// with, and its header as the file writes it after the name.
-const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &[&str], &str); 6] = [
+const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &[&str], &str); 7] = [
     (
         "insert",
         StoreOp::Assign,
@@ -290,6 +295,13 @@ const STORE_OPERATIONS: [(&str, StoreOp, OperationKind, &[&str], &str); 6] = [
         OperationKind::Atomic,
         &[ALREADY_STORED],
         "(stored: Aggregate)",
+    ),
+    (
+        "save",
+        StoreOp::Save,
+        OperationKind::Atomic,
+        &[NOT_FOUND],
+        "(changed: Aggregate)",
     ),
     (
         "get",
@@ -509,7 +521,7 @@ impl Library {
                 effect: of, result, ..
             }) => of == effect && result.is_some(),
             Some(Kind::StoreOperation { effect: of, op, .. }) => {
-                of == effect && *op != StoreOp::Insert
+                of == effect && !matches!(op, StoreOp::Insert | StoreOp::Save | StoreOp::Delete)
             }
             _ => false,
         }

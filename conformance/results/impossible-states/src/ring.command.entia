@@ -6,5 +6,6 @@ command ring(id: Identity<Box>) {
 
     let box := FileDb.get(id)
     box.ring()
+    FileDb.save(box)
     Console.write("rung")
 }

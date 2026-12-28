@@ -1,0 +1,8 @@
+command list() {
+    uses {
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    FileDb.save(orders)
+}

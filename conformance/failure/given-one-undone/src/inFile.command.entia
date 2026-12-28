@@ -6,7 +6,7 @@ command inFile() {
 
     FileDb.insert(Order.create(oid(1), 10))
     let order := FileDb.get(oid(1))
-    when try bumpBad(order, true) {
+    when try bumpBadInFile(order, true) {
         is Order {
         }
         is Bad {

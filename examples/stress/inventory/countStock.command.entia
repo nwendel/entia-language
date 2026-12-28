@@ -10,4 +10,5 @@ command countStock(sku: Identity<StockItem>, counted: Int) {
         }
     }
     item.adjust(counted)
+    FileDb.save(item)
 }

@@ -11,4 +11,5 @@ command receiveStock(sku: Identity<StockItem>, quantity: Int) {
         fail NotActive
     }
     item.receive(quantity)
+    FileDb.save(item)
 }

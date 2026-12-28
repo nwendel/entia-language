@@ -19,6 +19,7 @@ command open(number: String) {
     }
     if number = "fail" {
         order.confirm("a")
+        FileDb.save(order)
         fail Refused
     }
     Console.write("End.")

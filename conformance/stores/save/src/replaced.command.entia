@@ -1,0 +1,15 @@
+/// `save` replaces the order the store has with that identity, whether or not
+/// this one came from the store. One the store took is no result of the run.
+command replaced() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    MemoryDb.save(Order.create(oid(1), 20))
+    let other := Order.create(oid(1), 30)
+    MemoryDb.save(other)
+    other.add(1)
+    show(MemoryDb.all())
+}

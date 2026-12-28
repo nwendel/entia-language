@@ -1,0 +1,8 @@
+command anAction() {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    FileDb.save(order.add(1))
+}

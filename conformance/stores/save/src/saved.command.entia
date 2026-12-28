@@ -1,0 +1,19 @@
+/// What is saved is what the order was at that line; a later change waits for
+/// a save of its own.
+command saved() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    order.add(5)
+    FileDb.save(order)
+    show(FileDb.all())
+    order.add(100)
+    show(FileDb.all())
+    order.add(100)
+    FileDb.save(order)
+    FileDb.save(order)
+    order.add(1000)
+}

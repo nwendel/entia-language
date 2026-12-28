@@ -7,4 +7,5 @@ command insertedFromList() {
     let o := l |> at(1)
     MemoryDb.insert(o)
     o.add(1)
+    MemoryDb.save(o)
 }

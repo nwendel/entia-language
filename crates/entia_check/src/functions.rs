@@ -2190,7 +2190,7 @@ impl<'a> Checker<'a> {
             if self.out.len() == before
                 && !command.has_broken_members
                 && let Some(mut typed) = typed
-                && let Some(outcomes) = self.outcomes(&command.name.text, &typed.body)
+                && let Some(outcomes) = self.outcomes(&typed.body)
             {
                 typed.fails = outcomes.fails.clone();
                 if let Some(sig) = self.commands.get_mut(&command.name.text) {

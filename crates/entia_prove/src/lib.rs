@@ -7000,7 +7000,7 @@ impl<'p> Unit<'p> {
                 } => {
                     let id = (id.as_ref()).map(|id| self.eval(env, id, facts.as_deref()));
                     let given = match op {
-                        StoreOp::Insert | StoreOp::Delete => None,
+                        StoreOp::Insert | StoreOp::Save | StoreOp::Delete => None,
                         StoreOp::Get => Some(self.outcome(statement, |unit| {
                             unit.identified(aggregate, None, id, statement)
                         })),

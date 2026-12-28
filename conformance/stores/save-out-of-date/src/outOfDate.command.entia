@@ -1,0 +1,10 @@
+command outOfDate() {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    let same := order
+    same.add(1)
+    FileDb.save(order)
+}

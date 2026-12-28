@@ -18,4 +18,5 @@ command tryTwo(second: Int) {
         }
     }
     order.confirm("Ann")
+    FileDb.save(order)
 }

@@ -19,12 +19,12 @@ open Entia.Core
 /-! ## Values -/
 
 /-- Who holds an aggregate (SPEC §12.4.1, §7.28.2): nobody yet; the run, which
-made it, by its number among those the run made, from 1; or the store of this
-name, which gave it or was given it. -/
+made it, by its number among those the run made, from 1; or a store, which
+gave it or was given it. -/
 inductive Holder where
   | nobody
   | run (n : Nat)
-  | store (name : Name)
+  | store
   deriving Repr, DecidableEq, Inhabited
 
 /-- A value at run time. `text` is a `String`, `Date` or `Instant`; `dec` a

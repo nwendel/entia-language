@@ -21,6 +21,7 @@ command pickLine(year: Int, serial: Int, shelf: String, slot: Int) {
     order.pick(Identity<OrderLine> {
         value := code
     })
+    FileDb.save(order)
     let note := order.note
     let read := order.number.value
     let y := read.year

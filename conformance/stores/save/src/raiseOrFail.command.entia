@@ -1,0 +1,13 @@
+command raiseOrFail(order: Order, limit: Int) {
+    uses {
+        FileDb
+    }
+
+    order.add(1)
+    FileDb.save(order)
+    if order.total > limit {
+        fail Refused {
+            total := order.total
+        }
+    }
+}

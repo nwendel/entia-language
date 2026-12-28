@@ -50,8 +50,8 @@ change; the principles above are what a change is judged against.
   actions. Commands coordinate actions and never set fields directly.
   Since 2026-12-09 (built in D1) creating is done by named `constructor`s
   and deleting by `deletion`s, both their own concepts beside actions.
-  Later a command saves a new aggregate with `Db.insert` and removes one
-  with `Db.delete(Deleted<T>)` (see "Constructors" and "Deleting is a
+  A command stores a new aggregate with `insert`, keeps a change with `save` and removes one
+  with `delete` (see "Constructors" and "Deleting is a
   database effect").
 - **Actions are atomic.** An action makes all its changes or none (it can
   `fail`), and invariants hold after every step.
@@ -2757,6 +2757,7 @@ command confirmOrder(id: Identity<Order>) {
 
     let order := FileDb.get(id)
     order.confirm()
+    FileDb.save(order)
 }
 ```
 
@@ -2764,8 +2765,8 @@ Claude's choices (mechanics, change freely): the file is one pretty-printed
 `db.json` in the program folder, an object per aggregate keyed by id
 (`{ "Order": { "Order/1": { ... } } }`, the shape of the W1 run result);
 it is written only when the whole command succeeds; changes to an
-aggregate after `get` are saved at the end of the command with no
-explicit update (change tracking, as in "Persistence"); inserting gives
+aggregate after `get` were saved with no explicit update (change tracking, as in "Persistence";
+until 2026-12-28, see "A change is kept by a save"); inserting gives
 the next `Aggregate/n` id; deleting stays `FileDb.delete(Deleted<T>)`
 through a deletion; `FileDb.exists(id): Bool` for a program that wants its
 own message; an `Identity<Order>` command parameter is written as
@@ -3167,8 +3168,8 @@ Built (K1, 2026-12-11, SPEC §7.32; Niklas picked items 1-3 of the slice,
 ## Persistence (RavenDB only)
 
 - Aggregate = document root; values and owned lists embed; aggregate references are
-  ids by construction. Command = Raven session = one atomic SaveChanges; change
-  tracking is the mutation semantics; optimistic concurrency via change vectors
+  ids by construction. Command = Raven session = one atomic SaveChanges; a change is kept by
+  an explicit `save` (was: change tracking; see "A change is kept by a save"); optimistic concurrency via change vectors
   → typed conflict errors.
 - `audit full` maps to revisions; events/jobs map to subscriptions; typed query
   syntax compiles to RQL; declared static indexes including map-reduce and
@@ -5190,15 +5191,14 @@ read through it (`E0311`; would tie engine proofs to definitions).
 - What a command does with what it is given is worked out from its body, as
   what it can fail with is: nothing new is written.
 - Whether a store holds an aggregate goes with the aggregate at run time, not
-  with the name, so an action on the item of a list saves the right one.
+  with the name, so the item of a list is saved and deleted as the order it is.
 - A field read before a call that changes its aggregate, in one expression
   (`order.total + bump(order).total`), is the one from before the call:
   reading goes from left to right, as calls do. Until the review it was
   refused, and with a `let` for the first part it was not: a refusal by place.
 - Found in the review: what was read already of an expression must be followed
   too while the rest of it is read (`out |> append(Order.create(...))` in a
-  loop). Every question "is a store touched here" must count an action on an
-  aggregate that was given, not only the operations of a store.
+  loop).
 
 ## `self` in actions and deletions (decided and built 2026-12-24, G4)
 
@@ -5953,3 +5953,23 @@ Niklas agreed 2026-12-27 to build the general rule instead of one list case at a
 - **What a loop's own `invariants` say is known after the loop**, however the loop is read (Claude, 2026-12-28). One that cannot be proved is reported where it
   is, and what follows from it is not reported again.
 - **An example is worth a second look.** Where the solver gives up, short lists (at most 3 items) are tried, so that a false promise still gets an example.
+
+## A change is kept by a save (decided 2026-12-25, built 2026-12-28)
+
+`order.confirm()` on a stored order used to change the store too, without a word in the command, and a command that was given an order changed its
+caller's store without naming it. Niklas: "explicit saves i think", and 2026-12-28 "try explicit saves". SPEC §7.28.3, §7.52.1.
+
+- **`FileDb.save(order)` is the only way a change is kept**, for every store and wherever the order comes from. An action changes what a name holds and
+  nothing else, so it can no longer fail with `NotFound`, and a command changes only the stores it names.
+- **`save` replaces, it never adds** (Claude): `NotFound` where the store has none with that identity. So a deletion is not undone, and a new order
+  is still given to `insert`. Where the order came from does not matter (a constructor, another store): a rule about that would need the compiler
+  to know which store an aggregate belongs to, and it no longer has to.
+- **`save` is a statement that gives nothing** (Claude), as `delete` is, and every `save` may fail with `NotFound` in what `entia check` prints, also right after
+  the `insert`: the declaration says it, as for `get`.
+- **A forgotten `save` is no error, for now.** Niklas: "wait with the rule for now, we discuss it again later". He finds it weird that the compiler would know
+  kinds of effects, and a rule "give it to some effect" would be satisfied by logging the order. PLAN "To review with Niklas".
+- **The same order loaded twice is the same order**, and the error for going on with an old name (`E0303`) stays (Niklas 2026-12-28: "loading the same order twice in
+  one command should resolve to the same instance?", "ok, keep the build error"). A build of its own, the next one: until then two `get`s give two copies and the
+  later `save` wins.
+- **Two builds at once, as a trial** (Niklas 2026-12-28: "can some stuff be done in parallel and still avoid too much merge conflicts?"): this one beside
+  "Know where a list's items come from", which works in the prover.

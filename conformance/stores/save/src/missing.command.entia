@@ -1,0 +1,21 @@
+/// There is nothing to replace: `save` never adds an order.
+command missing(caught: Bool) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let order := Order.create(oid(7), 10)
+    if caught {
+        when try MemoryDb.save(order) {
+            is Done {
+                Console.write("saved")
+            }
+            is NotFound {
+                Console.write("none with number 7")
+            }
+        }
+        return
+    }
+    MemoryDb.save(order)
+}

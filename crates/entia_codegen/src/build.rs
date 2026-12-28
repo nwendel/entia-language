@@ -327,9 +327,9 @@ struct Shape {
     fields: Vec<Field>,
     dims: Vec<Dimension>,
     dim_base: Vec<u32>,
-    /// Whether a slot says which store holds it: 0 for none, and one
-    /// more than the store's number (SPEC.md §7.28.3). Only an aggregate a
-    /// store of the program may hold has one.
+    /// Whether a slot says that a store holds it, 1, or none does, 0
+    /// (SPEC.md §7.28.3). Only an aggregate a store of the program may hold
+    /// has one.
     kept: bool,
     /// Whether it is an aggregate: its last slot is then its number among
     /// those the run made, from 1, and 0 for one a store gave (SPEC.md
@@ -339,7 +339,7 @@ struct Shape {
 }
 
 impl Shape {
-    /// The slot that says which store holds it.
+    /// The slot that says whether a store holds it.
     fn store_slot(&self) -> u32 {
         (self.fields.len() + self.dims.len()) as u32
     }
@@ -639,7 +639,7 @@ impl Gen<'_> {
                 fields: aggregate.fields.clone(),
                 dims: aggregate.dims.clone(),
                 dim_base,
-                kept: !stores::stores_of(program, &aggregate.name).is_empty(),
+                kept: stores::is_stored(program, &aggregate.name),
                 numbered: true,
             });
         }

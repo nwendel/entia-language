@@ -13,5 +13,8 @@ command tryLate(quantity: Int) {
         is OutOfStock {
             Console.write("out of stock")
         }
+        is NotFound {
+            Console.write("gone")
+        }
     }
 }
