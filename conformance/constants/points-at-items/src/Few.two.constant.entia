@@ -1,0 +1,23 @@
+constant Few.two := Few {
+    rows := [
+        Row {
+            name := "a"
+            low := 1
+            high := 9
+            parts := []
+        },
+        Row {
+            name := "b"
+            low := 3
+            high := 4
+            parts := []
+        },
+        Row {
+            name := "c"
+            low := 5
+            high := 6
+            parts := []
+        }
+    ]
+    names := []
+}

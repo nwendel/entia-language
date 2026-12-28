@@ -1,0 +1,12 @@
+constant Straight.constant := Straight {
+    rows := [
+        Row {
+            name := "a"
+            low := 1
+            high := 2
+            parts := []
+        },
+        Row.swapped
+    ]
+    names := []
+}

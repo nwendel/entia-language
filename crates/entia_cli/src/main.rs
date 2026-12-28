@@ -1564,6 +1564,14 @@ fn print_diagnostic(d: &Diagnostic) {
     if d.path.is_some() {
         print_run(d);
     }
+    // The other places that belong to it (SPEC.md §10.4).
+    for other in &d.related {
+        let start = other.span.start;
+        println!(
+            "    {}:{}:{}: {}",
+            other.file, start.line, start.column, other.message
+        );
+    }
 }
 
 /// The run of an `E0300` (SPEC.md §7.8.1): each call as a command writes it,

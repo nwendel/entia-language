@@ -1,0 +1,4 @@
+constant Money.good := Money {
+    cents := 5
+    currency := "EUR"
+}

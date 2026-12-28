@@ -3,9 +3,17 @@
   "spec": [
     "7.41.6"
   ],
-  "description": "Texts whose questions all match but one option key is misspelled break the rule written with `allPaired` inside `allPaired` (`sameOptions`) and only that rule, shown at the constant.",
+  "description": "Texts whose questions all match but one option key is misspelled break the rule written with `allPaired` inside `allPaired` (`sameOptions`) and only that rule, shown at that key.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0310", "file": "SurveyTexts.misspelled.constant.entia", "line": 1, "column": 36 }
+    {
+      "code": "E0310",
+      "file": "SurveyTexts.misspelled.constant.entia",
+      "line": 27,
+      "column": 28,
+      "related": [
+        "SurveyTexts.misspelled.constant.entia:2:15"
+      ]
+    }
   ]
 }

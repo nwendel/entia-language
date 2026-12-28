@@ -4,7 +4,7 @@
 //! out is worked out once: it is given to a function made for the text.
 
 use crate::core::{Field, Ty};
-use crate::run::{Expr, FnStmt, Function, Program, Refined, Role};
+use crate::run::{Expr, FnStmt, Function, Places, Program, Refined, Role};
 
 pub(crate) const STRUCTURED_STRING: &str = "StructuredString";
 
@@ -96,7 +96,7 @@ impl Once<'_> {
     }
 
     fn expr(&mut self, e: &mut Expr) {
-        if let Expr::Record { value, fields } = e
+        if let Expr::Record { value, fields, .. } = e
             && *value == self.text
             && let Some((types, given)) = self.given(fields)
         {
@@ -129,6 +129,7 @@ impl Once<'_> {
             *e = Expr::Call {
                 function: self.first + self.made.len() - 1,
                 args: given,
+                written: Places::default(),
             };
         }
         e.children_mut().into_iter().for_each(|e| self.expr(e));

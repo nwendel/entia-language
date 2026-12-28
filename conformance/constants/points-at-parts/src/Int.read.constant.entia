@@ -1,0 +1,3 @@
+constant Int.read := toInt(
+    "seven"
+)

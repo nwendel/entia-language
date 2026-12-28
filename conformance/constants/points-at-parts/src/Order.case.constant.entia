@@ -1,0 +1,7 @@
+constant Order.case := Order {
+    pay := Range {
+        from := 1
+        to := 2
+    }
+    parts := []
+}

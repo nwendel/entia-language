@@ -1,0 +1,16 @@
+constant Straight.appended := Straight {
+    rows := [
+        Row {
+            name := "a"
+            low := 1
+            high := 2
+            parts := []
+        }
+    ] |> append(Row {
+        name := "b"
+        low := 8
+        high := 7
+        parts := []
+    })
+    names := []
+}

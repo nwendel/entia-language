@@ -1,0 +1,9 @@
+/// A row that is wrong by itself.
+function swapped(name: String): Row {
+    return Row {
+        name := name
+        low := 3
+        high := 2
+        parts := []
+    }
+}

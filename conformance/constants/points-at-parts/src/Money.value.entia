@@ -1,0 +1,8 @@
+value Money {
+    cents: Int
+    currency: String
+
+    invariants {
+        notNegative: cents >= 0
+    }
+}

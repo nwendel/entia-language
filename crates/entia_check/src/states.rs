@@ -547,7 +547,7 @@ pub(crate) fn quantifier(function: &Function) -> Option<(bool, usize, &[Expr])> 
         (false, test) => test,
         _ => return None,
     };
-    let Expr::Call { function, args } = test else {
+    let Expr::Call { function, args, .. } = test else {
         return None;
     };
     let (item, given) = args.split_first()?;
@@ -582,7 +582,7 @@ fn decided(program: &Program, e: &Expr, lists: bool) -> bool {
         Expr::Not(_) | Expr::And(..) | Expr::Or(..) | Expr::Implies(..) | Expr::Choose { .. } => {
             e.children().into_iter().all(on)
         }
-        Expr::Call { function, args } => {
+        Expr::Call { function, args, .. } => {
             let Some((_, test, _)) = quantifier(&program.functions[*function]) else {
                 return false;
             };
@@ -910,7 +910,7 @@ impl<'p> Making<'p> {
             | Expr::Implies(..)
             | Expr::Remainder(..)
             | Expr::IsInt(_)
-            | Expr::ToInt(_)
+            | Expr::ToInt(..)
             | Expr::Join(_)
             | Expr::IsNone(_)
             | Expr::IsCase { .. }
@@ -924,7 +924,7 @@ impl<'p> Making<'p> {
             Expr::Choose {
                 then, otherwise, ..
             } => sub(then) && sub(otherwise),
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 let gives = &self.gives[*function];
                 gives.plain && (gives.keeps.iter().zip(args)).all(|(keeps, arg)| !keeps || sub(arg))
             }
@@ -1019,7 +1019,7 @@ impl<'p> Making<'p> {
                 ),
                 None => Known::Nothing,
             },
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 let Some((of, given)) = args.split_first() else {
                     return Known::Nothing;
                 };

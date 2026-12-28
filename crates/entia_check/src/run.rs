@@ -79,6 +79,22 @@ impl PartialEq for Written {
 
 impl Eq for Written {}
 
+/// Where the parts of a value, or the arguments of a call, are written, each
+/// by its place among the sites of the body it is in, in the order the
+/// expression has them; nothing for what the compiler adds. An error points at
+/// the part that breaks a rule (SPEC.md §10.4). As [`Written`] it says nothing
+/// of what is computed.
+#[derive(Debug, Clone, Default)]
+pub struct Places(pub Vec<usize>);
+
+impl PartialEq for Places {
+    fn eq(&self, _: &Places) -> bool {
+        true
+    }
+}
+
+impl Eq for Places {}
+
 /// An expression as the checker typed it (SPEC.md §7.17.5, §11.3): every
 /// literal has its type, a value given for an option is wrapped in `Some`,
 /// and names are indices.
@@ -99,11 +115,17 @@ pub enum Expr {
     List {
         element: Ty,
         items: Vec<Expr>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// A new value: its fields in declaration order.
     Record {
         value: usize,
         fields: Vec<Expr>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// A copy of the value `base` (of the value type `value`) with fields
     /// replaced.
@@ -111,6 +133,9 @@ pub enum Expr {
         base: Box<Expr>,
         value: usize,
         fields: Vec<(usize, Expr)>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// The fields `fields` of `of`, in this order, as the shape `shape`
     /// (an index into the values, where the shapes follow the values):
@@ -138,6 +163,9 @@ pub enum Expr {
     Call {
         function: usize,
         args: Vec<Expr>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     Neg {
         dec: bool,
@@ -181,19 +209,26 @@ pub enum Expr {
         element: Ty,
         of: Box<Expr>,
         position: Box<Expr>,
+        /// Where the list and the position are written.
+        #[serde(skip)]
+        written: Places,
     },
     /// The list `of` with `item` after its items (SPEC.md §7.40.3).
     ListAppend {
         element: Ty,
         of: Box<Expr>,
         item: Box<Expr>,
+        /// Where the item is written.
+        #[serde(skip)]
+        written: Places,
     },
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Implies(Box<Expr>, Box<Expr>),
     /// `remainder(a, b)` (SPEC.md §7.26.7): the `r` with `0 <= r < b` such
-    /// that `a - r` is a multiple of `b`. Called only with `b > 0`.
-    Remainder(Box<Expr>, Box<Expr>),
+    /// that `a - r` is a multiple of `b`. Called only with `b > 0`. With where
+    /// the two are written.
+    Remainder(Box<Expr>, Box<Expr>, #[serde(skip)] Places),
     /// `a < b` on two texts, dates or instants, the type `of` (SPEC.md
     /// §7.17.7).
     TextBefore {
@@ -205,8 +240,9 @@ pub enum Expr {
     /// number.
     IsInt(Box<Expr>),
     /// `toInt(text)` (SPEC.md §7.27.2): the whole number the text says.
-    /// Called only where `isInt(text)` is proved.
-    ToInt(Box<Expr>),
+    /// Called only where `isInt(text)` is proved. With where the text is
+    /// written.
+    ToInt(Box<Expr>, #[serde(skip)] Places),
     /// A text with expressions inside (SPEC.md §7.30.3): the parts, each a
     /// `String`, an `Int` or a `Bool`, as text one after the other.
     Join(Vec<Expr>),
@@ -409,7 +445,7 @@ macro_rules! children {
             | Expr::Trim(of)
             | Expr::ListCount(of)
             | Expr::IsInt(of)
-            | Expr::ToInt(of)
+            | Expr::ToInt(of, _)
             | Expr::IsNone(of)
             | Expr::IsCase { of, .. }
             | Expr::Distinct { of, .. }
@@ -443,7 +479,7 @@ macro_rules! children {
             | Expr::And(left, right)
             | Expr::Or(left, right)
             | Expr::Implies(left, right)
-            | Expr::Remainder(left, right) => vec![left.$unbox(), right.$unbox()],
+            | Expr::Remainder(left, right, _) => vec![left.$unbox(), right.$unbox()],
             Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
                 vec![of.$unbox(), position.$unbox()]
             }
@@ -665,22 +701,34 @@ impl Expr {
             }
             Expr::Let(k) => l(*k),
             Expr::Some(e) => Expr::Some(m(e)),
-            Expr::List { element, items } => Expr::List {
+            Expr::List {
+                element,
+                items,
+                written,
+            } => Expr::List {
                 element: element.clone(),
                 items: all(items),
+                written: written.clone(),
             },
-            Expr::Record { value, fields } => Expr::Record {
+            Expr::Record {
+                value,
+                fields,
+                written,
+            } => Expr::Record {
                 value: *value,
                 fields: all(fields),
+                written: written.clone(),
             },
             Expr::With {
                 base,
                 value,
                 fields,
+                written,
             } => Expr::With {
                 base: m(base),
                 value: *value,
                 fields: pairs(fields),
+                written: written.clone(),
             },
             Expr::Shape { of, shape, fields } => Expr::Shape {
                 of: m(of),
@@ -693,9 +741,14 @@ impl Expr {
                 value: *value,
                 field: *field,
             },
-            Expr::Call { function, args } => Expr::Call {
+            Expr::Call {
+                function,
+                args,
+                written,
+            } => Expr::Call {
                 function: *function,
                 args: all(args),
+                written: written.clone(),
             },
             Expr::Neg { dec, of, written } => Expr::Neg {
                 dec: *dec,
@@ -746,22 +799,30 @@ impl Expr {
                 element,
                 of,
                 position,
+                written,
             } => Expr::ListAt {
                 element: element.clone(),
                 of: m(of),
                 position: m(position),
+                written: written.clone(),
             },
-            Expr::ListAppend { element, of, item } => Expr::ListAppend {
+            Expr::ListAppend {
+                element,
+                of,
+                item,
+                written,
+            } => Expr::ListAppend {
                 element: element.clone(),
                 of: m(of),
                 item: m(item),
+                written: written.clone(),
             },
             Expr::And(a, b) => Expr::And(m(a), m(b)),
             Expr::Or(a, b) => Expr::Or(m(a), m(b)),
             Expr::Implies(a, b) => Expr::Implies(m(a), m(b)),
-            Expr::Remainder(a, b) => Expr::Remainder(m(a), m(b)),
+            Expr::Remainder(a, b, at) => Expr::Remainder(m(a), m(b), at.clone()),
             Expr::IsInt(e) => Expr::IsInt(m(e)),
-            Expr::ToInt(e) => Expr::ToInt(m(e)),
+            Expr::ToInt(e, at) => Expr::ToInt(m(e), at.clone()),
             Expr::Join(es) => Expr::Join(all(es)),
             Expr::IsNone(e) => Expr::IsNone(m(e)),
             Expr::IsCase { choice, case, of } => Expr::IsCase {

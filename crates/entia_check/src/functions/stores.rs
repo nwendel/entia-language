@@ -282,14 +282,23 @@ impl<'a> Checker<'a> {
             };
             return Typed::of(ty, None);
         };
+        let written = args.iter().map(|arg| arg.span);
         let args = self.action_args(cx, scope, action, args, *close);
         if self.gives[place].is_none() {
             self.waits.insert(place);
         }
         let function = self.instance_base + place;
+        let written = self.places(written);
         Typed {
             ty: self.gives[place].clone(),
-            expr: args.map(|args| self.at(name.span, Expr::Call { function, args })),
+            expr: args.map(|args| {
+                let call = Expr::Call {
+                    function,
+                    args,
+                    written,
+                };
+                self.at(name.span, call)
+            }),
         }
     }
 

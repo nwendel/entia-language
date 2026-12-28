@@ -356,7 +356,7 @@ pub fn of_expr(e: &Expr) -> Option<String> {
         Expr::ListAppend { .. } => named("function", "append", &["List", "Item"]),
         Expr::Remainder(..) => named("function", "remainder", &["Int", "Int"]),
         Expr::IsInt(_) => named("function", "isInt", &["String"]),
-        Expr::ToInt(_) => named("function", "toInt", &["String"]),
+        Expr::ToInt(..) => named("function", "toInt", &["String"]),
         // What the language itself does.
         Expr::Bool(_)
         | Expr::Int(_)
@@ -523,15 +523,17 @@ mod tests {
                 element: Ty::Int,
                 of: x(),
                 position: x(),
+                written: Default::default(),
             },
             Expr::ListAppend {
                 element: Ty::Int,
                 of: x(),
                 item: x(),
+                written: Default::default(),
             },
-            Expr::Remainder(x(), x()),
+            Expr::Remainder(x(), x(), Default::default()),
             Expr::IsInt(x()),
-            Expr::ToInt(x()),
+            Expr::ToInt(x(), Default::default()),
         ]);
         out
     }
