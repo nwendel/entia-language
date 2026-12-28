@@ -73,16 +73,17 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 Running:
 
 - "Prove loops one step at a time" (3 below).
-- Last done: "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take about 9 now). The rule for
+- Last done: "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
   the whole build: look for work that is done for nothing and take it out, so that `entia check` and `entia run` are faster too, and drop no test and no check. In
-  two pull requests:
+  three pull requests:
   1. Done: a run makes machine code only for what it uses. Of a small `entia run` two thirds of the work was making it for the whole program,
      so it took longer for each command, action and function in the program; working out the constants did the same. A built module holds only what its commands
      and functions use (SPEC §12.5). The checks use a build with some optimization, and Wasmtime no longer checks itself at every step in it.
      The tests still ask of every program they run that the module of the whole program is valid.
   2. Done: each conformance case is checked once and its commands are run both by the compiled code and by Lean; two jobs proved every program each. The suite is
-     divided in two halves, the cases with most runs are started first, and the two tests that replay in Lean the runs that errors show have a job of their own.
-     Jobs now: `reference-tests`, `reference-replays`, `reference-conformance-1` and `-2` (`scripts/check.sh`). Every test and case runs as before.
+     divided in two halves, the cases with most runs are started first.
+  3. Done: the four longest tests that compare with Lean run in two jobs, so that no job is much longer than another.
+     Jobs now: `reference-tests`, `reference-long-1` and `-2`, `reference-conformance-1` and `-2` (`scripts/check.sh`). Every test and case runs as before.
   Left to the builds in the prover: most of what remains is the solver looking for proofs that do not exist. Remembering proofs between runs belongs to the
   incremental build (Niklas 2026-12-15 and 2026-12-25).
 - Before that: "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a

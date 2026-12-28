@@ -7,8 +7,8 @@
 #   scripts/check.sh STEP...    run only the named steps
 #
 # Steps: format clippy test conformance lean reference certify; `reference` is
-# reference-tests, reference-replays and reference-conformance, and the last is
-# reference-conformance-1 and reference-conformance-2. `test` and `conformance`
+# reference-tests, reference-long-1, reference-long-2 and reference-conformance,
+# and the last is reference-conformance-1 and reference-conformance-2. `test` and `conformance`
 # are what of `reference` needs no Lean, for a machine without it.
 # CI runs format, clippy, lean and the parts of `reference` in parallel jobs
 # (.github/workflows/ci.yml). `certify` is on hold (Niklas 2026-12-27; PLAN.md,
@@ -78,7 +78,8 @@ step_lean() {
 # processor. All need `entia-ref` from the `lean` step.
 step_reference() {
   step_reference-tests
-  step_reference-replays
+  step_reference-long-1
+  step_reference-long-2
   step_reference-conformance
 }
 
@@ -90,24 +91,27 @@ need_reference() {
   cargo build --workspace --quiet
 }
 
-# The two tests in which the Lean executor runs again every run that an error
-# shows, of generated programs with states and of the conformance cases: the
-# file and the name of each.
-replay_tests=(
+# The longest tests that compare with Lean, in two groups that take about as
+# long as each other and as the rest of the tests: the file and the name of each.
+long_tests_1=(
   "state_differential every_run_shown_breaks_its_rule"
+  "expr_differential webassembly_and_reference_evaluator_agree"
+)
+long_tests_2=(
   "reach_rerun runs_that_break_rules_break_them_in_the_executor"
+  "run_differential webassembly_and_reference_executor_agree"
 )
 
 # The tests with ENTIA_REF set, so that the differential ones compare with
-# Lean: all but those `reference-replays` runs.
+# Lean: all but the long ones.
 step_reference-tests() {
   local skip=() file name
-  for test in "${replay_tests[@]}"; do
+  for test in "${long_tests_1[@]}" "${long_tests_2[@]}"; do
     read -r file name <<<"$test"
     # `--exact`: a longer name that holds this one is not skipped. A second test
     # of the very same name would be, and run nowhere.
     if [ "$(grep -rwF --include='*.rs' "fn $name" crates | wc -l)" != 1 ]; then
-      echo "$name must be the name of one test: this step leaves it to reference-replays" >&2
+      echo "$name must be the name of one test: this step leaves it to reference-long-1 or -2" >&2
       exit 1
     fi
     skip+=(--skip "$name")
@@ -116,10 +120,18 @@ step_reference-tests() {
   ENTIA_REF="$reference" cargo test --workspace --quiet -- --exact "${skip[@]}"
 }
 
-step_reference-replays() {
+step_reference-long-1() {
+  run_long_tests "${long_tests_1[@]}"
+}
+
+step_reference-long-2() {
+  run_long_tests "${long_tests_2[@]}"
+}
+
+run_long_tests() {
   need_reference
   local file name out
-  for test in "${replay_tests[@]}"; do
+  for test in "$@"; do
     read -r file name <<<"$test"
     out=$(ENTIA_REF="$reference" cargo test -p entia_cli --test "$file" --quiet -- --exact "$name" | tee >(cat >&2))
     # A test under another name would be skipped here without a word.
@@ -173,9 +185,9 @@ step_certify() {
 if [ $# -gt 0 ]; then
   for step in "$@"; do
     case "$step" in
-      format | clippy | test | conformance | lean | reference | reference-tests | reference-replays | reference-conformance | reference-conformance-1 | reference-conformance-2 | certify) "step_$step" ;;
+      format | clippy | test | conformance | lean | reference | reference-tests | reference-long-1 | reference-long-2 | reference-conformance | reference-conformance-1 | reference-conformance-2 | certify) "step_$step" ;;
       *)
-        echo "unknown step: $step (format clippy test conformance lean reference reference-tests reference-replays reference-conformance reference-conformance-1 reference-conformance-2 certify)" >&2
+        echo "unknown step: $step (format clippy test conformance lean reference reference-tests reference-long-1 reference-long-2 reference-conformance reference-conformance-1 reference-conformance-2 certify)" >&2
         exit 2
         ;;
     esac
