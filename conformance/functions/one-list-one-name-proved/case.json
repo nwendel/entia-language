@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A list made in the same way from the same parts is one list wherever it is read, so a call on it is the same call: the list a state holds, in an aggregate's invariants and in a function that asks that it is `Closed` (`pickedIn`), the same `append` twice (`more`) and what an option holds, else an empty list, twice (`orNone`). `picked` asks for what a loop builds of the list, of which little is known but that the same call gives the same.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

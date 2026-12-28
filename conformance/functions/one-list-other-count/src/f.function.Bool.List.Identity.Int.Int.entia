@@ -1,0 +1,15 @@
+function f(c: Bool, lines: List<Line>, id: Identity<Line>, i: Int, j: Int): Int {
+    requires {
+        off: not c
+        twice: 0 <= i and i < j and j < count(lines) and (lines |> at(i)).id = id and (lines |> at(j)).id = id
+    }
+
+    ensures {
+        silly: result = 7
+    }
+
+    let a := Order.create(1, pick(c, lines))
+    let q := count(a.lines)
+    let r := pickOther(c, lines)[id].qty
+    return r + q
+}

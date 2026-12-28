@@ -1,0 +1,4 @@
+function follow(form: Form, answers: List<Answer>): Bool {
+    return answers |> allPaired(askedQuestions(form, answers), lambda answer, question =>
+        answer.question = question.key)
+}

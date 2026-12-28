@@ -142,9 +142,9 @@ fn rests_on(p: &Proved) -> RestsOn {
     out
 }
 
-/// How many conditions are tested in what the solver needs of `script`
-/// ([`core`]): Lean may go through both sides of each.
-pub(crate) fn tested(script: &str) -> Option<usize> {
+/// Whether the solver needs no more of `script` ([`core`]) than what tests
+/// `most` conditions: Lean may go through both sides of each.
+pub(crate) fn tests_few(script: &str, most: usize) -> bool {
     fn tests(e: &S, out: &mut HashSet<String>) {
         let S::List(items) = e else { return };
         if let [S::Atom(head), cond, _, _] = items.as_slice()
@@ -154,13 +154,36 @@ pub(crate) fn tested(script: &str) -> Option<usize> {
         }
         items.iter().for_each(|e| tests(e, out));
     }
-    let core = core(script)?;
-    let commands = parse(script).ok()?;
-    let mut out = HashSet::new();
-    (commands.iter().filter(|c| is_assertion(c)).enumerate())
-        .filter(|(k, _)| core.contains(k))
-        .for_each(|(_, c)| tests(c, &mut out));
-    Some(out.len())
+    let Ok(commands) = parse(script) else {
+        return false;
+    };
+    let asserted: Vec<HashSet<String>> = (commands.iter().filter(|c| is_assertion(c)))
+        .map(|c| {
+            let mut out = HashSet::new();
+            tests(c, &mut out);
+            out
+        })
+        .collect();
+    let few = |core: &[usize]| {
+        let tested: HashSet<&String> = core.iter().flat_map(|&k| &asserted[k]).collect();
+        tested.len() <= most
+    };
+    // Made no smaller than it takes to know: one that tests nothing does not
+    // count, and once those that are needed test more it is not few.
+    let only = Smaller {
+        tries: &|k| !asserted[k].is_empty(),
+        known: &|core, needed| few(core) || !few(needed),
+    };
+    core_made(script, Some(only)).is_some_and(|core| few(&core))
+}
+
+/// How much smaller a core is made that is not made as small as it can be.
+struct Smaller<'a> {
+    /// Whether leaving out an assertion is tried.
+    tries: &'a (dyn Fn(usize) -> bool + Send + Sync),
+    /// Whether enough is known of the core so far, and of those in it that are
+    /// known to be needed.
+    known: &'a (dyn Fn(&[usize], &[usize]) -> bool + Send + Sync),
 }
 
 /// Whether the command `c` of a script asserts something.
@@ -1949,6 +1972,11 @@ fn text(s: &S) -> String {
 /// `None` when the solver does not find one. It only chooses what a proof
 /// starts from; Lean still proves the theorem.
 fn core(script: &str) -> Option<Vec<usize>> {
+    core_made(script, None)
+}
+
+/// [`core`], made as small as it can be or as `only` says.
+fn core_made(script: &str, only: Option<Smaller<'_>>) -> Option<Vec<usize>> {
     let mut out = String::new();
     let mut count = 0;
     for command in parse(script).ok()? {
@@ -1969,7 +1997,7 @@ fn core(script: &str) -> Option<Vec<usize>> {
     z3::with_z3_config(&z3::Config::new(), || {
         let solver = z3::Solver::new();
         let mut params = crate::limits();
-        params.set_bool("core.minimize", true);
+        params.set_bool("core.minimize", only.is_none());
         solver.set_params(&params).ok()?;
         crate::load(&solver, out).then_some(())?;
         let assumptions: Vec<z3::ast::Bool> = (0..count)
@@ -1990,7 +2018,16 @@ fn core(script: &str) -> Option<Vec<usize>> {
         // many can keep `grind` from ending: each is left out in turn.
         params.set_u32("rlimit", crate::BUDGET / 10);
         solver.set_params(&params).ok()?;
+        let mut needed = Vec::new();
         for k in used.clone() {
+            if let Some(only) = &only {
+                if (only.known)(&used, &needed) {
+                    break;
+                }
+                if !(only.tries)(k) {
+                    continue;
+                }
+            }
             let without: Vec<usize> = used.iter().filter(|&&u| u != k).copied().collect();
             if without.len() == used.len() {
                 continue;
@@ -1998,6 +2035,8 @@ fn core(script: &str) -> Option<Vec<usize>> {
             let given: Vec<_> = without.iter().map(|&u| assumptions[u].clone()).collect();
             if solver.check_assumptions(&given) == z3::SatResult::Unsat {
                 used = read(&solver, &without);
+            } else {
+                needed.push(k);
             }
         }
         Some(used)

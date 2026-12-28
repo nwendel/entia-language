@@ -96,10 +96,7 @@ pub(super) const WAYS: [Option<Way>; 4] = [
 fn at_once(body: &[FnStmt], script: &str) -> bool {
     match rows(body) <= FEW {
         true => proved_within(script, BUDGET / 50),
-        false => {
-            proved_within(script, BUDGET / 250)
-                && certify::tested(script).is_some_and(|tests| tests <= FEW)
-        }
+        false => proved_within(script, BUDGET / 250) && certify::tests_few(script, FEW),
     }
 }
 

@@ -1,0 +1,13 @@
+function emptiedForAny(xs: List<Int>, n: Int, d: Bool): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    var out := xs
+    for each i in 1 to n {
+        if d {
+            out := []
+        }
+    }
+    return out
+}

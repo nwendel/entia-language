@@ -469,6 +469,10 @@ struct Unit<'p> {
     /// The lists inside items of lists made so far, by name and the
     /// positions of the item they are in.
     inner_lists: HashMap<(String, Vec<String>), usize>,
+    /// The lists made from others, by the parts they are made of (`one_list`).
+    made_lists: HashMap<ListParts, Vec<usize>>,
+    /// How many items each of those has.
+    made_counts: HashMap<usize, String>,
     /// The lists `renamed_list` made: of which, what for what, since when.
     renamed_lists: HashMap<(usize, String, String, usize), usize>,
     /// Whether a function kept in a field that is not known was called: a
@@ -1242,6 +1246,44 @@ struct PickedList {
     body: usize,
 }
 
+/// What tells two lists made from others apart at a glance: how each is made,
+/// from which lists, and the terms that say where and how many items it has.
+type ListParts = (&'static str, Vec<usize>, Vec<String>);
+
+impl ListDef {
+    /// The parts of a list made from others or known one by one; `None` for one
+    /// that is a list of its own: by its name, by the rounds of one reading of a
+    /// loop, or because some of its items are not known. `size` is how many items
+    /// it has.
+    fn parts(&self, size: &str) -> Option<ListParts> {
+        let (how, of, mut terms) = match self {
+            ListDef::Known(items) => ("known", vec![items.len()], Vec::new()),
+            ListDef::Append { of, count, item: _ } => {
+                if of.is_none() && count != "0" {
+                    return None;
+                }
+                ("append", of.iter().copied().collect(), vec![count.clone()])
+            }
+            ListDef::Set { of, position, .. } => ("set", vec![*of], vec![position.clone()]),
+            ListDef::RemoveAt {
+                of,
+                position,
+                count,
+            } => ("remove", vec![*of], vec![position.clone(), count.clone()]),
+            ListDef::Map { of, .. } => ("map", vec![*of], Vec::new()),
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => ("choose", vec![*then, *otherwise], vec![cond.clone()]),
+            ListDef::Rounded(of) => ("rounded", vec![*of], Vec::new()),
+            ListDef::Named(..) | ListDef::Walked { .. } | ListDef::Picked { .. } => return None,
+        };
+        terms.push(size.to_string());
+        Some((how, of, terms))
+    }
+}
+
 /// Which of the items of its round, from 0, each item of a list is, where a
 /// round may append several (SPEC.md §7.46.13).
 #[derive(Debug, Clone)]
@@ -1541,6 +1583,8 @@ impl<'p> Unit<'p> {
             funs: Declared::default(),
             kept_funs: Vec::new(),
             inner_lists: HashMap::new(),
+            made_lists: HashMap::new(),
+            made_counts: HashMap::new(),
             renamed_lists: HashMap::new(),
             kept_called: false,
             lists_compared: false,
@@ -1770,6 +1814,8 @@ impl<'p> Unit<'p> {
             uses_to_int: after.uses_to_int,
             folded_texts: after.folded_texts,
             lists: after.lists,
+            made_lists: after.made_lists,
+            made_counts: after.made_counts,
             items_made: after.items_made,
             sums: after.sums,
             definitions: after.definitions,
@@ -2017,8 +2063,8 @@ impl<'p> Unit<'p> {
         match list {
             Sym::Items(_, of) => *of,
             Sym::List(items) if !items.is_empty() => {
-                self.lists.push(ListDef::Known(items.clone()));
-                Some(self.lists.len() - 1)
+                let count = items.len().to_string();
+                Some(self.one_list(count, ListDef::Known(items.clone())))
             }
             _ => None,
         }
@@ -2047,8 +2093,58 @@ impl<'p> Unit<'p> {
 
     /// A list made from others: its count and what it is.
     fn derived(&mut self, count: String, def: ListDef) -> Sym {
+        Sym::Items(count.clone(), Some(self.one_list(count, def)))
+    }
+
+    /// The list `def` says how is made. One made in the same way from the same
+    /// parts is one list, wherever it is read (SPEC.md §7.43.5): the list a state
+    /// holds, read twice, or the same change made twice. So it has one number,
+    /// and a call it is given to is the same call.
+    ///
+    /// The number says how many items the list has too (`count`), not only what
+    /// is at each position: what is known of a number is known of one list.
+    ///
+    /// A term that names a round or a position is of that reading alone, so what
+    /// is found was made in it too.
+    fn one_list(&mut self, count: String, def: ListDef) -> usize {
+        let key = def.parts(&count);
+        if let Some(key) = &key {
+            let mut known = self.made_lists.get(key).into_iter().flatten().copied();
+            if let Some(same) = known.find(|&list| self.made_alike(&self.lists[list], &def)) {
+                return same;
+            }
+        }
         self.lists.push(def);
-        Sym::Items(count, Some(self.lists.len() - 1))
+        let list = self.lists.len() - 1;
+        self.made_counts.insert(list, count);
+        if let Some(key) = key {
+            self.made_lists.entry(key).or_default().push(list);
+        }
+        list
+    }
+
+    /// Whether two lists that are made of the same lists at the same places
+    /// ([`ListDef::parts`]) have the same items too.
+    fn made_alike(&self, a: &ListDef, b: &ListDef) -> bool {
+        match (a, b) {
+            (ListDef::Known(a), ListDef::Known(b)) => Rc::ptr_eq(a, b) || self.all_identical(a, b),
+            (ListDef::Append { item: a, .. }, ListDef::Append { item: b, .. })
+            | (ListDef::Set { item: a, .. }, ListDef::Set { item: b, .. }) => self.identical(a, b),
+            (
+                ListDef::Map {
+                    element: e,
+                    item: a,
+                    ..
+                },
+                ListDef::Map {
+                    element: f,
+                    item: b,
+                    ..
+                },
+            ) => e == f && Self::same_item(a, b),
+            // Their parts are all there is to them.
+            _ => true,
+        }
     }
 
     /// How many items a list has, as an `Int` term.
@@ -3085,26 +3181,14 @@ impl<'p> Unit<'p> {
                             })
                             .collect(),
                     )),
-                    // The same of the same list is one list.
-                    Sym::Items(count, Some(of)) => {
-                        let known = self.lists.iter().position(|l| match l {
-                            ListDef::Map { of: o, item: i, .. } => {
-                                *o == of && Self::same_item(i, item)
-                            }
-                            _ => false,
-                        });
-                        match known {
-                            Some(list) => Sym::Items(count, Some(list)),
-                            None => self.derived(
-                                count,
-                                ListDef::Map {
-                                    of,
-                                    element: from.clone(),
-                                    item: item.clone(),
-                                },
-                            ),
-                        }
-                    }
+                    Sym::Items(count, Some(of)) => self.derived(
+                        count,
+                        ListDef::Map {
+                            of,
+                            element: from.clone(),
+                            item: item.clone(),
+                        },
+                    ),
                     Sym::Items(count, None) => Sym::Items(count, None),
                     other => unreachable!("map over {other:?}"),
                 }
@@ -5085,8 +5169,8 @@ impl<'p> Unit<'p> {
                 since: before,
             },
         };
-        self.lists.push(def);
-        self.lists.len() - 1
+        let count = r(&self.made_counts[&list]);
+        self.one_list(count, def)
     }
 
     /// Whether a value reads the name `name`: in a term, or through a list
@@ -6445,7 +6529,8 @@ impl<'p> Unit<'p> {
     /// What the round appended to the list `list`, which was the list `marker`
     /// before it, with `spot` for the spot of an item: one item after another,
     /// and what the rounds of a loop inside it appended. `None` when it did more
-    /// than append.
+    /// than append: also where it made the list empty on one side of an `if`, which
+    /// the items of the other side stand for ([`Self::choose_on`]).
     fn appended(&mut self, list: usize, marker: usize, spot: &str) -> Option<Appended> {
         if list == marker {
             return Some(Appended {
@@ -6501,7 +6586,7 @@ impl<'p> Unit<'p> {
                 cond,
                 then,
                 otherwise,
-            } => {
+            } if then != otherwise => {
                 let a = self.appended(then, marker, spot)?;
                 let b = self.appended(otherwise, marker, spot)?;
                 // Where one side only appends to what the other is, the items of that
@@ -6788,6 +6873,11 @@ impl<'p> Unit<'p> {
                     .map(|(a, b)| self.choose_on(cond, a, b))
                     .collect(),
             )),
+            (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise)))
+                if a == b && then == otherwise =>
+            {
+                Sym::Items(a, Some(then))
+            }
             (Sym::Items(a, Some(then)), Sym::Items(b, Some(otherwise))) => {
                 let count = self.ite_count(cond, &a, &b);
                 self.derived(
@@ -8186,10 +8276,7 @@ impl<'p> Unit<'p> {
                 let count = leaf(self, count, "Int");
                 let of = of.map(|of| match self.lists[of] {
                     ListDef::Named(..) | ListDef::Known(_) | ListDef::Rounded(_) => of,
-                    _ => {
-                        self.lists.push(ListDef::Rounded(of));
-                        self.lists.len() - 1
-                    }
+                    _ => self.one_list(count.clone(), ListDef::Rounded(of)),
                 });
                 Sym::Items(count, of)
             }

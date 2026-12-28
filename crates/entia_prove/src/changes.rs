@@ -788,9 +788,10 @@ impl<'p> Unit<'p> {
             }
             match &self.lists[list] {
                 ListDef::Set { of, position, .. } if position == round => next.push(*of),
+                // Where one side is empty the other stands for both.
                 ListDef::Choose {
                     then, otherwise, ..
-                } => next.extend([*then, *otherwise]),
+                } if then != otherwise => next.extend([*then, *otherwise]),
                 _ => return false,
             }
         }

@@ -1,0 +1,7 @@
+constructor Basket.create(key: Identity<Basket>, items: List<Int>) {
+    return Basket {
+        key := key
+        items := items
+        size := count(items)
+    }
+}

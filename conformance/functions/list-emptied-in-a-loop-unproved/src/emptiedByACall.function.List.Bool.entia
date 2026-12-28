@@ -1,0 +1,11 @@
+function emptiedByACall(xs: List<Int>, d: Bool): List<Int> {
+    ensures {
+        same: count(result) = count(xs)
+    }
+
+    var out := xs
+    for each i in 1 to 3 {
+        out := pick(d, [], out)
+    }
+    return out
+}

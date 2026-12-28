@@ -1,0 +1,6 @@
+/// A question: its key, its options, and the option that, once picked, leaves it out.
+value Question {
+    key: String
+    options: List<String>
+    skipAfter: String
+}

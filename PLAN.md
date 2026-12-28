@@ -72,7 +72,35 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
+- "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
+  the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
+  because the body can be read or because more is known. No name of a function or a type in the prover. In three pull requests:
+  1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
+     `[]`), so a call on it is the same call. A function that `requires` `sheet.life is Closed` may use what the aggregate's invariants say of `sheet.life.answers`.
+     With it an older mistake, found by the build's random programs: a loop that makes a list empty in some rounds (`if d { lines := [] }`) was read as one that leaves it as it
+     was, so a false rule about its count or its items could be proved, also an invariant of an aggregate (`functions/list-emptied-in-a-loop-unproved`).
+  2. Open: what a call gave is first taken as a plain value, and its body is read only where that is not enough. Today a proof drowns in how the called functions'
+     loops made their lists: `firstOrNone` in a round of a loop, a rule beside the one that matters added or taken away, and
+     `definitionOf(key)`, which finds one of the program's constants. With it: time that does not grow with the number or size of constants a proof does not need (the app
+     with 2 definitions takes 19 s and with 18 100 s), with a test program of many large constants and one of many definitions; and why an action that
+     changes nothing of the answers takes 15 s and more to check.
+     Also here: a call on a list that a loop over written numbers makes (`grown(xs, k)` with `for each i in 1 to 3`), and a call inside what is said of
+     every item (`rows |> all(lambda row => total(row |> append(k)) > 3)`, then the same call on `rows |> at(i)`): both are the same call and not yet seen as it.
+  3. Open: a call is one value of its arguments also where a command's loop is compared with a function's, for any test (`answers |> any(...)`), so skip rules can be
+     data; and the same `lambda` written twice is one function, so `where` with it gives one list.
+- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
+  rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
+  function or a type in the compiler. In three pull requests:
+  1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
+     under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
+     about two seconds; from about 2,000 the error is at the whole value, as before.
+  2. Done: functions, commands, constructors, lambdas and rules, where the rule is false for an example: the same run, on the example's values from `Runs`
+     (`crates/entia_prove/src/example.rs`). What a call needs is shown at its argument, also when a constructor or action that is called needs it for a call of its own; a promise at
+     what is returned. The errors of one body share how long this may take, about three seconds at most.
+  3. Open: an invariant that an action breaks, or that what a constructor makes breaks; the values of an aggregate and its entities in that run.
+  What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
+  Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
+- Last done: "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
   known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In five pull requests:
   1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
      turned round, the first three, two items that change places, one list split into any number of them), also in an action that sets an aggregate's list; and a sum is at
@@ -99,19 +127,7 @@ Running:
      compare what two loops made, checked four at a time on 4 cores, 9 take more, 19 seconds at most (it was 29).
      Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
-- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
-  rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
-  function or a type in the compiler. In three pull requests:
-  1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
-     under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
-     about two seconds; from about 2,000 the error is at the whole value, as before.
-  2. Done: functions, commands, constructors, lambdas and rules, where the rule is false for an example: the same run, on the example's values from `Runs`
-     (`crates/entia_prove/src/example.rs`). What a call needs is shown at its argument, also when a constructor or action that is called needs it for a call of its own; a promise at
-     what is returned. The errors of one body share how long this may take, about three seconds at most.
-  3. Open: an invariant that an action breaks, or that what a constructor makes breaks; the values of an aggregate and its entities in that run.
-  What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
-  Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
-- Last done: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
+- Before that: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
   build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
   expression that gives a state; `transitions` say which changes are allowed, and the build proves that. Done, in two pull requests:
   1. Done: `self.lifecycle := Confirmed { ... }` for a state that is written out, of the aggregate, of an entity by its identity or in a loop, several at once, and as
@@ -206,15 +222,13 @@ time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up s
 before saving and changing states. In a trial steps 1 and 3 had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
-1. (Running, see above: "Know where a list's items come from".)
-2. "Prove that the same call gives the same" (found by the AUDIT app, 2026-12-28, which waits for it): the same function called on the same values gives the
-    same result, however its body and its loops are read, and what is known of a loop's result does not depend on how a round finds its item. Today a
-    round of a loop that calls `firstOrNone(answers, ...)` for each question does not know of the result what the same call tells elsewhere. The programs are in the
-    project's files, `firstOrNone-repro.tgz` and `skip-rules-repro.tgz` in `questionnaire/app/current-language/`; the cause is not looked at in a small program yet.
+1. (Done, see above: "Know where a list's items come from".)
+2. (Running, see above: "Prove that the same call gives the same".)
 3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
+    Also here: a list that some rounds make empty (`if d { lines := [] }`) never gets longer than it was, `count(result) <= count(items)`.
     Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
     deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
 4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After

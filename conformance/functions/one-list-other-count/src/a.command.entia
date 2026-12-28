@@ -1,0 +1,8 @@
+command a() {
+    uses {
+        Console
+    }
+
+    let r := f(false, [Line.create(5, 1), Line.create(5, 2)], 5, 0, 1)
+    Console.write("{r}")
+}

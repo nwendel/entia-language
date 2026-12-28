@@ -1,0 +1,17 @@
+/// What was picked for each question asked.
+function picked(form: Form, answers: List<Answer>): List<String> {
+    requires {
+        follow: follow(form, answers)
+        pickOptions: pickOptions(form, answers)
+    }
+
+    let asked := askedQuestions(form, answers)
+    var picked: List<String> := []
+    for each position in 0 to count(answers) - 1 {
+        let answer := answers |> at(position)
+        let question := asked |> at(position)
+        picked := picked |> append(question.options |> first(lambda option =>
+            option = answer.option))
+    }
+    return picked
+}

@@ -1,0 +1,6 @@
+constructor Sheet.create(form: Form) {
+    return Unidentified<Sheet> {
+        form := form
+        life := Open
+    }
+}

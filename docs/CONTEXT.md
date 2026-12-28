@@ -6044,3 +6044,11 @@ at both where a rule compares two. SPEC §10.4.
 - **What a call needs is the fault of its arguments**, never of the call, however deep the rule is in what is called; a value that a call made and that breaks a rule is the fault of the call.
 - **A promise is shown at the `return`**, since the promise is what the writer meant, and what is returned is what breaks it. The promise is listed under it.
 - **`related` is printed as text too**, for every error that has it: the first of two declarations with one name was only in the JSON.
+
+## The same call gives the same (built from 2026-12-28)
+
+The AUDIT app was refused in four places where the proof needed only that a function gives the same for the same values. Looked at in small programs, there were two
+causes: the proof had the fact and drowned in others, and one value had two names. SPEC §7.43.5; mechanics chosen by Claude, nothing changes in what is written.
+
+- **One value has one name** wherever it is read. A list made from others is known by what it is made of, so two readings of `sheet.life.answers` are one list. A list of
+  which some items are not known, or that one reading of a loop made, keeps a name of its own.

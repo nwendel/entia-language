@@ -1,0 +1,10 @@
+/// A form somebody fills in: once it is closed it holds one answer for each question asked.
+aggregate Sheet {
+    identity number: Int
+    form: Form
+    life: SheetLife
+
+    invariants {
+        follow: life is Closed implies follow(form, life.answers)
+    }
+}

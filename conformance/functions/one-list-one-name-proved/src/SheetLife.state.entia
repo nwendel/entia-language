@@ -1,0 +1,11 @@
+state SheetLife {
+    start Open {
+    }
+    Closed {
+        answers: List<Answer>
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

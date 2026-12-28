@@ -1,0 +1,9 @@
+/// The list an option holds, else an empty one, read twice.
+function orNone(form: Form, answers: Option<List<Answer>>): List<String> {
+    requires {
+        follow: follow(form, answers else [])
+        pickOptions: pickOptions(form, answers else [])
+    }
+
+    return picked(form, answers else [])
+}

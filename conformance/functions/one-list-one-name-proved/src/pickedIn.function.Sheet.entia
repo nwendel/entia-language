@@ -1,0 +1,8 @@
+/// The answers of a closed sheet are those its invariants speak of.
+function pickedIn(sheet: Sheet): List<String> {
+    requires {
+        isClosed: sheet.life is Closed
+    }
+
+    return picked(sheet.form, sheet.life.answers)
+}
