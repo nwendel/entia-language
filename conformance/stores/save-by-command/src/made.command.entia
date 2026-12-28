@@ -1,0 +1,20 @@
+/// One the command made: saved twice, by two names and on every turn. The
+/// store has it, so the run shows none.
+command made() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let order := Order.create(oid(1), 20)
+    let same := order
+    keep(order)
+    keep(order)
+    keep(same)
+    MemoryDb.save(same)
+    for each n in [1, 2] {
+        keep(order)
+    }
+    show(MemoryDb.all())
+}

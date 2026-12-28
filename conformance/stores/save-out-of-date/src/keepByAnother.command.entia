@@ -1,0 +1,10 @@
+command keepByAnother(): Order {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    let same := order
+    FileDb.save(order)
+    return same
+}

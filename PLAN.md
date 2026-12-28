@@ -175,6 +175,8 @@ intrinsic.
     the list work): one command that gets an order twice (`get` twice, `all()` and then `get`, `insert(order)` and then `get(order.number)`) has one order. Going on
     with an old name of it stays an error (`E0303`; Niklas: "ok, keep the build error"), now for these too. Today each `get` gives a copy of its own, and the
     later `save` replaces the change of the earlier one without a word.
+    Also here (found in the review of explicit saves, older than them): an order cannot go from one store to the other. `MemoryDb.insert(order)` of one `FileDb`
+    gave is `AlreadyStored` though `MemoryDb` has none: whether a store holds an order is asked of all stores together.
 5. "Change states with an assignment": `order.status := before`.
 6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
@@ -1187,7 +1189,7 @@ ten steps queued before were pieces of three general rules; rule 10):
     Still open, and noted, not left out of the list: that a fact's
     Lean theorem states the same as the formula is reviewed, not
     checked (part of the `compiler` entry, as the translation is); a
-    store's own work (saving after an action, reading `db.json`) is
+    store's own work (writing and reading `db.json`) is
     part of the `host` entry, not named per operation.
 
 11. Free standard names you don't import (queued by Niklas 2026-12-24,

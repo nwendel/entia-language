@@ -1,0 +1,20 @@
+/// One the store gave: given twice, and gone on with by any name.
+command stored() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let order := MemoryDb.get(oid(1))
+    let same := order
+    order.add(1)
+    keepAll([order, order])
+    let back := keepBoth(order, order)
+    back.add(1)
+    MemoryDb.save(back)
+    let next := keepFirst([back, back])
+    next.add(1)
+    keep(next)
+    show(MemoryDb.all())
+}

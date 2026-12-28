@@ -1,0 +1,7 @@
+command keep(order: Order) {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.save(order)
+}

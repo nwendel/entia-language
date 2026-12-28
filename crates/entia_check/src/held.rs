@@ -108,6 +108,11 @@ impl Held {
         }
     }
 
+    /// Whether a store holds it on every way it came here.
+    fn stored(&self) -> bool {
+        self.store.iter().all(|store| *store == Store::Yes)
+    }
+
     /// Without what is not known where it came from.
     fn renamed(&mut self, rename: &dyn Fn(From) -> Vec<From>) {
         self.from = self.from.iter().flat_map(|f| rename(*f)).collect();
@@ -648,7 +653,7 @@ impl<'p> Body<'_, 'p> {
     /// no other name holds the one to go on with.
     fn take(&mut self, known: &mut Known, by: &Held, done: Done, at: usize, but: Option<usize>) {
         // What a store holds stays as it was: the others go on too.
-        if done == Done::Saved && by.store.iter().all(|store| *store == Store::Yes) {
+        if done == Done::Saved && by.stored() {
             return;
         }
         for k in 0..known.slots.len() {
@@ -1045,12 +1050,12 @@ impl<'p> Body<'_, 'p> {
                 slot,
                 command,
                 args,
-                ..
+                at,
             } => {
                 let does = self.all.commands.get(command.as_str()).cloned();
                 let does = does.unwrap_or_default();
                 for known in ways.values_mut() {
-                    self.call(known, &params, statement, slot.as_ref(), args, &does);
+                    self.call(known, &params, statement, slot.as_ref(), args, *at, &does);
                 }
             }
             FnStmt::Let { slot, value } | FnStmt::Make { slot, value, .. } => {
@@ -1089,6 +1094,7 @@ impl<'p> Body<'_, 'p> {
         statement: &'p FnStmt,
         slot: Option<&usize>,
         args: &'p [Expr],
+        site: usize,
         does: &Does,
     ) {
         let at = |k: usize| match &args[k] {
@@ -1116,13 +1122,18 @@ impl<'p> Body<'_, 'p> {
             let Some(done) = does.takes.get(k).copied().flatten() else {
                 continue;
             };
-            if let Some(before) = given[k].done.take() {
+            // As the command would ask in this one's body: a store is given one
+            // it was given before, by any name.
+            let saved = done == Done::Saved;
+            if let Some(before) = given[k].done.take()
+                && !(saved && before.0.readable())
+            {
                 self.not_the_one(at(k), before);
             }
             let twice = given[k].twice.then_some(k).or_else(|| {
                 (0..given.len()).find(|j| *j != k && known.overlap(&given[*j], &given[k], None))
             });
-            if let Some(other) = twice {
+            if let Some(other) = twice.filter(|_| !saved) {
                 let message = "the command changes or stores what it is given here, and is given \
                                it more than once"
                     .to_string();
@@ -1137,9 +1148,32 @@ impl<'p> Body<'_, 'p> {
             let held = given[k].clone();
             self.take(known, &held, done, at(k), None);
         }
+        // One given by two names, and saved by one of them.
+        for k in 0..given.len() {
+            let other = |j: &usize| {
+                *j != k
+                    && does.takes.get(*j) == Some(&Some(Done::Saved))
+                    && does.takes.get(k) == Some(&None)
+                    && !given[*j].stored()
+                    && known.overlap(&given[*j], &given[k], None)
+            };
+            if let Some(j) = (0..given.len()).find(other) {
+                given[k].mark(Done::Saved, at(j));
+            }
+        }
         if let Some(slot) = slot {
             let held = match self.all.holds(self.ty(*slot)) {
-                true => self.given(known, place(statement), &does.gives, given),
+                true => {
+                    let mut held = self.given(known, place(statement), &does.gives, given);
+                    // The command gave a store what it gives back, by another
+                    // name of its own.
+                    if let Some((done, _)) = does.gives.done
+                        && !held.stored()
+                    {
+                        held.mark(done, site);
+                    }
+                    held
+                }
                 false => Held::default(),
             };
             known.slots[*slot] = held;

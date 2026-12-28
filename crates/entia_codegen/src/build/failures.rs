@@ -129,13 +129,9 @@ impl Gen<'_> {
     ) {
         // A failure of what came before is not one of the call.
         self.unless_failed(f, function, lets);
-        // An operation that fails has stored nothing; a command may have,
-        // also by an action on what a store holds.
+        // An operation that fails has stored nothing; a command may have.
         let calls = body.iter().any(|s| matches!(s, FnStmt::Command { .. }));
-        let stores = calls
-            && self.somewhere(body, &|s| {
-                matches!(s, FnStmt::Store { .. } | FnStmt::Act { .. })
-            });
+        let stores = calls && self.somewhere(body, &|s| matches!(s, FnStmt::Store { .. }));
         let deferred = self.defers_deep(body).then(|| {
             let array = self.deferred_array();
             let before = f.local(nullable(rf(array)));

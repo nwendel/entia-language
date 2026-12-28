@@ -4769,10 +4769,11 @@ command may use both.
   the name, with the change in `related`. So it is `E0303` to read or change
   `orders` after `last.confirm()`, and to call an action on a name a store was
   given by another one. A name that is only read makes nothing out of date.
-  A `save` keeps what its name holds and changes nothing of it, so it makes no
-  other name out of date, but it is a use: `FileDb.save(orders |> at(0))` after `last.confirm()` is
+  A `save`, by the command or by one it calls, keeps what its name holds and changes nothing of it, so it makes no
+  other name out of date and may be done again by any of them, but it is a use: `FileDb.save(orders |> at(0))` after `last.confirm()` is
   `E0303`. Only where no store held the aggregate before does a `save` do what an `insert` does: the name goes
-  on as the store's, and the others are out of date.
+  on as the store's, and to change one of the others is `E0303`. A parameter counts there as one no store may hold,
+  whatever the callers give: in a command, go on with the name that was saved.
   After a deletion the others are `E0244`, and after an `insert` or a
   `withIdentity` of an `Unidentified<...>`, `E0289`. This follows every way
   through the command: what one side of an `if` changed is out of date after
