@@ -72,7 +72,21 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- Last done: "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
+- "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day). The rule for
+  the whole build: look for work that is done for nothing and take it out, so that `entia check` and `entia run` are faster too, and drop no test and no check. In
+  small pull requests:
+  1. Done: a run makes machine code only for what it uses. Of a small `entia run` two thirds of the work was making it for the whole program,
+     so it took longer for each command, action and function in the program; working out the constants did the same. A built module holds only what its commands
+     and functions use (SPEC §12.5). The checks use a build with some optimization, and Wasmtime no longer checks itself at every step in it.
+     The tests still ask of every program they run that the module of the whole program is valid.
+  2. Open: two jobs run the whole conformance suite, one with the compiled code and one with Lean, and each proves every program again. Check each program once
+     and run it both ways, start the programs that take longest first, and divide the jobs evenly.
+  Left to the builds in the prover: most of what remains is the solver looking for proofs that do not exist. Remembering proofs between runs belongs to the
+  incremental build (Niklas 2026-12-15 and 2026-12-25).
+
+Done before it, the newest first:
+
+- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
   rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
   function or a type in the compiler. In three pull requests:
   1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed

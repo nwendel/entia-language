@@ -171,21 +171,13 @@ fn run_core(args: &[String]) -> Result<bool, String> {
 
 // ---- build and run (SPEC.md §12) -----------------------------------------
 
-/// Checks the program like `entia check` and compiles it, with what the
-/// check took on faith (SPEC.md §7.59). `Ok(None)` when it is rejected
+/// Checks the program like `entia check` and gives its run form, with what
+/// the check took on faith (SPEC.md §7.59). `Ok(None)` when it is rejected
 /// (the diagnostics are printed).
-#[allow(clippy::type_complexity)]
-fn compile(
+fn accepted(
     dir: &Path,
     certify: bool,
-) -> Result<
-    Option<(
-        entia_check::run::Program,
-        Vec<u8>,
-        Vec<entia_diagnostics::Faith>,
-    )>,
-    String,
-> {
+) -> Result<Option<(entia_check::run::Program, Vec<entia_diagnostics::Faith>)>, String> {
     if source_files(dir)?.is_empty() {
         let shown = if dir == Path::new(".") {
             "the current folder".to_string()
@@ -204,8 +196,8 @@ fn compile(
     // The program as the check left it: the steps as they were proved,
     // for the reference's audit, and every constant worked out.
     progress::show("Compiling");
-    let module = entia_codegen::compile(&program);
-    Ok(Some((program, module, report.taken_on_faith)))
+    debug_assert!(can_all_run(&program));
+    Ok(Some((program, report.taken_on_faith)))
 }
 
 fn run_build(args: &[String]) -> Result<bool, String> {
@@ -227,9 +219,10 @@ fn run_build(args: &[String]) -> Result<bool, String> {
         Some(out) => out,
         None => format!("{}.wasm", folder_name(dir)),
     };
-    let Some((program, module, faith)) = compile(dir, certify)? else {
+    let Some((program, faith)) = accepted(dir, certify)? else {
         return Ok(false);
     };
+    let module = entia_codegen::compile(&program);
     std::fs::write(&out, &module).map_err(|e| format!("cannot write {out}: {e}"))?;
     let commands: Vec<&str> = program.commands.iter().map(|c| c.name.as_str()).collect();
     progress::clear();
@@ -265,7 +258,7 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
         }
         [command, rest @ ..] => (".", Some(command.as_str()), rest),
     };
-    let Some((program, module, _)) = compile(Path::new(dir), false)? else {
+    let Some((program, _)) = accepted(Path::new(dir), false)? else {
         return Ok(false);
     };
     // What can be run: the commands, then the functions without parameters
@@ -362,6 +355,7 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
                 (trace, compact),
             );
         }
+        let module = entia_codegen::compile_to_run(&program, &[command]);
         return console(&module, Path::new(dir), command, arguments, trace, compact)
             .map_err(|e| format!("cannot run: {e:?}"));
     }
@@ -382,12 +376,34 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
             let input = serde_json::to_value(&program).expect("the run form serializes");
             unmarked(&external_execute(external, &input, name, trace)?).into_owned()
         }
-        None => execute(&module, &export, trace).map_err(|e| format!("cannot run: {e:?}"))?,
+        None => {
+            let module = entia_codegen::compile_to_run(&program, &[&export]);
+            execute(&module, &export, trace).map_err(|e| format!("cannot run: {e:?}"))?
+        }
     };
     let failed = output.contains("\"result\":\"failed\"");
     progress::clear();
     println!("{}", if compact { output } else { pretty(&output) });
     Ok(!failed)
+}
+
+/// What every module needs of Wasmtime.
+fn config() -> wasmtime::Config {
+    let mut config = wasmtime::Config::new();
+    config.wasm_gc(true).wasm_function_references(true);
+    config
+}
+
+/// Whether the module of the whole program is one that WebAssembly allows. A
+/// check or a run makes only what it runs, so the tests ask this of the rest,
+/// in builds with debug assertions.
+fn can_all_run(program: &entia_check::run::Program) -> bool {
+    let engine = wasmtime::Engine::new(&config()).expect("a configuration it allows");
+    let module = entia_codegen::compile(program);
+    if let Err(e) = wasmtime::Module::validate(&engine, &module) {
+        panic!("the module of the whole program is not valid: {e:?}");
+    }
+    true
 }
 
 /// Runs an exported function of a module in Wasmtime and returns the JSON
@@ -419,12 +435,9 @@ impl Runner {
     }
 
     fn configured(module: &[u8], fuel: Option<u64>, quick: bool) -> wasmtime::Result<Runner> {
-        use wasmtime::{Config, Engine, Module, RegallocAlgorithm};
-        let mut config = Config::new();
-        config
-            .wasm_gc(true)
-            .wasm_function_references(true)
-            .consume_fuel(fuel.is_some());
+        use wasmtime::{Engine, Module, RegallocAlgorithm};
+        let mut config = config();
+        config.consume_fuel(fuel.is_some());
         if quick {
             config
                 .cranelift_regalloc_algorithm(RegallocAlgorithm::SinglePass)
@@ -532,10 +545,8 @@ fn console(
     trace: bool,
     compact: bool,
 ) -> wasmtime::Result<bool> {
-    use wasmtime::{Caller, Config, Engine, Linker, Module, Store};
-    let mut config = Config::new();
-    config.wasm_gc(true).wasm_function_references(true);
-    let engine = Engine::new(&config)?;
+    use wasmtime::{Caller, Engine, Linker, Module, Store};
+    let engine = Engine::new(&config())?;
     let module = Module::new(&engine, module)?;
     let mut linker: Linker<Console> = Linker::new(&engine);
     linker.func_wrap(
@@ -1238,6 +1249,7 @@ fn check_constants(
             ran_rules: Vec::new(),
         });
     }
+    debug_assert!(can_all_run(program));
     let (module, checks) = entia_codegen::compile_checked(program, &checked);
     let runner = Runner::for_constants(&module, Some(CHECK_FUEL))
         .map_err(|e| format!("cannot work out the constants: {e:?}"))?;
@@ -1279,10 +1291,14 @@ fn work_out_constants(
     program: &mut entia_check::run::Program,
     only: Option<&[usize]>,
 ) -> Result<Vec<Diagnostic>, String> {
-    if constants::indices(program).is_empty() {
+    let run: Vec<&str> = (constants::indices(program).into_iter())
+        .filter(|k| only.is_none_or(|only| only.contains(k)))
+        .map(|k| program.functions[k].name.as_str())
+        .collect();
+    if run.is_empty() {
         return Ok(Vec::new());
     }
-    let module = entia_codegen::compile(program);
+    let module = entia_codegen::compile_to_run(program, &run);
     let runner =
         Runner::new(&module).map_err(|e| format!("cannot work out the constants: {e:?}"))?;
     let spans = constant_spans(front);
@@ -1803,4 +1819,48 @@ fn run_format(args: &[String]) -> Result<bool, String> {
         }
     }
     Ok(ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A module holds what its exports use and nothing else (SPEC.md §12.5).
+    #[test]
+    fn a_run_makes_only_what_it_uses() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/orders");
+        let (program, _) = accepted(&dir, false).expect("runs").expect("accepted");
+        let whole = entia_codegen::compile(&program);
+        let one = entia_codegen::compile_to_run(&program, &["shipOrder"]);
+        // The names of the functions are in the module, as text.
+        let times = |module: &[u8], name: &str| {
+            let parts = module.windows(name.len());
+            parts.filter(|part| *part == name.as_bytes()).count()
+        };
+        for name in ["command shipOrder", "command cancelConfirmed"] {
+            assert_eq!(times(&whole, name), 1, "{name}");
+        }
+        assert_eq!(times(&one, "command shipOrder"), 1);
+        assert_eq!(times(&one, "command cancelConfirmed"), 0);
+        // Only `cancelConfirmed` calls it: its name is left in the texts of
+        // the traces, which every module has.
+        assert!(times(&one, "Order.cancel") < times(&whole, "Order.cancel"));
+        // So does the module that works out the constants.
+        let constants = constants::indices(&program);
+        let (worked_out, _) = entia_codegen::compile_checked(&program, &constants);
+        let name = format!("function {}", program.functions[constants[0]].name);
+        assert_eq!(times(&worked_out, &name), 1, "{name}");
+        for name in ["command shipOrder", "function Order.create"] {
+            assert_eq!(times(&whole, name), 1, "{name}");
+            assert_eq!(times(&worked_out, name), 0, "{name}");
+        }
+        // No host function that the command does not use.
+        let imports = |module: &[u8]| {
+            let engine = wasmtime::Engine::new(&config()).expect("an engine");
+            let module = wasmtime::Module::new(&engine, module).expect("a module");
+            (module.imports().map(|i| i.name().to_string())).collect::<Vec<_>>()
+        };
+        assert_eq!(imports(&one), Vec::<String>::new());
+        assert!(one.len() < whole.len());
+    }
 }
