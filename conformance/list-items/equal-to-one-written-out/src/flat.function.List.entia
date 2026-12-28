@@ -1,0 +1,9 @@
+function flat<Item: Type>(lists: List<List<Item>>): List<Item> {
+    var out: List<Item> := []
+    for each items in lists {
+        for each item in items {
+            out := out |> append(item)
+        }
+    }
+    return out
+}

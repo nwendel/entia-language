@@ -1,0 +1,10 @@
+function rowsOfOneMore(rows: List<List<Int>>, n: Int): List<List<Int>> {
+    requires {
+        big: n > 5
+    }
+    ensures {
+        same: result = (rows |> select(lambda row => row |> where(lambda x => x > 5) |> append(n)))
+    }
+
+    return rows |> select(lambda row => row |> append(n) |> where(lambda x => x > 5))
+}

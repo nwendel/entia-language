@@ -7,6 +7,9 @@ import standard {
     operator "-"(Int, Int)
     operator "not"(Bool)
     operator "+"(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
 }
 
 import standard.collections {

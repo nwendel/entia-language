@@ -1,0 +1,58 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.15"
+  ],
+  "description": "Every value in an example is one that its type has (SPEC.md §7.46.15): no `Decimal` is a third or the root of 2, and no `Int` is past the largest, so what is true of all that are is not said to be false; what is false has an example of such values.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "aQuarter.function.Decimal.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "fiveDigits.function.Decimal.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "inAList.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "justAbove.function.Decimal.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "noLarger.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "noRoot.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "noThird.function.Decimal.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "noThreeThirds.function.Decimal.Decimal.Decimal.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

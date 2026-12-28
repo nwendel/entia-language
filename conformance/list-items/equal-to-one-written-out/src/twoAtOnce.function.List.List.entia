@@ -1,0 +1,7 @@
+function twoAtOnce(xs: List<Int>, ys: List<Int>): Bool {
+    ensures {
+        known: reversed(xs) = [1, 2] and (ys |> where(lambda y => y > 0)) = [4] implies (xs |> sum(lambda x => x)) + (ys |> where(lambda y => y > 0) |> sum(lambda y => y)) = 7
+    }
+
+    return true
+}

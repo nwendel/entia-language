@@ -1,0 +1,7 @@
+function noLarger(xs: List<Int>): Bool {
+    ensures {
+        known: result
+    }
+
+    return xs |> where(lambda x => x > 0) |> all(lambda x => x <= 9223372036854775807)
+}

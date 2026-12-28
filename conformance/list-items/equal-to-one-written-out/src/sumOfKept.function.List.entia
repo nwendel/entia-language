@@ -1,0 +1,10 @@
+function sumOfKept(xs: List<Int>): Int {
+    requires {
+        given: (xs |> where(lambda x => x > 0)) = [1, 2, 9]
+    }
+    ensures {
+        same: result = 12
+    }
+
+    return xs |> where(lambda x => x > 0) |> sum(lambda x => x)
+}

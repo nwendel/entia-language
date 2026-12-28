@@ -1,0 +1,27 @@
+function asManyToALimit(a: Int, b: Int, xs: List<Int>): Bool {
+    ensures {
+        same: a >= 0 implies result
+    }
+
+    var x: List<Int> := []
+    for each i in -1 to b {
+        if count(x) < a {
+            x := x |> append(i + 1)
+        }
+    }
+    for each i in xs {
+        x := x |> append(7)
+    }
+    var y: List<Int> := []
+    for each i in -1 to b + 1 {
+        if i <= b {
+            if count(y) < a {
+                y := y |> append(i + 1)
+            }
+        }
+    }
+    for each i in xs {
+        y := y |> append(7)
+    }
+    return count(x) = count(y)
+}

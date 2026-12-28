@@ -1,0 +1,7 @@
+function fiveDigits(x: Decimal): Bool {
+    ensures {
+        known: result
+    }
+
+    return not (x * 100000.0 = 1.0)
+}

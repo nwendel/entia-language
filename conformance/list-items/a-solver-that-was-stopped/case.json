@@ -1,0 +1,16 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "A program for which the solver, stopped once while it looked for a run, crashed when it was asked again: the check ends, and the promise, which is false, is refused (SPEC.md §7.46.14).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "roundsInTwoParts.function.Int.Int.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

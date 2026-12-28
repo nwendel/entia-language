@@ -1,0 +1,7 @@
+function otherSum(xs: List<Int>): Bool {
+    ensures {
+        known: (xs |> where(lambda x => x > 0)) = [1, 2] implies (xs |> where(lambda x => x > 0) |> sum(lambda x => x)) = 4
+    }
+
+    return true
+}

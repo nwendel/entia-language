@@ -1,0 +1,40 @@
+function firstThreeOfAll(a: Int, b: Int, xs: List<Int>): Bool {
+    ensures {
+        same: a >= 0 and b >= 0 implies result
+    }
+
+    var x: List<Int> := []
+    for each i in b to 3 {
+        if count(x) < 3 {
+            x := x |> append(i + 1)
+        }
+    }
+    for each i in 0 to b {
+        for each j in xs {
+            if count(x) < 3 {
+                x := x |> append(count(x))
+            }
+        }
+    }
+    var y: List<Int> := []
+    for each i in b to 3 {
+        if count(y) < 3 {
+            y := y |> append(i + 1)
+        }
+    }
+    for each i in 0 to b {
+        for each j in xs {
+            if not (not (count(y) < 3)) {
+                y := y |> append(count(y))
+            }
+        }
+    }
+    for each i in b + 1 to b {
+        for each j in xs {
+            if not (not (count(y) < 3)) {
+                y := y |> append(count(y))
+            }
+        }
+    }
+    return x = y
+}

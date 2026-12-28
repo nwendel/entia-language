@@ -1,0 +1,10 @@
+function oneMoreThatPasses(rows: List<List<Int>>, n: Int): Bool {
+    requires {
+        big: n > 5
+    }
+    ensures {
+        same: result
+    }
+
+    return rows |> all(lambda row => (row |> append(n) |> where(lambda x => x > 5)) = (row |> where(lambda x => x > 5) |> append(n)))
+}

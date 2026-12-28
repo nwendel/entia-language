@@ -1,0 +1,7 @@
+function sumBefore(xs: List<Int>): Bool {
+    ensures {
+        known: (xs |> select(lambda x => x + 1)) = [1, 2] implies (xs |> sum(lambda x => x)) = 1
+    }
+
+    return true
+}

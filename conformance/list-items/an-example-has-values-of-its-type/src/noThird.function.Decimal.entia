@@ -1,0 +1,7 @@
+function noThird(x: Decimal): Bool {
+    ensures {
+        known: result
+    }
+
+    return not (x * 3.0 = 1.0)
+}

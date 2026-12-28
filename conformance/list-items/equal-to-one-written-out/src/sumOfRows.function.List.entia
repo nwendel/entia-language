@@ -1,0 +1,10 @@
+function sumOfRows(rows: List<List<Int>>): Int {
+    requires {
+        given: flat(rows) = [4, 5]
+    }
+    ensures {
+        same: result = 9
+    }
+
+    return flat(rows) |> sum(lambda x => x)
+}

@@ -1,0 +1,7 @@
+function aQuarter(x: Decimal): Bool {
+    ensures {
+        known: result
+    }
+
+    return not (x * 4.0 = 1.0)
+}

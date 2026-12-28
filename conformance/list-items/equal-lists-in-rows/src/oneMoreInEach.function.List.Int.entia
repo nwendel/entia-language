@@ -1,0 +1,7 @@
+function oneMoreInEach(rows: List<List<Int>>, n: Int): Bool {
+    ensures {
+        same: result
+    }
+
+    return rows |> all(lambda row => (row |> append(n) |> where(lambda x => x > 5)) = joined(row |> where(lambda x => x > 5), [n] |> where(lambda x => x > 5)))
+}

@@ -82,6 +82,14 @@ fn turned(text: &str) -> String {
     sums::parse(text).map_or(text.to_string(), |s| sums::print(&walk(&s)))
 }
 
+/// What binds `rounds`.
+fn bound(rounds: &[String]) -> String {
+    rounds
+        .iter()
+        .map(|round| format!("({round} Int) "))
+        .collect()
+}
+
 /// What is added to the place [`HERE`] in `s`, somewhere.
 fn after(s: &sums::S) -> Option<String> {
     use sums::S;
@@ -476,15 +484,16 @@ impl Unit<'_> {
 
     /// Whether no lists are left to compare.
     pub(super) fn compares_none(&self) -> bool {
-        self.merges.is_empty() && self.later.is_empty() && self.written_out.is_empty()
+        self.merges.is_empty() && self.later.is_empty() && self.written_out == 0
     }
 
     /// Compares what was read for every position ([`Self::in_order`]), where all of
     /// it is named.
     pub(super) fn compare_later(&mut self) {
         // A sum over a list that may be one written out is one of those items.
-        for (items, count) in std::mem::take(&mut self.written_out) {
-            self.sums.first_steps(&items, count);
+        let longest = std::mem::take(&mut self.written_out);
+        if longest > 0 {
+            self.sums.first_steps(longest);
         }
         for (text, from) in std::mem::take(&mut self.later) {
             let (extra, merges) = (self.extra.len(), self.merges.len());
@@ -505,14 +514,40 @@ impl Unit<'_> {
             return;
         };
         let mut found: Vec<(usize, Vec<String>, Places)> = Vec::new();
+        // Those of which the first rounds do one thing and the later ones another: how
+        // many items they have before a round is read then.
+        let mut parted: Vec<usize> = Vec::new();
         for (k, made) in self.sums.made.iter().enumerate() {
             let Some(rank) = &made.rank else { continue };
-            for args in applied(&read, rank, made.outer.len()) {
-                if !found.iter().any(|(at, of, _)| *at == k && *of == args)
-                    && let Some(places) = Places::of(made, (&args, 0), None)
-                {
+            let list = (self.lists_in_rounds.iter())
+                .position(|(list, _)| sums::outer_name(&list.rank) == rank);
+            let names = [Some(rank), made.spot.as_ref()];
+            let read = |name: &String| applied(&read, name, made.outer.len());
+            for args in names.into_iter().flatten().flat_map(read) {
+                if found.iter().any(|(at, of, _)| *at == k && *of == args) {
+                    continue;
+                }
+                let before = list.map(|at| {
+                    let list = &self.lists_in_rounds[at].0;
+                    [&list.before, &list.count].map(|t| sums::in_rounds(t, &made.outer, &args))
+                });
+                let of = |before| Places::of(made, (&args, 0), before);
+                let split = (before.as_ref())
+                    .and_then(|[before, count]| of(Some((before, count))))
+                    .filter(|places| places.parted(&self.sums).is_some());
+                if split.is_some() {
+                    parted.extend(list);
+                }
+                if let Some(places) = split.or_else(|| of(None)) {
                     found.push((k, args, places));
                 }
+            }
+        }
+        for at in parted {
+            let (list, around) = self.lists_in_rounds[at].clone();
+            let before = sums::outer_name(&list.before);
+            if !self.funs.names.contains_key(before) {
+                self.counts_before(&list, &around);
             }
         }
         let mut gone_through = Vec::new();
@@ -548,13 +583,7 @@ impl Unit<'_> {
                 // For all rounds around that it reads.
                 let fact = match sums::outer(&fact) {
                     rounds if rounds.is_empty() => fact,
-                    rounds => {
-                        let rounds: Vec<String> = rounds
-                            .iter()
-                            .map(|round| format!("({round} Int)"))
-                            .collect();
-                        format!("(forall ({}) {fact})", rounds.join(" "))
-                    }
+                    rounds => format!("(forall ({}) {fact})", bound(&rounds)),
                 };
                 let from = self.obligations.len();
                 self.merged_where.push((fact, from, false));
@@ -570,8 +599,13 @@ impl Unit<'_> {
         while let Some(text) = read.pop() {
             for k in 0..self.picked_lists.len() {
                 let l = &self.picked_lists[k];
-                // One to which every round appended has no `rank`.
-                if l.rank.starts_with('|') && !lists.contains(&k) && text.contains(&l.rank) {
+                // One to which every round appended has no `rank`. Of others an item may read
+                // only which one of its round it is.
+                let spot = (self.sums.made.iter())
+                    .find(|made| made.rank.as_ref() == Some(&l.rank))
+                    .and_then(|made| made.spot.as_ref());
+                let reads = text.contains(&l.rank) || spot.is_some_and(|spot| text.contains(spot));
+                if l.rank.starts_with('|') && !lists.contains(&k) && reads {
                     lists.push(k);
                     read.push(format!("{} {} {:?}", l.size, l.added, l.item));
                     self.ordered(k, false);
@@ -612,10 +646,14 @@ impl Unit<'_> {
                 let (j, before) = (self.each_name(), &parts[0]);
                 let round = at(&one.of[0], &j);
                 if let Some(handle) = sums::handle(&round, &j) {
-                    self.state(format!(
-                        "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (< {j} {})) (= (< {round} {}) \
-                         (< {j} {}))) :pattern ({handle})))",
+                    let first = format!(
+                        "(=> (and (<= 0 {j}) (< {j} {})) (= (< {round} {}) (< {j} {})))",
                         one.added, before.counts[0], before.added
+                    );
+                    // For all rounds around that it reads.
+                    let around = bound(&sums::outer(&format!("(forall (({j} Int)) {first})")));
+                    self.state(format!(
+                        "(forall ({around}({j} Int)) (! {first} :pattern ({handle})))"
                     ));
                 }
                 out.extend(parts);

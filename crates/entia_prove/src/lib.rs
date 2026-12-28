@@ -562,14 +562,17 @@ struct Unit<'p> {
     shared: Shared,
     /// The lists loops read exactly appended to, outside other rounds.
     picked_lists: Vec<PickedList>,
+    /// Those of which there is one for each round of the loops they are in, with what
+    /// binds those rounds.
+    lists_in_rounds: Vec<(PickedList, String)>,
     /// Those of them that were compared.
     seen: rounds::Seen,
     /// What compares lists for every position, to be compared once all it reads is
     /// named, and how many obligations there were.
     later: Vec<(String, usize)>,
-    /// The lists compared with one that is written out: the parts of an item of it,
-    /// and how many items that has.
-    written_out: Vec<(Vec<String>, usize)>,
+    /// How many items the longest list has that is written out and compared with
+    /// one that is not.
+    written_out: usize,
     /// The names each list a loop read exactly has (`rank`, `place`,
     /// `appended`, `before`, `kept prefix`).
     families: Vec<Vec<String>>,
@@ -1605,9 +1608,10 @@ impl<'p> Unit<'p> {
             round_facts: Vec::new(),
             shared: Shared::default(),
             picked_lists: Vec::new(),
+            lists_in_rounds: Vec::new(),
             seen: rounds::Seen::default(),
             later: Vec::new(),
-            written_out: Vec::new(),
+            written_out: 0,
             families: Vec::new(),
             inputs: example::Inputs::Any,
             family_loops: Vec::new(),
@@ -2660,11 +2664,8 @@ impl<'p> Unit<'p> {
             return None;
         }
         let equal = equal?;
-        if let (Sym::List(items), Sym::Items(_, Some(list)))
-        | (Sym::Items(_, Some(list)), Sym::List(items)) = (a, b)
-        {
-            let item = self.item_at(*list, element, sums::PLACE);
-            self.written_out.push((texts(&item), items.len()));
+        if let (Sym::List(items), Sym::Items(..)) | (Sym::Items(..), Sym::List(items)) = (a, b) {
+            self.written_out = self.written_out.max(items.len());
         }
         match self.bound {
             0 => self.in_order(&equal),
@@ -5760,6 +5761,9 @@ impl<'p> Unit<'p> {
                 self.counts_before(&info, &binders);
                 self.so_far(&info, &binders);
             }
+            if inside {
+                self.lists_in_rounds.push((info, binders.clone()));
+            }
             out.push((l.k, list));
         }
         // The counts before each round, where a round reads them; and the
@@ -5967,7 +5971,7 @@ impl<'p> Unit<'p> {
                 format!("(=> (<= 1 {added}) (<= {from} ({rank} (- {added} 1))))"),
             );
         }
-        let name = before.split_inclusive('|').take(2).collect::<String>();
+        let name = sums::outer_name(before).to_string();
         self.funs
             .add(name, 1 + around.matches("Int").count(), "Int");
         let q = self.each_name();
@@ -9178,19 +9182,117 @@ fn proved_within(script: &str, budget: u32) -> bool {
     })
 }
 
+/// Whether every number of an example is one that an `Int` or a `Decimal` can be: no
+/// third, no root of 2, and no `Int` past the largest (SPEC.md §7.46.15).
+fn has_values(model: &str) -> bool {
+    if model.contains("root-obj") {
+        return false;
+    }
+    let digits = |t: &str| t.strip_suffix(".0").unwrap_or(t).to_string();
+    let words: Vec<String> = (model.split(|c: char| c.is_whitespace() || c == '(' || c == ')'))
+        .filter(|word| !word.is_empty())
+        .map(digits)
+        .collect();
+    let numbers = (words.iter()).filter(|word| word.bytes().all(|b| b.is_ascii_digit()));
+    // The least `Int` is one further from 0 than the largest.
+    let small = numbers.into_iter().all(|n| n.parse::<i64>().is_ok());
+    let ended = words
+        .windows(3)
+        .filter(|three| three[0] == "/")
+        .all(|three| {
+            let (Ok(over), Ok(mut under)) = (three[1].parse::<i128>(), three[2].parse::<i128>())
+            else {
+                return false;
+            };
+            for prime in [2, 5] {
+                while under % prime == 0 && under != 0 {
+                    under /= prime;
+                }
+            }
+            under != 0 && over % under == 0
+        });
+    small && ended
+}
+
+/// `script` where every number a model gives a name is an `Int` or a `Decimal` of at
+/// most three digits after the point, also in lists, which are short: a model of that is
+/// one of `script`.
+fn with_values(script: &str) -> String {
+    let limits = |term: &str, sort: &str| match sort {
+        "Int" => format!(
+            "(assert (<= (- {}) {term} {}))\n",
+            i64::MIN.unsigned_abs(),
+            i64::MAX
+        ),
+        "Real" => format!("(assert (is_int (* 1000.0 {term})))\n"),
+        _ => String::new(),
+    };
+    // Before what it asks, its last line.
+    let goal = goal_of(script);
+    let mut out = script
+        .trim_end()
+        .strip_suffix(goal)
+        .unwrap_or(script)
+        .to_string();
+    for line in script.lines() {
+        let Some(name) = names_of(line).next() else {
+            continue;
+        };
+        let rest = &line[line.find(name).unwrap_or(0) + name.len()..];
+        let sort = rest.trim_end_matches(')').rsplit(' ').next().unwrap_or("");
+        if line.starts_with("(declare-const ") {
+            out.push_str(&limits(name, sort));
+        } else if line.starts_with("(declare-fun ") && rest.starts_with(" (Int) ") {
+            for k in 0..3 {
+                out.push_str(&limits(&format!("({name} {k})"), sort));
+            }
+        }
+    }
+    let mut out = short_lists(&out).unwrap_or(out);
+    let _ = writeln!(out, "{goal}");
+    out
+}
+
+/// The steps that `script` may take. What reads the items that rounds appended to a
+/// list is proved in few steps or not at all, and each step takes longer: more of them
+/// only make a refusal wait.
+fn whole_budget(script: &str) -> u32 {
+    match script.contains("(declare-fun |rank ") {
+        true => BUDGET / 3,
+        false => BUDGET,
+    }
+}
+
+/// What `script` asks: its last line.
+fn goal_of(script: &str) -> &str {
+    script.trim_end().lines().last().unwrap_or_default()
+}
+
 /// Looks for a proof of `script`, or an example, unless as good a try found none.
 fn solve_script(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // A tenth of the budget where a proof may also be found with more facts: that
     // check comes after.
     let budget = match want {
         Want::Quick => BUDGET / 10,
-        Want::Proof | Want::Example => BUDGET,
+        Want::Proof | Want::Example => whole_budget(script),
     };
     let tried = (sums.unproved.lock().ok()).and_then(|tried| tried.get(script).copied());
     if want != Want::Example && tried.is_some_and(|tried| tried >= budget) {
         return Answer::Unknown;
     }
-    let answer = solve_within(script, sums, want, budget);
+    let mut answer = solve_within(script, sums, want, budget);
+    // An example has values that their types have, or is none.
+    if matches!(&answer, Answer::Broken(model) if !has_values(model)) {
+        answer = match solve_within(&with_values(script), sums, want, budget) {
+            answer @ Answer::Broken(..)
+                if let Answer::Broken(model) = &answer
+                    && has_values(model) =>
+            {
+                answer
+            }
+            _ => Answer::Unknown,
+        };
+    }
     if let (Answer::Unknown, Ok(mut tried)) = (&answer, sums.unproved.lock()) {
         tried.insert(script.to_string(), budget);
     }
@@ -9207,25 +9309,40 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
     let solver = z3::Solver::new();
     // Where Z3 looks for a model of what this goal reads for longer than it may,
     // which takes no steps, it does so with other facts beside it as well.
-    let goal = script.trim_end().lines().last().unwrap_or_default();
+    let goal = goal_of(script);
     let known = (sums.endless.lock().ok()).and_then(|goals| goals.get(goal).copied());
     // So it does for the most part where two lists are compared item by item.
     if known.is_some() || compares_lists(goal) {
-        let direct = match known {
-            Some(true) => Direct::OutOfTime,
-            _ => solved_directly(&full, budget, true),
-        };
-        return match direct {
-            Direct::Proved(used) => Answer::Proved(used, None),
-            other => {
-                if let (Direct::OutOfTime, Ok(mut goals)) = (other, sums.endless.lock()) {
-                    goals.insert(goal.to_string(), true);
-                }
-                match want == Want::Example && !sums.are_in(&full) {
-                    true => short_example(&full, budget / 2),
-                    false => Answer::Unknown,
+        let tried = (sums.unproved.lock().ok()).and_then(|tried| tried.get(script).copied());
+        if tried.is_none_or(|tried| tried < budget) {
+            // Without looking for a model it says soon that it has no proof: most are found
+            // so, some only with a few. Where that ran out of time it is not done again, nor
+            // where a quick try used up its steps without one.
+            let endless = known == Some(true);
+            let mut used_up = false;
+            if want == Want::Quick || endless {
+                match solved_directly(&full, budget, Models::None) {
+                    Direct::Proved(used) => return Answer::Proved(used, None),
+                    Direct::OutOfSteps => used_up = true,
+                    Direct::OutOfTime | Direct::Unknown => {}
                 }
             }
+            if !endless && !used_up {
+                match solved_directly(&full, budget, Models::Few) {
+                    Direct::Proved(used) => return Answer::Proved(used, None),
+                    Direct::OutOfTime => {
+                        if let Ok(mut goals) = sums.endless.lock() {
+                            goals.insert(goal.to_string(), true);
+                        }
+                    }
+                    Direct::OutOfSteps | Direct::Unknown => {}
+                }
+            }
+        }
+        return match want == Want::Example {
+            true if sums.are_in(&full) => small_example(&full, sums, budget),
+            true => short_example(&full, budget),
+            false => Answer::Unknown,
         };
     }
     let params = limits_of(budget);
@@ -9246,8 +9363,11 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
             if out_of_time && let Ok(mut goals) = sums.endless.lock() {
                 goals.insert(goal.to_string(), false);
             }
-            let simply = out_of_time || want == Want::Quick;
-            if let Direct::Proved(used) = solved_directly(&full, budget, simply) {
+            let models = match out_of_time || want == Want::Quick {
+                true => Models::None,
+                false => Models::Any,
+            };
+            if let Direct::Proved(used) = solved_directly(&full, budget, models) {
                 return Answer::Proved(used, None);
             }
             if want != Want::Example || sums.are_in(&full) {
@@ -9271,10 +9391,17 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
         z3::SatResult::Sat if want != Want::Example => return Answer::Unknown,
         z3::SatResult::Sat => {}
     }
+    small_example(&full, sums, budget)
+}
+
+/// One where the numbers that the sums of `script` are taken to are small, so that a
+/// model's sums are those of a list.
+fn small_example(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
     for limit in sums::SMALL {
-        let small = sums.small(&full, limit);
         let solver = z3::Solver::new();
-        if solver.set_params(&params).is_err() || !load(&solver, small) {
+        if solver.set_params(&limits_of(budget)).is_err()
+            || !load(&solver, sums.small(script, limit))
+        {
             return Answer::Unknown;
         }
         if let z3::SatResult::Sat = solver.check() {
@@ -9326,18 +9453,21 @@ fn short_lists(script: &str) -> Option<String> {
 /// `if`s of a list changed several times in a row apart, more of them for
 /// each change, and a proof that is short without it is not found.
 ///
-/// Where the first try ran out of time (`out_of_time`) it was looking for a model,
-/// which takes no steps: that is not tried twice.
-fn solved_directly(script: &str, budget: u32, out_of_time: bool) -> Direct {
+/// `models` says how often it may look for a model.
+fn solved_directly(script: &str, budget: u32, models: Models) -> Direct {
     // In a context of its own, as in `solve_sums`.
     z3::with_z3_config(&z3::Config::new(), || {
         let solver = z3::Solver::new();
         // With a scope to go back to it reads what it is given as it is.
         solver.push();
         let mut limits = limits_of(budget);
-        limits.set_bool("mbqi", !out_of_time);
-        // Looking for no model it takes its steps far sooner, or none any more.
-        if out_of_time {
+        // Looking for none, or only a few, it takes its steps far sooner, or none any more.
+        match models {
+            Models::Any => {}
+            Models::Few => limits.set_u32("mbqi.max_iterations", 30),
+            Models::None => limits.set_bool("mbqi", false),
+        }
+        if models != Models::Any {
             limits.set_u32("timeout", TIMEOUT_MS / 4);
         }
         if solver.set_params(&limits).is_err() || !load(&solver, script.to_string()) {
@@ -9348,10 +9478,20 @@ fn solved_directly(script: &str, budget: u32, out_of_time: bool) -> Direct {
         let used = steps(&solver).saturating_sub(before);
         match result {
             z3::SatResult::Unsat => Direct::Proved(used),
-            _ if out_of_time && stopped(&solver) && used < budget => Direct::OutOfTime,
+            _ if models != Models::Any && stopped(&solver) && used < budget => Direct::OutOfTime,
+            _ if stopped(&solver) => Direct::OutOfSteps,
             _ => Direct::Unknown,
         }
     })
+}
+
+/// How often Z3 looks for a model of the rules for all positions, where it finds
+/// nothing else to do. It may go on with that without end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Models {
+    Any,
+    Few,
+    None,
 }
 
 /// What `solved_directly` finds.
@@ -9359,6 +9499,8 @@ enum Direct {
     /// A proof, that took so many steps.
     Proved(u32),
     Unknown,
+    /// None with all its steps.
+    OutOfSteps,
     /// None before its time was up, with steps left.
     OutOfTime,
 }
@@ -9370,11 +9512,14 @@ fn stopped(solver: &z3::Solver) -> bool {
 }
 
 /// Whether `goal` says of the items at every position of lists that rounds
-/// appended to what they are (SPEC.md §7.46.14), or only that two have as many.
+/// appended to what they are (SPEC.md §7.46.14), or reads how many items two of them
+/// have.
 fn compares_lists(goal: &str) -> bool {
-    let counts = goal.strip_prefix("(assert (not (= |appended ");
-    counts.is_some_and(|rest| rest.contains(" |appended "))
-        || goal.contains("(forall ((|each ") && goal.contains("|appended ")
+    let mut counts = names_of(goal).filter(|name| name.starts_with("|appended "));
+    match counts.next() {
+        Some(one) => counts.any(|other| other != one) || goal.contains("(forall ((|each "),
+        None => false,
+    }
 }
 
 /// Z3's count of the steps it has taken (its `rlimit count`).
