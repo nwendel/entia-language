@@ -6052,3 +6052,14 @@ causes: the proof had the fact and drowned in others, and one value had two name
 
 - **One value has one name** wherever it is read. A list made from others is known by what it is made of, so two readings of `sheet.life.answers` are one list. A list of
   which some items are not known, or that one reading of a loop made, keeps a name of its own.
+- **Least first.** Every proof is tried with what the calls gave as plain values, and constants not looked into, before anything is said of how they came about. More facts
+  never made a false thing true, but they hid the short proof. The last try, of all, says of each call that it is its function on its arguments: given always, that lost other proofs.
+- **A call is known by its function and its arguments**, also for every item of a list, where a body that names something of its own has no reading that is good for all items.
+- **Equal arguments, equal results, everywhere, but last.** Comparing every call with those of its function before it (`if xs = ys { total(xs) = total(ys) }`) made the AUDIT app
+  two to four times slower when it was always known. So a body is read once more with it only for what is not proved otherwise, and only for a goal that reads what
+  such a call gave. That reading proves nothing about the lists on the way, only says it with its condition: proving it for each pair took minutes where the rule was false.
+- **Functions that do the same are one function here**, so a `lambda` written twice is one. It is about proofs only: `=` between two kept functions still asks where they
+  were written (SPEC §7.50.8).
+- **What a second reading of a call names is what the first named**, one name by one, so what is made of it is one value too.
+- **A list that is made empty has the items of what it was** in the prover (none is ever read) and only its count says so. Two places read the items without the count and
+  took a loop with `if d { lines := [] }` for one that changes nothing; found by random programs. Whoever adds a reader of made lists must read the count.

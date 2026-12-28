@@ -1,0 +1,5 @@
+value Rule {
+    question: String
+    option: String
+    skipped: List<String>
+}

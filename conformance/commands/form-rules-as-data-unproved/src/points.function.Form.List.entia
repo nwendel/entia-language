@@ -1,0 +1,17 @@
+/// For each answer, the points of the option it picked.
+function points(form: Form, answers: List<Answer>): List<Int> {
+    requires {
+        followQuestions: followQuestions(form, answers)
+        pickAnOption: pickAnOption(form, answers)
+    }
+
+    let asked := askedQuestions(form, answers)
+    var points: List<Int> := []
+    for each position in 0 to count(answers) - 1 {
+        let answer := answers |> at(position)
+        let question := asked |> at(position)
+        let option := question.options |> first(lambda option => option.key = answer.option)
+        points := points |> append(option.points)
+    }
+    return points
+}

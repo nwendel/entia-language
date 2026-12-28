@@ -1,0 +1,11 @@
+function some(xs: List<Int>, k: Int): Bool {
+    requires {
+        r: g(xs |> where(lambda x => x > k)) > 3
+    }
+
+    ensures {
+        a: result
+    }
+
+    return g(xs |> where(lambda x => x > k)) > 3
+}

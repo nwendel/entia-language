@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "Known only where the answers are closed: a call on what other calls gave is the same call again there, on a list with one item more, a number, or a value with a `Decimal` in it.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

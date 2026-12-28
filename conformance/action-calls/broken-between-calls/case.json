@@ -28,7 +28,8 @@
       "column": 14,
       "calls": [
         "Order.create",
-        "Order.returnsEarly",
+        "Line.create",
+        "Order.add",
         "Order.inRounds"
       ]
     },

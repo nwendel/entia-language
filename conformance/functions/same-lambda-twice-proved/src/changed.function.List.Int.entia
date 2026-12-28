@@ -1,0 +1,11 @@
+function changed(xs: List<Int>, k: Int): Bool {
+    requires {
+        r: g(xs |> select(lambda x => x * k)) > 3
+    }
+
+    ensures {
+        a: result
+    }
+
+    return g(xs |> select(lambda y => y * k)) > 3
+}

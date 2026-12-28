@@ -1,0 +1,10 @@
+function steps(n: Int): Int {
+    var sum := 0
+    for each step in 1 to n {
+        sum := sum * 3 + step
+        if sum > 40 {
+            return sum
+        }
+    }
+    return sum
+}

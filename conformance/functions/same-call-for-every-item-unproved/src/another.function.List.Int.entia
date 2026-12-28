@@ -1,0 +1,12 @@
+function another(xs: List<Int>, i: Int): Int {
+    requires {
+        inside: i >= 0 and i < count(xs)
+        r: xs |> all(lambda x => h(x) > 3)
+    }
+
+    ensures {
+        a: result > 3
+    }
+
+    return h((xs |> at(i)) + 1)
+}

@@ -1,0 +1,11 @@
+function every(xs: List<Int>): Bool {
+    requires {
+        r: xs |> all(lambda x => h(x) > 3)
+    }
+
+    ensures {
+        a: result
+    }
+
+    return xs |> all(lambda x => h(x) > 2)
+}

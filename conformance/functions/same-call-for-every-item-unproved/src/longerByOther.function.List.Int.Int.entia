@@ -1,0 +1,12 @@
+function longerByOther(rows: List<List<Int>>, k: Int, i: Int): Int {
+    requires {
+        inside: i >= 0 and i < count(rows)
+        each: rows |> all(lambda row => g(row |> append(k)) > 3)
+    }
+
+    ensures {
+        a: result > 3
+    }
+
+    return g((rows |> at(i)) |> append(k + 1))
+}

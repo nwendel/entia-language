@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A call made for every item of a list, whose body has a loop or calls itself, gives what the same call gives for one item, for every item again and in the rounds of a loop: of numbers, of lists, of lists made on the way by `append`, `where` and `select`, and with a value as its result.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

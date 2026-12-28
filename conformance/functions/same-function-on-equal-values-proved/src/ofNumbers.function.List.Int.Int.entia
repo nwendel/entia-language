@@ -1,0 +1,11 @@
+function ofNumbers(xs: List<Int>, k: Int, m: Int): Bool {
+    requires {
+        equal: k <= m and m <= k
+    }
+
+    ensures {
+        same: result
+    }
+
+    return weighed(xs, k) = weighed(xs, m)
+}

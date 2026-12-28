@@ -1,0 +1,7 @@
+function points(sent: Sent): List<Int> {
+    requires {
+        isClosed: sent.status is Closed
+    }
+
+    return points(formOf(sent.form), sent.status.answers)
+}

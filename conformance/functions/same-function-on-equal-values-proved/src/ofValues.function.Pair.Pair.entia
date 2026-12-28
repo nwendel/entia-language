@@ -1,0 +1,11 @@
+function ofValues(a: Pair, b: Pair): Bool {
+    requires {
+        equal: a = b
+    }
+
+    ensures {
+        same: result
+    }
+
+    return scoreOf(a) = scoreOf(b)
+}

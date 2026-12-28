@@ -451,7 +451,15 @@ impl<'r, 'p> Runs<'r, 'p> {
         let texts = unit.texts.clone();
         let begin = move |inputs| {
             let rules = contradict::Rules::default();
-            begun_given(rules, program, subject, settled, inputs, texts.clone())
+            begun_given(
+                rules,
+                Constants::Read,
+                program,
+                subject,
+                settled,
+                inputs,
+                texts.clone(),
+            )
         };
         let asked = begin(Inputs::Asked(Vec::new())).0.inputs;
         Runs::new(asked, move |inputs| {

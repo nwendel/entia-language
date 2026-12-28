@@ -1,0 +1,19 @@
+constant Form.sleep := Form {
+    key := "sleep"
+    questions := [
+        Question {
+            key := "sleepsWell"
+            options := [
+                Choice {
+                    key := "yes"
+                    points := 0
+                },
+                Choice {
+                    key := "no"
+                    points := 1
+                }
+            ]
+        }
+    ]
+    rules := []
+}

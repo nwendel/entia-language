@@ -1,0 +1,11 @@
+function ofWhatIsLeft(xs: List<Int>, ys: List<Int>, k: Int): Bool {
+    requires {
+        equal: (xs |> append(k)) = (ys |> append(k))
+    }
+
+    ensures {
+        same: result
+    }
+
+    return score(xs) = score(ys)
+}

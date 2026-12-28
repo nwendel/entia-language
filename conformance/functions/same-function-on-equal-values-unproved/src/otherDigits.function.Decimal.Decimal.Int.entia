@@ -1,0 +1,11 @@
+function otherDigits(a: Decimal, b: Decimal, n: Int): Bool {
+    requires {
+        equal: a = b
+    }
+
+    ensures {
+        same: result
+    }
+
+    return digits(a, n) = digits(b, n)
+}

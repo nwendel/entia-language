@@ -1,0 +1,17 @@
+/// The questions of a form that are asked, given the answers: a rule skips a
+/// question by the answers to those before it.
+function askedQuestions(form: Form, answers: List<Answer>): List<Question> {
+    var asked: List<Question> := []
+    var earlier: List<Answer> := []
+    for each position in 0 to count(form.questions) - 1 {
+        let question := form.questions |> at(position)
+        if question |> isAsked(form.rules, earlier) {
+            asked := asked |> append(question)
+        }
+        let toIt := answers |> firstOrNone(lambda answer => answer.question = question.key)
+        if not (toIt is none) {
+            earlier := earlier |> append(toIt)
+        }
+    }
+    return asked
+}

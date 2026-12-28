@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A `lambda` written twice is one function, whatever its parameter is called, so what `where` and `select` make with it is one list; and so is what a loop over written out numbers makes twice.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

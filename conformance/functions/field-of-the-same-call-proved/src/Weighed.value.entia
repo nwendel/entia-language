@@ -1,0 +1,5 @@
+value Weighed {
+    total: Int
+    over: Int
+    under: Int
+}

@@ -1,0 +1,10 @@
+function score(answers: List<Int>, start: Int): Int {
+    var total := start
+    for each a in answers {
+        total := total * 3 + a
+        if total > 40 {
+            return total
+        }
+    }
+    return total
+}

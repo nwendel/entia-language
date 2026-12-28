@@ -1,0 +1,16 @@
+function h(n: Pair): Pair {
+    var t := n.b
+    for each x in 1 to n.a {
+        t := t * 3 + x
+        if t > 40 {
+            return Pair {
+                a := t
+                b := x
+            }
+        }
+    }
+    return Pair {
+        a := t
+        b := n.a
+    }
+}

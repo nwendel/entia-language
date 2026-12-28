@@ -1,0 +1,7 @@
+function f(limit: Int): Int {
+    ensures {
+        sameAgain: result = again(limit)
+    }
+
+    return again(limit)
+}

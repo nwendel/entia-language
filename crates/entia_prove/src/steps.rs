@@ -468,10 +468,7 @@ const MOST_SHOWN: usize = 6;
 /// run (§7.8); else it is `E0310` with the values before the step that break
 /// it, or `E0311` when it is neither proved nor shown broken.
 pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
-    let settled = match joins::has_rows(&step.function.body) {
-        true => settled_in(program, step),
-        false => Vec::new(),
-    };
+    let settled = settled_in(program, step);
     if settled.len() == kept_by(program, step.owner).len() {
         return;
     }
@@ -514,11 +511,17 @@ fn prove_step_as<'p>(
     unkept: bool,
     out: &mut Vec<Diagnostic>,
 ) {
-    let mut unit = Unit::new(program, &[]);
-    unit.unkept = unkept;
-    let mut assumed = Vec::new();
-    let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
+    let begun = || {
+        let mut unit = Unit::new(program, &[]);
+        unit.unkept = unkept;
+        let mut assumed = Vec::new();
+        let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
+        (unit, params, assumed)
+    };
+    let (mut unit, params, mut assumed) = begun();
     let read = unit.read_step(step, params, &mut assumed);
+    // The step read with its calls compared, where something is not proved without.
+    let mut compared = None;
     let acting = Owner::of(program, step.owner);
     let when = match step.site {
         Some(_) => format!("after `{}.{}`", acting.name, step.name()),
@@ -557,7 +560,9 @@ fn prove_step_as<'p>(
         // shown when a run breaks the rule too (SPEC.md §7.46.15).
         let run_on = !unit.reads_all(&obligation, &script);
         let mut run = None;
-        let answer = match solve_sums(&script, &unit.sums) {
+        let first = unit.proved_first(usize::MAX, &script, &[&assumed[..], &obligation.path]);
+        let first = first.map(|(used, proved)| Answer::Proved(used, Some(proved)));
+        let answer = match first.unwrap_or_else(|| solve_sums(&script, &unit.sums)) {
             answer @ (Answer::Broken(_) | Answer::Unknown) if run_on => {
                 let runs = runs.get_or_insert_with(|| runs_of(program, step, unkept, &unit));
                 let found = (runs.short(&obligation)).or_else(|| match answer {
@@ -573,6 +578,22 @@ fn prove_step_as<'p>(
                 }
             }
             answer => answer,
+        };
+        // The same function on equal values gives the same (SPEC.md §7.43.5).
+        let again = matches!(answer, Answer::Unknown).then(|| {
+            let (compared, read) = compared.get_or_insert_with(|| {
+                let (unit, params, mut assumed) = begun();
+                let mut compared = Compared::new(unit, Assumed::only(Vec::new()));
+                let read = compared.unit.read_step(step, params, &mut assumed);
+                compared.assumed = Assumed::only(assumed);
+                (compared, read)
+            });
+            let obligation = compared.unit.kept_goal(program, &kept, at, read);
+            compared.proved(usize::MAX, &obligation)
+        });
+        let answer = match again.flatten() {
+            Some((used, proved)) => Answer::Proved(used, Some(proved)),
+            None => answer,
         };
         if !matches!(answer, Answer::Proved(..)) && !kept.rule.data {
             let last = (step.site.is_some()).then(|| format!("{}.{}", acting.name, step.name()));
@@ -857,22 +878,36 @@ fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
     let Some(site) = step.site else {
         return Vec::new();
     };
-    let mut open = kept_by(program, step.owner);
+    let all = kept_by(program, step.owner);
+    let mut open: Vec<usize> = (0..all.len()).collect();
     let mut settled = Vec::new();
-    for way in joins::WAYS {
-        let mut unit = Unit::new(program, &[]);
-        let mut assumed = Vec::new();
-        let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
-        unit.joins = way.map(|way| joins::Joins::new(step.function, assumed.clone(), way));
-        unit.sums.quick = way.is_none();
-        let read = unit.read_step(step, params, &mut assumed);
-        let asked = asked(program, step, &read);
+    for reading in joins::Reading::all(&step.function.body) {
+        let read = reading.read(|constants| {
+            let mut unit = Unit::new(program, &[]);
+            unit.take_constants(constants);
+            let mut assumed = Vec::new();
+            let params = unit.step_params(step, None, &|n| n.to_string(), true, &mut assumed);
+            reading.begin(&mut unit, Some(step.function), &assumed);
+            let read = unit.read_step(step, params, &mut assumed);
+            let asked = asked(program, step, &read);
+            let holds = |kept: &Kept<'p>| {
+                let asked = asked.iter().any(|a| a.is(kept));
+                asked.then(|| unit.kept_holds(kept, &read.after))
+            };
+            let terms: Vec<Option<String>> = all.iter().map(holds).collect();
+            (unit, (assumed, terms))
+        });
+        let Some((mut unit, (assumed, terms))) = read else {
+            continue;
+        };
+        if let joins::Reading::ByValue = reading {
+            unit.settle_merges(&|_| &assumed[..], &step.function.path, site);
+        }
         let mut scripts = Vec::new();
-        let (kept, left) = open.into_iter().partition(|kept| {
-            if !asked.iter().any(|a| a.is(kept)) {
+        let (kept, left) = open.into_iter().partition(|k| {
+            let Some(term) = terms[*k].clone() else {
                 return true;
-            }
-            let term = unit.kept_holds(kept, &read.after);
+            };
             let obligation = Obligation {
                 site: 0,
                 goal: Goal::Begins(0),
@@ -880,7 +915,7 @@ fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
                 term,
                 approximate: true,
             };
-            let proof = unit.row_proof(step.function, usize::MAX, &assumed, &obligation);
+            let proof = unit.row_proof(&step.function.body, usize::MAX, &assumed, &obligation);
             proof.map(|proof| scripts.push(proof)).is_some()
         });
         settled.extend::<Vec<_>>(kept);
@@ -895,7 +930,7 @@ fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
             break;
         }
     }
-    settled
+    settled.into_iter().map(|k| all[k].clone()).collect()
 }
 
 /// How an error names the invariants that are missing.

@@ -1,0 +1,3 @@
+constant Forms.every := Forms {
+    all := [Form.habits, Form.sleep]
+}

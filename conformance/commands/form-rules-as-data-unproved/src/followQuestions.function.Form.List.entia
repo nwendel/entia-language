@@ -1,0 +1,5 @@
+/// Whether there is one answer for each question asked, in order.
+function followQuestions(form: Form, answers: List<Answer>): Bool {
+    return answers |> allPaired(askedQuestions(form, answers), lambda answer, question =>
+        answer.question = question.key)
+}

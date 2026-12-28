@@ -1,0 +1,10 @@
+function score(xs: List<Int>): Int {
+    var sum := 0
+    for each x in xs {
+        sum := sum * 3 + x
+        if sum > 20 {
+            return sum - 25
+        }
+    }
+    return sum
+}

@@ -1,0 +1,38 @@
+constant Form.habits := Form {
+    key := "habits"
+    questions := [
+        Question {
+            key := "drinks"
+            options := [
+                Choice {
+                    key := "never"
+                    points := 0
+                },
+                Choice {
+                    key := "often"
+                    points := 3
+                }
+            ]
+        },
+        Question {
+            key := "howMany"
+            options := [
+                Choice {
+                    key := "one"
+                    points := 1
+                },
+                Choice {
+                    key := "more"
+                    points := 2
+                }
+            ]
+        }
+    ]
+    rules := [
+        Rule {
+            question := "drinks"
+            option := "never"
+            skipped := ["howMany"]
+        }
+    ]
+}

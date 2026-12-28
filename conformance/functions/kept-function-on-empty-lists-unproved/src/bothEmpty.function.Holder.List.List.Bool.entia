@@ -1,0 +1,17 @@
+function bothEmpty(h: Holder, xs: List<Int>, ys: List<Int>, c: Bool): Bool {
+    requires {
+        r: not c and count(xs) = count(ys)
+    }
+
+    ensures {
+        a: result
+    }
+
+    let a := one(c, xs)
+    let b := one(c, ys)
+    let p := h.test(a) = h.test(b)
+    if a = b {
+        return h.test(xs) = h.test(ys)
+    }
+    return true
+}

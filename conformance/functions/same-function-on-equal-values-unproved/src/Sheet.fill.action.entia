@@ -1,0 +1,8 @@
+action Sheet.fill(items: List<Int>, copy: List<Int>) {
+    requires {
+        asMany: count(items) = count(copy)
+    }
+
+    self.items := items
+    self.copy := copy
+}

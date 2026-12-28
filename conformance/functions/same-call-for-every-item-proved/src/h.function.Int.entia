@@ -1,0 +1,10 @@
+function h(n: Int): Int {
+    var t := 0
+    for each x in 1 to n {
+        t := t * 3 + x
+        if t > 40 {
+            return t
+        }
+    }
+    return t
+}

@@ -1,0 +1,10 @@
+function afterATest(xs: List<Int>, ys: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    if xs = ys {
+        return score(xs) = score(ys)
+    }
+    return true
+}

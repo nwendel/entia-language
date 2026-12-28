@@ -1,0 +1,11 @@
+function ofSome(xs: List<Int>, k: Int, m: Int): Bool {
+    requires {
+        equal: k = m
+    }
+
+    ensures {
+        same: result
+    }
+
+    return score(xs |> where(lambda x => x > k)) = score(xs |> where(lambda x => x > m))
+}

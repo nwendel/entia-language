@@ -1,0 +1,6 @@
+constructor Sent.send(form: FormKey) {
+    return Unidentified<Sent> {
+        form := form
+        status := Open
+    }
+}

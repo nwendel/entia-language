@@ -69,26 +69,84 @@ pub(super) struct Way {
     waits: bool,
 }
 
-/// The ways of reading a body with more than one `if`, each for what those
-/// before it leave: first whole, as any other body (`None`), for what is
-/// proved so in a few steps ([`at_once`]) from a script that is not long
-/// ([`MAX_TERM`]). Then what each `if` leaves is nothing to prove, or for
-/// Lean to re-check, on its own.
-pub(super) const WAYS: [Option<Way>; 4] = [
-    None,
-    Some(Way {
+/// One way of reading a body.
+#[derive(Clone, Copy)]
+pub(super) enum Reading {
+    /// Whole, with what is made of nothing as a value like any other (SPEC.md
+    /// §7.43.5): what a proof does not need of it costs nothing then, however much
+    /// it holds.
+    ByValue,
+    /// Whole, as any other body, for what is proved so in a few steps
+    /// ([`at_once`]) from a script that is not long ([`MAX_TERM`]). Then what each
+    /// `if` leaves is nothing to prove, or for Lean to re-check, on its own.
+    Whole,
+    /// Settling each `if`.
+    Settling(Way),
+}
+
+/// The ways of reading a body before all is read of it, each for what those
+/// before it leave. All but the first are for a body with more than one `if`.
+const READINGS: [Reading; 5] = [
+    Reading::ByValue,
+    Reading::Whole,
+    Reading::Settling(Way {
         inside: false,
         waits: false,
     }),
-    Some(Way {
+    Reading::Settling(Way {
         inside: true,
         waits: false,
     }),
-    Some(Way {
+    Reading::Settling(Way {
         inside: true,
         waits: true,
     }),
 ];
+
+impl Reading {
+    /// Those `body` is read in.
+    pub(super) fn all(body: &[FnStmt]) -> impl Iterator<Item = Reading> {
+        let rows = has_rows(body);
+        (READINGS.into_iter()).filter(move |r| rows || matches!(r, Reading::ByValue))
+    }
+
+    /// What `read` gives of a body this way, given how it is to read constants:
+    /// by value they are found by reading it. `None` where that tells no more than
+    /// the other readings do.
+    pub(super) fn read<'p, T>(
+        self,
+        read: impl Fn(Constants) -> (Unit<'p>, T),
+    ) -> Option<(Unit<'p>, T)> {
+        if !matches!(self, Reading::ByValue) {
+            return Some(read(Constants::Read));
+        }
+        let mut known = Vec::new();
+        loop {
+            let (mut unit, out) = read(Constants::Values(known.clone()));
+            match unit.unknown_constants.is_empty() {
+                true if known.is_empty() => return None,
+                true => return Some((unit, out)),
+                // What is promised of those known may read these.
+                false => {
+                    known.splice(..0, unit.unknown_constants.drain(..));
+                }
+            }
+        }
+    }
+
+    /// Readies `unit` for it, which reads `body`, given what is `assumed`.
+    pub(super) fn begin<'p>(
+        self,
+        unit: &mut Unit<'p>,
+        body: Option<&'p Function>,
+        assumed: &[String],
+    ) {
+        if let (Reading::Settling(way), Some(body)) = (self, body) {
+            unit.joins = Some(Joins::new(body, assumed.to_vec(), way));
+        }
+        unit.sums.quick = matches!(self, Reading::Whole);
+    }
+}
 
 /// Whether `script`, of `body` read whole before its `if`s are settled, is
 /// proved. The ways through more than [`FEW`] `if`s take the solver little too,
@@ -141,7 +199,7 @@ impl<'p> Joins<'p> {
             body: Some(body),
             assumed,
             way,
-            reading: READINGS.fetch_add(1, Ordering::Relaxed),
+            reading: MADE.fetch_add(1, Ordering::Relaxed),
             ..Default::default()
         }
     }
@@ -159,7 +217,7 @@ impl<'p> Joins<'p> {
 }
 
 /// How many readings that settle there were.
-static READINGS: AtomicU64 = AtomicU64::new(0);
+static MADE: AtomicU64 = AtomicU64::new(0);
 
 /// A proof of a reading that settles each `if`.
 #[derive(Clone)]
@@ -259,21 +317,27 @@ pub(super) fn proved_in_rows<'p>(
     settled: &'p Settled,
 ) -> InRows {
     let function = match subject.body {
-        Body::Function(k) => &program.functions[k],
-        Body::Command(k) => &program.commands[k],
-        Body::Action(function) => function,
-        _ => return InRows::default(),
+        Body::Function(k) => Some(&program.functions[k]),
+        Body::Command(k) => Some(&program.commands[k]),
+        Body::Action(function) => Some(function),
+        _ => None,
     };
+    let body = function.map_or(&[][..], |f| &f.body);
     let (mut proved, mut resting) = (HashSet::new(), HashSet::new());
-    if !has_rows(&function.body) {
-        return InRows::default();
-    }
-    for way in WAYS {
-        let (mut unit, mut env, assumed) = begun(program, subject, settled);
-        let assumed = unit.requires(&env, subject, assumed);
-        unit.joins = way.map(|way| Joins::new(function, assumed.all.clone(), way));
-        unit.sums.quick = way.is_none();
-        unit.body(&mut env, subject);
+    for reading in Reading::all(body) {
+        let read = reading.read(|constants| {
+            let (mut unit, mut env, assumed) = begun(constants, program, subject, settled);
+            let assumed = unit.requires(&env, subject, assumed);
+            reading.begin(&mut unit, function, &assumed.all);
+            unit.whole(&mut env, subject, assumed.in_requires);
+            (unit, assumed)
+        });
+        let Some((mut unit, assumed)) = read else {
+            continue;
+        };
+        if let (Reading::ByValue, Some(span)) = (reading, subject.sites.first()) {
+            unit.settle_merges(&|from| assumed.at(from), subject.path, *span);
+        }
         // Each only where it is proved wherever it is asked.
         let mut open = HashSet::new();
         // Whether one that has to be proved is not. Where the invariants do
@@ -288,12 +352,12 @@ pub(super) fn proved_in_rows<'p>(
         let mut keep = HashSet::new();
         for (index, obligation) in unit.obligations.iter().enumerate() {
             let key = goal_key(obligation);
-            if open.contains(&key) || follows_from_call(&unit, function, obligation, &keep) {
+            let of_call = function.is_some_and(|f| follows_from_call(&unit, f, obligation, &keep));
+            if open.contains(&key) || of_call {
                 continue;
             }
             if !proved.contains(&key) {
-                let Some(proof) = unit.row_proof(function, index, assumed.at(index), obligation)
-                else {
+                let Some(proof) = unit.row_proof(body, index, assumed.at(index), obligation) else {
                     broken |= matches!(obligation.goal, Goal::Loop { .. });
                     missing |= !matches!(obligation.goal, Goal::Begins(_));
                     open.insert(key);
@@ -973,10 +1037,10 @@ impl<'p> Unit<'p> {
     }
 
     /// The proof of `obligation`, of the body of `function`, in the way it was
-    /// read (one of [`WAYS`]).
+    /// read ([`Reading`]).
     pub(super) fn row_proof(
         &self,
-        function: &Function,
+        body: &[FnStmt],
         index: usize,
         assumed: &[String],
         obligation: &Obligation,
@@ -985,7 +1049,17 @@ impl<'p> Unit<'p> {
             return self.settled_proof(index, assumed, obligation, Steps::All);
         }
         let script = self.script(index, assumed, obligation);
-        let proved = script.len() < MAX_TERM && at_once(&function.body, &script);
+        if let Constants::Values(_) = self.constants {
+            let first = self.proved_first(index, &script, &[assumed, &obligation.path]);
+            let proved = first.map(|(_, script)| script).or_else(|| {
+                match solve_quickly(&script, &self.sums) {
+                    Answer::Proved(_, proved) => Some(proved.unwrap_or(script)),
+                    _ => None,
+                }
+            });
+            return proved.map(|script| Proof::new("", script, &[]));
+        }
+        let proved = script.len() < MAX_TERM && at_once(body, &script);
         proved.then(|| Proof::new("", script, &[]))
     }
 

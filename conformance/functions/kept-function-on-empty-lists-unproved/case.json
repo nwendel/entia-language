@@ -1,0 +1,11 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "Two lists that are equal because both were left empty say nothing of the lists they were chosen from: a function that is not known may give another result for each of those.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "bothEmpty.function.Holder.List.List.Bool.entia", "line": 7, "column": 9 }
+  ]
+}
