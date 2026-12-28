@@ -49,6 +49,8 @@ type Stores = BTreeSet<Store>;
 /// is left to do with this one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Done {
+    /// A store's `save` took it: as `Stored`, where no store held it.
+    Saved,
     /// A store took it: it is still what it was.
     Stored,
     Changed,
@@ -63,7 +65,7 @@ enum Done {
 
 impl Done {
     fn readable(self) -> bool {
-        self == Done::Stored
+        matches!(self, Done::Saved | Done::Stored)
     }
 }
 
@@ -420,7 +422,7 @@ impl<'p> Body<'_, 'p> {
         let name = (self.of.read_names.get(&at)).map_or("what is given here", String::as_str);
         let again = at == before;
         let (code, message, what) = match done {
-            Done::Stored => (
+            Done::Saved | Done::Stored => (
                 Code::OutOfDate,
                 format!(
                     "a store was given {name} by another name: go on with that one, or with the \
@@ -645,6 +647,10 @@ impl<'p> Body<'_, 'p> {
     /// `done` with what `by` holds, at `at`, by the name of the slot `but`:
     /// no other name holds the one to go on with.
     fn take(&mut self, known: &mut Known, by: &Held, done: Done, at: usize, but: Option<usize>) {
+        // What a store holds stays as it was: the others go on too.
+        if done == Done::Saved && by.store.iter().all(|store| *store == Store::Yes) {
+            return;
+        }
         for k in 0..known.slots.len() {
             let gone = matches!(self.ty(k), Ty::Deleted(_));
             if Some(k) == but
@@ -971,12 +977,18 @@ impl<'p> Body<'_, 'p> {
                 for known in ways.values_mut() {
                     match op {
                         // A second `insert` of one fails when it is run.
-                        StoreOp::Insert => {
+                        StoreOp::Insert | StoreOp::Save => {
+                            let done = match op {
+                                StoreOp::Save => Done::Saved,
+                                _ => Done::Stored,
+                            };
                             let mut held = known.slots[*slot].clone();
-                            if let Some(done) = held.done.take_if(|(done, _)| !done.readable()) {
-                                self.not_the_one(*at, done);
+                            if let Some(before) =
+                                held.done.take_if(|(done, _)| !done.readable())
+                            {
+                                self.not_the_one(*at, before);
                             }
-                            self.take(known, &held, Done::Stored, *at, Some(*slot));
+                            self.take(known, &held, done, *at, Some(*slot));
                             known.slots[*slot].store = Stores::from([Store::Yes]);
                             known.slots[*slot].done = None;
                         }

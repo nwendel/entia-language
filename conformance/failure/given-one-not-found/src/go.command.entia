@@ -1,4 +1,8 @@
 command go() {
+    uses {
+        MemoryDb
+    }
+
     let order := Order.create(oid(1), 10)
     when try bumpBad(order, true) {
         is Order {

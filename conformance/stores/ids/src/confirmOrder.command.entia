@@ -9,6 +9,7 @@ command confirmOrder(id: Identity<Order>) {
         return
     }
     order.confirm()
+    FileDb.save(order)
     let same := order.id = id
     let number := id.value
     Console.write("confirmed Order/{number}: {same}")

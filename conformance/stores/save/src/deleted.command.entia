@@ -1,0 +1,13 @@
+/// A save does not bring a deleted order back.
+command deleted() {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let first := MemoryDb.get(oid(1))
+    let second := MemoryDb.get(oid(1))
+    MemoryDb.delete(first.purge())
+    second.add(1)
+    MemoryDb.save(second)
+}

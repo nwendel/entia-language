@@ -1,7 +1,0 @@
-/// The remainder of `a` divided by `b`: the `r` with `0 <= r < b` such that `a - r` is a
-/// multiple of `b`, also when `a` is negative (§7.26.7).
-intrinsic function remainder(a: Int, b: Int): Int {
-    requires {
-        positiveDivisor: b > 0
-    }
-}

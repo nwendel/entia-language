@@ -24,12 +24,6 @@ pub(crate) struct Outcomes {
     pub(super) early: HashSet<String>,
     /// Every run that ends well has waited for something from outside.
     pub(super) waits: bool,
-    /// The aggregates it takes out of a store: an action on another `let`
-    /// of one can find it gone.
-    pub(super) deletes: HashSet<String>,
-    /// The aggregates it is given that have a deletion: its caller may have
-    /// deleted them by another name.
-    given: HashSet<String>,
 }
 
 /// A place in the body of a command, for its [`Outcomes`]: whether every
@@ -70,21 +64,6 @@ fn is_case(tag: usize, k: usize) -> Expr {
         ty: Ty::Int,
         left: Box::new(Expr::Let(tag)),
         right: Box::new(Expr::Int(k as i64)),
-    }
-}
-
-/// The aggregates the statements take out of a store.
-fn deletes(block: &[Stmt], out: &mut HashSet<String>) {
-    for statement in block {
-        if let Stmt::Store {
-            op: StoreOp::Delete,
-            aggregate,
-            ..
-        } = statement
-        {
-            out.insert(aggregate.clone());
-        }
-        statement.blocks().iter().for_each(|b| deletes(b, out));
     }
 }
 
@@ -349,40 +328,14 @@ impl<'a> Checker<'a> {
     /// What a command with this typed body can do to its caller; `None`
     /// when a command it calls is not checked, or a failure is not made
     /// yet.
-    pub(super) fn outcomes(&self, name: &str, body: &[Stmt]) -> Option<Outcomes> {
-        fn aggregate(ty: &Ty) -> Option<&String> {
-            match ty {
-                Ty::Aggregate(name) => Some(name),
-                Ty::List(inner) | Ty::Option(inner) => aggregate(inner),
-                _ => None,
-            }
-        }
-        let params = self.commands.get(name).map(|sig| &sig.params);
+    pub(super) fn outcomes(&self, body: &[Stmt]) -> Option<Outcomes> {
         let mut out = Outcomes {
             waits: true,
-            given: (params.into_iter().flatten().flatten())
-                .filter_map(aggregate)
-                .filter(|a| !self.deletions(a).is_empty())
-                .cloned()
-                .collect(),
             ..Outcomes::default()
         };
-        self.all_deletes(body, &mut out.deletes);
         let end = self.walk(body, Waited::default(), &mut out)?;
         out.waits &= end.is_none_or(|end| end.holds());
         Some(out)
-    }
-
-    fn all_deletes(&self, block: &[Stmt], out: &mut HashSet<String>) {
-        deletes(block, out);
-        for statement in block {
-            if let Stmt::Command { command, .. } = statement
-                && let Some(Some(called)) = self.commands.get(command).map(|c| &c.outcomes)
-            {
-                out.extend(called.deletes.iter().cloned());
-            }
-            (statement.blocks().iter()).for_each(|b| self.all_deletes(b, out));
-        }
     }
 
     /// Whether every run through this round of a `repeat` waits for
@@ -422,15 +375,6 @@ impl<'a> Checker<'a> {
                         let ty = self.failure_type(failure, Some(aggregate))?;
                         raise(&ty_text(&ty), at.holds());
                     }
-                    // The other failures of a store are there for the
-                    // actions on what it holds (SPEC.md §7.28.3).
-                    self.failure_type(standard::NOT_FOUND, Some(aggregate))?;
-                }
-                Stmt::Act { aggregate, .. }
-                    if out.deletes.contains(aggregate) || out.given.contains(aggregate) =>
-                {
-                    let ty = self.failure_type(standard::NOT_FOUND, Some(aggregate))?;
-                    raise(&ty_text(&ty), at.holds());
                 }
                 Stmt::Command { command, .. } => {
                     let called = self.commands.get(command)?.outcomes.as_ref()?;
@@ -672,7 +616,6 @@ impl<'a> Checker<'a> {
         };
         let known = (|| {
             let mut out = Outcomes::default();
-            self.all_deletes(&body, &mut out.deletes);
             self.walk(&body, Waited::default(), &mut out)?;
             Some(out.fails)
         })();
@@ -786,7 +729,8 @@ impl<'a> Checker<'a> {
                 let assigns = matches!(args.as_slice(), [given]
                     if matches!(self.peek(cx, scope, given), Some(Ty::Unidentified(_))));
                 match op {
-                    Some(StoreOp::Insert | StoreOp::Delete) if !assigns => {
+                    Some(StoreOp::Insert | StoreOp::Save | StoreOp::Delete)
+                        if !(assigns && op == Some(StoreOp::Insert)) => {
                         (vec![self.store_statement(cx, scope, call)?], None)
                     }
                     _ => {

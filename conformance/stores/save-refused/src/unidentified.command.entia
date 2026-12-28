@@ -1,0 +1,7 @@
+command unidentified() {
+    uses {
+        FileDb
+    }
+
+    FileDb.save(Memo.write("a"))
+}

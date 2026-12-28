@@ -1158,7 +1158,8 @@ def Program.keeps (P : Program) (M : Making) (Γ : Ctx) (held : List Nat) : Bloc
   | .letS k e rest => (if new e then [] else [k]) ++ P.keeps M Γ held rest
   | .agg (.act k ..) rest => k :: P.keeps M Γ held rest
   -- What a store gives was made by another run.
-  | .agg (.identify k ..) rest | .agg (.insert _ k _) rest | .agg (.assign _ k ..) rest
+  | .agg (.identify k ..) rest | .agg (.insert _ k _) rest | .agg (.save _ k _) rest
+  | .agg (.assign _ k ..) rest
   | .agg (.get _ k ..) rest | .agg (.exist _ k ..) rest | .agg (.all _ k _) rest
   | .agg (.delete _ k _) rest => slot k ++ P.keeps M Γ held rest
   | .command (some k) _ _ rest => slot k ++ P.keeps M Γ held rest

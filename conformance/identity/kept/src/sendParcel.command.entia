@@ -9,6 +9,7 @@ command sendParcel(id: Identity<Order>, parcel: Identity<Parcel>) {
         return
     }
     order.send(parcel)
+    FileDb.save(order)
     let number := parcel.value
     Console.write("sent parcel {number}")
 }

@@ -7,6 +7,7 @@ command store(number: Identity<Order>, total: Int): Int {
     FileDb.insert(order)
     if total > 0 {
         order.add(total)
+        FileDb.save(order)
     }
     return order.total
 }

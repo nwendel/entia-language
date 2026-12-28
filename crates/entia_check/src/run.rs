@@ -1268,8 +1268,7 @@ pub enum FnStmt {
         site: usize,
     },
     /// `x.action(args)` on the aggregate in slot `slot`: the result
-    /// replaces it, and a stored one goes to its store; a failure ends the
-    /// command (SPEC.md §7.28.2, §7.28.3).
+    /// replaces it; a failure ends the command (SPEC.md §7.28.2).
     Act {
         slot: usize,
         aggregate: String,
@@ -1281,7 +1280,7 @@ pub enum FnStmt {
         #[serde(skip)]
         at: usize,
     },
-    /// An operation of a store (SPEC.md §7.28.3): `insert` takes the
+    /// An operation of a store (SPEC.md §7.28.3): `insert` and `save` take the
     /// aggregate in `slot`; `get`, `exists` and `all` put their value in
     /// `slot`; `id` is the argument of `get` and `exists`.
     Store {
@@ -1290,7 +1289,7 @@ pub enum FnStmt {
         slot: usize,
         aggregate: String,
         id: Option<Expr>,
-        /// The place of what `insert` and `delete` are given.
+        /// The place of what `insert`, `save` and `delete` are given.
         #[serde(skip)]
         at: usize,
     },

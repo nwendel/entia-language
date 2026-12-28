@@ -1,0 +1,12 @@
+/// Two names of one order: once one is saved for the first time it goes on as
+/// the store's, and the other is out of date.
+command savedAfterInsert() {
+    uses {
+        FileDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    let same := order
+    FileDb.save(order)
+    same.add(1)
+}

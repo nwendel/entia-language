@@ -1,0 +1,14 @@
+/// A change nobody saves goes nowhere: every read gives what was stored, and
+/// the order the command has keeps its own change.
+command forgotten() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := Order.create(oid(1), 10)
+    FileDb.insert(order)
+    order.add(5)
+    let stored := FileDb.get(oid(1))
+    Console.write("mine {order.total}, stored {stored.total}")
+}

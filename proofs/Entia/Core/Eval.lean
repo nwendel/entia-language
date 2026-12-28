@@ -173,6 +173,8 @@ inductive AggStmt where
   | identify (k source owner : Nat) (e : Expr)
   /-- `Store.insert(x)` of the aggregate in let slot `k` (SPEC §7.28.3). -/
   | insert (store : Name) (k owner : Nat)
+  /-- `Store.save(x)` of the aggregate in let slot `k` (SPEC §7.28.3). -/
+  | save (store : Name) (k owner : Nat)
   /-- `Store.insert(unidentified)` of the one in let slot `source` (SPEC
   §7.34.3): let slot `k` holds the aggregate with the number the store gives. -/
   | assign (store : Name) (k source owner : Nat)
@@ -188,14 +190,14 @@ inductive AggStmt where
 
 /-- The effects whose operations a statement calls: the store it names. -/
 def AggStmt.effects : AggStmt → List Name
-  | .insert store .. | .assign store .. | .get store .. | .exist store .. | .all store ..
+  | .insert store .. | .save store .. | .assign store .. | .get store .. | .exist store .. | .all store ..
   | .delete store .. => [store]
   | .make .. | .act .. | .identify .. => []
 
 /-- The let slot a statement leaves its value in. -/
 def AggStmt.slot : AggStmt → Nat
-  | .make k .. | .act k .. | .identify k .. | .insert _ k .. | .assign _ k .. | .get _ k ..
-  | .exist _ k .. | .all _ k .. | .delete _ k .. => k
+  | .make k .. | .act k .. | .identify k .. | .insert _ k .. | .save _ k .. | .assign _ k ..
+  | .get _ k .. | .exist _ k .. | .all _ k .. | .delete _ k .. => k
 
 /-- The statements of a function body, in order (SPEC §7.17.2, §11.3):
 `letS k e rest` puts the value of `e` in let slot `k` (a `let`, a `var` or

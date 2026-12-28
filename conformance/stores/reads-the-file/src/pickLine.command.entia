@@ -10,4 +10,5 @@ command pickLine(id: Identity<Order>, lineId: Identity<OrderLine>) {
     }
     order.pick(lineId, "Ada")
     order.confirm(3)
+    FileDb.save(order)
 }

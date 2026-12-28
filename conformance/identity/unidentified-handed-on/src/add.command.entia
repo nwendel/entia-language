@@ -5,6 +5,7 @@ command add(note: String) {
 
     let first := FileDb.insert(Order.short(note))
     first.confirm()
+    FileDb.save(first)
     let second := FileDb.insert(Order.either(note, 3))
     let third := FileDb.insert(Order.either(note, 0))
     let kept := Order.long(note, 9)

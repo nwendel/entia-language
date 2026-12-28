@@ -8,6 +8,7 @@ command insertEach() {
     for each order in orders {
         MemoryDb.insert(order)
         order.add(5)
+        MemoryDb.save(order)
     }
     show(MemoryDb.all())
 }

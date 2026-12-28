@@ -18,6 +18,7 @@
     {
       "command": "late",
       "with": [
+        "NotFound<Identity<Order>>",
         "OutOfStock"
       ]
     },
@@ -48,6 +49,12 @@
         "NotFound<Identity<Order>>",
         "BrokenInvariant",
         "Refused"
+      ]
+    },
+    {
+      "command": "tryTwo",
+      "with": [
+        "NotFound<Identity<Order>>"
       ]
     }
   ],

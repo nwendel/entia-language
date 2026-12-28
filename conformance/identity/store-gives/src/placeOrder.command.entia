@@ -8,6 +8,7 @@ command placeOrder(note: String) {
     let shown := unidentified.note
     let order := FileDb.insert(unidentified)
     order.confirm()
+    FileDb.save(order)
     let number := order.number.value
     defer Console.write("placed {number}: {shown}")
 }

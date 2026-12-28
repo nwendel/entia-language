@@ -15,6 +15,7 @@ command deleteLarge() {
             MemoryDb.delete(gone)
         } else {
             order.add(1)
+            MemoryDb.save(order)
         }
     }
     show(MemoryDb.all())

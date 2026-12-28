@@ -4,7 +4,7 @@ command new() {
     }
 
     var order := Order.create(1, 10)
-    bump(order)
+    order := bumped(order)
     order := bumped(Order.create(2, 20))
     order.add(1)
     Console.write("{order.total}")

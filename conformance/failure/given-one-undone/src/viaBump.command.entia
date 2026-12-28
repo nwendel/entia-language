@@ -1,4 +1,8 @@
 command viaBump(order: Order): Order {
+    uses {
+        MemoryDb
+    }
+
     let bumped := bump(order)
     if bumped.total > 1 {
         fail Bad {

@@ -1,4 +1,0 @@
-/// Whether the text says a whole number: an optional `-` and digits, within the range of
-/// `Int`, with spaces, tabs and line breaks around them ignored.
-intrinsic function isInt(text: String): Bool {
-}

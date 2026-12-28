@@ -7,7 +7,14 @@
   "description": "What a constructor gives is the type of what it returns: one that returns what another constructor leaves without an identity, through calls, `let`s and functions, gives an `Unidentified<Order>` too",
   "verdict": "accepted",
   "diagnostics": [],
-  "canFail": [],
+  "canFail": [
+    {
+      "command": "add",
+      "with": [
+        "NotFound<Identity<Order>>"
+      ]
+    }
+  ],
   "run": [
     {
       "command": "add",

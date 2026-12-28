@@ -8,6 +8,7 @@ command late(quantity: Int) {
     let made := Order.create("L", quantity)
     let order := FileDb.insert(made)
     order.confirm("Ann")
+    FileDb.save(order)
     if quantity > 5 {
         fail OutOfStock {
             left := quantity

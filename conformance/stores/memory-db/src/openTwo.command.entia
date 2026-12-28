@@ -10,6 +10,7 @@ command openTwo() {
     let unidentifiedSecond := Order.create("M-2", 2)
     let second := MemoryDb.insert(unidentifiedSecond)
     second.confirm("Ada")
+    MemoryDb.save(second)
     let orders: List<Order> := MemoryDb.all()
     for each order in orders {
         Console.write(order.number)

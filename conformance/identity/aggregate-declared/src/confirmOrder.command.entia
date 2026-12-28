@@ -9,6 +9,7 @@ command confirmOrder(number: Identity<Order>) {
         return
     }
     order.confirm()
+    FileDb.save(order)
     let same := order.number = number
     let first := order.number = 9
     let other := order.number = Identity<Order> {

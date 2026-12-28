@@ -439,7 +439,7 @@ fn takes(e: &ValueExpr, identifies: bool) -> bool {
     let library = standard::load();
     match &e.kind {
         ValueExprKind::Operation { effect, name, .. } => {
-            library.is_store(&effect.text) && matches!(name.text.as_str(), "insert" | "delete")
+            library.is_store(&effect.text) && matches!(name.text.as_str(), "insert" | "save" | "delete")
         }
         ValueExprKind::Call { name, .. } => identifies && name.text == standard::IDENTIFY,
         _ => false,

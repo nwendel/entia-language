@@ -14,6 +14,7 @@ command made(n: Int) {
         MemoryDb.insert(order)
         if order.total > 3 {
             order.add(100)
+            MemoryDb.save(order)
         }
     }
     show(MemoryDb.all())

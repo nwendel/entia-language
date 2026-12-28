@@ -1,0 +1,9 @@
+command given() {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(oid(1))
+    raise(order)
+    FileDb.save(order)
+}
