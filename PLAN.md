@@ -229,8 +229,8 @@ Done before it, the newest first:
      checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs when a changed
      `Cargo.toml` or `Cargo.lock` emptied the cache; with an empty cache they now build in 1.3 to 3 minutes. `cargo build` and the install scripts on one's own computer compile Z3 as before.
   2. Done: shorter checks. The job "Lean, tests and audited conformance" took 18 to 26 minutes, each part of it already on all four
-     processors. Its parts now run in jobs of their own (since 2026-12-28 those named above, in
-     `scripts/check.sh`), with every test and case as before. A run on main is no longer stopped by the next merge: it saves the caches that pull requests start from.
+     processors. Its parts now run in jobs of their own (in `scripts/check.sh`;
+     divided anew 2026-12-28, see above), with every test and case as before. A run on main is no longer stopped by the next merge: it saves the caches that pull requests start from.
 - Before that: "Prove long actions with many ifs" (Niklas 2026-12-26;
   G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
   were `E0311`. Before it "Accept more types that fit" (Niklas
