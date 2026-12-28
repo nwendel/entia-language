@@ -1,0 +1,24 @@
+/// The same where every round appended.
+function made(k: Int, xs: List<Int>): Int {
+    requires {
+        neg: k < 0
+    }
+
+    ensures {
+        wrong: result = count(xs)
+    }
+
+    var kept: List<Int> := []
+    for each x in xs {
+        kept := kept |> append(x + 1)
+    }
+    var total := 0
+    for each i in 0 to k + count(kept) - 1 {
+        if i < k {
+            total := total + 7
+        } else {
+            total := total + 1
+        }
+    }
+    return total
+}

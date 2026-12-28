@@ -7411,7 +7411,8 @@ one round adds, as a term in the round's number, by the facts of
   `shipped >= 0` when a line says `quantity >= 1`, and keeps it at least the number of lines. The
   proofs are given this only when they do not succeed without it: first the sums of a proof
   against each other, at most 12 pairs with those of what is to be proved first, then each
-  against 0 and 1.
+  against 0 and 1. A sum that was worked out with what the lines before the loop tell (`k <= n` in an `if`) is
+  compared only where that holds.
 
 The items of a list are read as in §7.43.5 and §7.45.9, so what a change
 of an owned list leaves comes out as these facts: `append` adds the new
@@ -7867,7 +7868,8 @@ up over what made it:
   item of the round, where the round appends (`sumRange_made`);
 - as many items were appended as rounds appended one (`made_count`);
 - a sum over a list that had items before the loop is the sum over those and the sum over the
-  appended ones (`sumRange_split`).
+  appended ones (`sumRange_split`). Where a loop of a program writes such a range itself, `0 to k + count(kept) - 1`,
+  that is so only where `k` is not below 0, and the proofs say so.
 
 A count is such a sum, so how often one item is in a list is known too. The rules are used again for the
 list the rounds went through, until a list is reached that nothing is known of, so they hold for any number of

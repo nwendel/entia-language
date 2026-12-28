@@ -925,6 +925,14 @@ const LONGEST_QUICK: usize = 2_000;
 /// How many conditions around a removal are looked through ([`without_one`]).
 const AROUND: usize = 4;
 
+/// `text` with `around` for the rounds `outer`, all at once.
+fn in_rounds(text: &str, outer: &[String], around: &[String]) -> String {
+    let held = |i: usize| format!("|outer round {i}|");
+    let apart =
+        (outer.iter().enumerate()).fold(text.to_string(), |t, (i, o)| t.replace(o, &held(i)));
+    (around.iter().enumerate()).fold(apart, |t, (i, is)| t.replace(&held(i), is))
+}
+
 /// Whether `head` binds names in what follows it.
 fn binds(head: &str) -> bool {
     matches!(head, "forall" | "exists" | "let" | "lambda")
@@ -1078,6 +1086,12 @@ pub struct Sums {
     /// What holds where the sum is read (the guards of the rounds around
     /// it): a round of a point outside its range is left out.
     pub known: Vec<String>,
+    /// Whether a sum was worked out by what is `known`: it is that sum only
+    /// where those hold.
+    pub leaned: bool,
+    /// Whether a list that rounds appended to is read as one, not as the
+    /// items it had and theirs ([`Sums::joined`]).
+    as_one: bool,
     /// For a sum of 0s and 1s that reads one outer position: its first
     /// round that is 1 (`|first N|` of that position) and what holds of
     /// it, with `|sum all 1|` where the position goes (`Sums::firsts`).
@@ -1130,6 +1144,8 @@ struct Whole {
     sort: Sort,
     /// The sum as it is written.
     sum: String,
+    /// What must hold for it to be that sum ([`Sums::leaned`]).
+    given: Vec<String>,
 }
 
 /// The name of a round that a fact about a sum binds.
@@ -1138,7 +1154,8 @@ const ROUND: &str = "|sum round|";
 impl Whole {
     /// That it is at least, or at most, the sum `sum` over the same rounds of
     /// `term` where each of its terms is.
-    fn against(&self, term: &str, sum: &str) -> String {
+    /// Each only where it is that sum (`given`, and `also` of the other).
+    fn against(&self, term: &str, sum: &str, also: &[String]) -> String {
         let (lo, hi) = (&self.lo, &self.hi);
         let when = |op: &str| {
             format!(
@@ -1147,12 +1164,18 @@ impl Whole {
                 self.term, self.sum
             )
         };
-        for_every(format!("(and {} {})", when(">="), when("<=")))
+        let said = format!("(and {} {})", when(">="), when("<="));
+        let given = [&self.given[..], also].concat();
+        for_every(match given.is_empty() {
+            true => said,
+            false => format!("(=> (and {}) {said})", given.join(" ")),
+        })
     }
 
     /// The positions around it that it reads.
     fn outer(&self) -> Vec<String> {
-        let mut outer = outer(&format!("{} {} {}", self.sum, self.lo, self.hi));
+        let given = self.given.join(" ");
+        let mut outer = outer(&format!("{} {} {} {given}", self.sum, self.lo, self.hi));
         outer.sort();
         outer
     }
@@ -1166,7 +1189,10 @@ impl Whole {
             Sort::Real => format!("(to_real (+ (- {hi} {lo}) 1))"),
         };
         let rounds = format!("(ite (<= {lo} {hi}) {rounds} {zero})");
-        [self.against(&zero, &zero), self.against(&one, &rounds)]
+        [
+            self.against(&zero, &zero, &[]),
+            self.against(&one, &rounds, &[]),
+        ]
     }
 }
 
@@ -1631,7 +1657,9 @@ impl Sums {
         let asked = |whole: &Whole| body[start..].contains(&whole.sum);
         pairs.sort_by_key(|(one, other)| !(asked(one) || asked(other)));
         pairs.truncate(MOST_COMPARED);
-        said.extend((pairs.iter()).map(|(one, other)| one.against(&other.term, &other.sum)));
+        said.extend(
+            (pairs.iter()).map(|(one, other)| one.against(&other.term, &other.sum, &other.given)),
+        );
         said.retain(|fact| declared(fact));
         if said.is_empty() && (counts.is_empty() || more == More::Compared) {
             return None;
@@ -1683,7 +1711,7 @@ impl Sums {
     /// theirs, each a sum from 0 (`sumRange_split`, `sumRange_move`). `None`
     /// where the range is not that of such a list.
     fn joined(&mut self, hi: &str, round: &str, term: &str, sort: Sort) -> Option<String> {
-        if !(self.made.iter()).any(|made| hi.contains(&made.added)) {
+        if self.as_one || !(self.made.iter()).any(|made| hi.contains(&made.added)) {
             return None;
         }
         let read = parse(term)?;
@@ -1703,7 +1731,16 @@ impl Sums {
         let had = print(&given(&read, &test, true));
         let had = self.sum("0", &before(&k), round, &had, sort)?;
         let theirs = self.sum("0", &before(&added), round, &theirs, sort)?;
-        Some(format!("(+ {had} {theirs})"))
+        let split = format!("(+ {had} {theirs})");
+        if crate::is_count(&k) {
+            return Some(split);
+        }
+        // A `k` of the program's own may be below 0: then no list had them, and
+        // the rounds from 0 are not all of the appended ones.
+        self.as_one = true;
+        let plain = self.sum("0", hi, round, term, sort);
+        self.as_one = false;
+        Some(format!("(ite (<= 0 {k}) {split} {})", plain?))
     }
 
     /// The sum, for `round` over every place of the items that rounds
@@ -1728,24 +1765,20 @@ impl Sums {
         let read = parse(text)?;
         let (made, around) = self.made.iter().find_map(|made| {
             let rank = made.rank.as_ref()?;
-            (text.contains(rank) && before(&made.added) == hi).then_some(())?;
-            Some((made.clone(), outside(&read, rank, round)?))
+            let around = text.contains(rank).then(|| outside(&read, rank, round))??;
+            let around: Vec<String> = around.iter().map(print).collect();
+            // The places of the list those outer rounds made, not of another.
+            let added = in_rounds(&made.added, &made.outer, &around);
+            (before(&added) == hi).then(|| (made.clone(), around))
         })?;
         self.renamed += 1;
         let new = format!("{EACH}made {}|", self.renamed);
-        let around: Vec<String> = around.iter().map(print).collect();
         let head = [&[made.rank?], &around[..]].concat().join(" ");
         let text = text.replace(&format!("({head} {round})"), &new);
         if text.contains(round) {
             return None;
         }
-        let there = |t: &str| {
-            let mut t = t.replace(&made.round, &new);
-            for (name, is) in made.outer.iter().zip(&around) {
-                t = t.replace(name, is);
-            }
-            t
-        };
+        let there = |t: &str| in_rounds(&t.replace(&made.round, &new), &made.outer, &around);
         let (from, to, cond) = (there(&made.from), there(&made.to), there(&made.cond));
         let zero = rat_text(Rat::int(0), sort).expect("0");
         let one = format!("(ite {cond} {text} {zero})");
@@ -1774,6 +1807,10 @@ impl Sums {
             term: term.replace(round, ROUND),
             sort,
             sum: sum.to_string(),
+            given: match self.leaned {
+                true => self.known.clone(),
+                false => Vec::new(),
+            },
         };
         if !self.wholes.contains(&whole) {
             self.wholes.push(whole);
@@ -2134,7 +2171,9 @@ impl Sums {
         if let Some(i) = atoms.iter().position(|a| point(a, round).is_some()) {
             let k = point(&atoms[i], round).expect("a point");
             // A point past the range where the sum is read: no round.
-            if below(&hi, &k, &self.known) || below(&k, &lo, &self.known) {
+            let known = below(&hi, &k, &self.known) || below(&k, &lo, &self.known);
+            self.leaned |= known && !(below(&hi, &k, &[]) || below(&k, &lo, &[]));
+            if known {
                 return Some(("false".to_string(), zero));
             }
             atoms.remove(i);
@@ -2964,5 +3003,19 @@ mod tests {
         );
         assert_eq!(crate::counted_to("(- |n| 1)"), None);
         assert_eq!(crate::counted_to("(- (- |count(a)| 2) 1)"), None);
+    }
+
+    #[test]
+    fn a_sum_worked_out_by_what_is_known_is_compared_only_where_that_holds() {
+        let mut sums = Sums::default();
+        let term = "(+ (|a[]| |each 1|) (ite (= |each 1| |k|) 5 0))";
+        sums.sum("0", "|n|", "|each 1|", term, Sort::Int);
+        assert!(sums.wholes.iter().all(|whole| whole.given.is_empty()));
+        sums.wholes.clear();
+        sums.known = vec!["(<= (+ |n| 1) |k|)".to_string()];
+        sums.sum("0", "|n|", "|each 1|", term, Sort::Int);
+        let whole = (sums.wholes.iter()).find(|whole| whole.term.contains("|k|"));
+        let [zero, _] = whole.expect("the sum").alone();
+        assert!(zero.starts_with("(=> (and (<= (+ |n| 1) |k|)) "), "{zero}");
     }
 }

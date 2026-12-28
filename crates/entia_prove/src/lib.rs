@@ -1158,22 +1158,24 @@ fn round_at(rank: &str, j: &str) -> String {
     }
 }
 
+/// Whether `term` is how many of something there are, so not below 0, by how
+/// it is written: a number of the program may be below 0.
+fn is_count(term: &str) -> bool {
+    match parts(term).as_deref() {
+        None => {
+            let kinds = ["|count(", "|appended "];
+            kinds.iter().any(|kind| term.starts_with(kind)) || literal(term).is_some_and(|n| n >= 0)
+        }
+        Some(["+", all @ ..]) => all.iter().all(|term| is_count(term)),
+        Some(["ite", _, a, b]) => is_count(a) && is_count(b),
+        Some([head, ..]) => head.starts_with('|') && is_count(head),
+        _ => false,
+    }
+}
+
 /// How many items the list has that the rounds from 0 to `to` go through
 /// (`count - 1`); `None` where that may be a number below 0.
 fn counted_to(to: &str) -> Option<String> {
-    fn is_count(term: &str) -> bool {
-        match parts(term).as_deref() {
-            None => {
-                let kinds = ["|count(", "|appended "];
-                kinds.iter().any(|kind| term.starts_with(kind))
-                    || literal(term).is_some_and(|n| n >= 0)
-            }
-            Some(["+", all @ ..]) => all.iter().all(|term| is_count(term)),
-            Some(["ite", _, a, b]) => is_count(a) && is_count(b),
-            Some([head, ..]) => head.starts_with('|') && is_count(head),
-            _ => false,
-        }
-    }
     match parts(to)?.as_slice() {
         ["-", count, "1"] if is_count(count) => Some(count.to_string()),
         _ => None,
@@ -4853,9 +4855,12 @@ impl<'p> Unit<'p> {
             // A sum of a long term is as much to read as the term is.
             self.reading(each.len() / 4);
             let sum = self.sums.sum(&first, &last, &round, &each, sort);
+            if let Some(sum) = &sum {
+                self.sums.whole((&first, &last), &round, &each, sort, sum);
+            }
             self.sums.known.clear();
+            self.sums.leaned = false;
             let sum = sum?;
-            self.sums.whole((&first, &last), &round, &each, sort, &sum);
             values.push((
                 markers[at].0,
                 match before[at].clone() {
