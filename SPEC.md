@@ -8156,6 +8156,9 @@ A run that comes to something unknown does not count: a call that is not read th
 are read one by one (§7.42.6). An example with more than 300 items in its lists is not run. So `E0311` still says only that nobody knows. For an
 aggregate the run is that of the one action; whether the program ever comes to where it starts is §7.47.
 
+Not yet: the values of an example are the solver's, and not always ones that their type has. To the solver there is an `x` with `x * 3.0 = 1.0`, and no `Decimal` is that; and an
+`Int` above 9223372036854775807. So a true promise that hangs on such a value may still be `E0310`.
+
 **[Nothing here can make a proof hold: only what is not proved is asked. That a body with given values is read as it runs is trusted, as for `entia run` (§7.19.4).]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:

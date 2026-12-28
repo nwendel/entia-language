@@ -88,12 +88,14 @@ Running:
      every round of a loop keeps as many each time, and how many items the list has before a round is known at any depth (`if count(out) < most` in a loop in a loop,
      an item that is `count(out)`). An action that appends an item to a list and to the `where` kept beside it keeps the two alike; lists made for each item of another
      list are compared too; a list equal to `[1, 2]` has its sum. Of the 122 true promises of the trial 70 are accepted.
-  4. Done: a true promise never gets "does not hold" (SPEC §7.46.15): the body is run on the example, every loop round by round, before it is shown, in functions, commands,
+  4. Done, but for values that their type does not have (piece 5): a true promise never gets "does not hold" (SPEC §7.46.15): the body is run on the example, every loop round by
+     round, before it is shown, in functions, commands,
      constructors and actions. With it, false ones that were "cannot be proved" have an example: the `invariants` of a loop, what is asked after a loop, and lists that the
      solver gave up on (45 rules in 26 of the test programs).
      How a body is run on an example is in one place, `crates/entia_prove/src/example.rs` (`Runs`: the inputs with their values, and what a run leaves): "Point errors at the
      wrong list item" is to use it too.
-  5. Open, the last (SPEC §7.46.14, "Not yet"): one item more inside each item of another list; rounds `1 to a` and `0 to a - 1` compared in a loop in a loop; the sum of a
+  5. Open, the last (SPEC §7.46.14 and §7.46.15, "Not yet"): every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`, and gets "does
+     not hold" with a third; the same for an `Int` past the largest); one item more inside each item of another list; rounds `1 to a` and `0 to a - 1` compared in a loop in a loop; the sum of a
      list a loop made that is said to be equal to one written out; a list of trees (items that hold lists of their own type), compared only as before; and refusals that
      still take over 10 seconds (about one in ten random programs that compare what two loops made).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
