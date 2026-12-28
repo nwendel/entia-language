@@ -1,0 +1,16 @@
+/// The items of all rows.
+function flat(rows: List<List<Int>>): List<Int> {
+    ensures {
+        count: count(result) = (rows |> sum(lambda row => count(row)))
+        sum: (result |> sum(lambda x => x)) = (rows |> sum(lambda row => row |> sum(lambda x => x)))
+        threes: (result |> count(lambda x => x = 3)) = (rows |> sum(lambda row => row |> count(lambda x => x = 3)))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

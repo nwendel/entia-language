@@ -1,0 +1,15 @@
+/// A 1 after each item above 5.
+function marked(xs: List<Int>): List<Int> {
+    ensures {
+        count: count(result) = count(xs)
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(x)
+        if x > 5 {
+            out := out |> append(1)
+        }
+    }
+    return out
+}

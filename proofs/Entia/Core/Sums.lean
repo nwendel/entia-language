@@ -33,6 +33,8 @@ the integers and for the numbers the prover reads decimals as):
   have (for every ordered ring), and `sumRange_le`: it is at most another
   over the same numbers where each of its terms is; `sumRange_one`: one of
   numbers from 0 on is at least each of them.
+- `part_ranks`, `sumRange_parts`: rounds that append several items each, and
+  the sum over those items (SPEC.md §7.46.13);
 - `ite_split`, `ind_not`, `ind_and`, `ind_sq`: an `if` is `b + [c] * (a -
   b)`, and how indicators of conditions combine; that is all the normal
   form of the prover uses besides the ring laws.
@@ -721,6 +723,145 @@ theorem picked_ranks (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t
     simp only [rank, dif_pos ex]
     obtain ⟨q1, q2, q3, q4⟩ := Classical.choose_spec ex
     exact inj _ _ q1 q2 q3 a b c q4
+
+/-! ## Rounds that append several items (SPEC.md §7.46.13) -/
+
+/-- A function whose steps are from 0 on does not go down. -/
+theorem parts_up (size P : Int → Int) (hP : ∀ t, P t - P (t - 1) = size t)
+    (h : ∀ i, 0 ≤ size i) (v u : Int) (hu : v ≤ u) : P v ≤ P u := by
+  have key : ∀ n : Nat, P v ≤ P (v + n) := by
+    intro n
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      have hs := hP (v + ((n + 1 : Nat) : Int))
+      have e : v + ((n + 1 : Nat) : Int) - 1 = v + n := by omega
+      rw [e] at hs
+      have := h (v + ((n + 1 : Nat) : Int))
+      omega
+  have := key (u - v).toNat
+  have e : v + ((u - v).toNat : Int) = u := by omega
+  rwa [e] at this
+
+/-- Each number below the sum of the sizes is in one round. -/
+theorem parts_reach (P : Int → Int) (lo : Int) :
+    ∀ (n : Nat) (j : Int), 0 ≤ j → j < P (lo - 1 + n) - P (lo - 1) →
+      ∃ p, lo ≤ p ∧ p ≤ lo - 1 + n ∧ P (p - 1) - P (lo - 1) ≤ j ∧ j < P p - P (lo - 1) := by
+  intro n
+  induction n with
+  | zero => intro j a b; simp at b; omega
+  | succ n ih =>
+    intro j a b
+    by_cases l : j < P (lo - 1 + n) - P (lo - 1)
+    · obtain ⟨p, p1, p2, p3, p4⟩ := ih j a l
+      exact ⟨p, p1, by omega, p3, p4⟩
+    · refine ⟨lo - 1 + ((n + 1 : Nat) : Int), by omega, by omega, ?_, b⟩
+      have e : lo - 1 + ((n + 1 : Nat) : Int) - 1 = lo - 1 + n := by omega
+      rw [e]; omega
+
+/-- The rounds that each append `size` items, with the spots of those items,
+and the places 0 to the sum of the sizes less one are one to one: what the
+prover states of `rank`, `spot` and `place`. -/
+theorem part_ranks (size P : Int → Int) (hP : ∀ t, P t - P (t - 1) = size t)
+    (h : ∀ i, 0 ≤ size i) (lo hi : Int) :
+    ∃ (rank spot : Int → Int) (place : Int → Int → Int),
+      (∀ j, 0 ≤ j → j < P hi - P (lo - 1) →
+        lo ≤ rank j ∧ rank j ≤ hi ∧ 0 ≤ spot j ∧ spot j < size (rank j) ∧
+          place (rank j) (spot j) = j) ∧
+      (∀ p k, lo ≤ p → p ≤ hi → 0 ≤ k → k < size p →
+        0 ≤ place p k ∧ place p k < P hi - P (lo - 1) ∧
+          rank (place p k) = p ∧ spot (place p k) = k) := by
+  classical
+  let within : Int → Int → Prop := fun j p =>
+    lo ≤ p ∧ p ≤ hi ∧ P (p - 1) - P (lo - 1) ≤ j ∧ j < P p - P (lo - 1)
+  let rank : Int → Int := fun j => if hj : ∃ p, within j p then Classical.choose hj else 0
+  have one : ∀ j p q, within j p → within j q → p = q := by
+    intro j p q ⟨_, _, a, b⟩ ⟨_, _, c, d⟩
+    rcases Int.lt_trichotomy p q with l | l | l
+    · have := parts_up size P hP h p (q - 1) (by omega); omega
+    · exact l
+    · have := parts_up size P hP h q (p - 1) (by omega); omega
+  refine ⟨rank, fun j => j - (P (rank j - 1) - P (lo - 1)),
+    fun p k => P (p - 1) - P (lo - 1) + k, ?_, ?_⟩
+  · intro j h1 h2
+    have up : lo - 1 ≤ hi := by
+      by_cases l : lo - 1 ≤ hi
+      · exact l
+      · have := parts_up size P hP h hi (lo - 1) (by omega); omega
+    have e : lo - 1 + ((hi - (lo - 1)).toNat : Int) = hi := by omega
+    have ex : ∃ p, within j p := by
+      obtain ⟨p, a, b, c, d⟩ := parts_reach P lo (hi - (lo - 1)).toNat j h1 (by rw [e]; exact h2)
+      exact ⟨p, a, by omega, c, d⟩
+    have r : within j (rank j) := by
+      simp only [rank, dif_pos ex]; exact Classical.choose_spec ex
+    obtain ⟨a, b, c, d⟩ := r
+    have s := hP (rank j)
+    refine ⟨a, b, ?_, ?_, ?_⟩ <;> dsimp only <;> omega
+  · intro p k a b c d
+    have s := hP p
+    have u := parts_up size P hP h (lo - 1) (p - 1) (by omega)
+    have v := parts_up size P hP h p hi b
+    have w : within (P (p - 1) - P (lo - 1) + k) p := ⟨a, b, by omega, by omega⟩
+    have r : rank (P (p - 1) - P (lo - 1) + k) = p := by
+      have ex : ∃ q, within (P (p - 1) - P (lo - 1) + k) q := ⟨p, w⟩
+      simp only [rank, dif_pos ex]
+      exact one _ _ _ (Classical.choose_spec ex) w
+    refine ⟨by dsimp only; omega, by dsimp only; omega, r, ?_⟩
+    show P (p - 1) - P (lo - 1) + k - (P (rank (P (p - 1) - P (lo - 1) + k) - 1) - P (lo - 1)) = k
+    rw [r]; omega
+
+/-- A sum over the `n` items that rounds `lo` to `hi` appended, `size p` in
+round `p`, of `g` of the round and the spot that gave each, is the sum over
+those rounds of the sums over their spots: for every `rank`, `spot` and
+`place` of which the prover states what `part_ranks` does. `sumRange_made` is
+the case of a round that appends one item or none. -/
+theorem sumRange_parts (size : Int → Int) (g : Int → Int → α) (lo hi n : Int)
+    (rank spot : Int → Int) (place : Int → Int → Int)
+    (there : ∀ j, 0 ≤ j → j ≤ n - 1 →
+      lo ≤ rank j ∧ rank j ≤ hi ∧ 0 ≤ spot j ∧ spot j < size (rank j) ∧
+        place (rank j) (spot j) = j)
+    (back : ∀ p k, lo ≤ p → p ≤ hi → 0 ≤ k → k < size p →
+      0 ≤ place p k ∧ place p k ≤ n - 1 ∧ rank (place p k) = p ∧ spot (place p k) = k) :
+    sumRange (fun j => g (rank j) (spot j)) 0 (n - 1)
+      = sumRange (fun p => sumRange (g p) 0 (size p - 1)) lo hi := by
+  have one : sumRange (fun j => g (rank j) (spot j)) 0 (n - 1)
+      = sumRange (fun j => sumRange (fun p => if p = rank j then g p (spot j) else 0) lo hi)
+          0 (n - 1) := by
+    apply sumRange_congr
+    intro j a b
+    have := there j a b
+    rw [sumRange_point (fun p => g p (spot j)), if_pos (by omega)]
+  rw [one, sumRange_swap]
+  apply sumRange_congr
+  intro p a b
+  have two : sumRange (fun j => if p = rank j then g p (spot j) else 0) 0 (n - 1)
+      = sumRange (fun j => sumRange
+          (fun k => if k = spot j then (if p = rank j then g p k else 0) else 0) 0 (size p - 1))
+          0 (n - 1) := by
+    apply sumRange_congr
+    intro j c d
+    have hj := there j c d
+    rw [sumRange_point (fun k => if p = rank j then g p k else 0)]
+    by_cases e : p = rank j
+    · subst e
+      rw [if_pos rfl, if_pos (by omega)]
+    · simp only [if_neg e]; split <;> rfl
+  rw [two, sumRange_swap]
+  apply sumRange_congr
+  intro k c d
+  have hp := back p k a b c (by omega)
+  have three : sumRange
+        (fun j => if k = spot j then (if p = rank j then g p k else 0) else 0) 0 (n - 1)
+      = sumRange (fun j => if j = place p k then g p k else 0) 0 (n - 1) := by
+    apply sumRange_congr
+    intro j e f
+    have hj := there j e f
+    by_cases s : k = spot j
+    · by_cases r : p = rank j
+      · rw [if_pos s, if_pos r, if_pos (by rw [r, s]; exact hj.2.2.2.2.symm)]
+      · rw [if_pos s, if_neg r, if_neg (fun q => r (by rw [q]; exact hp.2.2.1.symm))]
+    · rw [if_neg s, if_neg (fun q => s (by rw [q]; exact hp.2.2.2.symm))]
+  rw [three, sumRange_point (fun _ => g p k), if_pos ⟨hp.1, hp.2.1⟩]
 
 /-- A rule holds of every item that was appended exactly when it holds of
 what every round that appends does (SPEC.md §7.63.7): so a rule on every

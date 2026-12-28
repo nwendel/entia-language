@@ -619,10 +619,10 @@ struct Merge {
     want: Vec<String>,
 }
 
-/// The names of lists loops read exactly made (`rank`, `place`,
 /// The parts of `goal` that must each hold: of `and`, and of `if c then
 /// false else x` (`(not c)` and `x`) and `if c then x else false`, as the
-/// formulas are written (SPEC.md §7.46.9). One part when it is not several.
+/// formulas are written (SPEC.md §7.46.9). One part when it is not several;
+/// `true` is no part, as it asks nothing.
 fn conjuncts(goal: &str) -> Vec<String> {
     use sums::S;
     fn walk(s: &S, out: &mut Vec<String>) {
@@ -650,7 +650,9 @@ fn conjuncts(goal: &str) -> Vec<String> {
                 _ => {}
             }
         }
-        out.push(sums::print(s));
+        if !matches!(s, S::Atom(a) if a == "true") {
+            out.push(sums::print(s));
+        }
     }
     let Some(parsed) = sums::parse(goal) else {
         return vec![goal.to_string()];
@@ -660,7 +662,8 @@ fn conjuncts(goal: &str) -> Vec<String> {
     out
 }
 
-/// `appended`, `before`, `kept prefix`) that `text` reads.
+/// The names of lists loops read exactly made (`rank`, `place`, `appended`,
+/// `before`, `kept prefix`) that `text` reads.
 fn machinery(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text;
@@ -1119,6 +1122,10 @@ enum ListDef {
         round: String,
         item: Sym,
         rank: String,
+        /// Where a round may append several items.
+        spot: Option<Spot>,
+        /// How many the rounds appended.
+        added: String,
         since: usize,
     },
 }
@@ -1131,7 +1138,10 @@ struct PickedList {
     to: String,
     count: String,
     round: String,
-    cond: String,
+    /// How many items a round appends.
+    size: String,
+    /// When it appends one, where that is at most one.
+    cond: Option<String>,
     item: Sym,
     element: Ty,
     rank: String,
@@ -1147,6 +1157,57 @@ struct PickedList {
     since: usize,
     /// The loop's body, by where it is: the same loop read again.
     body: usize,
+}
+
+/// Which of the items of its round, from 0, each item of a list is, where a
+/// round may append several (SPEC.md §7.46.13).
+#[derive(Debug, Clone)]
+struct Spot {
+    /// What the item of a round reads for it.
+    name: String,
+    /// The function that gives it for a place of the list, as `rank` gives the
+    /// round.
+    of: String,
+}
+
+/// What a round appended to a list (SPEC.md §7.46.13).
+struct Appended {
+    /// How many items, not below 0.
+    size: String,
+    /// The one at a spot, from 0, which it reads by its name; `None` where there
+    /// are none.
+    item: Option<Sym>,
+    /// The spots at which one item was appended on its own.
+    at: Vec<String>,
+}
+
+/// `size` and `more`, neither below 0.
+fn plus(size: &str, more: &str) -> String {
+    match size {
+        "0" => more.to_string(),
+        _ => format!("(+ {size} {more})"),
+    }
+}
+
+/// When something of size `size` has an item, where its text says that it has at
+/// most one: a condition.
+fn at_most_one(size: &str) -> Option<String> {
+    match size {
+        "0" => return Some("false".to_string()),
+        "1" => return Some("true".to_string()),
+        _ => {}
+    }
+    let parts = parts(size)?;
+    let ["ite", cond, a, b] = parts.as_slice() else {
+        return None;
+    };
+    let (a, b) = (at_most_one(a)?, at_most_one(b)?);
+    Some(match (a.as_str(), b.as_str()) {
+        ("true", "false") => cond.to_string(),
+        ("false", "true") => format!("(not {cond})"),
+        _ if a == b => a,
+        _ => format!("(ite {cond} {a} {b})"),
+    })
 }
 
 /// The round that appended the item at place `j` of a list (from 0): `rank`
@@ -1174,6 +1235,23 @@ fn is_count(term: &str, counts: &HashSet<String>) -> bool {
         Some(["ite", _, a, b]) => also(a) && also(b),
         Some([head, ..]) => head.starts_with('|') && also(head),
         _ => false,
+    }
+}
+
+/// The terms of `sym`, those of the lists in it but their counts left out.
+fn texts(sym: &Sym) -> Vec<String> {
+    match sym {
+        Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => vec![t.clone()],
+        Sym::Record(_, all) => all.iter().flat_map(texts).collect(),
+        Sym::List(all) => all.iter().flat_map(texts).collect(),
+        Sym::Option { some, value } => [vec![some.clone()], texts(value)].concat(),
+        Sym::Items(count, _) => vec![count.clone()],
+        Sym::Choice { tag, cases } => {
+            [vec![tag.clone()], cases.iter().flat_map(texts).collect()].concat()
+        }
+        Sym::Entity { fields, tags, .. } => {
+            [tags.clone(), fields.iter().flat_map(texts).collect()].concat()
+        }
     }
 }
 
@@ -1656,6 +1734,7 @@ impl<'p> Unit<'p> {
         }
         let since = self.definitions.split_off(mark.definitions);
         (self.definitions).extend(since.into_iter().filter(|f| known(f)));
+        self.sums.known_after(mark.sums, mark.points, &known);
     }
 
     /// A name for a position that a formula binds.
@@ -1792,13 +1871,18 @@ impl<'p> Unit<'p> {
                 round,
                 item,
                 rank,
+                spot,
                 since,
+                ..
             } => {
                 let j = match count.as_str() {
                     "0" => position.to_string(),
                     _ => format!("(- {position} {count})"),
                 };
-                let picked = self.renamed(item, &round, &round_at(&rank, &j), since);
+                let mut picked = self.renamed(item, &round, &round_at(&rank, &j), since);
+                if let Some(spot) = &spot {
+                    picked = self.renamed(picked, &spot.name, &round_at(&spot.of, &j), since);
+                }
                 if count == "0" {
                     return picked;
                 }
@@ -4730,6 +4814,8 @@ impl<'p> Unit<'p> {
                 round,
                 item,
                 rank,
+                spot,
+                added,
                 since: before,
             } => ListDef::Picked {
                 of: o.map(|o| of(self, o)),
@@ -4738,6 +4824,11 @@ impl<'p> Unit<'p> {
                 item: self.renamed(item, from, to, since),
                 // Inside other rounds the ranks are a function of them too.
                 rank: r(&rank),
+                spot: spot.map(|spot| Spot {
+                    name: spot.name,
+                    of: r(&spot.of),
+                }),
+                added: r(&added),
                 since: before,
             },
         };
@@ -4983,7 +5074,7 @@ impl<'p> Unit<'p> {
                 &[&before[..], &[changes::MARK]].concat(),
             );
         }
-        // What each round did to each list: when it appended, and what.
+        // What each round did to each list: how many it appended, and what.
         let mut made = Vec::new();
         let (mut appended, mut same) = (Vec::new(), Vec::new());
         // One that no round appends to is what it was before the loop.
@@ -4992,12 +5083,14 @@ impl<'p> Unit<'p> {
             let Sym::Items(_, Some(list)) = after else {
                 return None;
             };
-            match self.appended(list, l.since)? {
-                (cond, Some(item)) => {
-                    made.push((cond, item));
+            let spot = l.name.replace("picked ", "|each of round ") + "|";
+            let part = self.appended(list, l.since, &spot)?;
+            match part.item {
+                Some(item) => {
+                    made.push((part.size, item, spot, part.at));
                     appended.push(l);
                 }
-                (_, None) => {
+                None => {
                     facts.retain(|f| !f.said.contains(&l.name));
                     out.push((l.k, self.get(env, &changes.cells[l.k])));
                     same.push(l);
@@ -5006,14 +5099,14 @@ impl<'p> Unit<'p> {
         }
         let lists = appended;
         if same.iter().any(|l| {
-            made.iter().any(|(cond, item)| {
+            made.iter().any(|(cond, item, ..)| {
                 cond.contains(&l.name) || self.reads_marker(item, &l.name, l.since)
             })
         }) {
             return None;
         }
         // No item reads a list before the round, or another place.
-        if made.iter().any(|(cond, item)| {
+        if made.iter().any(|(cond, item, ..)| {
             self.reads_before(item)
                 || self.reads_before(&Sym::Bool(cond.clone()))
                 || lists
@@ -5080,8 +5173,11 @@ impl<'p> Unit<'p> {
             t
         };
         let mut conds = Vec::new();
-        for (cond, _) in &made {
-            conds.push(rename(cond, &mut names));
+        for (size, _, _, at) in &mut made {
+            conds.push(rename(size, &mut names));
+            for at in at {
+                *at = rename(at, &mut names);
+            }
         }
         for f in &mut facts {
             f.said = rename(&f.said, &mut names);
@@ -5098,21 +5194,43 @@ impl<'p> Unit<'p> {
         let binders: Vec<String> = outer.iter().map(|r| format!("({r} Int)")).collect();
         let binders = binders.join(" ");
         let mut pending: Vec<(usize, usize, usize)> = Vec::new();
-        for (k, (l, (cond, (_, item)))) in lists.iter().zip(conds.iter().zip(made)).enumerate() {
+        for (k, (l, (size, (_, item, spot, at)))) in
+            lists.iter().zip(conds.iter().zip(made)).enumerate()
+        {
             self.fresh += 1;
             let rank = quoted(&format!("rank {}", self.fresh));
             let place = quoted(&format!("place {}", self.fresh));
             // Where every round appends, a place says which round it is.
-            let each = cond == "true";
+            let cond = at_most_one(size);
+            let each = cond.as_deref() == Some("true");
+            // A place of a round that may append several is one of a spot of it.
+            let several = cond.is_none().then(|| Spot {
+                name: spot,
+                of: quoted(&format!("spot {}", self.fresh)),
+            });
             if !each {
                 self.funs.add(rank.clone(), outer.len() + 1, "Int");
-                self.funs.add(place.clone(), outer.len() + 1, "Int");
+                let places = outer.len() + 1 + usize::from(several.is_some());
+                self.funs.add(place.clone(), places, "Int");
+            }
+            if let Some(spot) = &several {
+                self.funs.add(spot.of.clone(), outer.len() + 1, "Int");
             }
             self.fresh += 1;
             let added_name = quoted(&format!("appended {}", self.fresh));
-            // One item for each of a list is as many as that has.
-            let all = self.spelled(to, true);
-            let all = counted_to(&all, &self.sums.counts).filter(|_| each && from == "0");
+            // One item for each of a list is as many as that has, and for each of
+            // some known rounds a number.
+            let end = self.spelled(to, true);
+            let all = match (literal(from), literal(&end)) {
+                _ if !each => None,
+                (Some(first), Some(last)) => Some(
+                    last.saturating_sub(first)
+                        .saturating_add(1)
+                        .max(0)
+                        .to_string(),
+                ),
+                _ => counted_to(&end, &self.sums.counts).filter(|_| from == "0"),
+            };
             let added = match outer.is_empty() {
                 _ if let Some(all) = &all => all.clone(),
                 true => self.constant(&format!("appended {}", self.fresh), "Int", None),
@@ -5156,15 +5274,27 @@ impl<'p> Unit<'p> {
             // when each appends.
             let rounds = format!("(ite (<= {from} {to}) (+ (- {to} {from}) 1) 0)");
             if all.is_none() {
-                state(self, format!("(and (<= 0 {added}) (<= {added} {rounds}))"));
+                match &several {
+                    Some(_) => state(self, format!("(<= 0 {added})")),
+                    None => state(self, format!("(and (<= 0 {added}) (<= {added} {rounds}))")),
+                }
                 if each {
                     state(self, format!("(= {added} {rounds})"));
                 }
             }
             // The rounds that append and the places 0 to that count less
             // one are one to one: `rank` gives the round of a place, `place` the
-            // place of a round.
-            if !each {
+            // place of a round; with the spots of a round where it may append
+            // several.
+            if let Some(spot) = &several {
+                self.spots(
+                    &state,
+                    (from, to, &added),
+                    (&round, size, &item, &at),
+                    (&rank_h, &place_h, &spot.name, &head(&spot.of)),
+                );
+            }
+            if let Some(cond) = cond.as_ref().filter(|_| !each) {
                 let j = self.each_name();
                 let at = format!("({rank_h} {j})");
                 state(
@@ -5211,6 +5341,7 @@ impl<'p> Unit<'p> {
                 to: to.to_string(),
                 count: l.count.clone(),
                 round: round.clone(),
+                size: size.clone(),
                 cond: cond.clone(),
                 item: item.clone(),
                 element: l.element.clone(),
@@ -5226,16 +5357,18 @@ impl<'p> Unit<'p> {
             };
             self.sums.made(sums::Made {
                 rank: (!each).then(|| rank.clone()),
+                spot: several.as_ref().map(|spot| spot.of.clone()),
                 outer: outer.clone(),
                 from: self.spelled(from, true),
                 to: self.spelled(to, true),
                 round: round.clone(),
+                size: size.clone(),
                 cond: cond.clone(),
                 added: added.clone(),
                 name: added_name.clone(),
             });
             self.family_loops.push(reading);
-            self.families.push(vec![
+            let mut family = vec![
                 rank.clone(),
                 place.clone(),
                 match outer.is_empty() {
@@ -5244,7 +5377,9 @@ impl<'p> Unit<'p> {
                 },
                 n.before.clone(),
                 n.prefix.clone(),
-            ]);
+            ];
+            family.extend(several.as_ref().map(|spot| spot.of.clone()));
+            self.families.push(family);
             self.loose = true;
             let list = self.derived(
                 total.clone(),
@@ -5254,6 +5389,11 @@ impl<'p> Unit<'p> {
                     round: round.clone(),
                     item,
                     rank: rank_h,
+                    spot: several.map(|spot| Spot {
+                        of: head(&spot.of),
+                        name: spot.name,
+                    }),
+                    added: added.clone(),
                     since: l.since,
                 },
             );
@@ -5303,6 +5443,74 @@ impl<'p> Unit<'p> {
             }
         }
         Some(out)
+    }
+
+    /// States, for a list whose rounds `from` to `to` each append `size` items,
+    /// the one at `spot` being `item`, that the places 0 to `added` less one are
+    /// one to one with the rounds and their spots (SPEC.md §7.46.13): `rank` and
+    /// `spot_of` give those of a place, `place` the place of both. [Lean:
+    /// `Entia.Sums.part_ranks`.]
+    fn spots(
+        &mut self,
+        state: &dyn Fn(&mut Self, String),
+        (from, to, added): (&str, &str, &str),
+        (round, size, item, at): (&str, &str, &Sym, &[String]),
+        (rank, place, spot, spot_of): (&str, &str, &str, &str),
+    ) {
+        let j = self.each_name();
+        let (p, k) = (format!("({rank} {j})"), format!("({spot_of} {j})"));
+        let of_p = size.replace(round, &p);
+        state(
+            self,
+            format!(
+                "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {added} 1))) (and (<= {from} \
+                 {p}) (<= {p} {to}) (<= 0 {k}) (< {k} {of_p}) (= ({place} {p} {k}) {j}))) :pattern \
+                 ({p})))"
+            ),
+        );
+        let there = |p: &str, k: &str| {
+            let (at, size) = (format!("({place} {p} {k})"), size.replace(round, p));
+            format!(
+                "(=> (and (<= {from} {p}) (<= {p} {to}) (<= 0 {k}) (< {k} {size})) (and (<= 0 {at}) \
+                 (<= {at} (- {added} 1)) (= ({rank} {at}) {p}) (= ({spot_of} {at}) {k})))"
+            )
+        };
+        // What the item is of tells the round and the spot; a spot at which one
+        // item was appended is a number, and what is read of the round tells it.
+        let read = texts(item);
+        let handle = |w: &str, also: &str| {
+            read.iter().chain([&size.to_string()]).find_map(|t| {
+                sums::handle(t, w).filter(|h| h.contains(also) && !h.contains("(ite "))
+            })
+        };
+        let (p, k) = (self.each_name(), self.each_name());
+        let mut patterns = vec![format!("({place} {p} {k})")];
+        if let Some(both) = handle(spot, round) {
+            patterns.push(both.replace(round, &p).replace(spot, &k));
+        }
+        let patterns: Vec<String> = (patterns.iter())
+            .map(|h| format!(":pattern ({h})"))
+            .collect();
+        state(
+            self,
+            format!(
+                "(forall (({p} Int) ({k} Int)) (! {} {}))",
+                there(&p, &k),
+                patterns.join(" ")
+            ),
+        );
+        let one = handle(round, round).filter(|h| !h.contains(spot));
+        if let Some(one) = one {
+            for at in at {
+                let p = self.each_name();
+                let said = there(&p, &at.replace(round, &p));
+                let one = one.replace(round, &p);
+                state(
+                    self,
+                    format!("(forall (({p} Int)) (! {said} :pattern ({one})))"),
+                );
+            }
+        }
     }
 
     /// Whether `sym` reads the list before a round, named `name`, whose
@@ -5392,7 +5600,7 @@ impl<'p> Unit<'p> {
         }
         let l = self.picked_lists[k].clone();
         let (before, from, to, count) = (&l.before, &l.from, &l.to, &l.count);
-        let each = l.cond == "true";
+        let each = l.cond.as_deref() == Some("true");
         if !l.added.starts_with('(') && !each {
             let (rank, added) = (&l.rank, &l.added);
             self.state(format!(
@@ -5402,7 +5610,14 @@ impl<'p> Unit<'p> {
         self.funs.add(before.clone(), 1, "Int");
         let q = self.each_name();
         let next = format!("({before} (+ {q} 1))");
-        let step = l.cond.replace(&l.round, &q);
+        // What tells the round, and how many it appends.
+        let (step, size) = match &l.cond {
+            Some(cond) => {
+                let step = cond.replace(&l.round, &q);
+                (step.clone(), format!("(ite {step} 1 0)"))
+            }
+            None => (l.size.replace(&l.round, &q), l.size.replace(&l.round, &q)),
+        };
         self.state(format!("(= ({before} {from}) {count})"));
         // Only at rounds the formula names otherwise (a term of the
         // condition at that round): a count before a round is a number
@@ -5417,18 +5632,35 @@ impl<'p> Unit<'p> {
         };
         self.state(format!(
             "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to})) (= {next} (+ \
-             ({before} {q}) (ite {step} 1 0)))) :pattern ({pattern})))"
+             ({before} {q}) {size}))) :pattern ({pattern})))"
         ));
         if each {
             return;
         }
         let q = self.each_name();
-        let step = l.cond.replace(&l.round, &q);
-        let of_q = format!("({} {q})", l.place);
-        self.state(format!(
-            "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to}) {step}) (= {of_q} (- \
-             ({before} {q}) {count}))) :pattern ({of_q})))"
-        ));
+        let k = match &l.cond {
+            Some(_) => String::new(),
+            None => self.each_name(),
+        };
+        self.state(match &l.cond {
+            Some(cond) => {
+                let step = cond.replace(&l.round, &q);
+                let of_q = format!("({} {q})", l.place);
+                format!(
+                    "(forall (({q} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to}) {step}) (= \
+                     {of_q} (- ({before} {q}) {count}))) :pattern ({of_q})))"
+                )
+            }
+            None => {
+                let size = l.size.replace(&l.round, &q);
+                let of_q = format!("({} {q} {k})", l.place);
+                format!(
+                    "(forall (({q} Int) ({k} Int)) (! (=> (and (<= {from} {q}) (<= {q} {to}) (<= 0 \
+                     {k}) (< {k} {size})) (= {of_q} (+ (- ({before} {q}) {count}) {k}))) :pattern \
+                     ({of_q})))"
+                )
+            }
+        });
         self.state(format!(
             "(=> (<= {from} {to}) (= {} (- ({before} (+ {to} 1)) {count})))",
             l.added
@@ -5446,6 +5678,10 @@ impl<'p> Unit<'p> {
         let me = self.picked_lists[k].clone();
         for other in 0..k {
             let them = self.picked_lists[other].clone();
+            // Of rounds that may append several, that is the next piece (PLAN.md).
+            let (Some(my_cond), Some(their_cond)) = (&me.cond, &them.cond) else {
+                continue;
+            };
             if them.from != me.from || them.to != me.to || them.count != me.count {
                 continue;
             }
@@ -5461,15 +5697,15 @@ impl<'p> Unit<'p> {
                     .iter()
                     .any(|n| n.starts_with("|before ") || n.starts_with("|kept prefix "))
             };
-            if me.element != them.element && !(reads_before(&me.cond) && reads_before(&them.cond)) {
+            if me.element != them.element && !(reads_before(my_cond) && reads_before(their_cond)) {
                 continue;
             }
             self.ordered(k, false);
             self.ordered(other, false);
             let (from, to) = (&me.from, &me.to);
             let p = self.each_name();
-            let mine = me.cond.replace(&me.round, &p);
-            let theirs = them.cond.replace(&them.round, &p);
+            let mine = my_cond.replace(&me.round, &p);
+            let theirs = their_cond.replace(&them.round, &p);
             let rounds = format!(
                 "(forall (({p} Int)) (=> (and (<= {from} {p}) (<= {p} {to})) (= {mine} {theirs})))"
             );
@@ -5504,7 +5740,7 @@ impl<'p> Unit<'p> {
             // What the lemma may read: what is said of these lists, and of
             // the lists their conditions and items read.
             let mut want: Vec<String> = Vec::new();
-            let mut seen = format!("{} {} {:?} {:?}", me.cond, them.cond, me.item, them.item);
+            let mut seen = format!("{my_cond} {their_cond} {:?} {:?}", me.item, them.item);
             seen.push_str(&format!(
                 " {} {} {} {}",
                 me.added, them.added, me.before, them.before
@@ -5780,7 +6016,7 @@ impl<'p> Unit<'p> {
             let Some(focused) = self.focused(script, depth) else {
                 continue;
             };
-            if let Answer::Proved(used, proved) = solve_sums(&focused, &self.sums)
+            if let Answer::Proved(used, proved) = solve_proof(&focused, &self.sums)
                 && best.as_ref().is_none_or(|(u, _)| used < *u)
             {
                 best = Some((used, proved.unwrap_or(focused)));
@@ -5817,7 +6053,7 @@ impl<'p> Unit<'p> {
             }
         };
         if split < 2 && !first_focused {
-            match solve_sums(script, &self.sums) {
+            match solve_proof(script, &self.sums) {
                 Answer::Proved(used, proved) => {
                     if let Some(done) =
                         found(used, vec![proved.unwrap_or_else(|| script.to_string())])
@@ -5840,7 +6076,7 @@ impl<'p> Unit<'p> {
             if tried.contains(&focused) {
                 continue;
             }
-            if let Answer::Proved(used, proved) = solve_sums(&focused, &self.sums)
+            if let Answer::Proved(used, proved) = solve_proof(&focused, &self.sums)
                 && let Some(done) = found(used, vec![proved.unwrap_or_else(|| focused.clone())])
             {
                 return Some(done);
@@ -5948,36 +6184,111 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// What the round made of the list `list`, which was the list `marker`
-    /// before it: when it appended (a condition) and what (`None`: it
-    /// appended nothing). `None` when it did more than append one item.
-    fn appended(&mut self, list: usize, marker: usize) -> Option<(String, Option<Sym>)> {
+    /// Whether `list` is `of`, or that with items appended.
+    fn appends_to(&self, list: usize, of: usize) -> bool {
+        list == of
+            || match &self.lists[list] {
+                ListDef::Append { of: Some(o), .. } | ListDef::Picked { of: Some(o), .. } => {
+                    self.appends_to(*o, of)
+                }
+                _ => false,
+            }
+    }
+
+    /// What the round appended to the list `list`, which was the list `marker`
+    /// before it, with `spot` for the spot of an item: one item after another,
+    /// and what the rounds of a loop inside it appended. `None` when it did more
+    /// than append.
+    fn appended(&mut self, list: usize, marker: usize, spot: &str) -> Option<Appended> {
         if list == marker {
-            return Some(("false".to_string(), None));
+            return Some(Appended {
+                size: "0".to_string(),
+                item: None,
+                at: Vec::new(),
+            });
         }
         match self.lists[list].clone() {
             ListDef::Append {
                 of: Some(of), item, ..
-            } if of == marker => Some(("true".to_string(), Some(item))),
+            } => {
+                let mut part = self.appended(of, marker, spot)?;
+                let size = part.size.clone();
+                part.item = Some(match part.item {
+                    None => item,
+                    Some(before) => self.choose(&format!("(= {spot} {size})"), item, before),
+                });
+                part.size = simplified(&format!("(+ {size} 1)")).term();
+                part.at.push(size);
+                Some(part)
+            }
+            ListDef::Picked {
+                of: Some(of),
+                round,
+                item,
+                rank,
+                spot: inner,
+                added,
+                since,
+                ..
+            } => {
+                let mut part = self.appended(of, marker, spot)?;
+                let from = |size: &str| match size {
+                    "0" => spot.to_string(),
+                    _ => format!("(- {spot} {size})"),
+                };
+                let j = from(&part.size);
+                let mut item = self.renamed(item, &round, &round_at(&rank, &j), since);
+                if let Some(inner) = &inner {
+                    item = self.renamed(item, &inner.name, &round_at(&inner.of, &j), since);
+                }
+                (part.item, part.size) = match part.item {
+                    None => (Some(item), added),
+                    Some(before) => (
+                        Some(self.choose(&format!("(< {spot} {})", part.size), before, item)),
+                        format!("(+ {} {added})", part.size),
+                    ),
+                };
+                Some(part)
+            }
             ListDef::Choose {
                 cond,
                 then,
                 otherwise,
             } => {
-                let (a, x) = self.appended(then, marker)?;
-                let (b, y) = self.appended(otherwise, marker)?;
-                let when = match (a.as_str(), b.as_str()) {
-                    ("true", "false") => cond.clone(),
-                    ("false", "true") => format!("(not {cond})"),
-                    _ if a == b => a.clone(),
-                    _ => format!("(ite {cond} {a} {b})"),
+                let a = self.appended(then, marker, spot)?;
+                let b = self.appended(otherwise, marker, spot)?;
+                // Where one side only appends to what the other is, the items of that
+                // one are the first of both: they are said once, not on each side.
+                let longer =
+                    |long: usize, short: usize, more: &Appended, less: &Appended| match self
+                        .appends_to(long, short)
+                    {
+                        true => sums::more_than(&more.size, &less.size),
+                        false => None,
+                    };
+                let (size, item) = if a.size == b.size && a.item.is_none() {
+                    (a.size.clone(), None)
+                } else if let Some(by) = longer(then, otherwise, &a, &b) {
+                    (plus(&b.size, &format!("(ite {cond} {by} 0)")), a.item)
+                } else if let Some(by) = longer(otherwise, then, &b, &a) {
+                    (plus(&a.size, &format!("(ite {cond} 0 {by})")), b.item)
+                } else {
+                    let size = match a.size == b.size {
+                        true => a.size.clone(),
+                        false => format!("(ite {cond} {} {})", a.size, b.size),
+                    };
+                    let item = match (a.item, b.item) {
+                        (Some(x), Some(y)) => Some(self.choose(&cond, x, y)),
+                        (x, None) => x,
+                        (None, y) => y,
+                    };
+                    (size, item)
                 };
-                let item = match (x, y) {
-                    (Some(x), Some(y)) => Some(self.choose(&cond, x, y)),
-                    (x, None) => x,
-                    (None, y) => y,
-                };
-                Some((when, item))
+                let mut at = a.at;
+                at.extend(b.at);
+                at.sort();
+                at.dedup();
+                Some(Appended { size, item, at })
             }
             _ => None,
         }
@@ -7010,9 +7321,23 @@ impl<'p> Unit<'p> {
                 self.put(env, cell, value.expect("known"));
             }
             self.again(env, &changes);
+            let ended = ended.flatten();
+            // What it says itself is proved where its body is; a proof need not
+            // find it again in what the rounds did.
+            if !invariants.is_empty() && self.failing.is_none() {
+                env.lets[slot] = Some(Sym::Int(to.to_string()));
+                let ran = format!("(<= {from} {to})");
+                let mut reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
+                if let Some(ret) = &ended {
+                    reached = and(&reached, &self.not_ended(&ret.cond));
+                }
+                for invariant in invariants {
+                    let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
+                    self.learn(format!("(=> {reached} {term})"));
+                }
+            }
             env.lets[slot] = None;
             self.passed.extend(passes);
-            let ended = ended.flatten();
             self.kept_after(env, keeps, ended.as_ref().map(|ret| &ret.cond));
             return ended;
         }
@@ -8051,26 +8376,48 @@ fn solve(script: &str) -> Answer {
 /// small and every step of every sum between them stated; a model of that
 /// is one.
 fn solve_sums(script: &str, sums: &sums::Sums) -> Answer {
+    solve_for(script, sums, Want::Example)
+}
+
+/// Whether `script` is proved, and how: no example is looked for, which can
+/// take longer than the proof.
+fn solve_proof(script: &str, sums: &sums::Sums) -> Answer {
+    solve_for(script, sums, Want::Proof)
+}
+
+/// What a check of a script is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Want {
+    /// A proof that may also be found with more facts, with a tenth of the
+    /// budget.
+    Quick,
+    /// A proof.
+    Proof,
+    /// A proof, or an example that breaks it.
+    Example,
+}
+
+fn solve_for(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // Each check gets a context of its own, so what Z3 did for earlier
     // checks (its terms, their order) cannot change this answer: a proof
     // gives the same answer whatever else the program holds.
-    z3::with_z3_config(&z3::Config::new(), || solve_sums_alone(script, sums))
+    z3::with_z3_config(&z3::Config::new(), || solve_sums_alone(script, sums, want))
 }
 
 /// Looks for a proof of a lemma only, with a tenth of the budget: first
 /// without the first rounds of the sums (SPEC.md §7.46.8), then with them.
 fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
     z3::with_z3_config(&z3::Config::new(), || {
-        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
+        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, Want::Quick) {
             return answer;
         }
         if let Some(more) = sums.with_firsts_only(script)
-            && let Answer::Proved(used, proved) = solve_sums_once(&more, sums, false)
+            && let Answer::Proved(used, proved) = solve_sums_once(&more, sums, Want::Quick)
         {
             return Answer::Proved(used, Some(proved.unwrap_or(more)));
         }
         match sums.with_firsts(script) {
-            Some(more) => match solve_sums_once(&more, sums, false) {
+            Some(more) => match solve_sums_once(&more, sums, Want::Quick) {
                 Answer::Proved(used, proved) => Answer::Proved(used, Some(proved.unwrap_or(more))),
                 answer => answer,
             },
@@ -8079,12 +8426,12 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
     })
 }
 
-fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
+fn solve_sums_alone(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // More of the sums only when it is not proved without that.
     let all = sums.with_more(script, sums::More::All);
     let tried = all.is_some();
     if let Some(all) = all {
-        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
+        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, Want::Quick) {
             return answer;
         }
         // Comparing them proves in few steps what it proves.
@@ -8092,7 +8439,7 @@ fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
         let compared = compared.filter(|more| proved_within(more, BUDGET / 20));
         let opaque = sums.with_more(script, sums::More::Opaque);
         for more in [compared, Some(all), opaque].into_iter().flatten() {
-            if let Answer::Proved(used, proved) = solve_sums_once(&more, sums, false) {
+            if let Answer::Proved(used, proved) = solve_sums_once(&more, sums, Want::Quick) {
                 return Answer::Proved(used, Some(proved.unwrap_or(more)));
             }
         }
@@ -8102,38 +8449,38 @@ fn solve_sums_alone(script: &str, sums: &sums::Sums) -> Answer {
     // proof is not given more to read than it needs. Without them, only
     // a proof is looked for (examples are looked for with them).
     let Some(more) = sums.with_firsts(script) else {
-        return solve_sums_once(script, sums, true);
+        return solve_sums_once(script, sums, want);
     };
-    if !tried && let answer @ Answer::Proved(..) = solve_sums_once(script, sums, false) {
+    if !tried && let answer @ Answer::Proved(..) = solve_sums_once(script, sums, Want::Quick) {
         return answer;
     }
     // The first rounds alone, then also two rounds that count (SPEC.md
     // §7.46.9), each only when the proof needs it.
     if let Some(only) = sums.with_firsts_only(script)
         && only != more
-        && let Answer::Proved(used, proved) = solve_sums_once(&only, sums, false)
+        && let Answer::Proved(used, proved) = solve_sums_once(&only, sums, Want::Quick)
     {
         return Answer::Proved(used, Some(proved.unwrap_or(only)));
     }
-    match solve_sums_once(&more, sums, true) {
+    match solve_sums_once(&more, sums, want) {
         Answer::Proved(used, proved) => Answer::Proved(used, Some(proved.unwrap_or(more))),
         answer => answer,
     }
 }
 
-fn solve_sums_once(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
+fn solve_sums_once(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // The rules of `length` and `trim` for all texts first stated for the
     // texts the script names only (SPEC.md §7.23.8): quick, and a model of
     // that is an example. What that leaves open is asked with the rules
     // for all texts.
     if let Some(ground) = grounded(script) {
-        match solve_script(&ground, sums, examples) {
+        match solve_script(&ground, sums, want) {
             Answer::Unknown => {}
             Answer::Proved(used, _) => return Answer::Proved(used, Some(ground)),
             answer => return answer,
         }
     }
-    solve_script(script, sums, examples)
+    solve_script(script, sums, want)
 }
 
 /// A fact the proofs assume about an intrinsic for every value (SPEC.md
@@ -8455,7 +8802,7 @@ fn proved_within(script: &str, budget: u32) -> bool {
     })
 }
 
-fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
+fn solve_script(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // The solver warns on the console when a term it was told to match on
     // reads as an `if` once its name is looked up (`|term 1|`), and picks
     // terms itself: nothing a programmer can use.
@@ -8465,9 +8812,9 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     let solver = z3::Solver::new();
     // Looking only for a proof that may also be found with more facts: a
     // tenth of the budget (that check comes after).
-    let budget = match examples {
-        true => BUDGET,
-        false => BUDGET / 10,
+    let budget = match want {
+        Want::Quick => BUDGET / 10,
+        Want::Proof | Want::Example => BUDGET,
     };
     let params = limits_of(budget);
     if solver.set_params(&params).is_err() || !load(&solver, full.clone()) {
@@ -8486,7 +8833,7 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
             if let Some(used) = solved_directly(&full, budget) {
                 return Answer::Proved(used, None);
             }
-            if !examples || sums.are_in(&full) {
+            if want != Want::Example || sums.are_in(&full) {
                 return Answer::Unknown;
             }
             // Then one of short lists, which is quick to find where there is one.
@@ -8513,7 +8860,7 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
                 None => Answer::Unknown,
             };
         }
-        z3::SatResult::Sat if !examples => return Answer::Unknown,
+        z3::SatResult::Sat if want != Want::Example => return Answer::Unknown,
         z3::SatResult::Sat => {}
     }
     for limit in sums::SMALL {
@@ -8532,14 +8879,17 @@ fn solve_script(script: &str, sums: &sums::Sums, examples: bool) -> Answer {
     Answer::Unknown
 }
 
-/// `script` where every list counted on its own has at most 3 items: a model
+/// `script` where every list counted on its own has at most 3 items, and at
+/// most 3 were appended to one: a model
 /// of that is one of `script`. `None` where it counts none.
 fn short_lists(script: &str) -> Option<String> {
     let short: String = (script.lines())
         .filter_map(|line| {
             let name = line.strip_prefix("(declare-const ")?;
             let count = name.strip_suffix(" Int)")?;
-            (count.starts_with("|count(")).then(|| format!("(assert (<= {count} 3))\n"))
+            let counts = ["|count(", "|appended "];
+            (counts.iter().any(|c| count.starts_with(c)))
+                .then(|| format!("(assert (<= {count} 3))\n"))
         })
         .collect();
     (!short.is_empty()).then(|| format!("{script}{short}"))
@@ -9227,7 +9577,7 @@ fn prove_subject(
                 let mut opposite = obligation.clone();
                 opposite.term = format!("(not {})", obligation.term);
                 let script = unit.script(index, assumed, &opposite);
-                matches!(solve_sums(&script, &unit.sums), Answer::Proved(..))
+                matches!(solve_proof(&script, &unit.sums), Answer::Proved(..))
             }
         };
         let broken = |example: &str| match example.is_empty() {
@@ -10042,6 +10392,22 @@ mod tests {
         assert_eq!(conjuncts("(ite c false x)"), ["(not c)", "x"]);
         assert_eq!(conjuncts("(ite c (and x y) false)"), ["c", "x", "y"]);
         assert_eq!(conjuncts("(or a b)"), ["(or a b)"]);
+        assert_eq!(conjuncts("(ite c false true)"), ["(not c)"]);
+    }
+
+    #[test]
+    fn a_part_of_at_most_one_item_is_a_condition() {
+        let cond = |size: &str| at_most_one(size);
+        assert_eq!(cond("0").as_deref(), Some("false"));
+        assert_eq!(cond("(ite c 1 0)").as_deref(), Some("c"));
+        assert_eq!(cond("(ite c 0 1)").as_deref(), Some("(not c)"));
+        assert_eq!(
+            cond("(ite c (ite d 1 0) 1)").as_deref(),
+            Some("(ite c d true)")
+        );
+        for more in ["2", "(+ 1 (ite c 1 0))", "(ite c 2 0)", "|appended 3|"] {
+            assert_eq!(cond(more), None, "{more}");
+        }
     }
 
     /// `>`, `<=` and `>=` on `Int` and on `Decimal` are the compiler's,

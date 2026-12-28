@@ -484,12 +484,16 @@ impl Names<'_> {
                 count,
                 item,
                 rank,
+                spot,
+                added,
                 ..
             } => {
                 of.iter().for_each(|of| self.list(*of));
                 self.text(count);
                 self.sym(item);
                 self.text(rank);
+                self.text(added);
+                spot.iter().for_each(|spot| self.text(&spot.of));
             }
         }
     }

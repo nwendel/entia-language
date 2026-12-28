@@ -1,0 +1,8 @@
+/// Of four lists.
+function deeper(rows: List<List<List<List<Positive>>>>): Int {
+    ensures {
+        count: result <= (rows |> sum(lambda a => a |> sum(lambda b => b |> sum(lambda d => d |> sum(lambda x => x * 1)))))
+    }
+
+    return rows |> sum(lambda a => a |> sum(lambda b => b |> sum(lambda d => d |> where(lambda x => x > 7) |> sum(lambda x => x * 1))))
+}

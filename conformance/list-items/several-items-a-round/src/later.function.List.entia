@@ -1,0 +1,16 @@
+/// Two of each from the fourth on.
+function later(xs: List<Int>): List<Int> {
+    ensures {
+        count: count(result) <= 2 * count(xs)
+        d: count(result) >= count(xs)
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        out := out |> append(x)
+        if count(out) > 3 {
+            out := out |> append(x)
+        }
+    }
+    return out
+}

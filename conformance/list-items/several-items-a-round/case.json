@@ -1,0 +1,11 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.7",
+    "7.46.12",
+    "7.46.13"
+  ],
+  "description": "A round may append several items (SPEC.md §7.46.13), always, under a test of its own, or one for each item of a list in the round: two of each item, a second one only for some, all items of a list of lists, with one before or after each row, every pair of two lists, of three lists in each other, after items the list had, on either side of an `if`, and where a round reads how many there are so far. Sums, counts and what the items are follow, for functions and for an action that appends to an aggregate's list. No loop has invariants.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

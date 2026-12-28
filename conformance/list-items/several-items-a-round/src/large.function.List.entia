@@ -1,0 +1,17 @@
+/// The items above 5 of all rows.
+function large(rows: List<List<Int>>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda x => x)) = (rows |> sum(lambda row => row |> where(lambda x => x > 5) |> sum(lambda x => x)))
+        e: not (result |> any(lambda x => x <= 5))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            if x > 5 {
+                out := out |> append(x)
+            }
+        }
+    }
+    return out
+}

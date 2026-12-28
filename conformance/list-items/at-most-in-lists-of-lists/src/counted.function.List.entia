@@ -1,0 +1,8 @@
+/// How many are above 7.
+function counted(rows: List<List<List<Int>>>): Int {
+    ensures {
+        count: result <= (rows |> sum(lambda a => a |> sum(lambda b => count(b))))
+    }
+
+    return rows |> sum(lambda a => a |> sum(lambda b => b |> count(lambda x => x > 7)))
+}

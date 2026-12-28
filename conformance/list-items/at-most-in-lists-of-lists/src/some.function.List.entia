@@ -1,0 +1,8 @@
+/// Of three lists.
+function some(rows: List<List<List<Positive>>>): Int {
+    ensures {
+        count: result <= (rows |> sum(lambda a => a |> sum(lambda b => b |> sum(lambda x => x * 1))))
+    }
+
+    return rows |> sum(lambda a => a |> sum(lambda b => b |> where(lambda x => x > 7) |> sum(lambda x => x * 1)))
+}

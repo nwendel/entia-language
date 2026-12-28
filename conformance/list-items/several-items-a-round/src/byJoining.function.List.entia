@@ -1,0 +1,13 @@
+/// One row after another.
+function byJoining(rows: List<List<Int>>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda x => x)) = (rows |> sum(lambda row => row |> sum(lambda x => x)))
+        count: count(result) = (rows |> sum(lambda row => count(row)))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        out := joined(out, row)
+    }
+    return out
+}

@@ -1,0 +1,14 @@
+/// Each with each.
+function pairs(xs: List<Int>, ys: List<Int>): List<Int> {
+    ensures {
+        count: count(result) = count(xs) + count(ys)
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        for each y in ys {
+            out := out |> append(x * y)
+        }
+    }
+    return out
+}

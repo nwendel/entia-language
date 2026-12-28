@@ -1,0 +1,14 @@
+/// What it starts with, then each item two times.
+function after(xs: List<Int>, ys: List<Int>): List<Int> {
+    ensures {
+        sum: (result |> sum(lambda x => x)) = (ys |> sum(lambda x => x)) + 2 * (xs |> sum(lambda x => x))
+        count: count(result) = count(ys) + 2 * count(xs)
+    }
+
+    var out := ys
+    for each x in xs {
+        out := out |> append(x)
+        out := out |> append(x)
+    }
+    return out
+}

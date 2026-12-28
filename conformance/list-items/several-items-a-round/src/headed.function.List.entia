@@ -1,0 +1,16 @@
+/// A 7 before each row.
+function headed(rows: List<List<Int>>): List<Int> {
+    ensures {
+        count: count(result) = count(rows) + (rows |> sum(lambda row => count(row)))
+        sum: (result |> sum(lambda x => x)) = 7 * count(rows) + (rows |> sum(lambda row => row |> sum(lambda x => x)))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        out := out |> append(7)
+        for each x in row {
+            out := out |> append(x)
+        }
+    }
+    return out
+}
