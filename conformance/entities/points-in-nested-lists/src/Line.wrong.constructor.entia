@@ -1,0 +1,7 @@
+constructor Line.wrong(id: Identity<Line>, a: Int, b: Int) {
+    return Line {
+        id := id
+        q := 3
+        parts := [Part.create("a", 1), Part.create("b", b)]
+    }
+}

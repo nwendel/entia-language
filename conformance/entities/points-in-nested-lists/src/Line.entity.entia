@@ -1,0 +1,10 @@
+entity Line {
+    identity id: String
+    q: Int
+    parts: List<Part>
+
+    invariants {
+        some: count(parts) >= 1
+        fits: (parts |> sum(lambda p => p.size)) <= q
+    }
+}

@@ -2124,7 +2124,8 @@ fn errors_with_an_example_point_within_budget() {
 }
 
 /// The same in an action (SPEC.md §7.44.4): the one of 300 items it sets, and the
-/// change that breaks each of eight invariants, after a loop that takes too long.
+/// change that breaks each of eight invariants, after 60 calls and a loop that takes
+/// too long.
 #[test]
 fn errors_of_an_action_point_within_budget() {
     let dir = scratch("action-parts");
@@ -2142,7 +2143,7 @@ fn errors_of_an_action_point_within_budget() {
     write(
         "Codes.aggregate.entia",
         &format!(
-            "aggregate Codes {{\n    identity id: Int\n    codes: List<Int>\n    total: Int\n\n    \
+            "aggregate Codes {{\n    identity id: Int\n    codes: List<Int>\n    total: Int\n    last: Int\n\n    \
              invariants {{\n        once: codes |> all(lambda code => (codes |> count(lambda other \
              => other = code)) = 1)\n{limits}    }}\n}}\n"
         ),
@@ -2150,7 +2151,7 @@ fn errors_of_an_action_point_within_budget() {
     write(
         "Codes.create.constructor.entia",
         "constructor Codes.create(id: Identity<Codes>) {\n    return Codes {\n        id := id\n        \
-         codes := []\n        total := 0\n    }\n}\n",
+         codes := []\n        total := 0\n        last := 0\n    }\n}\n",
     );
     let items: Vec<String> = (0..300)
         .map(|k| match k {
@@ -2166,9 +2167,16 @@ fn errors_of_an_action_point_within_budget() {
         ),
     );
     write(
+        "Codes.note.action.entia",
+        "action Codes.note(k: Int) {\n    self.last := k\n}\n",
+    );
+    write(
         "Codes.add.action.entia",
-        "action Codes.add(n: Int) {\n    var rounds := 0\n    for each k in 1 to 1000000000 {\n        \
-         rounds := rounds + 1\n    }\n    self.total := self.total + n\n}\n",
+        &format!(
+            "action Codes.add(n: Int) {{\n{}    var rounds := 0\n    for each k in 1 to 1000000000 \
+             {{\n        rounds := rounds + 1\n    }}\n    self.total := self.total + n\n}}\n",
+            "    self.note(1)\n".repeat(60)
+        ),
     );
     let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 1, "{out}");

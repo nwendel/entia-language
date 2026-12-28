@@ -1,0 +1,13 @@
+aggregate Ord {
+    identity id: String
+    done: Bool
+    lines: List<Line>
+    backs: List<Line>
+
+    invariants {
+        total: (lines |> sum(lambda l => l.q)) <= 100
+        shippedAll: done implies (lines |> all(lambda l =>
+            l.parts |> all(lambda p => p.ship is Shipped)))
+        balance: count(backs) <= count(lines)
+    }
+}

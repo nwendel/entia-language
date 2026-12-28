@@ -10,20 +10,29 @@
     {
       "code": "E0310",
       "file": "Order.cancel.action.entia",
-      "line": 8,
-      "column": 5
+      "line": 7,
+      "column": 25,
+      "related": [
+        "Order.stopFulfillment.action.entia:2:10",
+        "Order.cancel.action.entia:8:5"
+      ]
     },
     {
       "code": "E0310",
       "file": "Order.hold.action.entia",
-      "line": 5,
-      "column": 5
+      "line": 4,
+      "column": 5,
+      "related": [
+        "Order.stopFulfillment.action.entia:2:10",
+        "Order.hold.action.entia:5:5"
+      ]
     },
     {
       "code": "W0301",
       "file": "OrderLifecycle.state.entia",
       "line": 4,
-      "column": 5
+      "column": 5,
+      "related": []
     }
   ]
 }

@@ -1,0 +1,9 @@
+aggregate Plan {
+    identity id: String
+    a: Int
+    b: Int
+
+    invariants {
+        up: a <= b
+    }
+}

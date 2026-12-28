@@ -11,11 +11,15 @@
 //! means for this is read from their bodies.
 
 use crate::core::Ty;
-use crate::run::{ArithOp, Ensures, Expr, FnStmt, Function, OrderOp, Places, Program, trim};
+use crate::run::{
+    ArithOp, Ensures, Expr, FnStmt, Function, OrderOp, Pasted, Places, Program, trim,
+};
 use entia_diagnostics::{Diagnostic, Rule, Span};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+/// What is said of a part that breaks a rule with the one the error is at.
+pub const TOGETHER: &str = "together with this";
 /// How many expressions the runs for the errors of one body may work out, a few
 /// seconds and at most some hundred megabytes. A run that needs more finds
 /// nothing.
@@ -89,7 +93,7 @@ pub fn pointed(
         let checked = std::mem::replace(&mut diagnostic.span, first);
         let checked_in = std::mem::replace(&mut diagnostic.file, file);
         for (file, other) in places {
-            diagnostic = diagnostic.with_related(&file, other, "together with this");
+            diagnostic = diagnostic.with_related(&file, other, TOGETHER);
         }
         let said = match asked.rule.kind {
             "ensures" => Some("promised here"),
@@ -100,6 +104,7 @@ pub fn pointed(
         if let Some(said) = said {
             diagnostic = diagnostic.with_related(&checked_in, checked, said);
         }
+        diagnostic.asked_at = Some((checked_in, checked));
     }
     diagnostic
 }
@@ -109,6 +114,9 @@ pub fn pointed(
 pub struct Asked<'p> {
     /// Where it is checked.
     pub site: usize,
+    /// What is asked there is needed where the action it is in is called: what the
+    /// call is given is to be shown.
+    pub of_call: bool,
     pub rule: &'p Rule,
     /// The same, where it is asked of what the whole body gives.
     pub kept: Option<Kept<'p>>,
@@ -298,6 +306,8 @@ struct Here {
     part: Option<usize>,
     /// In the body asked about, not in something it calls.
     own: bool,
+    /// In an action or a deletion that it calls, which is pasted in it.
+    pasted: bool,
 }
 
 /// The names a body reads.
@@ -379,6 +389,11 @@ struct Run<'p> {
     /// that is pasted in it, by the place of the call.
     function: Option<&'p Function>,
     pasted: HashMap<usize, usize>,
+    /// The outermost of those around a statement, which is looked for once.
+    around: HashMap<*const FnStmt, Option<&'p Pasted>>,
+    /// Which of those the let slot is an argument of, and the place of that.
+    given: HashMap<usize, (&'p Pasted, usize)>,
+    of_call: bool,
     sites: &'p [Span],
     /// How many more it may take.
     steps: usize,
@@ -386,7 +401,13 @@ struct Run<'p> {
 }
 
 impl<'p> Run<'p> {
-    fn new(program: &'p Program, Asked { site, rule, kept }: Asked<'p>) -> Self {
+    fn new(program: &'p Program, asked: Asked<'p>) -> Self {
+        let Asked {
+            site,
+            of_call,
+            rule,
+            kept,
+        } = asked;
         Run {
             program,
             site,
@@ -403,6 +424,9 @@ impl<'p> Run<'p> {
             kept,
             function: None,
             pasted: HashMap::new(),
+            around: HashMap::new(),
+            given: HashMap::new(),
+            of_call,
             sites: &[],
             steps: 0,
             depth: 0,
@@ -422,11 +446,15 @@ impl<'p> Run<'p> {
         let here = Here {
             part: Some(whole),
             own: true,
+            pasted: false,
         };
         let ended = match body {
             Body::Function(function) => {
                 self.ensures = &function.refined.ensures;
                 self.function = Some(function);
+                self.given = (function.pasted.iter())
+                    .flat_map(|p| p.arguments.iter().map(move |(slot, at)| (*slot, (p, *at))))
+                    .collect();
                 if self.kept.is_some() {
                     self.asked_of = Some(whole);
                 }
@@ -529,7 +557,7 @@ impl<'p> Run<'p> {
         let site = places.0.get(k).copied();
         Here {
             part: Some(self.part(here.part, is, site)),
-            own: true,
+            ..here
         }
     }
 
@@ -801,8 +829,18 @@ impl<'p> Run<'p> {
                     None
                 }
                 FnStmt::Let { slot, value } => {
-                    // A name for something is no part that is written.
-                    let value = self.as_it_is(value, names, here)?;
+                    let value = match self.given.get(slot).filter(|_| here.own) {
+                        // What an action that is called is given is a part of the call.
+                        Some(&(pasted, at)) => {
+                            let call = Here {
+                                part: Some(self.call_of(pasted)),
+                                ..here
+                            };
+                            self.argument(value, (&Places(vec![at]), 0), names, call)?
+                        }
+                        // A name for something is no part that is written.
+                        None => self.as_it_is(value, names, here)?,
+                    };
                     self.set(names, *slot, value, way.by, here);
                     None
                 }
@@ -875,11 +913,16 @@ impl<'p> Run<'p> {
                 // Proved, and no run tests it.
                 FnStmt::Check { cond, need } => {
                     let rule = (self.rule.kind, self.rule.name.as_str());
-                    if self.asks_needs && need.what.rule() == Some(rule) {
+                    let of_call = self.of_call && here.pasted && need.site == self.site;
+                    if of_call {
+                        self.asked_of = here.part;
+                    }
+                    if of_call || self.asks_needs && need.what.rule() == Some(rule) {
                         // What the rule itself writes is no part of the call.
                         let of_rule = Here {
                             part: None,
                             own: false,
+                            pasted: false,
                         };
                         let holds = self.operand(cond, names, of_rule)?;
                         self.holds(&self.rule.name, &holds)?;
@@ -1087,24 +1130,29 @@ impl<'p> Run<'p> {
         let Some(function) = self.function.filter(|_| here.own) else {
             return here;
         };
-        let Some(pasted) = function.pasted_around(statement) else {
+        let around = (self.around.entry(std::ptr::from_ref(statement)))
+            .or_insert_with(|| Some(&function.pasted[function.pasted_around(statement)?]));
+        let Some(pasted) = *around else {
             return here;
         };
-        if pasted.sites.contains(&self.site) {
+        if !self.of_call && pasted.sites.contains(&self.site) {
             return here;
         }
-        let part = match self.pasted.get(&pasted.at) {
-            Some(part) => *part,
-            None => {
-                let part = self.part(Some(0), Is::Used, Some(pasted.at));
-                self.pasted.insert(pasted.at, part);
-                part
-            }
-        };
         Here {
-            part: Some(part),
+            part: Some(self.call_of(pasted)),
             own: false,
+            pasted: true,
         }
+    }
+
+    /// The part that is the call of what is pasted.
+    fn call_of(&mut self, pasted: &Pasted) -> usize {
+        if let Some(part) = self.pasted.get(&pasted.at) {
+            return *part;
+        }
+        let part = self.part(Some(0), Is::Used, Some(pasted.at));
+        self.pasted.insert(pasted.at, part);
+        part
     }
 
     /// `holds`, of the entities down the lists `path` of `whole`, or of `whole`.
@@ -1373,7 +1421,11 @@ impl<'p> Run<'p> {
             lets: Vec::new(),
         };
         // What it makes is made by the call.
-        let here = Here { own: false, ..here };
+        let here = Here {
+            own: false,
+            pasted: false,
+            ..here
+        };
         self.gives(function, &mut names, here)
     }
 
@@ -2148,6 +2200,7 @@ impl<'p> Run<'p> {
         let here = Here {
             part: None,
             own: false,
+            pasted: false,
         };
         let holds = self.expr(rule, &mut names, here)?;
         self.holds(name, &holds)

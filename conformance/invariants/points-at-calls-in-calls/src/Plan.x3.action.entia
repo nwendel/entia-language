@@ -1,0 +1,4 @@
+action Plan.x3(n: Int) {
+    self.a := n
+    self.set2(0, 9)
+}

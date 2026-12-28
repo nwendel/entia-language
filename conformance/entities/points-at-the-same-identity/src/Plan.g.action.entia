@@ -1,0 +1,4 @@
+action Plan.g() {
+    self.rows.append(Row.create("a", 1))
+    self.more.append(Row.create("a", 1))
+}

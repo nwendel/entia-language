@@ -1,0 +1,81 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.47.1"
+  ],
+  "description": "The part is found in lists in lists, whichever of several constructors made the items, also after a run of several calls",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Line.wrong.constructor.entia",
+      "line": 5,
+      "column": 57,
+      "related": [
+        "Line.wrong.constructor.entia:5:36",
+        "Line.wrong.constructor.entia:4:14"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.addPart.action.entia",
+      "line": 2,
+      "column": 32,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.addPart.action.entia",
+      "line": 2,
+      "column": 32,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.addTwo.action.entia",
+      "line": 2,
+      "column": 23,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.addTwo.action.entia",
+      "line": 3,
+      "column": 23,
+      "related": [
+        "Ord.addTwo.action.entia:2:23"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.finish.action.entia",
+      "line": 2,
+      "column": 18,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.setSize.action.entia",
+      "line": 2,
+      "column": 36,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.setSize.action.entia",
+      "line": 2,
+      "column": 36,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Ord.two.constructor.entia",
+      "line": 5,
+      "column": 22,
+      "related": [
+        "Ord.two.constructor.entia:5:19"
+      ]
+    }
+  ]
+}

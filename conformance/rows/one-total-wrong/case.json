@@ -13,10 +13,10 @@
       "column": 23,
       "related": [
         "Order.add.action.entia:15:27",
-        "Order.add.action.entia:12:23",
-        "Order.add.action.entia:11:27",
         "Order.add.action.entia:8:23",
-        "Order.add.action.entia:7:27"
+        "Order.add.action.entia:7:27",
+        "Order.add.action.entia:4:23",
+        "Order.add.action.entia:3:27"
       ]
     },
     {

@@ -1,0 +1,7 @@
+constructor Box.create(id: Identity<Box>) {
+    return Box {
+        id := id
+        low := 1
+        high := 5
+    }
+}

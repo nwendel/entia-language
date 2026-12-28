@@ -1,0 +1,7 @@
+constructor Plan.c(id: Identity<Plan>, x: Identity<Row>, y: Identity<Row>) {
+    return Plan {
+        id := id
+        rows := [Row.create(x, 1)]
+        more := [Row.create(y, 1)]
+    }
+}

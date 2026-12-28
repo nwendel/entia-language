@@ -975,11 +975,7 @@ fn finish(script: RunScript<'_>, model: String) -> Option<Run> {
     let example = unit.example_up_to(&model, usize::MAX);
     let last = places.last().expect("a run has a step");
     let types = &steps[steps.len() - 1].function.refined.params;
-    let given = unit.values(
-        (&text, &unit.pinned(&model)),
-        types,
-        last.params.last().expect("a step"),
-    );
+    let given = unit.values((&text, &model), types, last.params.last().expect("a step"));
     Some(Run {
         owner: steps[0].owner,
         created: steps[0].declared(),

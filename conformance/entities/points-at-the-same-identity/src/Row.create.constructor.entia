@@ -1,0 +1,6 @@
+constructor Row.create(id: Identity<Row>, n: Int) {
+    return Row {
+        id := id
+        n := n
+    }
+}

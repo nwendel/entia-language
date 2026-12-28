@@ -1,0 +1,6 @@
+constructor Row.fixed(n: Int) {
+    return Row {
+        id := "z"
+        n := n
+    }
+}

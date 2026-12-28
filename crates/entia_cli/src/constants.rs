@@ -189,6 +189,7 @@ fn broken(program: &Program, check: &Check) -> Diagnostic {
         &[],
         Asked {
             site: check.site,
+            of_call: false,
             rule: &rule,
             kept: None,
         },

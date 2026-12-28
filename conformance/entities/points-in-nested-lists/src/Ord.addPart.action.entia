@@ -1,0 +1,3 @@
+action Ord.addPart(l: Identity<Line>, p: Part) {
+    self.lines[l].parts.append(p)
+}

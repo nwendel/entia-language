@@ -1958,6 +1958,8 @@ pub struct Pasted {
     pub lets: std::ops::Range<usize>,
     /// The place of the call, among the `sites`.
     pub at: usize,
+    /// The let slots of what it is given, and the place of each, among the `sites`.
+    pub arguments: Vec<(usize, usize)>,
     pub path: String,
     /// The file and the place of the call.
     pub called: (String, Span),
@@ -1977,7 +1979,12 @@ impl Pasted {
         }
         // One around all of it, and nothing else, may as well be.
         let mut inner = statement.blocks().into_iter().flatten().peekable();
-        statement.sets().iter().any(|slot| self.lets.contains(slot))
+        let asked = match statement {
+            FnStmt::Check { need, .. } => self.sites.contains(&need.site),
+            _ => false,
+        };
+        asked
+            || statement.sets().iter().any(|slot| self.lets.contains(slot))
             || statement.exprs().into_iter().any(|e| has(e, self))
             || inner.peek().is_some() && inner.all(|inner| self.has(inner))
     }
@@ -2017,10 +2024,11 @@ impl Function {
         of.map_or(&[], |p| &p.via)
     }
 
-    /// The outermost body around `statement` that was pasted here.
-    pub fn pasted_around(&self, statement: &FnStmt) -> Option<&Pasted> {
+    /// The outermost body around `statement` that was pasted here, by its place among
+    /// [`Self::pasted`].
+    pub fn pasted_around(&self, statement: &FnStmt) -> Option<usize> {
         // An inner one ends before the one around it does.
-        (self.pasted.iter().rev()).find(|pasted| pasted.has(statement))
+        (self.pasted.iter()).rposition(|pasted| pasted.has(statement))
     }
 
     /// The file the place `site` is in.

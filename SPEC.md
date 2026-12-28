@@ -11117,11 +11117,11 @@ in the compiler knows what `all` or any other function does: their bodies are re
    and then `ranges := ranges` points into the list, and an item that `ranges := ranges |> append(...)` put there is one of its items. Where all the places are in what names were set to, the place where the rule is checked is in `related` too, `the rule is asked here`.
    What is not known in the run (a value a store or the user gives) decides nothing; where a test is not known, the run goes the way that comes to the rule.
 6. *What is asked.* What a call needs is asked of its arguments, so the error is at those, also where the constructor or action that is called needs it for a
-   call of its own; what the rule itself writes, as the 100 of `amount < 100`, is no part of the call. A refinement that the items of a list become is asked of each item. A promise (`ensures`) is asked of what is returned: the error is there, with the name of the promise in `related` as `promised here`.
+   call of its own; what the rule itself writes, as the 100 of `amount < 100`, is no part of the call. So it is for what a line never has (§7.64.6), which any run that comes there shows. A refinement that the items of a list become is asked of each item. A promise (`ensures`) is asked of what is returned: the error is there, with the name of the promise in `related` as `promised here`.
 7. *After a change.* An invariant that an action or a constructor breaks (§7.44.4, §7.8), and one that does not hold where an action calls another
    (§7.13.5), is asked of the aggregate as it is there. What was in it before is not written in the action, so the error is at what the action changes: what is given to a field
    or a state, the entity or the item that is appended, or the `remove` or the deletion that takes one away. Of what was set more than once it is the
-   last. An `if` around the change is not shown, since the change is what breaks the rule, unless the change says nothing itself. What a called action changes counts as changed by the call. Two entities with one identity are both shown.
+   last. An `if` around the change is not shown, since the change is what breaks the rule, unless the change says nothing itself. What a called action changes counts as changed by the call, so it is at what the call is given, or at the call where that is not what breaks the rule. Two entities with one identity are both shown.
 8. *Not known.* Where the run cannot tell (the errors of one body together take more than 50 million steps, it nests more than 10,000 deep, or it reads something it does not follow), the error is where the rule
    is checked: the value that is made, the call, or the name of the action or the constructor. This only places an error: whether there is one, and what
    it says, never depends on it.
@@ -11169,7 +11169,7 @@ action Plan.replace(n: Int) {
 Plan.replace.action.entia:7:9: error[E0310] the invariant `forward` of `Plan` does not hold after `Plan.replace` when ...
 ```
 
-*Not yet:* an invariant that an action breaks, or that what a constructor makes breaks, is still where the rule is checked. Limits there will always be: an `E0311` has no
+Limits there will always be: an `E0311` has no
 values that break the rule, so it stays where the rule is checked; and a run ends at the first rule that is false, so of several mistakes that one rule
 finds one after another the first is reported.
 

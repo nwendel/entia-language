@@ -1,0 +1,5 @@
+action Box.helperTwice(l: Int) {
+    self.setBoth(2, 4)
+    self.setBoth(3, 4)
+    self.high := l
+}

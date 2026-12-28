@@ -1,0 +1,7 @@
+constructor Plan.a(id: Identity<Plan>) {
+    return Plan {
+        id := id
+        rows := [Row.create("a", 1), Row.create("b", 2), Row.create("a", 3)]
+        more := []
+    }
+}

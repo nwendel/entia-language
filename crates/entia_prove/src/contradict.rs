@@ -681,6 +681,8 @@ fn false_lines(
         unit.settle_merges(&|from| assumed.at(from), subject.path, *span);
     }
     let asked = reached(&unit, subject, settled);
+    let types: Vec<Ty> = subject.params.iter().map(|(_, ty)| (*ty).clone()).collect();
+    let mut steps = decided::STEPS;
     let mut never = BTreeMap::new();
     for (line, all) in asked {
         let ids: Vec<usize> = (all.iter().flat_map(|r| &r.needs))
@@ -692,17 +694,29 @@ fn false_lines(
         }
         // The first need that is false after those before it, each time the
         // line is reached.
-        let first: Option<Vec<usize>> = (all.iter())
+        let first: Option<Vec<(&Reached, usize)>> = (all.iter())
             .map(|r| {
                 let is_false = |n: &usize| cannot_be(&unit, &assumed, &r.path, &r.needs[..=*n]);
                 let last = r.needs.len().checked_sub(1).filter(is_false)?;
-                (0..=last).find(is_false).map(|n| r.needs[n])
+                (0..=last).find(is_false).map(|n| (r, n))
             })
             .collect();
-        if let Some(&index) = first.as_ref().and_then(|first| first.first()) {
+        if let Some(&(reached, n)) = first.as_ref().and_then(|first| first.first()) {
+            let index = reached.needs[n];
             let obligation = &unit.obligations[index];
             let (_, need) = tried(obligation).expect("a need");
             let mut diagnostic = never_true(subject, obligation.site, need);
+            // A run that comes to it breaks it.
+            let before = with_needs(&unit, assumed.at(index), &reached.needs[..n]);
+            let script = unit.comes_there(index, &before, &reached.path);
+            let given = unit.values((&script, ""), &types, &env.params);
+            let asked = Asked {
+                site: obligation.site,
+                of_call: subject.called(obligation.site).is_some(),
+                rule: &need.rule,
+                kept: None,
+            };
+            diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
             diagnostic.rests_on = unit.rules.promised.clone();
             let kept = (unit.obligations[..index].iter()).filter_map(|o| match &o.goal {
                 Goal::Needs(need) if need.tried.is_none() => Some(need.rule.clone()),
@@ -786,18 +800,19 @@ fn reached(
 /// `unit`, are not all true where `path` is.
 fn cannot_be(unit: &Unit<'_>, assumed: &Assumed, path: &[String], needs: &[usize]) -> bool {
     let last = *needs.last().expect("a need");
-    let mut facts = assumed.at(last).to_vec();
+    let facts = with_needs(unit, assumed.at(last), needs);
+    let script = unit.comes_there(last, &facts, path);
+    matches!(solve_lemma(&script, &unit.sums), Answer::Proved(..))
+}
+
+/// `assumed`, and that `needs` are true.
+fn with_needs(unit: &Unit<'_>, assumed: &[String], needs: &[usize]) -> Vec<String> {
+    let mut facts = assumed.to_vec();
     facts.extend(needs.iter().map(|&n| {
         let Obligation { path, term, .. } = &unit.obligations[n];
         format!("(=> (and true {}) {term})", path.join(" "))
     }));
-    let nothing = Obligation {
-        path: path.to_vec(),
-        term: "false".to_string(),
-        ..unit.obligations[last].clone()
-    };
-    let script = unit.script(last, &facts, &nothing);
-    matches!(solve_lemma(&script, &unit.sums), Answer::Proved(..))
+    facts
 }
 
 /// The report of `need`, false on every run that comes to `site`.

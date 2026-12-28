@@ -1,0 +1,11 @@
+constructor Part.create(id: Identity<Part>, size: Int) {
+    requires {
+        p: size > 0
+    }
+
+    return Part {
+        id := id
+        size := size
+        ship := Waiting
+    }
+}

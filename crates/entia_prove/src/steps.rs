@@ -101,7 +101,7 @@ struct Shown {
     /// The names in it that are the state of a dimension.
     states: Vec<String>,
     values: Vec<ExampleValue>,
-    /// The script it is a model of, and that it is this one.
+    /// The script it breaks, and the model that does.
     asked: (String, String),
 }
 
@@ -409,7 +409,6 @@ impl<'p> Unit<'p> {
             return None;
         };
         let model = self.inputs.told(&model);
-        let pinned = self.pinned(&model);
         for (there, shown) in of_each {
             if model_value(&model, &there) == Some("false") {
                 self.shown.retain(|(c, _)| !shown.contains(c));
@@ -434,7 +433,7 @@ impl<'p> Unit<'p> {
         Some(Shown {
             states: self.shown_states(),
             values: self.example(&model),
-            asked: (script, pinned),
+            asked: (script, model),
         })
     }
 }
@@ -551,6 +550,7 @@ fn prove_step_as<'p>(
         };
         let asked = Asked {
             site: usize::MAX,
+            of_call: false,
             rule: &rule,
             kept: Some(decided::Kept {
                 holds: &kept.rule.expr,
@@ -688,7 +688,7 @@ fn prove_step_as<'p>(
             let (values, example) = described(&unit.shown_states(), unit.example(&model));
             let ahead = ahead_of(&example);
             let message = format!("{what} does not hold {when}{ahead}");
-            let given = unit.values((&script, &unit.pinned(&model)), types, &read.params);
+            let given = unit.values((&script, &model), types, &read.params);
             out.push(pointed(&kept, &given, broken(message, example, values)));
             continue;
         }
@@ -738,10 +738,10 @@ fn prove_step_as<'p>(
         let shown = shown.unwrap_or_else(|| Shown {
             states: unit.shown_states(),
             values: unit.example(&model),
-            asked: (script, unit.pinned(&model)),
+            asked: (script, model),
         });
-        let (script, pinned) = &shown.asked;
-        let given = || unit.values((script, pinned), types, &read.params);
+        let (script, model) = &shown.asked;
+        let given = || unit.values((script, model), types, &read.params);
         let (values, example) = described(&shown.states, shown.values.clone());
         let ahead = ahead_of(&example);
         let (searched, never, lemmas) = match search {

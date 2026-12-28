@@ -8,6 +8,7 @@
 use super::*;
 use entia_check::core::Ty;
 use entia_check::decided::Given;
+use z3::PrepareSynchronized;
 use z3::ast::{Ast, Dynamic};
 
 /// A value that a body is given, as the solver is asked for it.
@@ -134,6 +135,15 @@ impl Unit<'_> {
         }
     }
 
+    /// What the solver is asked for `syms`, of the types `types`.
+    fn asked_of(&mut self, types: &[Ty], syms: &[Sym]) -> Vec<Input> {
+        let mut asked = Vec::new();
+        for (ty, sym) in types.iter().zip(syms) {
+            self.asked(ty, sym, &mut Vec::new(), &mut asked);
+        }
+        asked
+    }
+
     /// `sym`, of type `ty`, with the values `given`: a list has its items one by one.
     /// What none is given for stays as it is.
     fn with_given(&mut self, ty: &Ty, sym: &Sym, given: &Values) -> Sym {
@@ -235,39 +245,60 @@ impl Unit<'_> {
         }
     }
 
+    /// What a run that comes where `path` is keeps, with the facts `assumed` before the
+    /// obligation `index`: as a script that such a run breaks.
+    pub(super) fn comes_there(&self, index: usize, assumed: &[String], path: &[String]) -> String {
+        let nothing = Obligation {
+            path: path.to_vec(),
+            term: "false".to_string(),
+            ..self.obligations[index].clone()
+        };
+        self.script(index, assumed, &nothing)
+    }
+
     /// What a body is given, `syms` of the types `types`, in an example that breaks
-    /// `script`: the one that is as `pinned` says, or else one with short lists. As
+    /// `script`: the one that `model` is, or else one with short lists. As
     /// far as the body itself says it where neither is found.
     pub(super) fn values(
         &self,
-        (script, pinned): (&str, &str),
+        (script, model): (&str, &str),
         types: &[Ty],
         syms: &[Sym],
     ) -> Vec<Given> {
         // The items of the lists are read in a copy.
         let mut unit = self.clone();
         let mut syms = syms.to_vec();
-        let mut script = script.to_string();
-        let mut pinned = pinned.to_string();
+        let names = unit.stated().named;
+        let mut said = HashSet::new();
+        // The model may be of a run, where only what is shown has the same names.
+        let pinned =
+            |named: &dyn Fn(&str) -> bool| format!("{script}\n{}", as_in(script, model, named));
+        let is_shown = |name: &str| self.shown.iter().any(|(shown, _)| shown == name);
+        let first = unit.asked_of(types, &syms);
+        // One that has too long lists is none.
+        let solved = |script: String| {
+            let solved = Solved::of(&script, BUDGET / 10)?;
+            (solved.values(&unit.names_from(names), &first)).map(|_| solved)
+        };
+        let solved = solved(pinned(&|_| true))
+            .or_else(|| solved(pinned(&is_shown)))
+            .or_else(|| solved(short_lists(script)?));
         // An item is read in another way at its own position than at any: what is then
-        // left is asked once more, of the same example.
-        for _ in 0..2 {
-            let mut asked = Vec::new();
-            for (ty, sym) in types.iter().zip(&syms) {
-                unit.asked(ty, sym, &mut Vec::new(), &mut asked);
-            }
-            let example = example_of(&format!("{script}\n{pinned}"), &asked, BUDGET / 10)
-                .or_else(|| example_of(&short_lists(&script)?, &asked, BUDGET / 10));
-            let Some(example) = example else {
+        // left is asked again, of the same example, until that says nothing more. What
+        // is asked may have names that the script does not have yet.
+        while let Some(solved) = &solved {
+            let asked = unit.asked_of(types, &syms);
+            let Some(Example { given, .. }) = solved.values(&unit.names_from(names), &asked) else {
                 break;
             };
-            syms = (types.iter().zip(&syms))
-                .map(|(ty, sym)| unit.with_given(ty, sym, &example.given))
-                .collect();
-            for (term, value) in &example.given {
-                let _ = writeln!(script, "(assert (= {term} {value}))");
+            let mut new = given.keys().filter(|term| !is_value(term));
+            if new.all(|term| said.contains(term)) {
+                break;
             }
-            pinned.clear();
+            syms = (types.iter().zip(&syms))
+                .map(|(ty, sym)| unit.with_given(ty, sym, &given))
+                .collect();
+            said.extend(given.into_keys());
         }
         (types.iter().zip(&syms))
             .map(|(ty, sym)| unit.written_out(ty, sym))
@@ -375,6 +406,51 @@ pub(super) fn reads_less(script: &str) -> bool {
     })
 }
 
+/// Whether `term` is a number or an answer, as the solver writes it.
+fn is_value(term: &str) -> bool {
+    let written = |c: char| c.is_ascii_digit() || " ()-/.".contains(c);
+    ["true", "false"].contains(&term) || !term.is_empty() && term.chars().all(written)
+}
+
+/// That what `script` declares is as `model` has it, as far as that is numbers and
+/// tests: of a function, where the model says it. Only of the names that are `named`.
+fn as_in(script: &str, model: &str, named: &dyn Fn(&str) -> bool) -> String {
+    let declared: HashMap<&str, &str> = (script.lines())
+        .filter(|line| line.starts_with("(declare-"))
+        .filter_map(|line| names_of(line).next())
+        .filter(|name| named(name))
+        .map(|name| (name.trim_matches('|'), name))
+        .collect();
+    let mut out = String::new();
+    // What it says first of a name counts.
+    let mut said = HashSet::new();
+    // The function whose values are listed.
+    let mut of = None;
+    for (left, value) in model.lines().filter_map(|line| line.split_once(" -> ")) {
+        let listed = left.starts_with(' ');
+        let left = left.trim();
+        let term = match (listed, &of) {
+            (true, Some(function)) if is_value(left) => format!("({function} {left})"),
+            (true, _) => continue,
+            (false, _) => match declared.get(left.trim_matches('|')) {
+                Some(name) => name.to_string(),
+                None => {
+                    of = None;
+                    continue;
+                }
+            },
+        };
+        let value = value.trim();
+        if !listed {
+            of = (value == "{").then(|| term.clone());
+        }
+        if is_value(value) && said.insert(term.clone()) {
+            let _ = writeln!(out, "(assert (= {term} {value}))");
+        }
+    }
+    out
+}
+
 /// Values that break what a script says.
 struct Example {
     /// As the solver writes them.
@@ -386,69 +462,114 @@ struct Example {
 
 /// The values of `inputs` in an example that breaks `script`.
 fn example_of(script: &str, inputs: &[Input], budget: u32) -> Option<Example> {
-    example_with(script, inputs, budget, false)
+    Solved::of(script, budget)?.values("", inputs)
 }
 
-/// The same; `typed` where `script` asks for values that their types have.
-fn example_with(script: &str, inputs: &[Input], budget: u32, typed: bool) -> Option<Example> {
-    z3::with_z3_config(&z3::Config::new(), || {
-        let solver = z3::Solver::new();
-        solver.set_params(&limits_of(budget)).ok()?;
-        load(&solver, script.to_string()).then_some(())?;
-        if solver.check() != z3::SatResult::Sat {
-            return None;
-        }
-        let model = solver.get_model()?;
-        // Its values are ones that their types have, or it is none.
-        if !has_values(&model.to_string()) {
-            return match typed {
-                true => None,
-                false => example_with(&with_values(script), inputs, budget, true),
+/// A script that the solver found an example for.
+struct Solved {
+    /// What it declares and defines.
+    declared: String,
+    model: z3::Synchronized<z3::Model>,
+}
+
+impl Solved {
+    fn of(script: &str, budget: u32) -> Option<Solved> {
+        Solved::as_typed(script, budget, false)
+    }
+
+    /// The same; `typed` where `script` asks for values that their types have.
+    fn as_typed(script: &str, budget: u32, typed: bool) -> Option<Solved> {
+        z3::with_z3_config(&z3::Config::new(), || {
+            let solver = z3::Solver::new();
+            solver.set_params(&limits_of(budget)).ok()?;
+            load(&solver, script.to_string()).then_some(())?;
+            if solver.check() != z3::SatResult::Sat {
+                return None;
+            }
+            let model = solver.get_model()?;
+            // Its values are ones that their types have, or it is none.
+            if !has_values(&model.to_string()) {
+                return match typed {
+                    true => None,
+                    false => Solved::as_typed(&with_values(script), budget, true),
+                };
+            }
+            let declared = (script.lines())
+                .filter(|line| line.starts_with("(declare-") || line.starts_with("(define-"))
+                .flat_map(|line| [line, "\n"])
+                .collect();
+            Some(Solved {
+                declared,
+                model: model.synchronized(),
+            })
+        })
+    }
+
+    /// The values of `inputs`, which may read the names that `names` defines.
+    fn values(&self, names: &str, inputs: &[Input]) -> Option<Example> {
+        z3::with_z3_config(&z3::Config::new(), || {
+            let model = self.model.recover();
+            let read = |terms: &[&str]| -> Option<Vec<String>> {
+                let read = z3::Solver::new();
+                let asked = terms
+                    .iter()
+                    .map(|term| format!("(assert (= {term} {term}))\n"));
+                let asked: String = asked.collect();
+                read.load_smtlib2(format!("{}{names}{asked}", self.declared))
+                    .ok()?;
+                (read.get_assertions().iter())
+                    .map(|said| {
+                        let said: Dynamic = said.children().first()?.clone();
+                        Some(model.eval(&said, true)?.to_string())
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .filter(|values| values.len() == terms.len())
             };
-        }
-        let declared: String = (script.lines())
-            .filter(|line| line.starts_with("(declare-") || line.starts_with("(define-"))
-            .flat_map(|line| [line, "\n"])
-            .collect();
-        let value = |term: &str| -> Option<String> {
-            let read = z3::Solver::new();
-            let script = format!("{declared}(assert (= {term} {term}))");
-            read.load_smtlib2(script).ok()?;
-            let said: Dynamic = read.get_assertions().first()?.children().first()?.clone();
-            Some(model.eval(&said, true)?.to_string())
-        };
-        let mut given = Values::new();
-        let mut counted = HashSet::new();
-        let mut open: Vec<Input> = inputs.to_vec();
-        let mut items_read = 0;
-        while let Some(input) = open.pop() {
-            match input {
-                Input::Term(term) => {
-                    if let Some(value) = value(&term) {
-                        given.insert(term, value);
-                    }
-                }
-                Input::List { count, at, items } => {
-                    let Some(n) = value(&count) else { continue };
-                    let known = usize::try_from(literal(&n)?).ok()?;
-                    items_read += known;
-                    if items_read > MOST_ITEMS {
-                        return None;
-                    }
-                    counted.insert(count.clone());
-                    given.insert(count, n);
-                    for k in 0..known {
-                        open.extend(items.iter().map(|item| item.at(&at, &k.to_string())));
+            let mut given = Values::new();
+            let mut counted = HashSet::new();
+            let mut open: Vec<Input> = inputs.to_vec();
+            let mut items_read = 0;
+            // What a list has is asked where it is known how many.
+            while !open.is_empty() {
+                let terms = open.iter().map(|input| match input {
+                    Input::Term(term) => &term[..],
+                    Input::List { count, .. } => count,
+                });
+                let (values, terms): (BTreeSet<&str>, BTreeSet<&str>) =
+                    terms.partition(|term| is_value(term));
+                let terms: Vec<&str> = terms.into_iter().collect();
+                // All at once, or those that can be read where one cannot.
+                let of_each = match read(&terms) {
+                    Some(values) => terms.into_iter().zip(values).collect::<Vec<_>>(),
+                    None => (terms.into_iter())
+                        .filter_map(|term| Some((term, read(&[term])?.pop()?)))
+                        .collect(),
+                };
+                given.extend(values.iter().map(|v| (v.to_string(), v.to_string())));
+                given.extend((of_each.into_iter()).map(|(term, value)| (term.to_string(), value)));
+                for input in std::mem::take(&mut open) {
+                    if let Input::List { count, at, items } = input {
+                        let Some(n) = given.get(&count) else { continue };
+                        let known = usize::try_from(literal(n)?).ok()?;
+                        items_read += known;
+                        if items_read > MOST_ITEMS {
+                            return None;
+                        }
+                        counted.insert(count);
+                        for k in 0..known {
+                            open.extend(items.iter().map(|item| item.at(&at, &k.to_string())));
+                        }
                     }
                 }
             }
-        }
-        Some(Example {
-            model: model.to_string(),
-            given,
-            counted,
+            // It has a value for all that was asked now, also for what does not matter.
+            Some(Example {
+                model: model.to_string(),
+                given,
+                counted,
+            })
         })
-    })
+    }
 }
 
 impl Input {

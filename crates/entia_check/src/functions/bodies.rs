@@ -2926,7 +2926,7 @@ impl<'a> Checker<'a> {
                         of: acting.own.clone(),
                         call: begins,
                         action: path.to_string(),
-                        args: slots.clone(),
+                        args: slots.iter().map(|(slot, _)| *slot).collect(),
                     },
                     begins,
                 ),
@@ -2995,7 +2995,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Works `args` out for the parameters of `callee`, each in a slot of
-    /// its own.
+    /// its own: those, and where each is written.
     fn arguments(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -3004,21 +3004,22 @@ impl<'a> Checker<'a> {
         callee: &'a Action,
         args: &'a [ValueExpr],
         out: &mut Vec<Stmt>,
-    ) -> Option<Vec<usize>> {
+    ) -> Option<Vec<(usize, usize)>> {
         let mut values = Vec::new();
         for (param, arg) in callee.params.iter().zip(args) {
             let ty = self.resolve(&param.ty)?;
+            let site = self.site(arg.span);
             values.push(
                 self.expr(cx, scope, arg, Expect::Type(&ty))
                     .expr
-                    .map(|v| (ty, v)),
+                    .map(|v| (ty, v, site)),
             );
         }
         let mut slots = Vec::new();
-        for (ty, value) in values.into_iter().collect::<Option<Vec<_>>>()? {
+        for (ty, value, site) in values.into_iter().collect::<Option<Vec<_>>>()? {
             let slot = self.hidden_slot(scope, let_types, ty);
             out.push(Stmt::Let { slot, value });
-            slots.push(slot);
+            slots.push((slot, site));
         }
         Some(slots)
     }
@@ -3031,7 +3032,7 @@ impl<'a> Checker<'a> {
         scope: &mut Scope<'a>,
         let_types: &mut LetTypes,
         (path, callee): (&'a str, &'a Action),
-        slots: &[usize],
+        slots: &[(usize, usize)],
         (at, call): (Span, Option<usize>),
     ) -> Option<Vec<Stmt>> {
         // Its names are its own.
@@ -3039,7 +3040,7 @@ impl<'a> Checker<'a> {
         let lets: Vec<&'a str> = scope.lets.iter().map(|(n, _)| *n).collect();
         scope.params.iter_mut().for_each(|(n, _)| *n = "");
         scope.lets.iter_mut().for_each(|(n, _)| *n = "");
-        for (slot, param) in slots.iter().zip(&callee.params) {
+        for ((slot, _), param) in slots.iter().zip(&callee.params) {
             scope.lets[*slot].0 = param.name.text.as_str();
         }
         if let Expr::Let(own) = scope.acting.as_ref()?.own {
@@ -3059,6 +3060,7 @@ impl<'a> Checker<'a> {
             sites: first..self.sites.len(),
             lets: first_let..scope.lets.len(),
             at: at_call,
+            arguments: slots.to_vec(),
             path: path.to_string(),
             called: (around.to_string(), at),
             via: self.within.clone(),
