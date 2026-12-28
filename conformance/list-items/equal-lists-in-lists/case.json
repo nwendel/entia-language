@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "Lists that are made for each item of another list are compared like any other, at any depth (SPEC.md §7.46.14): a `where` of every row written in two ways, two tests of a row at once, rows that all pass, rows in rows in rows, a loop in a loop, and a rule for every row.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "A list kept of another stays that when an item is appended to both (SPEC.md §7.46.14): in a function, for one that passes the test and for one that does not, for several, at the front, in a row of a list of lists turned round, and as the invariant of an aggregate whose action appends to both or cleans up.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

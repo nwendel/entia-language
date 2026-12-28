@@ -1,0 +1,12 @@
+function twoOfThreeMore(xs: List<Int>, a: Int, b: Int, d: Int): Bool {
+    requires {
+        given: a > 5
+        also: b > 5
+        third: d < 2
+    }
+    ensures {
+        same: result
+    }
+
+    return (xs |> append(a) |> append(d) |> append(b) |> where(lambda x => x > 5)) = (xs |> where(lambda x => x > 5) |> append(a) |> append(b))
+}

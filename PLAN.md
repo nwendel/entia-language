@@ -86,8 +86,11 @@ Running:
   3. Done: two lists are compared item by item (SPEC §7.46.14): `reversed(reversed(items)) = items`, a `where` that keeps all, two tests in either order or at once, rows
      joined in one loop or in two, also in lists of lists and where that is known only after an `if`; what is known of a list is known of one equal to it. With it: the same `where` in
      every round of a loop keeps as many each time, and how many items the list has before a round is known at any depth (`if count(out) < most` in a loop in a loop,
-     an item that is `count(out)`). Of the 122 true promises of the trial 70 are accepted. A limit: a list of trees (items that hold lists of their own type) is compared
-     only as before.
+     an item that is `count(out)`). An action that appends an item to a list and to the `where` kept beside it keeps the two alike; lists made for each item of another
+     list are compared too; a list equal to `[1, 2]` has its sum. Of the 122 true promises of the trial 70 are accepted.
+     Open in this build (SPEC §7.46.14, "Not yet"): one item more inside each item of another list; the sum of a list a loop made that is said to be equal
+     to one written out; a list of trees (items that hold lists of their own type), compared only as before; and an example for every false promise about two lists
+     that had one: `list-items/wrong-equal-lists` has one (`inAnotherOrder`) that is `E0311` until the examples of piece 4 are there.
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
      sorted"), and so does a promise about the order of the items that a `where` keeps.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
@@ -161,51 +164,55 @@ before saving and changing states. In a trial these two had most of what is refu
 intrinsic.
 
 1. (Running, see above: "Know where a list's items come from".)
-2. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
+2. "Prove that the same call gives the same" (found by the AUDIT app, 2026-12-28, which waits for it): the same function called on the same values gives the
+    same result, however its body and its loops are read, and what is known of a loop's result does not depend on how a round finds its item. Today a
+    round of a loop that calls `firstOrNone(answers, ...)` for each question does not know of the result what the same call tells elsewhere. The programs are in the
+    project's files, `firstOrNone-repro.tgz` and `skip-rules-repro.tgz` in `questionnaire/app/current-language/`; the cause is not looked at in a small program yet.
+3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
     Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
     deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
     And (left by G11) a move in a loop that never starts from its state, as the line before the loop left it, is found: closed before the loop, closed again in every round.
-3. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
+4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-4. "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; next beside
+5. "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; next beside
     the list work): one command that gets an order twice (`get` twice, `all()` and then `get`, `insert(order)` and then `get(order.number)`) has one order. Going on
     with an old name of it stays an error (`E0303`; Niklas: "ok, keep the build error"), now for these too. Today each `get` gives a copy of its own, and the
     later `save` replaces the change of the earlier one without a word.
     Also here (found in the review of explicit saves, older than them): an order cannot go from one store to the other. `MemoryDb.insert(order)` of one `FileDb`
     gave is `AlreadyStored` though `MemoryDb` has none: whether a store holds an order is asked of all stores together.
-5. "Change states with an assignment": `order.status := before`.
-6. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
+6. "Change states with an assignment": `order.status := before`.
+7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
-7. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-8. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-9. "Allow type parameters on every value".
-10. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
+10. "Allow type parameters on every value".
+11. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
     proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
     stands for all that fit the shape, with its fields and with operators and functions nobody knows, and each parameter that takes a function has its own.
     With it: a declaration that can never be made or called because of one use of another in it (`Triple<Bool>` of three different items) is an error there.
-11. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+12. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-12. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+13. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
     `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`).
-13. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+14. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
     one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-14. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+15. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-15. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+16. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):

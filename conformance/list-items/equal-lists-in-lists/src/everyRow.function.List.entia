@@ -1,0 +1,7 @@
+function everyRow(rows: List<List<Int>>): Bool {
+    ensures {
+        same: result
+    }
+
+    return rows |> all(lambda row => (row |> where(lambda x => 5 < x)) = (row |> where(lambda x => x > 5)))
+}

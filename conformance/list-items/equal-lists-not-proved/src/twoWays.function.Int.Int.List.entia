@@ -1,0 +1,37 @@
+function twoWays(a: Int, b: Int, xs: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    var x: List<Int> := []
+    for each i in 1 to a - b {
+        for each j in 0 to count(xs) - 1 {
+            if count(x) < 3 {
+                x := x |> append(j + 1)
+            }
+            x := x |> append(i + 1)
+        }
+        for each j in 0 to b {
+            if j = 3 {
+                x := x |> append(i + b)
+            }
+        }
+    }
+    var y: List<Int> := []
+    for each i in 1 to (a - b) + 1 {
+        if i <= a - b {
+            for each j in (0) + 1 to (count(xs) - 1) + 1 {
+                if count(y) < 3 {
+                    y := y |> append((j - 1) + 1)
+                }
+                y := y |> append((i + 1) + 0)
+            }
+            for each j in 0 to b {
+                if not (not (j = 3)) {
+                    y := y |> append(i + b)
+                }
+            }
+        }
+    }
+    return x = y
+}

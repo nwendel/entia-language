@@ -8021,8 +8021,13 @@ the order of their places, and there is one for each place that a test lets thro
   from the same place. What is then left to compare is the item that each makes of it.
 - *Through other lists.* A list made of the items of another (`where` of a `where`, all items of a list of lists) is one over the places of that other list,
   through any number of steps: a place then has the round of that list, the spot in it, and so on.
-- *From either end.* The places counted from the last are the places in turn: `reversed(reversed(items)) = items`.
+- *From either end.* The places counted from the last are the places in turn: `reversed(reversed(items)) = items`. How a loop numbers
+  its rounds makes no difference: `1 to count(items)` that reads `items |> at(count(items) - i)` turns the list round as well.
 - *One list after another.* Where the rounds before some round do one thing and those from it on another, the first items are those of the first rounds.
+- *One item more.* The same where one list has some rounds more than the other, first or last: `big = (tags |> where(lambda n => n > 5))` stays true in an
+  action that appends an item to `tags`, and to `big` where it is above 5; also for several items one after another.
+- *In each item of another list.* Lists made for each item of a list, or in each round of a loop, are compared in every round, at any depth:
+  `rows |> all(lambda row => (row |> where(f)) = (row |> where(g)))`, where `f` and `g` let the same items through.
 
 ```entia
 function longAndShort(words: List<Int>): List<Int> {
@@ -8038,14 +8043,22 @@ function longAndShort(words: List<Int>): List<Int> {
 That the same places hold an item in both is a small proof of its own, and what follows of the lists a fact of the others, so it also holds where it is known only on
 the way there: after `if items |> all(lambda n => n > 5)`, `(items |> where(lambda n => n > 5)) = items`.
 
-Equal lists are one list to everything that reads them: their sums and counts are equal, and a function that is not known gives the same for
+Equal lists are one list to everything that reads them: their sums and counts are equal, so are the lists that a `where` keeps of each, also where they are equal
+only because a `requires` or an `if` says so; a list that is equal to one written out (`xs = [1, 2]`) has its sum and its count; and a function that is not known gives the same for
 both (§7.43.5); for a list with `Decimal`s in it only where the digits are the same too (§7.30.5). A sum over the numbers up to `a` is the one up to `b` where `a = b`. And
 a list made in a round of nothing that the round has (`items |> where(...)` with a test that does not read it) is the same list in every round.
 
 What is not so is refused with an example where one is found (§7.46.4): that `reversed(items) = items`, or that two lists with the same sum and as many items are equal.
+Where lists are compared item by item the solver looks for a proof first, and for an example only among lists of at most 3 items: looking among all of them can go on
+long after the proof has failed, and finds no more. So a promise that cannot be proved is refused in seconds, and a false one may be `E0311`
+(cannot be proved) and not `E0310` (does not hold).
 
-There will always be lists that are equal for a reason the proofs do not find, such as two whose items take a calculation of their own to be seen equal: `E0311`. Not yet:
-lists made by loops that change what they read, as `orderBy` does ("Prove loops one step at a time").
+There will always be lists that are equal for a reason the proofs do not find, such as two whose items take a calculation of their own to be seen equal: `E0311`. Not yet, and `E0311` too:
+
+- one item more *inside* each item of another list: `rows |> all(lambda row => (row |> append(n) |> where(f)) = (row |> where(f) |> append(n)))`, where `f(n)` is known;
+- the sum of a list that a loop made and that is said to be equal to one written out: `(xs |> where(f)) = [1, 2]` does not tell that the sum of `xs |> where(f)` is 3;
+- a list of trees (items that hold lists of their own type): two of them are equal to the proofs only where they are made alike;
+- lists made by loops that change what they read, as `orderBy` does ("Prove loops one step at a time").
 
 **[Lean: `Entia.Sums.same_places` proves the first rule for places of any kind with an order; `parts_listed` that the items of rounds are such a list,
 `through_places` and `backward_places` that it stays one through another list and from the other end, `places_split` which items are those of the first rounds;

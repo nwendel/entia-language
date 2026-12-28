@@ -1,0 +1,10 @@
+function sameAnswerWhereAllPass(p: Judge, a: List<Int>, n: Int): Bool {
+    requires {
+        given: a |> all(lambda x => x > n)
+    }
+    ensures {
+        same: p.of(a, n) = p.of(a |> where(lambda x => x > n), n)
+    }
+
+    return true
+}

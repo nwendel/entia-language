@@ -1600,6 +1600,26 @@ fn loops_with_many_ways_stay_within_budget() {
     );
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.14): a promise that two
+/// lists are equal which cannot be proved is refused without looking long for
+/// an example: this one once took over 40 seconds.
+#[test]
+fn unproved_equal_lists_stay_within_budget() {
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/list-items/equal-lists-not-proved/src");
+    let dir = scratch("unproved-equal-lists");
+    copy_tree(&case, &dir);
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("E0311"), "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(30),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Loops over one list inside each other, each changing what the others go
 /// on with: what the state checker finds in one round it does not work out
 /// again in the next (PLAN.md working rule 10: no limit on loop nesting).

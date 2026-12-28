@@ -1,0 +1,7 @@
+function turnedOneMore(xs: List<Int>, n: Int): Bool {
+    ensures {
+        same: result
+    }
+
+    return reversed(xs |> append(n)) = joined([n], reversed(xs))
+}

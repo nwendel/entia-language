@@ -53,7 +53,8 @@ fn less(a: &str, b: &str) -> String {
 }
 
 /// `text` with a place counted from the end twice as it is from the start:
-/// `last - (last - x)` is `x`.
+/// `last - (last - x)` is `x`. For that a number next to a place goes to what it is taken from:
+/// `count - (x + 1)`, as rounds numbered from 1 have it, is `(count - 1) - x`.
 fn turned(text: &str) -> String {
     use sums::S;
     fn walk(s: &S) -> S {
@@ -66,6 +67,15 @@ fn turned(text: &str) -> String {
             && a == b
         {
             return x.clone();
+        }
+        if let [S::Atom(minus), a, less] = items.as_slice()
+            && minus == "-"
+            && let Some((x, more)) = sums::place_and_number(less)
+            && let Some(x) = sums::parse(&x)
+            && let Some(from) =
+                sums::parse(&sums::simplest(&format!("(- {} {more})", sums::print(a))))
+        {
+            return walk(&S::List(vec![items[0].clone(), from, x]));
         }
         S::List(items)
     }
@@ -83,6 +93,26 @@ fn after(s: &sums::S) -> Option<String> {
         return Some(sums::print(first));
     }
     items.iter().find_map(after)
+}
+
+/// The first `outer` arguments that `function` is applied to in `s`, each once.
+fn applied(s: &sums::S, function: &str, outer: usize) -> Vec<Vec<String>> {
+    use sums::S;
+    fn walk(s: &S, function: &str, outer: usize, out: &mut Vec<Vec<String>>) {
+        let S::List(items) = s else { return };
+        if matches!(items.first(), Some(S::Atom(f)) if f == function) && items.len() > outer + 1 {
+            let args: Vec<String> = items[1..=outer].iter().map(sums::print).collect();
+            if !out.contains(&args) {
+                out.push(args);
+            }
+        }
+        items
+            .iter()
+            .for_each(|item| walk(item, function, outer, out));
+    }
+    let mut out = Vec::new();
+    walk(s, function, outer, &mut out);
+    out
 }
 
 /// The number before `count`.
@@ -180,11 +210,14 @@ impl Places {
                 })
                 .collect(),
             added: self.added.clone(),
-            before: format!(
-                "(- {} {})",
-                self.added,
-                at(&self.before, &format!("(- {} {HERE})", self.counts[0]))
-            ),
+            before: match self.before.is_empty() {
+                true => String::new(),
+                false => format!(
+                    "(- {} {})",
+                    self.added,
+                    at(&self.before, &format!("(- {} {HERE})", self.counts[0]))
+                ),
+            },
         }
     }
 
@@ -315,6 +348,15 @@ impl Places {
     }
 }
 
+/// The lists that were compared, as they are seen.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Seen {
+    /// Each with where it is in `picked_lists`.
+    places: Vec<(usize, Places)>,
+    /// The names of those that another goes through.
+    gone_through: Vec<String>,
+}
+
 impl Unit<'_> {
     /// Two loops over the same rounds that append to lists that start with
     /// as many items: where the same rounds append, they have as many
@@ -429,6 +471,95 @@ impl Unit<'_> {
     pub(super) fn in_order(&mut self, text: &str) {
         let lists = self.order(text);
         self.compared(&lists);
+        self.compared_in_rounds(text);
+    }
+
+    /// Whether no lists are left to compare.
+    pub(super) fn compares_none(&self) -> bool {
+        self.merges.is_empty() && self.later.is_empty() && self.written_out.is_empty()
+    }
+
+    /// Compares what was read for every position ([`Self::in_order`]), where all of
+    /// it is named.
+    pub(super) fn compare_later(&mut self) {
+        // A sum over a list that may be one written out is one of those items.
+        for (items, count) in std::mem::take(&mut self.written_out) {
+            self.sums.first_steps(&items, count);
+        }
+        for (text, from) in std::mem::take(&mut self.later) {
+            let (extra, merges) = (self.extra.len(), self.merges.len());
+            let merged_where = self.merged_where.len();
+            self.in_order(&text);
+            // It is of lists that were made before what is to be proved there.
+            (self.extra[extra..].iter_mut()).for_each(|fact| fact.from = from);
+            (self.merges[merges..].iter_mut()).for_each(|merge| merge.from = from);
+            (self.merged_where[merged_where..].iter_mut()).for_each(|(_, at, _)| *at = from);
+        }
+    }
+
+    /// Compares the lists that `text` reads of which there is one for each round
+    /// around, such as a `where` of every row, with the others that are read in the
+    /// same rounds: where the same places hold an item in both, for those rounds.
+    fn compared_in_rounds(&mut self, text: &str) {
+        let Some(read) = sums::parse(text) else {
+            return;
+        };
+        let mut found: Vec<(usize, Vec<String>, Places)> = Vec::new();
+        for (k, made) in self.sums.made.iter().enumerate() {
+            let Some(rank) = &made.rank else { continue };
+            for args in applied(&read, rank, made.outer.len()) {
+                if !found.iter().any(|(at, of, _)| *at == k && *of == args)
+                    && let Some(places) = Places::of(made, (&args, 0), None)
+                {
+                    found.push((k, args, places));
+                }
+            }
+        }
+        let mut gone_through = Vec::new();
+        let seen: Vec<(usize, Vec<String>, Places)> = (found.into_iter())
+            .flat_map(|(k, args, places)| {
+                (self.seen_from(places, &mut gone_through).into_iter())
+                    .map(move |places| (k, args.clone(), places))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        // Two that no round is around are compared with their counts so far.
+        let picked = |k: usize| {
+            let rank = self.sums.made[k].rank.as_ref();
+            self.picked_lists.iter().any(|l| Some(&l.rank) == rank)
+        };
+        let alone: Vec<bool> = seen.iter().map(|(k, ..)| !picked(*k)).collect();
+        for (i, (k, _, one)) in seen.iter().enumerate() {
+            let mut others = Vec::new();
+            if alone[i] && one.counts.len() == 1 {
+                others.push(one.every());
+            }
+            for (j, (other, _, them)) in seen[..i].iter().enumerate() {
+                if other != k && (alone[i] || alone[j]) && them.counts.len() == one.counts.len() {
+                    others.push(match one.read_from_end() == them.read_from_end() {
+                        true => them.clone(),
+                        false => them.backward(),
+                    });
+                }
+            }
+            for them in others {
+                let (premise, same) = self.alike(one, &them);
+                let fact = format!("(=> {premise} {same})");
+                // For all rounds around that it reads.
+                let fact = match sums::outer(&fact) {
+                    rounds if rounds.is_empty() => fact,
+                    rounds => {
+                        let rounds: Vec<String> = rounds
+                            .iter()
+                            .map(|round| format!("({round} Int)"))
+                            .collect();
+                        format!("(forall ({}) {fact})", rounds.join(" "))
+                    }
+                };
+                let from = self.obligations.len();
+                self.merged_where.push((fact, from, false));
+            }
+        }
     }
 
     /// States the order of the items of the lists that rounds appended to which
@@ -461,7 +592,16 @@ impl Unit<'_> {
     /// The ways the list `picked_lists[k]` is seen: by the rounds that made it, or
     /// those that made what they went through, which goes into `gone_through`.
     fn seen(&mut self, k: usize, gone_through: &mut Vec<String>) -> Vec<Places> {
-        let mut out: Vec<Places> = self.places(k).into_iter().collect();
+        match self.places(k) {
+            Some(places) => self.seen_from(places, gone_through),
+            None => Vec::new(),
+        }
+    }
+
+    /// The ways a list is seen of which these are the places by the rounds that
+    /// made it.
+    fn seen_from(&mut self, places: Places, gone_through: &mut Vec<String>) -> Vec<Places> {
+        let mut out = vec![places];
         let mut next = 0;
         while next < out.len() {
             let one = out[next].clone();
@@ -496,34 +636,48 @@ impl Unit<'_> {
         out
     }
 
-    /// Compares `lists`, each as it is seen, with each other and with one to
-    /// which every round appended an item.
+    /// Compares `lists`, each as it is seen, with each other, with those that were
+    /// compared before (what is known of one of these is then known of them), and
+    /// with one to which every round appended an item.
     ///
     /// One that another goes through is only compared with one that none does.
     fn compared(&mut self, lists: &[usize]) {
-        let mut all: Vec<(usize, Places)> = Vec::new();
-        let mut gone_through = Vec::new();
+        let Seen {
+            mut places,
+            mut gone_through,
+        } = std::mem::take(&mut self.seen);
+        let before = places.len();
         for &k in lists {
+            if places[..before].iter().any(|(seen, _)| *seen == k) {
+                continue;
+            }
             let seen = self.seen(k, &mut gone_through);
-            all.extend(seen.into_iter().map(|places| (k, places)));
+            places.extend(seen.into_iter().map(|places| (k, places)));
         }
         let own = |k: usize| !gone_through.contains(&self.picked_lists[k].added);
-        let all: Vec<(usize, bool, Places)> = all
-            .into_iter()
-            .map(|(k, places)| (k, own(k), places))
+        let all: Vec<(usize, bool, Places)> = (places.iter())
+            .map(|(k, places)| (*k, own(*k), places.clone()))
             .collect();
+        self.seen = Seen {
+            places,
+            gone_through,
+        };
+        // The first way that each is seen.
+        let whole = |i: usize| i == 0 || all[i - 1].0 != all[i].0;
         let mut done = HashSet::new();
-        for i in 0..all.len() {
+        for i in before..all.len() {
             let (k, own, one) = &all[i];
             let mut others = Vec::new();
             if *own && one.counts.len() == 1 {
                 others.push(one.every());
             }
-            for (other, other_own, them) in &all[..i] {
+            for (j, (other, other_own, them)) in all[..i].iter().enumerate() {
+                // Lists over other rounds may still be equal, but not a part of one
+                // and what it is no part of.
                 if other != k
                     && (*own || *other_own)
                     && them.counts.len() == one.counts.len()
-                    && them.counts[0] == one.counts[0]
+                    && (them.counts[0] == one.counts[0] || (whole(i) && whole(j)))
                 {
                     others.push(match one.read_from_end() == them.read_from_end() {
                         true => them.clone(),
@@ -532,7 +686,9 @@ impl Unit<'_> {
                 }
             }
             for them in others {
-                if !done.insert(format!("{} {:?} {:?}", one.counts[0], one.of, them.of)) {
+                let as_many = them.counts[0] == one.counts[0];
+                let key = [one, &them].map(|p| format!("{} {} {:?}", p.counts[0], p.added, p.of));
+                if !done.insert(key) {
                     continue;
                 }
                 let (premise, same) = self.alike(one, &them);
@@ -547,8 +703,17 @@ impl Unit<'_> {
                     want: self.read_with(seen),
                     compared: true,
                 };
-                if !self.merges.iter().any(|m| m.conclusion == merge.conclusion) {
-                    self.merges.push(merge);
+                if self.merges.iter().any(|m| m.conclusion == merge.conclusion) {
+                    continue;
+                }
+                match as_many {
+                    true => self.merges.push(merge),
+                    // What makes them as many is known at some places only.
+                    false => self.merged_where.push((
+                        format!("(=> {} {})", merge.premise, merge.conclusion),
+                        merge.from,
+                        false,
+                    )),
                 }
             }
         }
@@ -580,7 +745,7 @@ impl Unit<'_> {
         };
         let binders: Vec<String> = (0..bound).map(|k| format!("({} Int)", part(k))).collect();
         let mut premise = format!(
-            "(forall ({}) (=> (and {}) {equal}))",
+            "(forall ({}) (=> (and true {}) {equal}))",
             binders.join(" "),
             within(&one.counts[..same], 0)
         );

@@ -444,6 +444,8 @@ struct Unit<'p> {
     /// What stands for a list given to an unknown kept function, by its
     /// number among `lists`: the same list, the same term.
     kept_lists: Vec<(usize, String)>,
+    /// What each unknown kept function was given, where there is a list in it.
+    lists_given: HashMap<String, Vec<Vec<Sym>>>,
     /// Two of `lists` that were compared, by their numbers, and the formula that
     /// says that they are equal: a function that is not known gives the same
     /// for both then (SPEC.md §7.46.14).
@@ -508,6 +510,14 @@ struct Unit<'p> {
     shared: Shared,
     /// The lists loops read exactly appended to, outside other rounds.
     picked_lists: Vec<PickedList>,
+    /// Those of them that were compared.
+    seen: rounds::Seen,
+    /// What compares lists for every position, to be compared once all it reads is
+    /// named, and how many obligations there were.
+    later: Vec<(String, usize)>,
+    /// The lists compared with one that is written out: the parts of an item of it,
+    /// and how many items that has.
+    written_out: Vec<(Vec<String>, usize)>,
     /// The names each list a loop read exactly has (`rank`, `place`,
     /// `appended`, `before`, `kept prefix`).
     families: Vec<Vec<String>>,
@@ -525,7 +535,7 @@ struct Unit<'p> {
     merged: Vec<(String, usize)>,
     /// Those not proved of lists that are compared, where their premise holds:
     /// what is known on the way to a comparison may say it does.
-    merged_where: Vec<(String, usize)>,
+    merged_where: Vec<(String, usize, bool)>,
     /// The long terms given a name of their own, in the search for a run
     /// (SPEC.md §7.47): there each call reads every part of the aggregate
     /// the call before it left several times, so the terms written out
@@ -1279,6 +1289,14 @@ fn counted_to(to: &str, counts: &HashSet<String>) -> Option<String> {
     }
 }
 
+/// The same for the rounds from `from`: `to - (from - 1)`.
+fn counted_from(from: i64, to: &str, counts: &HashSet<String>) -> Option<String> {
+    let more = 1_i64.checked_sub(from)?;
+    let op = if more < 0 { "-" } else { "+" };
+    let count = sums::simplest(&format!("({op} {to} {})", more.unsigned_abs()));
+    is_count(&count, counts).then_some(count)
+}
+
 /// The names a proof declares, in order, each once.
 #[derive(Clone)]
 struct Declared<T> {
@@ -1323,6 +1341,7 @@ struct Mark {
     shown: usize,
     extra: usize,
     found: usize,
+    later: usize,
     definitions: usize,
     named: usize,
     approximate: bool,
@@ -1498,6 +1517,7 @@ impl<'p> Unit<'p> {
             inside_function: false,
             apart: 0,
             kept_lists: Vec::new(),
+            lists_given: HashMap::new(),
             same_lists: Vec::new(),
             items_compared: Vec::new(),
             items_made: Vec::new(),
@@ -1516,6 +1536,9 @@ impl<'p> Unit<'p> {
             round_facts: Vec::new(),
             shared: Shared::default(),
             picked_lists: Vec::new(),
+            seen: rounds::Seen::default(),
+            later: Vec::new(),
+            written_out: Vec::new(),
             families: Vec::new(),
             family_loops: Vec::new(),
             links: Vec::new(),
@@ -1587,6 +1610,7 @@ impl<'p> Unit<'p> {
             shown: self.shown.len(),
             extra: self.extra.len(),
             found: self.found.len(),
+            later: self.later.len(),
             definitions: self.definitions.len(),
             named: self.named.as_ref().map_or(0, |n| n.definitions.len()),
             approximate: self.approximate,
@@ -1640,6 +1664,7 @@ impl<'p> Unit<'p> {
         self.shown.truncate(mark.shown);
         self.extra.truncate(mark.extra);
         self.found.truncate(mark.found);
+        self.later.truncate(mark.later);
         let lists = self.lists.len();
         self.own.retain(|(l, _)| *l < lists);
         self.definitions.truncate(mark.definitions);
@@ -2572,8 +2597,18 @@ impl<'p> Unit<'p> {
             return None;
         }
         let equal = equal?;
-        if self.bound == 0 {
-            self.in_order(&equal);
+        if let (Sym::List(items), Sym::Items(_, Some(list)))
+        | (Sym::Items(_, Some(list)), Sym::List(items)) = (a, b)
+        {
+            let item = self.item_at(*list, element, sums::PLACE);
+            self.written_out.push((texts(&item), items.len()));
+        }
+        match self.bound {
+            0 => self.in_order(&equal),
+            _ if self.items_compared.is_empty() => {
+                self.later.push((equal.clone(), self.obligations.len()));
+            }
+            _ => {}
         }
         let same = format!("(and {counts} {equal})");
         // Lists whose decimals are written differently are equal, and not the
@@ -4098,6 +4133,7 @@ impl<'p> Unit<'p> {
             return self.opaque(&result, "result");
         };
         self.kept_called = true;
+        self.given_before(callee, args);
         // Inside a reading "for every position" its rules are not
         // assumed: they would be one fact for every position.
         if self.bound == 0 {
@@ -4106,6 +4142,39 @@ impl<'p> Unit<'p> {
             facts.into_iter().for_each(|fact| self.known(fact));
         }
         value
+    }
+
+    /// Compares the lists that `callee` is given with those it was given before: for
+    /// equal ones it gives the same (SPEC.md §7.46.14).
+    fn given_before(&mut self, callee: &'p Function, args: &[Sym]) {
+        fn holds_list(sym: &Sym) -> bool {
+            match sym {
+                Sym::Items(..) => true,
+                Sym::Record(_, all) | Sym::Choice { cases: all, .. } => all.iter().any(holds_list),
+                Sym::Option { value, .. } => holds_list(value),
+                Sym::List(items) => items.iter().any(holds_list),
+                _ => false,
+            }
+        }
+        if self.bound > 0 || !args.iter().any(holds_list) {
+            return;
+        }
+        let before = self.lists_given.entry(callee.name.clone()).or_default();
+        if before.iter().any(|earlier| earlier == args) {
+            return;
+        }
+        before.push(args.to_vec());
+        let earlier = before[..before.len() - 1].to_vec();
+        // Whether it can be told that they are equal says nothing of an example.
+        let compared = self.lists_compared;
+        for earlier in earlier {
+            for ((ty, was), is) in callee.refined.params.iter().zip(&earlier).zip(args) {
+                if holds_list(is) && was != is {
+                    self.equal(ty, was, is, true);
+                }
+            }
+        }
+        self.lists_compared = compared;
     }
 
     /// A function that is not known, read as another type by `callee`: one term,
@@ -5384,7 +5453,8 @@ impl<'p> Unit<'p> {
                         .max(0)
                         .to_string(),
                 ),
-                _ => counted_to(&end, &self.sums.counts).filter(|_| from == "0"),
+                (Some(first), None) => counted_from(first, &end, &self.sums.counts),
+                _ => None,
             };
             let added = match outer.is_empty() {
                 _ if let Some(all) = &all => all.clone(),
@@ -5908,6 +5978,7 @@ impl<'p> Unit<'p> {
         // What holds of the parameters is kept whole, with what is said of
         // the lists it reads (a parameter's rule that reads a list a loop
         // builds, such as one each key once).
+        self.compare_later();
         let mut given: Vec<String> = Vec::new();
         for a in assumed(usize::MAX) {
             for n in machinery(a) {
@@ -5946,7 +6017,7 @@ impl<'p> Unit<'p> {
         }
         let left = merges.into_iter().filter(|m| m.compared);
         self.merged_where
-            .extend(left.map(|m| (format!("(=> {} {})", m.premise, m.conclusion), m.from)));
+            .extend(left.map(|m| (format!("(=> {} {})", m.premise, m.conclusion), m.from, true)));
     }
 
     /// `script` with only the facts about the lists its goal reads, and
@@ -6006,7 +6077,8 @@ impl<'p> Unit<'p> {
             (self
                 .links
                 .iter()
-                .chain(self.merged.iter().chain(&self.merged_where).map(|(l, _)| l)))
+                .chain(self.merged.iter().map(|(l, _)| l))
+                .chain(self.merged_where.iter().map(|(l, ..)| l)))
             .any(|l| {
                 line.strip_prefix("(assert ")
                     .and_then(|r| r.strip_suffix(')'))
@@ -8337,20 +8409,20 @@ impl<'p> Unit<'p> {
         let mut rest = String::new();
         let from_here = |f: &&Stated| f.from <= index;
         // Without anything known on the way, what was not proved is not proved here.
-        let on_the_way = match obligation.path.iter().any(|fact| fact != "true")
-            || (!self.merged_where.is_empty() && sums::tells_ways_apart(&obligation.term))
-        {
-            true => &self.merged_where[..],
-            false => &[],
-        };
+        let on_the_way = obligation.path.iter().any(|fact| fact != "true")
+            || (!self.merged_where.is_empty() && sums::tells_ways_apart(&obligation.term));
+        let merged_where = (self.merged_where.iter())
+            .filter(|(_, _, tried)| on_the_way || !tried)
+            .map(|(fact, from, _)| (fact, from));
         for fact in assumed
             .iter()
             .chain(self.extra.iter().filter(from_here).map(|f| &f.said))
             .chain(&self.definitions)
             .chain(self.round_facts.iter().filter(from_here).map(|f| &f.said))
             .chain(
-                (self.merged.iter().chain(on_the_way))
-                    .filter_map(|(f, from)| (*from <= index).then_some(f)),
+                (self.merged.iter().map(|(fact, from)| (fact, from)))
+                    .chain(merged_where)
+                    .filter_map(|(fact, from)| (*from <= index).then_some(fact)),
             )
             .chain(&self.same_terms())
             .chain(&obligation.path)
@@ -8926,7 +8998,26 @@ fn proved_within(script: &str, budget: u32) -> bool {
     })
 }
 
+/// Looks for a proof of `script`, or an example, unless as good a try found none.
 fn solve_script(script: &str, sums: &sums::Sums, want: Want) -> Answer {
+    // A tenth of the budget where a proof may also be found with more facts: that
+    // check comes after.
+    let budget = match want {
+        Want::Quick => BUDGET / 10,
+        Want::Proof | Want::Example => BUDGET,
+    };
+    let tried = (sums.unproved.lock().ok()).and_then(|tried| tried.get(script).copied());
+    if want != Want::Example && tried.is_some_and(|tried| tried >= budget) {
+        return Answer::Unknown;
+    }
+    let answer = solve_within(script, sums, want, budget);
+    if let (Answer::Unknown, Ok(mut tried)) = (&answer, sums.unproved.lock()) {
+        tried.insert(script.to_string(), budget);
+    }
+    answer
+}
+
+fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Answer {
     // The solver warns on the console when a term it was told to match on
     // reads as an `if` once its name is looked up (`|term 1|`), and picks
     // terms itself: nothing a programmer can use.
@@ -8934,22 +9025,27 @@ fn solve_script(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     QUIET.call_once(|| z3::set_global_param("warning", "false"));
     let full = script.to_string();
     let solver = z3::Solver::new();
-    // Looking only for a proof that may also be found with more facts: a
-    // tenth of the budget (that check comes after).
-    let budget = match want {
-        Want::Quick => BUDGET / 10,
-        Want::Proof | Want::Example => BUDGET,
-    };
     // Where Z3 looks for a model of what this goal reads for longer than it may,
     // which takes no steps, it does so with other facts beside it as well.
     let goal = script.trim_end().lines().last().unwrap_or_default();
-    if sums.endless.lock().is_ok_and(|goals| goals.contains(goal)) {
-        return match solved_directly(&full, budget, true) {
-            Some(used) => Answer::Proved(used, None),
-            None if want == Want::Example && !sums.are_in(&full) => {
-                short_example(&full, budget / 10)
+    let known = (sums.endless.lock().ok()).and_then(|goals| goals.get(goal).copied());
+    // So it does for the most part where two lists are compared item by item.
+    if known.is_some() || compares_lists(goal) {
+        let direct = match known {
+            Some(true) => Direct::OutOfTime,
+            _ => solved_directly(&full, budget, true),
+        };
+        return match direct {
+            Direct::Proved(used) => Answer::Proved(used, None),
+            other => {
+                if let (Direct::OutOfTime, Ok(mut goals)) = (other, sums.endless.lock()) {
+                    goals.insert(goal.to_string(), true);
+                }
+                match want == Want::Example && !sums.are_in(&full) {
+                    true => short_example(&full, budget / 2),
+                    false => Answer::Unknown,
+                }
             }
-            None => Answer::Unknown,
         };
     }
     let params = limits_of(budget);
@@ -8966,14 +9062,12 @@ fn solve_script(script: &str, sums: &sums::Sums, want: Want) -> Answer {
         // the same, so its model is an example. Only looked for here: the
         // proofs keep the form the Lean re-check reads.
         z3::SatResult::Unknown => {
-            let why = solver.get_reason_unknown();
-            // It says the same of a check that took all its steps.
-            let out_of_time = why.is_some_and(|why| why == "timeout" || why == "canceled")
-                && steps(&solver).saturating_sub(before) < budget;
+            let out_of_time = stopped(&solver) && steps(&solver).saturating_sub(before) < budget;
             if out_of_time && let Ok(mut goals) = sums.endless.lock() {
-                goals.insert(goal.to_string());
+                goals.insert(goal.to_string(), false);
             }
-            if let Some(used) = solved_directly(&full, budget, out_of_time || want == Want::Quick) {
+            let simply = out_of_time || want == Want::Quick;
+            if let Direct::Proved(used) = solved_directly(&full, budget, simply) {
                 return Answer::Proved(used, None);
             }
             if want != Want::Example || sums.are_in(&full) {
@@ -9054,7 +9148,7 @@ fn short_lists(script: &str) -> Option<String> {
 ///
 /// Where the first try ran out of time (`out_of_time`) it was looking for a model,
 /// which takes no steps: that is not tried twice.
-fn solved_directly(script: &str, budget: u32, out_of_time: bool) -> Option<u32> {
+fn solved_directly(script: &str, budget: u32, out_of_time: bool) -> Direct {
     // In a context of its own, as in `solve_sums`.
     z3::with_z3_config(&z3::Config::new(), || {
         let solver = z3::Solver::new();
@@ -9062,14 +9156,45 @@ fn solved_directly(script: &str, budget: u32, out_of_time: bool) -> Option<u32> 
         solver.push();
         let mut limits = limits_of(budget);
         limits.set_bool("mbqi", !out_of_time);
-        solver.set_params(&limits).ok()?;
-        load(&solver, script.to_string()).then_some(())?;
+        // Looking for no model it takes its steps far sooner, or none any more.
+        if out_of_time {
+            limits.set_u32("timeout", TIMEOUT_MS / 4);
+        }
+        if solver.set_params(&limits).is_err() || !load(&solver, script.to_string()) {
+            return Direct::Unknown;
+        }
         let before = steps(&solver);
-        match solver.check() {
-            z3::SatResult::Unsat => Some(steps(&solver).saturating_sub(before)),
-            _ => None,
+        let result = solver.check();
+        let used = steps(&solver).saturating_sub(before);
+        match result {
+            z3::SatResult::Unsat => Direct::Proved(used),
+            _ if out_of_time && stopped(&solver) && used < budget => Direct::OutOfTime,
+            _ => Direct::Unknown,
         }
     })
+}
+
+/// What `solved_directly` finds.
+enum Direct {
+    /// A proof, that took so many steps.
+    Proved(u32),
+    Unknown,
+    /// None before its time was up, with steps left.
+    OutOfTime,
+}
+
+/// Whether the last check of `solver` was stopped: it was out of time, or had taken
+/// all its steps, of which Z3 says the same.
+fn stopped(solver: &z3::Solver) -> bool {
+    (solver.get_reason_unknown()).is_some_and(|why| why == "timeout" || why == "canceled")
+}
+
+/// Whether `goal` says of the items at every position of lists that rounds
+/// appended to what they are (SPEC.md §7.46.14), or only that two have as many.
+fn compares_lists(goal: &str) -> bool {
+    let counts = goal.strip_prefix("(assert (not (= |appended ");
+    counts.is_some_and(|rest| rest.contains(" |appended "))
+        || goal.contains("(forall ((|each ") && goal.contains("|appended ")
 }
 
 /// Z3's count of the steps it has taken (its `rlimit count`).
@@ -9518,7 +9643,7 @@ fn prove_subject(
 
     // What lists loops over the same rounds have in common, from what
     // holds of the parameters (SPEC.md §7.46.9).
-    if let (false, Some(span)) = (unit.merges.is_empty(), subject.sites.first()) {
+    if let (false, Some(span)) = (unit.compares_none(), subject.sites.first()) {
         unit.settle_merges(&|from| assumed.at(from), subject.path, *span);
     }
     // What the body needs, and whether it follows there.
@@ -10212,7 +10337,7 @@ fn drop_unkept(program: &Program, function: &mut Function) -> bool {
     let (mut unit, mut env, assumed) = begun(program, &subject, &settled);
     unit.keeping = Some(Vec::new());
     unit.block(&mut env, &function.body, Some(&[]));
-    if let (false, Some(span)) = (unit.merges.is_empty(), subject.sites.first()) {
+    if let (false, Some(span)) = (unit.compares_none(), subject.sites.first()) {
         unit.settle_merges(&|_| &assumed, subject.path, *span);
     }
     let mut unkept: BTreeSet<(usize, usize)> = BTreeSet::new();

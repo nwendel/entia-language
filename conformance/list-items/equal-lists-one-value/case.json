@@ -1,0 +1,9 @@
+{
+  "milestone": "G16",
+  "spec": [
+    "7.46.14"
+  ],
+  "description": "Where two lists are equal, what is made of them is (SPEC.md §7.46.14): what a `where` keeps, all their rows as one list, what a function that is not known gives for them, and the sum and count of a list equal to one that is written out.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

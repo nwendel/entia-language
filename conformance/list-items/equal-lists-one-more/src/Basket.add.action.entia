@@ -1,0 +1,6 @@
+action Basket.add(n: Int) {
+    self.tags.append(n)
+    if n > 5 {
+        self.big.append(n)
+    }
+}
