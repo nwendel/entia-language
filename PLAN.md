@@ -78,10 +78,13 @@ Running:
      most another where each of its terms is, so some of a list of positive numbers never add up to more than all of them,
      and items of at most 10 to at most 10 times how many there are. Of the 122 true promises of the
      trial 64 are accepted, was 40.
-  2. Open: rounds that append several items, two appends in a round, and a list of lists made one.
-  3. Open: two lists compared item by item (`reversed(reversed(items)) = items`, a `where` that keeps all).
+  2. Open: rounds that append several items, two appends in a round, and a list of lists made one. With it: that a sum is at most another is proved for a
+     list in a list, not yet one level deeper (`where` in the innermost of three lists), and `functions/first-rounds-unproved` takes about twice as long to refuse
+     as before the first piece.
+  3. Open: two lists compared item by item (`reversed(reversed(items)) = items`, a `where` that keeps all). With it: the same `where` in every round of a
+     loop is not yet known to keep as many each time.
   4. Open: a true promise never gets "does not hold": the function is run on the example first. Today `where` on a sorted list does (`E0310` for "still
-     sorted"). With it: what an adding loop's own `invariants` say is used after the loop.
+     sorted"), and so does a promise about the order of the items that a `where` keeps. With it: what an adding loop's own `invariants` say is used after the loop.
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
 - Last done before it: "Allow dates and decimals in texts" (Niklas 2026-12-25: "queue it"; G15, SPEC §7.30), in two pull requests:
   1. Done: a `Date`, a `Decimal` and an `Instant`, and their refinements, go into a text as an `Int` does (`"Total: {price}, due {day}"`), wherever a text can be
