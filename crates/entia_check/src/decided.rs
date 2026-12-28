@@ -18,6 +18,8 @@ use entia_diagnostics::{Diagnostic, Rule, Span};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+pub mod tried;
+
 /// What is said of a part that breaks a rule with the one the error is at.
 pub const TOGETHER: &str = "together with this";
 /// How many expressions the runs for the errors of one body may work out, a few
@@ -422,6 +424,8 @@ struct Run<'p> {
     /// How many more it may take.
     steps: usize,
     depth: usize,
+    /// What is looked at in the loops of the body itself.
+    watched: Option<tried::Watched<'p>>,
 }
 
 impl<'p> Run<'p> {
@@ -454,6 +458,7 @@ impl<'p> Run<'p> {
             sites: &[],
             steps: 0,
             depth: 0,
+            watched: None,
         }
     }
 
@@ -1197,6 +1202,12 @@ impl<'p> Run<'p> {
         if to_the_end && i128::from(*last) - i128::from(*first) >= self.steps as i128 {
             return Err(Stop::TooLong);
         }
+        // What is guessed of its rounds is looked at before the first and after each.
+        let watched = here.own && self.watched.is_some();
+        if watched && let Some(before) = first.checked_sub(1) {
+            self.put(names, slot, Given::Int(before).known());
+            self.watch(slot, names)?;
+        }
         for round in *first..=*last {
             self.step()?;
             let number = Val {
@@ -1207,6 +1218,9 @@ impl<'p> Run<'p> {
             self.put(names, slot, number);
             if let Some(given) = self.block(body, names, here, way)? {
                 return Ok(Some(given));
+            }
+            if watched {
+                self.watch(slot, names)?;
             }
         }
         // With more rounds more would have been set or given.

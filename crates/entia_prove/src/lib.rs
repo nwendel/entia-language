@@ -8946,14 +8946,21 @@ impl<'p> Unit<'p> {
             let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
             round.push(term);
         }
-        for kept in keeps {
-            let term = self.quietly(|unit| unit.guessed(env, kept));
-            round.push(term);
+        // All of them are one name, which what is read in the round is said to
+        // hold under.
+        let mut each = Vec::new();
+        if !keeps.is_empty() {
+            let kept = self.constant(&format!("kept before {name}"), "Bool", None);
+            for keeps in keeps {
+                let term = self.quietly(|unit| unit.guessed(env, keeps));
+                each.push(term);
+            }
+            round.push(kept);
         }
         env.lets[slot] = Some(Sym::Int(step.clone()));
         let facts = path.map(|facts| {
             let mut facts = facts.to_vec();
-            facts.extend(round.iter().cloned());
+            facts.extend(round.iter().chain(&each).cloned());
             facts
         });
         self.guards.extend(round.iter().cloned());
@@ -10738,6 +10745,11 @@ fn short_lists(script: &str) -> Option<String> {
 ///
 /// `models` says how often it may look for a model.
 fn solved_directly(script: &str, budget: u32, models: Models) -> Direct {
+    solved_in(script, budget, models).0
+}
+
+/// [`solved_directly`], with the steps it took also where it found no proof.
+fn solved_in(script: &str, budget: u32, models: Models) -> (Direct, u32) {
     // In a context of its own, as in `solve_sums`.
     z3::with_z3_config(&z3::Config::new(), || {
         let solver = z3::Solver::new();
@@ -10754,17 +10766,18 @@ fn solved_directly(script: &str, budget: u32, models: Models) -> Direct {
             limits.set_u32("timeout", TIMEOUT_MS / 4);
         }
         if solver.set_params(&limits).is_err() || !load(&solver, script.to_string()) {
-            return Direct::Unknown;
+            return (Direct::Unknown, 0);
         }
         let before = steps(&solver);
         let result = solver.check();
         let used = steps(&solver).saturating_sub(before);
-        match result {
+        let found = match result {
             z3::SatResult::Unsat => Direct::Proved(used),
             _ if models != Models::Any && stopped(&solver) && used < budget => Direct::OutOfTime,
             _ if stopped(&solver) => Direct::OutOfSteps,
             _ => Direct::Unknown,
-        }
+        };
+        (found, used)
     })
 }
 
