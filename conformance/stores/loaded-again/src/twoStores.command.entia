@@ -1,6 +1,6 @@
-/// Each store has orders of its own, and an order goes from one to the other:
-/// from then on both have it, and see its changes. Each keeps what is saved to
-/// it.
+/// Each store has orders of its own. One that is given to a second store stays
+/// that of the first: the second has it as it is there, by whatever name or
+/// command it was given, and does not see what is made of it later.
 command twoStores() {
     uses {
         Console
@@ -9,16 +9,22 @@ command twoStores() {
     }
 
     let order := FileDb.get(oid(1))
+    let same := order
     MemoryDb.insert(order)
-    order.add(1)
+    same.add(1)
     show(MemoryDb.all())
     show(FileDb.all())
-    MemoryDb.save(order)
+    let again := FileDb.get(oid(1))
+    MemoryDb.save(again)
+    again.add(10)
+    show(MemoryDb.all())
+    copyTo(again)
+    again.add(100)
+    show(MemoryDb.all())
     let copy := MemoryDb.get(oid(1))
     copy.add(1000)
     show(MemoryDb.all())
     show(FileDb.all())
-    let again := FileDb.get(oid(1))
     when try MemoryDb.insert(again) {
         is Done {
             Console.write("inserted")
@@ -27,6 +33,6 @@ command twoStores() {
             Console.write("there already")
         }
     }
-    FileDb.delete(FileDb.get(oid(1)).purge())
+    FileDb.delete(again.purge())
     show(MemoryDb.all())
 }

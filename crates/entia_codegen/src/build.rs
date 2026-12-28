@@ -330,9 +330,9 @@ struct Shape {
     fields: Vec<Field>,
     dims: Vec<Dimension>,
     dim_base: Vec<u32>,
-    /// The stores that may hold it, by their places in `STORES`. A slot says
-    /// which do, a bit for each (SPEC.md §7.28.2); only an aggregate a store of
-    /// the program may hold has one.
+    /// The stores whose it may be, by their places in `STORES`. A slot says
+    /// which one's it is, by its place from 1, or 0 (SPEC.md §7.28.2); only an
+    /// aggregate a store of the program may hold has one.
     stores: Vec<usize>,
     /// Whether it is an aggregate: its last slot is then its number among
     /// those the run made, from 1, and 0 for one a store gave (SPEC.md
@@ -342,7 +342,7 @@ struct Shape {
 }
 
 impl Shape {
-    /// The slot that says which stores hold it.
+    /// The slot that says which store's it is.
     fn store_slot(&self) -> u32 {
         (self.fields.len() + self.dims.len()) as u32
     }

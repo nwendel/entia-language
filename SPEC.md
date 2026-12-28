@@ -4819,12 +4819,15 @@ command may use both.
   ```
 
   reserves both quantities where two lines have the same product, and would without
-  the `save` too, though the store would then keep neither. A change is made to the aggregate of every store
-  that the name's aggregate is of: the one that gave it, and those it was given to
-  (`insert`, `save`). It is seen everywhere in the run: by a command that is called,
-  and by the caller of one that made it. What a call after `try` that failed changed is
-  undone (§7.60.5). The aggregates of two stores are not the same one, also with the same
-  identity: each store gives its own.
+  the `save` too, though the store would then keep neither. A change is
+  seen everywhere in the run: by a command that is called, and by the caller of
+  one that made it. What a call after `try` that failed changed is undone
+  (§7.60.5).
+- **Each store has its own aggregates.** An aggregate is of one store: the one that
+  gave it, or the first that a made one was given to (`insert`, `save`). Given to
+  another store it stays where it was, and that store gets one of its own, as it is
+  at that line: what is made of either later is not seen in the other. So
+  `MemoryDb.insert(order)` of an `order` that `FileDb` gave makes no name out of date.
 - A parameter of a constructor or action that is a reference to an
   aggregate (`Identity<Aggregate>`, §4.2) takes an expression of that
   type.
@@ -4909,7 +4912,7 @@ result in any expression: `if FileDb.exists(id) and FileDb.get(id).total > 3`):
   ```
 - `insert` of an aggregate whose identity the store has (one given to it before, for
   example) fails the command with `AlreadyStored { id }`. Only what this store has counts:
-  `MemoryDb.insert(FileDb.get(id))` puts the aggregate of `FileDb` into `MemoryDb` as well.
+  `MemoryDb.insert(FileDb.get(id))` gives `MemoryDb` one like that of `FileDb`.
 
 `for each name in list { ... }` (§7.17.2) walks a list here as in a
 function, `FileDb.all()`'s too. `name` cannot be assigned; an action called on
@@ -5032,7 +5035,7 @@ reference runs them all (`Entia.Run.aggRun` in
 `World` (§7.26.8) is of the terminal, and one for every store: what it holds is the
 aggregates of each type as the JSON of §7.28.6, and the run has one of its
 own per store, which its operations change. Whose an aggregate is (nobody's,
-the run's or that of one or more stores, `Holder`) is part of it, as the number of §12.4.1 is; no
+the run's or a store's, `Holder`) is part of it, as the number of §12.4.1 is; no
 program reads it. The reference executor runs this same model, and only
 fills it from `db.json` at the first operation on `FileDb` and writes the
 file when the run ended well. Proved, without `sorry`:

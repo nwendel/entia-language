@@ -5980,5 +5980,6 @@ order twice in one command should resolve to the same instance?" SPEC §7.28.2.
 - **What is loaded again is the order as the run has it**, also where the change is not saved (shown to Niklas). So the store keeps the run's changed
   orders beside its own and gives those; only a `save` moves one over (Claude). The compiled program tells the store of each change, so called commands, `all`
   and a caught failure need nothing of their own.
-- **Each store has its own orders** (Claude). An order that is given to a second store is one of both from then on, and a change to it is seen in both;
-  one loaded from each of two stores is two orders, since the stores may well differ. Whether a store has an order is asked of that store alone.
+- **Each store has its own orders** (Claude, after the review of PR 109). An order is of the store that gave it, or the first one a new order was given to. Given to
+  a second store it stays where it was, and that store gets a copy as it is at that line. An order that is of both stores was tried first: then what a change reached
+  hung on the name and on whether a called command had done the `save`. Whether a store has an order is asked of that store alone.

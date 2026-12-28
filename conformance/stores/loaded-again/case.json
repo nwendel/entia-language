@@ -5,7 +5,7 @@
     "7.28.3",
     "7.60.5"
   ],
-  "description": "An order loaded again is as the command left it, saved or not: by `get`, by `all`, to save it (`again`), in a loop where two lines name one order (`reserve`), in a command that is called and after it, but not what a caught one did (`called`), and one a store was given by `insert` or `save` (`given`). A change goes with the order it was made to: one made anew with the identity of a deleted one is another (`purged`). An order may go from one store to the other, which refuses only an identity it has itself; both then see its changes, each keeps what is saved to it, and what one of them gives is its own (`twoStores`). `db.json` has only what was saved.",
+  "description": "An order loaded again is as the command left it, saved or not: by `get`, by `all`, to save it (`again`), in a loop where two lines name one order (`reserve`), in a command that is called and after it, but not what a caught one did (`called`), also where that uses no store itself (`undone`), and one a store was given by `insert` or `save` (`given`). A change goes with the order it was made to: one made anew with the identity of a deleted one is another (`purged`). An order may be given to a second store, which refuses only an identity it has itself; it stays that of the first, and the second has it as it was then, by whatever name or command (`twoStores`). `db.json` has only what was saved.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -112,8 +112,24 @@
       }
     },
     {
+      "command": "undone",
+      "stdout": "refused\n1: 10\nrefused\n1: 10\n1: 11\n",
+      "db": {
+        "Order": [
+          {
+            "number": 1,
+            "total": 11
+          },
+          {
+            "number": 2,
+            "total": 20
+          }
+        ]
+      }
+    },
+    {
       "command": "twoStores",
-      "stdout": "1: 12\n1: 12\n2: 20\n1: 1012\n1: 12\n2: 20\nthere already\n1: 1012\n",
+      "stdout": "1: 11\n1: 12\n2: 20\n1: 12\n1: 22\n1: 1022\n1: 122\n2: 20\nthere already\n1: 1022\n",
       "db": {
         "Order": [
           {

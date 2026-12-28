@@ -319,8 +319,8 @@ impl Gen<'_> {
                     f.get(lets[*slot]);
                     f.ops([
                         get(shape.ty, shape.store_slot()),
-                        I::I32Const(1 << s),
-                        I::I32And,
+                        I::I32Const(*s as i32 + 1),
+                        I::I32Eq,
                         I::If(BlockType::Empty),
                     ]);
                     self.hand(f, STORES[*s], StoreImport::Change, a, lets[*slot]);
@@ -512,16 +512,19 @@ impl Gen<'_> {
         }
     }
 
-    /// The aggregate in local `value` is held by `store` from here on, and by
-    /// the stores that held it before.
+    /// The aggregate in local `value` is the one of `store` from here on, unless
+    /// it is another store's: then `store` has one of its own.
     fn kept(f: &mut Fb, shape: &super::Shape, store: &str, value: u32) {
         let held = f.local(ValType::I32);
         f.get(value);
         f.ops([
             get(shape.ty, shape.store_slot()),
-            I::I32Const(1 << store_place(store)),
-            I::I32Or,
+            I::LocalTee(held),
+            I::I32Eqz,
+            I::If(BlockType::Empty),
+            I::I32Const(store_place(store) as i32 + 1),
             I::LocalSet(held),
+            I::End,
         ]);
         Self::rebuilt(f, shape, value, &[(shape.store_slot(), held)]);
         f.set(value);

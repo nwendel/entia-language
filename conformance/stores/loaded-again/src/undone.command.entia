@@ -1,0 +1,31 @@
+/// What a caught command changed is undone, also where it uses no store itself.
+command undone() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    let order := MemoryDb.get(oid(1))
+    when try addAll(order, 1000, 100) {
+        is Done {
+            Console.write("added")
+        }
+        is Refused {
+            Console.write("refused")
+        }
+    }
+    show(MemoryDb.all())
+    let again := MemoryDb.get(oid(1))
+    when try addThrough(again, 1000, 100) {
+        is Done {
+            Console.write("added")
+        }
+        is Refused {
+            Console.write("refused")
+        }
+    }
+    show(MemoryDb.all())
+    addThrough(MemoryDb.get(oid(1)), 1, 100)
+    show(MemoryDb.all())
+}

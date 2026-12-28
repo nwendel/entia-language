@@ -1,0 +1,9 @@
+/// Changes the order it is given, and uses no store.
+command addAll(order: Order, n: Int, limit: Int) {
+    order.add(n)
+    if order.total > limit {
+        fail Refused {
+            total := order.total
+        }
+    }
+}

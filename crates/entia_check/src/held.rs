@@ -652,8 +652,8 @@ impl<'p> Body<'_, 'p> {
     /// `done` with what `by` holds, at `at`, by the name of the slot `but`:
     /// no other name holds the one to go on with.
     fn take(&mut self, known: &mut Known, by: &Held, done: Done, at: usize, but: Option<usize>) {
-        // What a store holds stays as it was: the others go on too.
-        if done == Done::Saved && by.stored() {
+        // What a store holds stays that store's as it was: the others go on too.
+        if matches!(done, Done::Saved | Done::Stored) && by.stored() {
             return;
         }
         for k in 0..known.slots.len() {

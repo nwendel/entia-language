@@ -197,7 +197,7 @@ def changedIn (a : Asked) (now : Data) (store : Name) (run : Run) : Run :=
 it gets this (SPEC §7.28.2). -/
 def changed (p : AggProgram) (r : Owner) (v : Ent) (run : Run) : Run :=
   match v.holder with
-  | .stores names => names.foldr (changedIn (asked p r) (write p.kinds v.toValue)) run
+  | .store name => changedIn (asked p r) (write p.kinds v.toValue) name run
   | _ => run
 
 /-- The value of an aggregate's type that a store gives (SPEC §7.28.6), which
@@ -205,7 +205,7 @@ the store holds. -/
 def given (p : AggProgram) (r : Owner) (store : Name) (d : Data) : Except String Value := do
   let path := (asked p r).type ++ "/" ++ ((asked p r).of d).compact
   let v := (← read p.kinds (.entityRef r.name) path d).toEnt
-  return .entity r.name v.fields v.dims (.stores [store])
+  return .entity r.name v.fields v.dims (.store store)
 
 /-- One operation of a store (SPEC §7.28.3): the let slots after it. What it is
 given is worked out first. -/
@@ -217,14 +217,14 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let identity := v.fields.getD r.key .none
     let s ← opened host store
     if ← orBroken (s.has (asked p r) (write p.kinds identity)) then throw (alreadyStored r identity)
-    stored store r s k { v with holder := v.holder.and store } v.holder lets
+    stored store r s k { v with holder := v.holder.given store } v.holder lets
   | .save store k o, _, lets => do
     let r := p.owners.getD o {}
     let v := (lets.getD k .none).toEnt
     let identity := v.fields.getD r.key .none
     let s ← opened host store
     if ← orBroken (s.has (asked p r) (write p.kinds identity)) then
-      stored store r s k { v with holder := v.holder.and store } v.holder lets
+      stored store r s k { v with holder := v.holder.given store } v.holder lets
     else throw (notFound r identity)
   | .assign store k source o, _, lets => do
     let r := p.owners.getD o {}
@@ -232,7 +232,7 @@ def storeStep (host : Host m) (fns : List RFunction) (p : AggProgram) :
     let s ← opened host store
     let n ← orBroken (s.next (asked p r))
     let fields := v.fields.set r.key (.int n)
-    stored store r s k { v with name := r.name, fields, holder := .stores [store] } v.holder lets
+    stored store r s k { v with name := r.name, fields, holder := .store store } v.holder lets
   | .get store k o e, params, lets => do
     let r := p.owners.getD o {}
     let identity ← lift host (eval call params lets e)
@@ -382,17 +382,12 @@ theorem lift_keeps_stores {α : Type} (e : Keeping α) (w : World) :
   cases e w.run.held <;> rfl
 
 /-- What the run keeps in mind of a change is in no store. -/
-theorem changedIn_stores (a : Asked) (now : Data) (names : List Name) (run : Run) :
-    (names.foldr (changedIn a now) run).stores = run.stores := by
-  induction names with
-  | nil => rfl
-  | cons store names ih =>
-    rw [List.foldr_cons, ← ih]
-    generalize names.foldr (changedIn a now) run = run'
-    unfold changedIn
-    split
-    · split <;> rfl
-    · rfl
+theorem changedIn_stores (a : Asked) (now : Data) (store : Name) (run : Run) :
+    (changedIn a now store run).stores = run.stores := by
+  unfold changedIn
+  split
+  · split <;> rfl
+  · rfl
 
 theorem changed_stores (p : AggProgram) (r : Owner) (v : Ent) (run : Run) :
     (changed p r v run).stores = run.stores := by
@@ -421,29 +416,17 @@ theorem asNow_other {a : Asked} {now d : Data} {store first : Name} (run : Run)
   · rfl
 
 /-- **An aggregate got again is as the command left it** (SPEC §7.28.2): after an
-action on one that `store` has, that store gives what the action made of it,
+action on one of `store`, that store gives what the action made of it,
 for every aggregate `d` it has with that identity. -/
-theorem asNow_changed (p : AggProgram) (r : Owner) (v : Ent) (run : Run) (names : List Name)
-    (store : Name) (s : Store) (d : Data) (hv : v.holder = .stores names) (hs : store ∈ names)
+theorem asNow_changed (p : AggProgram) (r : Owner) (v : Ent) (run : Run)
+    (store : Name) (s : Store) (d : Data) (hv : v.holder = .store store)
     (hl : run.stores.lookup store = some s)
     (hh : s.has (asked p r) ((asked p r).of (write p.kinds v.toValue)) = .ok true)
     (hd : (asked p r).is ((asked p r).of d) (write p.kinds v.toValue) = true) :
     asNow (changed p r v run) store (asked p r) d = write p.kinds v.toValue := by
   unfold changed
   rw [hv]
-  generalize write p.kinds v.toValue = now at *
-  show asNow (names.foldr _ run) store _ d = now
-  clear hv
-  induction names with
-  | nil => cases hs
-  | cons first names ih =>
-    rw [List.foldr_cons]
-    by_cases hf : first = store
-    · subst hf
-      rw [← changedIn_stores (asked p r) now names run] at hl
-      simp [changedIn, hl, hh, asNow, hd]
-    · rw [asNow_other _ hf]
-      exact ih (by simpa [Ne.symm hf] using hs)
+  simp [changedIn, hl, hh, asNow, hd]
 
 /-- An action, a constructor and `withIdentity` change what a `let` holds and
 no store: a change is kept by the store's `save` alone (§7.28.3). -/

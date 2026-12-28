@@ -96,8 +96,10 @@ Running:
   to hold one order, and for every store. In three pull requests:
   1. Done: what is loaded again is the order as the command left it, saved or not, in called commands too; what a caught failure changed is undone. Lean runs
      the same (`asNow_changed`). With it: an order can go from one store to the other (`MemoryDb.insert(order)` of one `FileDb` gave was `AlreadyStored`).
-  2. Open: `E0303` where the two names were loaded, and the build finds out from what the program tests that two orders differ
-     (`if fromId = toId { fail SameAccount }`). What is known of an order stays known when it is loaded again. Until then nothing is
+  2. Open: `E0303` where the two names were loaded (and `E0244` after a deletion by one of them; today a change by the old name lands on a new order with that number),
+     and the build finds out from what the program tests that two orders differ
+     (`if fromId = toId { fail SameAccount }`). What is known of an order stays known when it is loaded again; today two
+     `get`s of one order are two unknown orders to the proofs, which even say "does not hold" (`E0310`) of a promise that their totals are equal. Until then nothing is
      reported where an older name is changed after a newer one: the last change is what the run goes on with and what a later `save` keeps.
   3. Open: the same where a called command loads an order that its caller holds, and for the items of lists.
 - Last done, beside it: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:
