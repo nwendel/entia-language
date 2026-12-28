@@ -35,6 +35,7 @@ mod contradict;
 mod digits;
 mod example;
 mod failing;
+mod guess;
 mod joins;
 mod near;
 mod owners;
@@ -49,6 +50,7 @@ pub use contradict::{Contradictions, contradictions};
 use changes::{Before, Cell, Changes, Ending, Shared, site_of};
 use contradict::RuleId;
 use failing::What;
+use guess::{Guess, Proving, Reads};
 use owners::Owner;
 
 /// The Z3 version linked in.
@@ -358,7 +360,7 @@ struct Reading {
 /// The symbolic evaluation of one function or invariant.
 #[derive(Clone)]
 struct Unit<'p> {
-    program: &'p Program,
+    program: &'p Proving<'p>,
     /// The values whose invariants `valid` is stating, inside out: a value
     /// that holds itself (in a list) is not gone into again.
     validating: Vec<usize>,
@@ -1244,6 +1246,7 @@ impl OneValue {
                 otherwise: self.list(otherwise),
             },
             ListDef::Rounded(of) => ListDef::Rounded(self.list(of)),
+            ListDef::First(of) => ListDef::First(self.list(of)),
             ListDef::Known(items) => {
                 ListDef::Known(Rc::new(items.iter().map(|i| self.first(i)).collect()))
             }
@@ -1654,6 +1657,9 @@ enum ListDef {
     /// the first time, so that the next round reads the name and not the
     /// whole list again.
     Rounded(usize),
+    /// The first items of `of`, as many as the count of this one says: what a
+    /// loop over them has walked so far (SPEC.md §7.46.16).
+    First(usize),
     /// `of` (`None`: no items, or items not known) and after its `count`
     /// items, in order, `item` for each round of a loop that appended it
     /// (SPEC.md §7.46.7): the one at place `j` (from 0) is `item` with
@@ -1735,6 +1741,7 @@ impl ListDef {
                 otherwise,
             } => ("choose", vec![*then, *otherwise], vec![cond.clone()]),
             ListDef::Rounded(of) => ("rounded", vec![*of], Vec::new()),
+            ListDef::First(of) => ("first", vec![*of], Vec::new()),
             ListDef::Named(..) | ListDef::Walked { .. } | ListDef::Picked { .. } => return None,
         };
         terms.push(size.to_string());
@@ -1942,8 +1949,9 @@ struct Loop<'a> {
     from: &'a Expr,
     to: &'a Expr,
     invariants: &'a [LoopInvariant],
-    /// The invariants of the aggregate that every round keeps.
-    keeps: &'a [LoopInvariant],
+    /// What every round is proved to keep, without anyone writing it (SPEC.md
+    /// §7.46.16).
+    keeps: &'a [Guess],
     body: &'a [FnStmt],
 }
 
@@ -1995,7 +2003,7 @@ fn quoted(name: &str) -> String {
 }
 
 impl<'p> Unit<'p> {
-    fn new(program: &'p Program, refine_sites: &'p [(usize, usize)]) -> Unit<'p> {
+    fn new(program: &'p Proving<'p>, refine_sites: &'p [(usize, usize)]) -> Unit<'p> {
         Unit {
             program,
             validating: Vec::new(),
@@ -2552,6 +2560,7 @@ impl<'p> Unit<'p> {
                 };
                 self.choose(&format!("(< {position} {count})"), earlier, picked)
             }
+            ListDef::First(of) => self.item_at(of, element, position),
             ListDef::Rounded(of) => {
                 // Named only where a constant is one value (as in
                 // `defined`); otherwise read through.
@@ -5061,6 +5070,11 @@ impl<'p> Unit<'p> {
                 Some(format!("(ite {cond} {then} {otherwise})"))
             }
             ListDef::Rounded(of) => self.list_term(of),
+            ListDef::First(of) => {
+                let count = self.made_counts.get(&list)?.clone();
+                let of = self.list_term(of)?;
+                Some(made(self, "first", vec![("Int", count), ("Int", of)]))
+            }
             ListDef::Picked { .. } | ListDef::Walked { .. } => self.made_by_call(list),
             _ => None,
         };
@@ -6085,6 +6099,7 @@ impl<'p> Unit<'p> {
                 otherwise: of(self, otherwise),
             },
             ListDef::Rounded(o) => ListDef::Rounded(of(self, o)),
+            ListDef::First(o) => ListDef::First(of(self, o)),
             ListDef::Picked {
                 of: o,
                 count,
@@ -6907,7 +6922,7 @@ impl<'p> Unit<'p> {
                 then,
                 otherwise,
             } => cond.contains(name) || go(*then) || go(*otherwise),
-            ListDef::Rounded(of) => go(*of),
+            ListDef::Rounded(of) | ListDef::First(of) => go(*of),
             ListDef::Walked { item, .. } => self.reads_marker(item, name, marker),
             ListDef::Picked {
                 of, count, item, ..
@@ -8567,9 +8582,11 @@ impl<'p> Unit<'p> {
                     from,
                     to,
                     invariants,
-                    keeps,
                     body,
+                    ..
                 } => {
+                    let function = env.function.expect("a loop is in a function");
+                    let keeps = self.program.kept_in(function, *slot);
                     let parts = Loop {
                         slot: *slot,
                         from,
@@ -8930,7 +8947,7 @@ impl<'p> Unit<'p> {
             round.push(term);
         }
         for kept in keeps {
-            let term = self.quietly(|unit| unit.boolean(env, &kept.expr, None));
+            let term = self.quietly(|unit| unit.guessed(env, kept));
             round.push(term);
         }
         env.lets[slot] = Some(Sym::Int(step.clone()));
@@ -9061,11 +9078,11 @@ impl<'p> Unit<'p> {
         };
         let function = env.function.expect("a loop is in a function");
         for (k, kept) in parts.keeps.iter().enumerate() {
-            let term = self.boolean(env, &kept.expr, None);
+            let term = self.guessed(env, kept);
             let about = (parts.slot, k, self.obligations.len());
             self.keeping.as_mut().expect("looked for").push(about);
             self.obligations.push(Obligation {
-                site: kept.site,
+                site: 0,
                 goal: Goal::Loop {
                     function: function.name.clone(),
                     name: kept.name.clone(),
@@ -9082,7 +9099,7 @@ impl<'p> Unit<'p> {
     /// rounds and after it. What always fails is found without what is proved;
     /// and they are proved from the invariants as the body begins, so they are
     /// not known where those are not.
-    fn rounds_kept<'a>(&self, keeps: &'a [LoopInvariant]) -> &'a [LoopInvariant] {
+    fn rounds_kept<'a>(&self, keeps: &'a [Guess]) -> &'a [Guess] {
         match self.failing.is_some() || self.rules.not_begun {
             true => &[],
             false => keeps,
@@ -9091,9 +9108,9 @@ impl<'p> Unit<'p> {
 
     /// States after a loop, also one of no rounds, the invariants `keeps`
     /// that its rounds keep; `returns` says when it returned.
-    fn kept_after(&mut self, env: &Env<'p>, keeps: &[LoopInvariant], returns: Option<&String>) {
+    fn kept_after(&mut self, env: &Env<'p>, keeps: &[Guess], returns: Option<&String>) {
         for kept in keeps {
-            let term = self.quietly(|unit| unit.boolean(env, &kept.expr, None));
+            let term = self.quietly(|unit| unit.guessed(env, kept));
             let mut here = format!("(and true {})", self.guards.join(" "));
             if let Some(returns) = returns {
                 here = and(&here, &self.not_ended(returns));
@@ -9352,7 +9369,8 @@ impl<'p> Unit<'p> {
                     ListDef::Append { of, .. } | ListDef::Picked { of, .. } => of.is_some_and(more),
                     ListDef::Set { of, .. }
                     | ListDef::RemoveAt { of, .. }
-                    | ListDef::Map { of, .. } => more(*of),
+                    | ListDef::Map { of, .. }
+                    | ListDef::First(of) => more(*of),
                     ListDef::Choose {
                         then, otherwise, ..
                     } => more(*then) || more(*otherwise),
@@ -10985,7 +11003,7 @@ impl<'p> Subject<'p> {
     /// these values, at the part that makes it false (SPEC.md §10.4).
     fn pointed(
         &self,
-        program: &Program,
+        program: &Proving<'_>,
         given: &[Given],
         asked: Asked<'_>,
         diagnostic: Diagnostic,
@@ -11019,7 +11037,7 @@ impl<'p> Subject<'p> {
 }
 
 /// The function `index`, as what is proved of it is read.
-fn function_subject(program: &Program, index: usize, without_rules: bool) -> Subject<'_> {
+fn function_subject<'p>(program: &'p Proving<'p>, index: usize, without_rules: bool) -> Subject<'p> {
     let function = &program.functions[index];
     Subject {
         without_rules,
@@ -11036,8 +11054,25 @@ fn function_subject(program: &Program, index: usize, without_rules: bool) -> Sub
     }
 }
 
+/// The command `index`, as what is proved of it is read.
+fn command_subject<'p>(program: &'p Proving<'p>, index: usize) -> Subject<'p> {
+    let command = &program.commands[index];
+    Subject {
+        without_rules: false,
+        path: &command.path,
+        sites: &command.sites,
+        params: (command.params.iter())
+            .zip(&command.refined.params)
+            .map(|(p, ty)| (p.name.as_str(), ty))
+            .collect(),
+        requires: &[],
+        refine_sites: &command.refined.sites,
+        body: Body::Command(index),
+    }
+}
+
 /// The invariant `invariant` of a value, as what is proved of it is read.
-fn invariant_subject<'p>(program: &'p Program, invariant: &'p Invariant) -> Subject<'p> {
+fn invariant_subject<'p>(program: &'p Proving<'p>, invariant: &'p Invariant) -> Subject<'p> {
     Subject {
         without_rules: false,
         path: &invariant.path,
@@ -11058,7 +11093,7 @@ fn invariant_subject<'p>(program: &'p Program, invariant: &'p Invariant) -> Subj
 }
 
 /// The type of the entity or aggregate `owner`.
-fn owner_type(program: &Program, owner: usize) -> Ty {
+fn owner_type(program: &Proving<'_>, owner: usize) -> Ty {
     let name = Owner::of(program, owner).name.to_string();
     match owner < program.entities.len() {
         true => Ty::EntityRef(name),
@@ -11067,7 +11102,7 @@ fn owner_type(program: &Program, owner: usize) -> Ty {
 }
 
 /// The invariants of entities and aggregates, each with the type it is of.
-fn own_rules(program: &Program) -> Vec<(&OwnRule, Ty)> {
+fn own_rules<'p>(program: &'p Proving<'p>) -> Vec<(&'p OwnRule, Ty)> {
     (0..program.entities.len() + program.aggregates.len())
         .flat_map(|owner| {
             let of = Owner::of(program, owner);
@@ -11115,7 +11150,7 @@ enum Body<'p> {
 /// parameters.
 fn begun<'p>(
     constants: Constants,
-    program: &'p Program,
+    program: &'p Proving<'p>,
     subject: &Subject<'p>,
     settled: &'p Settled,
 ) -> (Unit<'p>, Env<'p>, Vec<String>) {
@@ -11133,7 +11168,7 @@ fn begun<'p>(
 /// `begun`, with only the rules that `rules` says.
 fn begun_with<'p>(
     rules: contradict::Rules,
-    program: &'p Program,
+    program: &'p Proving<'p>,
     subject: &Subject<'p>,
     settled: &'p Settled,
 ) -> (Unit<'p>, Env<'p>, Vec<String>) {
@@ -11153,7 +11188,7 @@ fn begun_with<'p>(
 fn begun_given<'p>(
     rules: contradict::Rules,
     constants: Constants,
-    program: &'p Program,
+    program: &'p Proving<'p>,
     subject: &Subject<'p>,
     settled: &'p Settled,
     inputs: example::Inputs,
@@ -11344,7 +11379,7 @@ impl<'p> Compared<'p> {
     /// All of `subject`.
     fn whole(
         constants: Constants,
-        program: &'p Program,
+        program: &'p Proving<'p>,
         subject: &Subject<'p>,
         settled: &'p Settled,
     ) -> Self {
@@ -11359,7 +11394,7 @@ impl<'p> Compared<'p> {
     /// All of `subject`, read once.
     fn read<'c>(
         read: &'c mut Option<Self>,
-        program: &'p Program,
+        program: &'p Proving<'p>,
         subject: &Subject<'p>,
         settled: &'p Settled,
     ) -> &'c mut Self {
@@ -11460,7 +11495,7 @@ impl<'p> Compared<'p> {
 }
 
 fn prove_subject(
-    program: &Program,
+    program: &Proving<'_>,
     subject: &Subject<'_>,
     settled: &Settled,
     out: &mut Vec<Diagnostic>,
@@ -11992,7 +12027,7 @@ fn never_there(function: &Function, id: usize, settled: &Settled) -> bool {
 
 /// `needs`, by their `need_id`, are proved in the body of `subject`.
 fn follow(
-    program: &Program,
+    program: &Proving<'_>,
     subject: &Subject<'_>,
     settled: &Settled,
     needs: impl IntoIterator<Item = usize>,
@@ -12093,7 +12128,22 @@ pub struct Progress {
 const MOST_PROVERS: usize = 8;
 
 /// The proofs of one declaration (a function, an invariant, a step...).
-type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
+struct Job<'p> {
+    /// What it reads.
+    reads: Reads<'p>,
+    run: Run<'p>,
+}
+
+impl<'p> Job<'p> {
+    fn new(reads: Reads<'p>, run: impl Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p) -> Self {
+        Job {
+            reads,
+            run: Box::new(run),
+        }
+    }
+}
+
+type Run<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 
 /// `prove_part`, on every processor, telling `progress` after each
 /// declaration, with every obligation the solver proved.
@@ -12109,26 +12159,38 @@ pub fn prove_part_with(
     let settled = Settled::default();
     let failing = failing::AllFound::default();
     let (program, mut proved) = match part {
-        Part::Only(_) => (Cow::Borrowed(program), Vec::new()),
-        _ => with_kept_rounds(program),
+        Part::Only(_) => (Proving::of(program), Vec::new()),
+        _ => guess::with_kept_rounds(program),
     };
-    let program = &*program;
-    let mut jobs_in_turn = body_jobs(program, part, &settled);
-    jobs_in_turn.push(jobs(program, part, &settled));
+    let turns = proofs(&program, part, &settled);
     // In a turn of its own: what is found here changes no proof.
-    jobs_in_turn.push(failing_jobs(program, part, &failing));
-    let total = jobs_in_turn.iter().map(Vec::len).sum();
+    let failing_jobs = failing_jobs(&program, part, &failing);
+    let total = turns.iter().map(Vec::len).sum::<usize>() + failing_jobs.len();
     progress(Progress { done: 0, total });
     let done = std::sync::atomic::AtomicUsize::new(0);
+    let one_more = || {
+        let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        progress(Progress { done, total });
+    };
+    let mut outcomes: Vec<Vec<Outcome>> = Vec::new();
+    for jobs in &turns {
+        let runs: Vec<&Run<'_>> = jobs.iter().map(|job| &job.run).collect();
+        outcomes.push(in_parallel(&runs, &one_more));
+    }
+    proved.extend(proved_with_guesses(
+        &program,
+        part,
+        &settled,
+        &turns,
+        &mut outcomes,
+    ));
+    let runs: Vec<&Run<'_>> = failing_jobs.iter().collect();
+    outcomes.push(in_parallel(&runs, &one_more));
+    drop(failing_jobs);
     let mut out = Vec::new();
-    for jobs in jobs_in_turn {
-        for (diagnostics, more) in in_parallel(&jobs, &|| {
-            let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            progress(Progress { done, total });
-        }) {
-            out.extend(diagnostics);
-            proved.extend(more);
-        }
+    for (diagnostics, more) in outcomes.into_iter().flatten() {
+        out.extend(diagnostics);
+        proved.extend(more);
     }
     out.extend(failing.diagnostics());
     said_there(&mut out);
@@ -12137,8 +12199,58 @@ pub fn prove_part_with(
 
 type Outcome = (Vec<Diagnostic>, Vec<certify::Proved>);
 
+/// Proves again what `outcomes`, those of `turns`, say is not proved, with what
+/// the rounds of the loops it reads may keep guessed (SPEC.md §7.46.16): only
+/// then, so that a program that is proved without takes no longer. What was
+/// proved of the guesses.
+fn proved_with_guesses(
+    program: &Proving<'_>,
+    part: Part<'_>,
+    settled: &Settled,
+    turns: &[Vec<Job<'_>>],
+    outcomes: &mut [Vec<Outcome>],
+) -> Vec<certify::Proved> {
+    let not_proved = |diagnostics: &[Diagnostic]| {
+        let open = |d: &&Diagnostic| d.code == Code::CannotProve.id();
+        diagnostics.iter().filter(open).count()
+    };
+    let mut left: Vec<Vec<usize>> = Vec::new();
+    let mut reads: Vec<Reads<'_>> = Vec::new();
+    for (jobs, outcomes) in turns.iter().zip(&*outcomes) {
+        let open = (0..jobs.len()).filter(|k| not_proved(&outcomes[*k].0) > 0);
+        let open: Vec<usize> = open.collect();
+        reads.extend(open.iter().map(|k| jobs[*k].reads.clone()));
+        left.push(open);
+    }
+    if reads.is_empty() {
+        return Vec::new();
+    }
+    let (program, proved) = guess::guessed(program, &reads);
+    if proved.is_empty() {
+        return proved;
+    }
+    let turns = proofs(&program, part, settled);
+    for ((jobs, open), outcomes) in turns.iter().zip(left).zip(outcomes) {
+        let runs: Vec<&Run<'_>> = open.iter().map(|k| &jobs[*k].run).collect();
+        for (k, again) in open.into_iter().zip(in_parallel(&runs, &|| {})) {
+            if not_proved(&again.0) < not_proved(&outcomes[k].0) {
+                outcomes[k] = again;
+            }
+        }
+    }
+    proved
+}
+
+/// The proofs of what `part` names, those of each turn after those of the turns
+/// before it.
+fn proofs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> Vec<Vec<Job<'p>>> {
+    let mut turns = body_jobs(program, part, settled);
+    turns.push(jobs(program, part, settled));
+    turns
+}
+
 /// What each of `jobs` gives, in their order; `done` after each.
-fn in_parallel(jobs: &[Job<'_>], done: &(dyn Fn() + Sync)) -> Vec<Outcome> {
+fn in_parallel(jobs: &[&Run<'_>], done: &(dyn Fn() + Sync)) -> Vec<Outcome> {
     let total = jobs.len();
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results: std::sync::Mutex<Vec<Option<Outcome>>> =
@@ -12210,7 +12322,11 @@ fn in_parallel(jobs: &[Job<'_>], done: &(dyn Fn() + Sync)) -> Vec<Outcome> {
 /// §7.12.11): before those of the commands that call them, which prove what
 /// does not follow there. The constructors of each group, then the rest,
 /// after those they call: what was proved in one is not asked again.
-fn body_jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<Vec<Job<'p>>> {
+fn body_jobs<'p>(
+    program: &'p Proving<'p>,
+    part: Part<'p>,
+    settled: &'p Settled,
+) -> Vec<Vec<Job<'p>>> {
     if let Part::Only(_) = part {
         return Vec::new();
     }
@@ -12227,7 +12343,9 @@ fn body_jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> 
     }
     bodies.extend(changed.into_values());
     let prove = |function: &'p Function| -> Job<'p> {
-        Box::new(move |out| prove_subject(program, &action_subject(function), settled, out))
+        Job::new(Reads::body(function), move |out| {
+            prove_subject(program, &action_subject(function), settled, out);
+        })
     };
     (bodies.into_iter())
         .map(|group| group.into_iter().map(prove).collect())
@@ -12250,114 +12368,11 @@ fn action_subject(function: &Function) -> Subject<'_> {
     }
 }
 
-/// `program`, where each loop of an action says only the invariants its
-/// rounds do keep (SPEC.md §7.13.5): all it may keep are taken to hold when a
-/// round begins, those not proved to hold before the first round and after
-/// each are left out, and so on until all that are left are proved. With
-/// what was proved.
-fn with_kept_rounds(program: &Program) -> (Cow<'_, Program>, Vec<certify::Proved>) {
-    let loops = |f: &Function| any_loop(&f.body, &|keeps| !keeps.is_empty());
-    let places: Vec<(usize, usize)> = (program.bodies.iter().enumerate())
-        .flat_map(|(b, bodies)| (0..bodies.actions.len()).map(move |a| (b, a)))
-        .filter(|&(b, a)| loops(&program.bodies[b].actions[a]))
-        .collect();
-    if places.is_empty() {
-        return (Cow::Borrowed(program), Vec::new());
-    }
-    let found: Vec<_> = (places.iter())
-        .map(|_| std::sync::Mutex::new(None))
-        .collect();
-    let jobs: Vec<Job<'_>> = (places.iter().zip(&found))
-        .map(|(&(b, a), found)| -> Job<'_> {
-            Box::new(move |_| {
-                let mut function = program.bodies[b].actions[a].clone();
-                while drop_unkept(program, &mut function) {}
-                *found.lock().expect("no proof panicked") = Some(function);
-            })
-        })
-        .collect();
-    let outcomes = in_parallel(&jobs, &|| {});
-    drop(jobs);
-    let mut program = program.clone();
-    for ((b, a), found) in places.into_iter().zip(found) {
-        let found = found.into_inner().expect("no proof panicked");
-        program.bodies[b].actions[a] = found.expect("every proof ran");
-    }
-    let proved = outcomes.into_iter().flat_map(|(_, proved)| proved);
-    (Cow::Owned(program), proved.collect())
-}
-
-/// Whether what a loop in `block`, at any depth, says its rounds keep is
-/// `such`.
-fn any_loop(block: &[FnStmt], such: &dyn Fn(&[LoopInvariant]) -> bool) -> bool {
-    block.iter().any(|s| {
-        matches!(s, FnStmt::For { keeps, .. } if such(keeps))
-            || s.blocks().into_iter().any(|inner| any_loop(inner, such))
-    })
-}
-
-/// Leaves out of the loops of the action `function` the invariants not
-/// proved to be kept by their rounds when all that are left are; whether
-/// there were any.
-fn drop_unkept(program: &Program, function: &mut Function) -> bool {
-    let settled = Settled::default();
-    let subject = action_subject(function);
-    let (mut unit, mut env, assumed) = begun(Constants::Read, program, &subject, &settled);
-    unit.keeping = Some(Vec::new());
-    unit.block(&mut env, &function.body, Some(&[]));
-    if let (false, Some(span)) = (unit.compares_none(), subject.sites.first()) {
-        unit.settle_merges(&|_| &assumed, subject.path, *span);
-    }
-    let mut unkept: BTreeSet<(usize, usize)> = BTreeSet::new();
-    let mut proofs = Vec::new();
-    for (slot, k, index) in unit.keeping.take().expect("looked for") {
-        if unkept.contains(&(slot, k)) {
-            continue;
-        }
-        let obligation = &unit.obligations[index];
-        let script = unit.script(index, &assumed, obligation);
-        let proof = match solve_lemma(&script, &unit.sums) {
-            Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
-            _ => unit.prove_focused(&script),
-        };
-        match proof {
-            Some((used, script)) if !fragile(used) => proofs.push((obligation, script)),
-            _ => {
-                unkept.insert((slot, k));
-            }
-        }
-    }
-    if unkept.is_empty() {
-        for (obligation, script) in proofs {
-            let (Goal::Loop { name, .. }, Some(span)) = (&obligation.goal, subject.sites.first())
-            else {
-                continue;
-            };
-            let what = format!("the invariant `{name}` in the rounds of a loop");
-            certify::record(subject.path, *span, &what, None, &script);
-        }
-        return false;
-    }
-    drop(unit);
-    fn leave_out(block: &mut [FnStmt], unkept: &BTreeSet<(usize, usize)>) {
-        for s in block {
-            if let FnStmt::For { slot, keeps, .. } = s {
-                let mut k = 0..;
-                keeps.retain(|_| !unkept.contains(&(*slot, k.next().expect("endless"))));
-            }
-            for inner in s.blocks_mut() {
-                leave_out(inner, unkept);
-            }
-        }
-    }
-    leave_out(&mut function.body, &unkept);
-    true
-}
-
 /// The proofs of the obligations `part` names, one per declaration, in
 /// the order they were always proved in.
-fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<Job<'p>> {
+fn jobs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> Vec<Job<'p>> {
     let mut jobs: Vec<Job<'p>> = Vec::new();
+    let mut add = |job: Job<'p>| jobs.push(job);
     for index in 0..program.functions.len() {
         let wanted = match part {
             Part::All => true,
@@ -12368,10 +12383,13 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
         if !wanted || program.functions[index].role != Role::Plain {
             continue;
         }
-        jobs.push(Box::new(move |out| {
-            let subject = function_subject(program, index, false);
-            prove_subject(program, &subject, settled, out);
-        }));
+        add(Job::new(
+            Reads::body(&program.functions[index]),
+            move |out| {
+                let subject = function_subject(program, index, false);
+                prove_subject(program, &subject, settled, out);
+            },
+        ));
     }
     if let Part::Only(_) = part {
         return jobs;
@@ -12379,26 +12397,13 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
     // The commands: their parameters and answers are valid
     // (SPEC.md §7.26.4).
     for (index, command) in program.commands.iter().enumerate() {
-        jobs.push(Box::new(move |out| {
-            let subject = Subject {
-                without_rules: false,
-                path: &command.path,
-                sites: &command.sites,
-                params: command
-                    .params
-                    .iter()
-                    .zip(&command.refined.params)
-                    .map(|(p, ty)| (p.name.as_str(), ty))
-                    .collect(),
-                requires: &[],
-                refine_sites: &command.refined.sites,
-                body: Body::Command(index),
-            };
+        add(Job::new(Reads::body(command), move |out| {
+            let subject = command_subject(program, index);
             prove_subject(program, &subject, settled, out);
         }));
     }
     for invariant in &program.invariants {
-        jobs.push(Box::new(move |out| {
+        add(Job::new(Reads::rule(&invariant.expr), move |out| {
             let subject = invariant_subject(program, invariant);
             prove_subject(program, &subject, settled, out);
         }));
@@ -12407,7 +12412,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
     // what their own expressions build and call, then that every
     // constructor and every change action keeps them.
     for (rule, whole) in own_rules(program) {
-        jobs.push(Box::new(move |out| {
+        add(Job::new(Reads::rule(&rule.expr), move |out| {
             prove_subject(program, &rule_subject(rule, &whole), settled, out);
         }));
     }
@@ -12415,7 +12420,12 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
         if steps::has_rules(program, owner) {
             let steps = steps::steps_of(program, owner);
             for step in steps.into_iter().chain(steps::starts_of(program, owner)) {
-                jobs.push(Box::new(move |out| steps::prove_step(program, &step, out)));
+                let mut reads = Reads::body(step.function);
+                let kept = steps::kept_by(program, owner);
+                reads.rules.extend(kept.iter().map(|kept| &kept.rule.expr));
+                add(Job::new(reads, move |out| {
+                    steps::prove_step(program, &step, out)
+                }));
             }
         }
     }
@@ -12423,7 +12433,7 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
         let names: Vec<String> = (0..agreement.params.len())
             .map(|k| agreement.names.get(k).cloned().unwrap_or_default())
             .collect();
-        jobs.push(Box::new(move |out| {
+        add(Job::new(Reads::rule(&agreement.expr), move |out| {
             let subject = Subject {
                 without_rules: false,
                 path: &agreement.path,
@@ -12451,10 +12461,10 @@ fn jobs<'p>(program: &'p Program, part: Part<'p>, settled: &'p Settled) -> Vec<J
 /// The readings for what always fails (SPEC.md §7.62), one per body that a
 /// run does.
 fn failing_jobs<'p>(
-    program: &'p Program,
+    program: &'p Proving<'p>,
     part: Part<'p>,
     found: &'p failing::AllFound,
-) -> Vec<Job<'p>> {
+) -> Vec<Run<'p>> {
     let mut subjects: Vec<Subject<'p>> = Vec::new();
     if let Part::Only(_) = part {
         return Vec::new();
@@ -12485,7 +12495,7 @@ fn failing_jobs<'p>(
     for invariant in &program.invariants {
         subjects.push(invariant_subject(program, invariant));
     }
-    let mut jobs: Vec<Job<'p>> = Vec::new();
+    let mut jobs: Vec<Run<'p>> = Vec::new();
     for subject in subjects {
         jobs.push(Box::new(move |_| failing::find(program, &subject, found)));
     }

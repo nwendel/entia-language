@@ -853,7 +853,7 @@ impl<'p> Unit<'p> {
 }
 
 /// Finds what always fails in the body of `subject`.
-pub(super) fn find(program: &Program, subject: &Subject<'_>, found: &AllFound) {
+pub(super) fn find(program: &Proving<'_>, subject: &Subject<'_>, found: &AllFound) {
     // Where there is too much to read, the rest of the body is read alone.
     if !find_through(program, subject, found, true) {
         find_through(program, subject, found, false);
@@ -862,7 +862,12 @@ pub(super) fn find(program: &Program, subject: &Subject<'_>, found: &AllFound) {
 
 /// [`find`], with the calls and the known rounds of loops read `through` or
 /// not. `false` where there was too much to read.
-fn find_through(program: &Program, subject: &Subject<'_>, found: &AllFound, through: bool) -> bool {
+fn find_through(
+    program: &Proving<'_>,
+    subject: &Subject<'_>,
+    found: &AllFound,
+    through: bool,
+) -> bool {
     let mut unit = Unit::new(program, subject.refine_sites);
     unit.failing = Some(Box::new(Failing {
         doubts: Vec::new(),

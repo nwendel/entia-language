@@ -151,8 +151,8 @@ fn dims_text(dims: &[Dimension], tags: &[usize], joined: &str) -> String {
 
 /// What a state is, as text (SPEC.md §7.8.1): each dimension, and per owned
 /// list how many entities are in each combination of states.
-fn state_text(program: &Program, owner: usize, seen: &Seen) -> String {
-    fn lists(program: &Program, owner: usize, name: &str, all: &[&Seen], out: &mut Vec<String>) {
+fn state_text(program: &Proving<'_>, owner: usize, seen: &Seen) -> String {
+    fn lists(program: &Proving<'_>, owner: usize, name: &str, all: &[&Seen], out: &mut Vec<String>) {
         let of = Owner::of(program, owner);
         for (l, (field, entity)) in of.lists(program).into_iter().enumerate() {
             let name = format!("{name}{}", of.fields[field].name);
@@ -246,7 +246,7 @@ fn via(step: &Step<'_>, entity: &str, dim: usize, to: usize) -> Vec<String> {
 
 /// How the entities `was` of the list called `name` differ from `is`.
 fn list_moves(
-    program: &Program,
+    program: &Proving<'_>,
     step: &Step<'_>,
     (name, entity): (&str, usize),
     (was, is): (&[Listed<Seen>], &[Listed<Seen>]),
@@ -319,7 +319,7 @@ fn list_moves(
 /// What the steps of a run do, and the state it ends in: `probes` are of the
 /// aggregate after each of `steps`.
 pub(super) fn path(
-    program: &Program,
+    program: &Proving<'_>,
     steps: &[Step<'_>],
     probes: &[Probe],
     model: &str,
