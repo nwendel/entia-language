@@ -1,0 +1,10 @@
+function allPassWhereTested(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    if xs |> all(lambda x => x > 5) {
+        return xs |> where(lambda x => x > 5)
+    }
+    return xs
+}

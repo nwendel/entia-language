@@ -7858,6 +7858,7 @@ What the proofs read (mechanics):
   compared: their first items may differ). Only then is it used, as a
   fact, by the rule. Each part of the lemma is proved on its own, with only the facts
   about the two loops; lemmas that need others are proved after those.
+  A round may append several items: the lemma then asks for as many in each round (§7.46.14).
 - **Two rounds that count.** A count of 0s and 1s with two different
   rounds that count is at least 2. Stated for the positions the goal
   names, like `first` (§7.46.8): keys once in a form then give that two
@@ -8004,8 +8005,7 @@ numbers that may be below 0, that it adds up to at most as much.
 Of a list that a proof reads, how many rounds appended is given only when the proof does not succeed without it
 (§7.46.2): most need not read it.
 
-Not yet, each a step of its own in PLAN.md: that two lists are equal, item by item (the next piece of this build);
-and loops that change a list they read, as in `orderBy` ("Prove loops one step at a time"). **[Lean: the facts named here are proved in `proofs/Entia/Core/Sums.lean` for every
+Not yet, a step of its own in PLAN.md: loops that change a list they read, as in `orderBy` ("Prove loops one step at a time"). **[Lean: the facts named here are proved in `proofs/Entia/Core/Sums.lean` for every
 commutative ring, for every `rank` and `place` of which the prover states what `picked_ranks` proves; that the
 prover writes them is trusted, §7.19.4.]**
 
@@ -8041,16 +8041,88 @@ So §7.46.12 holds as it is: a sum over the items is the sum over the rounds of 
 (`sumRange_parts`), and as many were appended as the sizes add up to. Where the spots are those of a loop inside or of a list, that inner sum is again one over
 what made them.
 
-A round may read how many items the list has so far (`count(out)`), not which: `distinct`, which reads them, is "Prove loops one step at a time". Not yet, the next piece of this build: that count is known only where a test of a loop reads it, or an item of a loop that is in no other;
-in a loop in a loop `if count(out) < most` does not yet bound how many there are at the end, and an item that is `count(out)` is not yet known to be at least 0.
-Two loops that append alike are taken to make the same list (§7.46.9) only where each round appends at most one item; for
-several that is the next piece of this build (PLAN.md), as is comparing the lists item by item.
+A round may read how many items the list has so far (`count(out)`), in a test or in an item, in a loop at any depth. That count is what
+the list had plus the sizes of the rounds before, so it is at least the one and at most the count at the end:
+
+```entia
+function firstOnes(rows: List<List<Int>>, most: Int): List<Int> {
+    ensures {
+        noMore: count(result) <= (rows |> sum(lambda row => count(row)))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            if count(out) < most {
+                out := out |> append(x)
+            }
+        }
+    }
+    return out
+}
+```
+
+Which items the list has so far a round may not read: `distinct`, which does, is "Prove loops one step at a time".
 
 What a loop's own `invariants` say of it is known after the loop, also of a loop that is read exactly: it is proved where the loop is,
 and reported there when it is not, and what follows from it is then not reported a second time (`rows/line-of-a-loop-wrong`).
 
 **[Lean: `Entia.Sums.part_ranks` proves that such `rank`, `spot` and `place` exist for every size from 0 on, and `sumRange_parts` that
 a sum over the items is the sum over the rounds of the sums over their spots; that the prover writes these facts is trusted, §7.19.4.]**
+
+7.46.14 **Two lists compared (G16, 2026-12-28).** Nothing new is written. `=` on two lists means to the proofs what it means in a run: they have as
+many items, and the items at each position are equal. That is so for lists however they are made, of any item type and at any depth, also inside
+values, options and other lists.
+
+For lists that rounds appended to, that needs the *place* each item comes from: a round, and for a round that appends several, the spot in it. The items are in
+the order of their places, and there is one for each place that a test lets through. So:
+
+- *The same places, the same list of places.* Where the same places hold an item in two lists, they have as many items, and the items at one position come
+  from the same place. What is then left to compare is the item that each makes of it.
+- *Through other lists.* A list made of the items of another (`where` of a `where`, all items of a list of lists) is one over the places of that other list,
+  through any number of steps: a place then has the round of that list, the spot in it, and so on.
+- *From either end.* The places counted from the last are the places in turn: `reversed(reversed(items)) = items`. How a loop numbers
+  its rounds makes no difference: `1 to count(items)` that reads `items |> at(count(items) - i)` turns the list round as well.
+- *One list after another.* Where the rounds before some round do one thing and those from it on another, the first items are those of the first rounds.
+- *One item more.* The same where one list has some rounds more than the other, first or last: `big = (tags |> where(lambda n => n > 5))` stays true in an
+  action that appends an item to `tags`, and to `big` where it is above 5; also for several items one after another.
+- *In each item of another list.* Lists made for each item of a list, or in each round of a loop, are compared in every round, at any depth:
+  `rows |> all(lambda row => (row |> where(f)) = (row |> where(g)))`, where `f` and `g` let the same items through.
+
+```entia
+function longAndShort(words: List<Int>): List<Int> {
+    ensures {
+        inOneStep: result = (words |> where(lambda n => n > 5 and n < 9))
+        eitherOrder: result = (words |> where(lambda n => n < 9) |> where(lambda n => n > 5))
+    }
+
+    return words |> where(lambda n => n > 5) |> where(lambda n => n < 9)
+}
+```
+
+That the same places hold an item in both is a small proof of its own, and what follows of the lists a fact of the others, so it also holds where it is known only on
+the way there: after `if items |> all(lambda n => n > 5)`, `(items |> where(lambda n => n > 5)) = items`.
+
+Equal lists are one list to everything that reads them: their sums and counts are equal, so are the lists that a `where` keeps of each, also where they are equal
+only because a `requires` or an `if` says so; a list that is equal to one written out (`xs = [1, 2]`) has its sum and its count; and a function that is not known gives the same for
+both (§7.43.5); for a list with `Decimal`s in it only where the digits are the same too (§7.30.5). A sum over the numbers up to `a` is the one up to `b` where `a = b`. And
+a list made in a round of nothing that the round has (`items |> where(...)` with a test that does not read it) is the same list in every round.
+
+What is not so is refused with an example where one is found (§7.46.4): that `reversed(items) = items`, or that two lists with the same sum and as many items are equal.
+Where lists are compared item by item the solver looks for a proof first, and for an example only among lists of at most 3 items: looking among all of them can go on
+long after the proof has failed, and finds no more. So a promise that cannot be proved is refused in seconds, and a false one may be `E0311`
+(cannot be proved) and not `E0310` (does not hold).
+
+There will always be lists that are equal for a reason the proofs do not find, such as two whose items take a calculation of their own to be seen equal: `E0311`. Not yet, and `E0311` too:
+
+- one item more *inside* each item of another list: `rows |> all(lambda row => (row |> append(n) |> where(f)) = (row |> where(f) |> append(n)))`, where `f(n)` is known;
+- the sum of a list that a loop made and that is said to be equal to one written out: `(xs |> where(f)) = [1, 2]` does not tell that the sum of `xs |> where(f)` is 3;
+- a list of trees (items that hold lists of their own type): two of them are equal to the proofs only where they are made alike;
+- lists made by loops that change what they read, as `orderBy` does ("Prove loops one step at a time").
+
+**[Lean: `Entia.Sums.same_places` proves the first rule for places of any kind with an order; `parts_listed` that the items of rounds are such a list,
+`through_places` and `backward_places` that it stays one through another list and from the other end, `places_split` which items are those of the first rounds;
+that the prover writes these facts is trusted, §7.19.4.]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
@@ -8800,18 +8872,14 @@ function textsOf(catalog: List<QuestionnaireTexts>, definition: QuestionnaireDef
   to a written one (`question.score = double`) is not read through that
   function: a rule that needs what it gives is `E0311`.
 - **Values with lists, in proofs.** This holds for every `=` on values
-  with lists, kept functions or not: where the items of a list are not
-  all known to the proof (a parameter's list, a list inside an item of a
-  list, also in a reading "for every position"), the proof reads `=` on
-  it the same way each time: a list is equal to itself, equal lists
-  have as many items, two lists of no items are equal, two lists the
-  proof tells apart only by which lists they are are equal when they are
-  the same as a kept function's calls read them (§7.50.6: so equal
+  with lists, kept functions or not. Two lists are equal where they have as
+  many items and the items at each position are equal (§7.46.14), so equal
   values give their kept functions the same arguments, but for lists with `Decimal`s in them, which are
-  equal by their numbers and the same only with the same digits, §7.30.5), and a list of
+  equal by their numbers and the same only with the same digits, §7.30.5.
+  A list whose items hold lists of its own type (a tree) is the one that is not read so: it is
+  equal to itself, equal ones have as many items, two of no items are equal, and one of
   known items is equal to another or not as a function of their counts,
-  items and which list the other is. That two lists are equal item by
-  item (`allPaired`) is not read as their `=`. A run found through such a
+  items and which list the other is. A run found through that last
   comparison, or through `=` on unknown kept functions, is not shown as
   `E0310`, since it may not be one (it may need a function the program
   does not keep). So a test read twice (`where` keeps the items its test

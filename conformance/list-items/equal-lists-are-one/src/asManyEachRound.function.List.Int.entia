@@ -1,0 +1,11 @@
+function asManyEachRound(xs: List<Int>, k: Int): Int {
+    ensures {
+        same: result = count(xs |> where(lambda x => x > k)) * count(xs)
+    }
+
+    var n := 0
+    for each x in xs {
+        n := n + count(xs |> where(lambda y => y > k))
+    }
+    return n
+}

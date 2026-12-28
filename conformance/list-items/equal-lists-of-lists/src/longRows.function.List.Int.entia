@@ -1,0 +1,13 @@
+function longRows(rows: List<List<Int>>, k: Int): List<Int> {
+    ensures {
+        same: result = (rows |> where(lambda row => count(row) > k) |> select(lambda row => count(row)))
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        if count(row) > k {
+            out := out |> append(count(row))
+        }
+    }
+    return out
+}

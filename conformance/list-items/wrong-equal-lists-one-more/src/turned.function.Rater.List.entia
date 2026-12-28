@@ -1,0 +1,7 @@
+function turned(p: Rater, a: List<Int>): Bool {
+    ensures {
+        same: p.of(a) = p.of(reversed(a))
+    }
+
+    return true
+}

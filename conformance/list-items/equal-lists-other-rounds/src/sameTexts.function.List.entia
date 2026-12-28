@@ -1,0 +1,7 @@
+function sameTexts(xs: List<String>): List<String> {
+    ensures {
+        same: result = xs
+    }
+
+    return reversed(reversed(xs))
+}

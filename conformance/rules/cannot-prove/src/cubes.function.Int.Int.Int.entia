@@ -1,0 +1,7 @@
+function cubes(a: Int, b: Int, c: Int): Cubes {
+    return Cubes {
+        a := a
+        b := b
+        c := c
+    }
+}

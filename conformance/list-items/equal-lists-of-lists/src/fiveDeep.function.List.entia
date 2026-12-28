@@ -1,0 +1,19 @@
+function fiveDeep(g: List<List<List<List<List<Int>>>>>): List<Int> {
+    ensures {
+        known: result = flat5(g)
+    }
+
+    var out: List<Int> := []
+    for each a in g {
+        for each b in a {
+            for each c in b {
+                for each d in c {
+                    for each e in d {
+                        out := out |> append(e)
+                    }
+                }
+            }
+        }
+    }
+    return out |> where(lambda d => d > 3)
+}

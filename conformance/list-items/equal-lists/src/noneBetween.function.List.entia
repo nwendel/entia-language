@@ -1,0 +1,12 @@
+function noneBetween(xs: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    let a := xs |> where(lambda x => x > 5)
+    let b := xs |> where(lambda x => x > 3)
+    if xs |> any(lambda x => x > 3 and x <= 5) {
+        return true
+    }
+    return a = b
+}

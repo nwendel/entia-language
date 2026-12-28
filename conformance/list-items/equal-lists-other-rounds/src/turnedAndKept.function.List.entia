@@ -1,0 +1,7 @@
+function turnedAndKept(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = (reversed(xs) |> where(lambda x => x > 0))
+    }
+
+    return turnedFrom1(xs |> where(lambda x => 1 <= x))
+}

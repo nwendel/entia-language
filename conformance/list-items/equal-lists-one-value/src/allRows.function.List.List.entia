@@ -1,0 +1,7 @@
+function allRows(rows: List<List<Int>>, more: List<List<Int>>): Bool {
+    ensures {
+        sameTwice: rows = more implies result
+    }
+
+    return flat(rows) = flat(more)
+}

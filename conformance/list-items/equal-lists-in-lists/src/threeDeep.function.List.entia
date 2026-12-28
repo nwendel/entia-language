@@ -1,0 +1,7 @@
+function threeDeep(boxes: List<List<List<Int>>>): Bool {
+    ensures {
+        same: result
+    }
+
+    return (boxes |> select(lambda rows => rows |> select(lambda row => row |> where(lambda x => x > 5)))) = (boxes |> select(lambda rows => rows |> select(lambda row => row |> where(lambda x => not (x <= 5)))))
+}

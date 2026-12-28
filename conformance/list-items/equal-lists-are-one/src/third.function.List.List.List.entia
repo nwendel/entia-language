@@ -1,0 +1,11 @@
+function third(xs: List<Int>, ys: List<Int>, zs: List<Int>): Bool {
+    requires {
+        given: xs = ys
+        also: ys = zs
+    }
+    ensures {
+        same: result
+    }
+
+    return xs = zs
+}

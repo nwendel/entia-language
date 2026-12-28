@@ -1,0 +1,7 @@
+function writtenTwoWays(rows: List<List<Int>>): List<List<Int>> {
+    ensures {
+        same: result = (rows |> select(lambda row => row |> where(lambda x => x > 0)))
+    }
+
+    return rows |> select(lambda row => row |> where(lambda x => 0 < x))
+}

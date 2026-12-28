@@ -1,0 +1,7 @@
+function oneRowMore(rows: List<List<Int>>, row: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    return flat(rows |> append(row)) = joined(flat(rows), row)
+}

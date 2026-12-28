@@ -1,0 +1,7 @@
+function allPass(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    return xs |> where(lambda x => x > 5 or x <= 5)
+}

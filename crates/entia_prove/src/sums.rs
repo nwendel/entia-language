@@ -539,12 +539,24 @@ pub struct Prefix {
     pub arity: usize,
 }
 
-const PLACE: &str = "|sum position|";
+pub(super) const PLACE: &str = "|sum position|";
 
 /// The names the prover gives positions that a formula binds (`each_name`
 /// in `lib.rs`): one that is free in a term is the position of an outer
 /// reading "for every position".
 const EACH: &str = "|each ";
+
+/// Whether what `text` says is of several ways through a body, each under a test:
+/// one that reads no position tells no item from another.
+pub(super) fn tells_ways_apart(text: &str) -> bool {
+    fn any(s: &S) -> bool {
+        let S::List(items) = s else { return false };
+        matches!(items.as_slice(), [S::Atom(ite), test, ..]
+            if ite == "ite" && outer(&print(test)).is_empty())
+            || items.iter().any(any)
+    }
+    text.contains("(ite ") && parse(text).is_some_and(|s| any(&s))
+}
 
 /// The positions bound outside `text` that it reads, in the order they
 /// first come: every `|each k|` in it that no quantifier in it binds.
@@ -695,7 +707,7 @@ fn shifted(t: &str) -> String {
 
 /// [`shifted`], as often as it changes something: a number added twice to an
 /// `ite` is first one number.
-fn simplest(t: &str) -> String {
+pub(super) fn simplest(t: &str) -> String {
     let next = shifted(t);
     match next == t {
         true => next,
@@ -983,7 +995,7 @@ fn where_all(given: &[String], said: String) -> String {
 }
 
 /// `text` with `around` for the rounds `outer`, all at once.
-fn in_rounds(text: &str, outer: &[String], around: &[String]) -> String {
+pub(super) fn in_rounds(text: &str, outer: &[String], around: &[String]) -> String {
     let held = |i: usize| format!("|outer round {i}|");
     let apart =
         (outer.iter().enumerate()).fold(text.to_string(), |t, (i, o)| t.replace(o, &held(i)));
@@ -1230,6 +1242,12 @@ pub struct Sums {
     counted: Vec<(String, String)>,
     /// How many names were given to the rounds of `made`.
     renamed: usize,
+    /// The goals for which Z3 ran out of time looking for a model
+    /// (`solve_script`), and whether it did so too where it looked for none.
+    pub endless: std::sync::Arc<std::sync::Mutex<HashMap<String, bool>>>,
+    /// The scripts of which no proof was found, and with how many steps at most:
+    /// another try with no more of them finds none.
+    pub unproved: std::sync::Arc<std::sync::Mutex<HashMap<String, u32>>>,
 }
 
 /// The items that the rounds of a loop appended to a list (SPEC.md
@@ -1274,7 +1292,7 @@ struct Whole {
 
 /// Whether `s` is `of` with a term for each of its names `holes`, the ones `is`
 /// says where it says one already.
-fn matched(of: &S, s: &S, holes: &[String], is: &mut Vec<Option<S>>) -> bool {
+pub(super) fn matched(of: &S, s: &S, holes: &[String], is: &mut Vec<Option<S>>) -> bool {
     if let S::Atom(a) = of
         && let Some(i) = holes.iter().position(|h| h == a)
     {
@@ -1358,6 +1376,16 @@ fn named_apart(sums: &[&Whole], script: &str) -> Option<String> {
         declared.push_str(&format!("(declare-fun {} ({args}) {sort})\n", named.name));
     }
     (!declared.is_empty()).then(|| declared + &out)
+}
+
+/// Rounds from 0 in two parts, each read from 0.
+pub(super) struct Parted {
+    /// How many there are in the first part, and in the second.
+    pub(super) k: String,
+    pub(super) added: String,
+    /// What was read of a round, in each.
+    pub(super) had: String,
+    pub(super) theirs: String,
 }
 
 /// The name of a round that a fact about a sum binds.
@@ -1742,6 +1770,17 @@ fn linear(t: &S) -> Option<(String, i128)> {
     }
 }
 
+/// `s` as a place and the whole number above 0 added to it, where it is written so.
+pub(super) fn place_and_number(s: &S) -> Option<(String, i128)> {
+    let S::List(items) = s else { return None };
+    // A `Decimal` is written with its point.
+    let whole = |s: &S| matches!(s, S::Atom(a) if a.chars().all(|c| c.is_ascii_digit()));
+    if !items.iter().any(whole) {
+        return None;
+    }
+    linear(s).filter(|(x, k)| !x.is_empty() && *k > 0)
+}
+
 /// Whether `a < b` follows from `known` at a glance: the same name, or a
 /// fact `x <= y` with `a`'s name in `x` and `b`'s in `y`.
 fn below(a: &str, b: &str, known: &[String]) -> bool {
@@ -1815,6 +1854,19 @@ impl Sums {
             self.points.push((k, below));
         }
         here
+    }
+
+    /// States each of the first `rounds` steps of the sums that read one of
+    /// `items`, the parts of the item of a list at [`PLACE`].
+    pub(super) fn first_steps(&mut self, items: &[String], rounds: usize) {
+        for k in 0..self.prefixes.len() {
+            let prefix = &self.prefixes[k];
+            if prefix.arity == 0 && items.iter().any(|item| prefix.template.contains(item)) {
+                for round in 0..rounds {
+                    self.at(k, &[], &round.to_string());
+                }
+            }
+        }
     }
 
     /// The declarations and facts of a script about `text`: the functions
@@ -2067,8 +2119,7 @@ impl Sums {
         let mut pairs: Vec<(&Whole, &Whole)> = (kept.iter().enumerate())
             .flat_map(|(k, one)| kept[..k].iter().map(move |other| (one, other)))
             .filter(|(one, other)| {
-                (&one.lo, &one.hi, one.sort) == (&other.lo, &other.hi, other.sort)
-                    && one.outer() == other.outer()
+                (&one.lo, one.sort) == (&other.lo, other.sort) && one.outer() == other.outer()
             })
             .map(|(one, other)| (*one, *other))
             .collect();
@@ -2081,11 +2132,19 @@ impl Sums {
             }
         }
         let asked = |whole: &Whole| asked.contains(&whole.sum.as_str());
-        pairs.sort_by_key(|(one, other)| [one, other].iter().filter(|w| !asked(w)).count());
+        // And those over the same rounds: others where there are as many.
+        pairs.sort_by_key(|(one, other)| {
+            let unasked = [one, other].iter().filter(|w| !asked(w)).count();
+            (one.hi != other.hi, unasked)
+        });
         pairs.truncate(MOST_COMPARED);
-        said.extend(
-            (pairs.iter()).map(|(one, other)| one.against(&other.term, &other.sum, &other.given)),
-        );
+        said.extend((pairs.iter()).map(|(one, other)| {
+            let mut given = other.given.clone();
+            if one.hi != other.hi {
+                given.push(format!("(= {} {})", one.hi, other.hi));
+            }
+            one.against(&other.term, &other.sum, &given)
+        }));
         // What is to be proved, where it adds up several sums, or compares one
         // with a number for each round.
         let is: Vec<(String, String)> = (self.counted.iter())
@@ -2148,34 +2207,15 @@ impl Sums {
     /// theirs, each a sum from 0 (`sumRange_split`, `sumRange_move`). `None`
     /// where the range is not that of such a list.
     fn joined(&mut self, hi: &str, round: &str, term: &str, sort: Sort) -> Option<String> {
-        if self.as_one || !term.contains(&format!("(< {round} ")) {
+        if self.as_one {
             return None;
         }
-        let read = parse(term)?;
-        let mut tests = Vec::new();
-        splits(&read, round, &mut tests);
-        let count = parse(&simplest(&format!("(+ {hi} 1)")))?;
-        let (test, k, added) = tests.into_iter().find_map(|(test, k)| {
-            let added = less(&count, &parse(&k)?).filter(|_| test_op(&test) == "<")?;
-            crate::is_count(&added, &self.counts).then_some((test, k, added))
-        })?;
-        const HERE: &str = "|sum here|";
-        // A place after the `k`: no round before is there, and theirs are read
-        // from the first of them.
-        let later = |s: &S, theirs: bool| {
-            places(s, round, &|op, place| {
-                let past = more_than(&place, &k)?;
-                match theirs {
-                    true => Some(format!("({op} {HERE} {past})")),
-                    false => crate::is_count(&past, &self.counts).then(|| (op == "<").to_string()),
-                }
-            })
-        };
-        let theirs = print(&later(&given(&read, &test, false), true))
-            .replace(&format!("(- {round} {k})"), HERE)
-            .replace(round, &format!("(+ {round} {k})"))
-            .replace(HERE, round);
-        let had = print(&folded(&later(&given(&read, &test, true), false)));
+        let Parted {
+            k,
+            added,
+            had,
+            theirs,
+        } = self.parted(hi, round, term)?;
         let had = self.sum("0", &before(&k), round, &had, sort)?;
         let theirs = self.sum("0", &before(&added), round, &theirs, sort)?;
         let split = format!("(+ {had} {theirs})");
@@ -2188,6 +2228,53 @@ impl Sums {
         let plain = self.sum("0", hi, round, term, sort);
         self.as_one = false;
         Some(format!("(ite (<= 0 {k}) {split} {})", plain?))
+    }
+
+    /// The rounds from 0 to `hi` in two parts, where `term` tests whether a round
+    /// is before a place `k` and there are as many as something counts after it, or
+    /// whether it is the last one.
+    pub(super) fn parted(&self, hi: &str, round: &str, term: &str) -> Option<Parted> {
+        if !["<", "="]
+            .map(|op| term.contains(&format!("({op} {round} ")))
+            .contains(&true)
+        {
+            return None;
+        }
+        let read = parse(term)?;
+        let mut tests = Vec::new();
+        splits(&read, round, &mut tests);
+        let count = simplest(&format!("(+ {hi} 1)"));
+        let (test, k, added) = tests.into_iter().find_map(|(test, k)| {
+            let added =
+                (more_than(&count, &k)).filter(|added| test_op(&test) == "<" || added == "1")?;
+            crate::is_count(&added, &self.counts).then_some((test, k, added))
+        })?;
+        const HERE: &str = "|sum here|";
+        // A place after the `k`: no round before is there, and theirs are read
+        // from the first of them.
+        let later = |s: &S, theirs: bool| {
+            places(s, round, &|op, place| {
+                let past = more_than(&place, &k)?;
+                match theirs {
+                    // The only one of them is the first.
+                    true if op == "=" && past == "0" && added == "1" => Some("true".to_string()),
+                    true => Some(format!("({op} {HERE} {past})")),
+                    false => crate::is_count(&past, &self.counts).then(|| (op == "<").to_string()),
+                }
+            })
+        };
+        let before = test_op(&test) == "<";
+        let theirs = print(&later(&given(&read, &test, !before), true))
+            .replace(&format!("(- {round} {k})"), HERE)
+            .replace(round, &format!("(+ {round} {k})"))
+            .replace(HERE, round);
+        let had = print(&folded(&later(&given(&read, &test, before), false)));
+        Some(Parted {
+            k,
+            added,
+            had,
+            theirs,
+        })
     }
 
     /// The sum, for `round` over every place of the items that rounds

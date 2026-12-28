@@ -1,0 +1,7 @@
+function flatby(rows: List<List<Int>>): List<Int> {
+    var out: List<Int> := []
+    for each row in rows {
+        out := joined(out, row)
+    }
+    return out
+}

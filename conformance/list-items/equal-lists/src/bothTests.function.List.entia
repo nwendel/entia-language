@@ -1,0 +1,7 @@
+function bothTests(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = (xs |> where(lambda x => x > 5 and x < 9))
+    }
+
+    return xs |> where(lambda x => x > 5) |> where(lambda x => x < 9)
+}

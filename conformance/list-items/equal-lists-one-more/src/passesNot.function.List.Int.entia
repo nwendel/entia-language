@@ -1,0 +1,10 @@
+function passesNot(xs: List<Int>, n: Int): Bool {
+    requires {
+        given: n < 5
+    }
+    ensures {
+        same: result
+    }
+
+    return (xs |> append(n) |> where(lambda x => x > 5)) = (xs |> where(lambda x => x > 5))
+}

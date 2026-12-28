@@ -1,0 +1,19 @@
+function readsItsOwnCount(rows: List<Int>, xs: List<Int>): List<Int> {
+    ensures {
+        known: count(result) <= count(rows)
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        var part: List<Int> := []
+        for each x in xs {
+            if count(out) > 1 {
+                part := part |> append(x)
+            }
+        }
+        if count(part) > 0 or count(out) < 2 {
+            out := out |> append(row)
+        }
+    }
+    return out
+}

@@ -677,8 +677,8 @@ fn false_lines(
     let assumed = unit.requires(&env, subject, assumed);
     unit.unkept = only.is_some_and(|only| only.without_kept);
     unit.body(&mut env, subject);
-    if let (false, Some(span)) = (unit.merges.is_empty(), subject.sites.first()) {
-        unit.settle_merges(assumed.of_parameters(), subject.path, *span);
+    if let (false, Some(span)) = (unit.compares_none(), subject.sites.first()) {
+        unit.settle_merges(&|from| assumed.at(from), subject.path, *span);
     }
     let asked = reached(&unit, subject, settled);
     let mut never = BTreeMap::new();

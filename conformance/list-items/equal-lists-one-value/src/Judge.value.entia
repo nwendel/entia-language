@@ -1,0 +1,3 @@
+value Judge {
+    of: function(List<Int>, Int): Int
+}

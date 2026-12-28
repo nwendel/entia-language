@@ -1,0 +1,7 @@
+function passing(xs: List<Int>): List<Int> {
+    ensures {
+        same: result = xs
+    }
+
+    return xs |> where(lambda x => x > 5)
+}

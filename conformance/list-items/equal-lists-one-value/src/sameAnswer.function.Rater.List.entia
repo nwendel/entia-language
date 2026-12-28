@@ -1,0 +1,7 @@
+function sameAnswer(p: Rater, a: List<Int>): Bool {
+    ensures {
+        same: p.of(a |> where(lambda x => x > 5)) = p.of(a |> where(lambda x => not (x <= 5)))
+    }
+
+    return true
+}

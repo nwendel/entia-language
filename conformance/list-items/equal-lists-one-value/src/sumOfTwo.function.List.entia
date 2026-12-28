@@ -1,0 +1,7 @@
+function sumOfTwo(xs: List<Int>): Bool {
+    ensures {
+        sameTwice: xs = [1, 2] implies (xs |> sum(lambda x => x)) = 3
+    }
+
+    return true
+}

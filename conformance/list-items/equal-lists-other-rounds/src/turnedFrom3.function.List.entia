@@ -1,0 +1,7 @@
+function turnedFrom3(items: List<Int>): List<Int> {
+    var out: List<Int> := []
+    for each i in 3 to count(items) + 2 {
+        out := out |> append(items |> at(count(items) + 2 - i))
+    }
+    return out
+}

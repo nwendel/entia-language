@@ -1,0 +1,7 @@
+action Basket.addTwo(n: Int) {
+    self.tags.append(1)
+    self.tags.append(n + 5)
+    if n > 0 {
+        self.big.append(n + 5)
+    }
+}

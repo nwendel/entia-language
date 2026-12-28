@@ -1,0 +1,15 @@
+function belowTheLimit(rows: List<List<Int>>, most: Int): List<Int> {
+    ensures {
+        known: count(result) <= most
+    }
+
+    var out: List<Int> := []
+    for each row in rows {
+        for each x in row {
+            if count(out) < most {
+                out := out |> append(x)
+            }
+        }
+    }
+    return out
+}

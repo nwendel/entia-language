@@ -1,0 +1,13 @@
+function keptNumbered(xs: List<Int>): List<Int> {
+    ensures {
+        known: result |> all(lambda x => x >= 0)
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        if x > 3 {
+            out := out |> append(count(out))
+        }
+    }
+    return out
+}
