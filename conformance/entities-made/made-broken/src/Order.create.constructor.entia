@@ -6,6 +6,6 @@ constructor Order.create(number: Identity<Order>, lines: List<OrderLine>) {
     return Order {
         number := number
         lines := lines
-        status: Draft
+        status := Draft
     }
 }

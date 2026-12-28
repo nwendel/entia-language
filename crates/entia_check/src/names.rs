@@ -714,8 +714,6 @@ fn others(file: &ParsedFile, names: &Names) -> HashMap<usize, usize> {
                 | SyntaxKind::ImportEntry
                 | SyntaxKind::StateCase
                 | SyntaxKind::StateSet
-                | SyntaxKind::StartState
-                | SyntaxKind::Move
                 | SyntaxKind::Transition
         );
         if states {

@@ -3,5 +3,5 @@ action Account.close() {
         empty: self.balance = 0
     }
 
-    self.status: Frozen to Closed
+    self.status := Closed
 }

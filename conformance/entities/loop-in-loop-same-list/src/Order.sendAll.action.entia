@@ -1,7 +1,9 @@
 action Order.sendAll() {
     for each line in self.lines {
         for each other in self.lines {
-            other.status: Picked to Shipped
+            if other.status is Picked {
+                other.status := Shipped
+            }
         }
     }
 }

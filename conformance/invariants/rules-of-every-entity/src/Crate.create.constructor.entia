@@ -2,6 +2,6 @@ constructor Crate.create(id: Identity<Crate>, tours: List<Tour>) {
     return Crate {
         id := id
         tours := tours
-        a: Idle
+        a := Idle
     }
 }

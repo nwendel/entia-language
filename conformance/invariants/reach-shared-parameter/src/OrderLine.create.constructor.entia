@@ -3,6 +3,6 @@ constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int) {
         lineId := lineId
         quantity := quantity
         reserved := quantity
-        status: Open
+        status := Open
     }
 }

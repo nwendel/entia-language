@@ -1,6 +1,6 @@
 action Order.finishUnlessOpen() {
     let open := self.lines |> any(lambda line => line.status is Open)
     if not open {
-        self.lifecycle: Draft to Done
+        self.lifecycle := Done
     }
 }

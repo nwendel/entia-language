@@ -1,6 +1,7 @@
 action Order.overlap() {
     for each line in self.lines {
-        line.status: Open or Picked to Shipped
-        line.status: Picked to Cancelled
+        if line.status is Picked {
+            line.status := Cancelled
+        }
     }
 }

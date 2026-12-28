@@ -7,7 +7,7 @@
     "7.45.3",
     "7.45.4"
   ],
-  "description": "An entity's invariant may read its fields, alone or with tests of its own states (`shippedIsPriced`). It is proved for every constructor of the entity (whose `requires` it may assume) and for every change of one of its entities in an action, at any depth: by identity (`changeQuantity`, `weighParcel` on a parcel of a line) and in `for each` (`ship`, where a move is a filter and `line.price := price` sets every line). The action's `requires` is what the proof knows of the arguments; `append` adds an entity its constructor made, and a move of states alone (`sendParcel`) keeps invariants that do not read those states. A command's literal arguments are proved against a constructor's `requires` at build time. Nothing is checked when the program runs.",
+  "description": "An entity's invariant may read its fields, alone or with tests of its own states (`shippedIsPriced`). It is proved for every constructor of the entity (whose `requires` it may assume) and for every change of one of its entities in an action, at any depth: by identity (`changeQuantity`, `weighParcel` on a parcel of a line) and in `for each` (`ship`, which sets the state of some lines and where `line.price := price` sets every line). The action's `requires` is what the proof knows of the arguments; `append` adds an entity its constructor made, and a move of states alone (`sendParcel`) keeps invariants that do not read those states. A command's literal arguments are proved against a constructor's `requires` at build time. Nothing is checked when the program runs.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

@@ -4,6 +4,6 @@ constructor StockItem.create(sku: Identity<StockItem>) {
         sku := sku
         available := 0
         reserved := 0
-        status: Active
+        status := Active
     }
 }

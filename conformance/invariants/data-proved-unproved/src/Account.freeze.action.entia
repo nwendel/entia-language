@@ -3,5 +3,5 @@ action Account.freeze() {
         settled: self.pending = 0
     }
 
-    self.status: Open to Frozen
+    self.status := Frozen
 }

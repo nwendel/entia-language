@@ -2,6 +2,6 @@ constructor Order.create(key: Identity<Order>, lines: List<OrderLine>) {
     return Order {
         key := key
         lines := lines
-        status: Open
+        status := Open
     }
 }

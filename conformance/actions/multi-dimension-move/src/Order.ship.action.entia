@@ -3,5 +3,5 @@ action Order.ship() {
         isOpen: self.lifecycle is Open
     }
 
-    self.fulfillment: NotShipped to Shipped
+    self.fulfillment := Shipped
 }

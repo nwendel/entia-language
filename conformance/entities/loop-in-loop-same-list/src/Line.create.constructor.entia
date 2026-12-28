@@ -2,6 +2,6 @@ constructor Line.create(id: Identity<Line>, parcels: List<Parcel>) {
     return Line {
         id := id
         parcels := parcels
-        status: Picked
+        status := Picked
     }
 }

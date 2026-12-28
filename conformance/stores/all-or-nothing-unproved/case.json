@@ -4,7 +4,7 @@
     "7.15.1",
     "7.16.4"
   ],
-  "description": "A move called in a loop: the second round's order is not known to be in the state the move starts from.",
+  "description": "An action that sets a state, called in a loop: the order of the second round is not known to be in one with a transition to it.",
   "verdict": "rejected",
   "diagnostics": [
     {

@@ -5,6 +5,6 @@ constructor Order.madeKey(count: Int) {
         count := count
         label := "made"
         lines := []
-        status: Open
+        status := Open
     }
 }

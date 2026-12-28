@@ -3,6 +3,6 @@ constructor Line.create(lineId: Identity<Line>, qty: Int, parcels: List<Parcel>)
         lineId := lineId
         qty := qty
         parcels := parcels
-        status: Open
+        status := Open
     }
 }

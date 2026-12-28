@@ -1,5 +1,5 @@
 //! The state checker on random programs (SPEC.md §11.2): their rules read
-//! states only, and their bodies have every form (moves, `if`, `for each`
+//! states only, and their bodies have every form (a state set, `if`, `for each`
 //! inside `for each`, changes by identity, appends, drops, `requires`). Every
 //! run an error shows must break its rule when the Lean executor runs it
 //! (`replay.rs`), and no state or action of such a run may have a warning that
@@ -13,6 +13,7 @@ mod common;
 mod replay;
 
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -32,7 +33,7 @@ impl Rng {
     }
 }
 
-/// A place whose state a body may read and move: its text, and its level
+/// A place whose state a body may read and set: its text, and its level
 /// (the aggregate, a line, a parcel).
 type Place = (&'static str, usize);
 
@@ -97,7 +98,7 @@ impl Gen<'_> {
             let place = *places.last().expect("a place");
             match self.0.below(if depth < 4 { 9 } else { 3 }) {
                 0..=2 => {
-                    // Mostly a move that a test allows, so that runs go on.
+                    // Mostly one that a test allows, so that runs go on.
                     let from = self.state(place.1);
                     let to = self.state(place.1);
                     if from == to {
@@ -107,10 +108,10 @@ impl Gen<'_> {
                     if self.0.chance(80) {
                         let _ = writeln!(
                             out,
-                            "{pad}if {dim} is {from} {{\n{pad}    {dim}: {from} to {to}\n{pad}}}"
+                            "{pad}if {dim} is {from} {{\n{pad}    {dim} := {to}\n{pad}}}"
                         );
                     } else {
-                        let _ = writeln!(out, "{pad}{dim}: {from} to {to}");
+                        let _ = writeln!(out, "{pad}{dim} := {to}");
                     }
                 }
                 3 | 4 => {
@@ -123,7 +124,7 @@ impl Gen<'_> {
                     }
                     let _ = writeln!(out, "{pad}}}");
                 }
-                // Over the list of the one loop around it; only moves are in
+                // Over the list of the one loop around it; only states are set in
                 // it.
                 5 | 6 if places.len() == 2 && depth == 1 && self.0.chance(30) => {
                     let (list, name) = (Self::list(places[0]), "other");
@@ -153,7 +154,7 @@ impl Gen<'_> {
                     let _ = match from == to {
                         true => writeln!(out, "{pad}{one}.drop()"),
                         false => {
-                            writeln!(out, "{pad}{one}.{}: {from} to {to}", DIMS[place.1 + 1].0)
+                            writeln!(out, "{pad}{one}.{} := {to}", DIMS[place.1 + 1].0)
                         }
                     };
                 }
@@ -218,7 +219,7 @@ fn program(rng: &mut Rng, dir: &Path) {
             &format!("{owner}.create.constructor.entia"),
             format!(
                 "constructor {owner}.create(key: Identity<{owner}>{param}) {{\n    return {owner} \
-                 {{\n        key := key\n{field}        {dim}: {}\n    }}\n}}\n",
+                 {{\n        key := key\n{field}        {dim} := {}\n    }}\n}}\n",
                 states[0]
             ),
         );
@@ -253,6 +254,32 @@ fn program(rng: &mut Rng, dir: &Path) {
             &format!("Order.act{k}.action.entia"),
             format!("action Order.act{k}({}) {{\n{body}}}\n", params.join(", ")),
         );
+    }
+}
+
+/// The report on the program in `dir`, without the lines that set a state from
+/// none that may become it (`E0294`): the generator does not follow which one
+/// a dimension is in.
+fn allowed(dir: &Path) -> Value {
+    loop {
+        let report = replay::check(dir.to_str().expect("utf-8 path"));
+        let mut lines: BTreeMap<&str, BTreeSet<u64>> = BTreeMap::new();
+        for d in report["diagnostics"].as_array().expect("diagnostics") {
+            if d["code"] == "E0294" {
+                let line = d["span"]["start"]["line"].as_u64().expect("line");
+                let file = d["file"].as_str().expect("file");
+                lines.entry(file).or_default().insert(line);
+            }
+        }
+        if lines.is_empty() {
+            return report;
+        }
+        for (file, wrong) in lines {
+            let text = std::fs::read_to_string(dir.join(file)).expect("reads");
+            let kept = text.lines().zip(1..).filter(|(_, n)| !wrong.contains(n));
+            let kept: String = kept.map(|(line, _)| format!("{line}\n")).collect();
+            std::fs::write(dir.join(file), kept).expect("writes");
+        }
     }
 }
 
@@ -301,7 +328,7 @@ fn every_run_shown_breaks_its_rule() {
         let path = dir.to_str().expect("utf-8 path");
         assert_eq!(replay::entia(&["library", "add", "standard", path]).0, 0);
         common::add_imports(dir);
-        let report = replay::check(path);
+        let report = allowed(dir);
         let wrong = contradicted(&report);
         assert!(
             wrong.is_empty(),

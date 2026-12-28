@@ -1,3 +1,7 @@
 action Ticket.close() {
-    self.stage: Triaged to Closed
+    requires {
+        fromTriaged: self.stage is Triaged
+    }
+
+    self.stage := Closed
 }

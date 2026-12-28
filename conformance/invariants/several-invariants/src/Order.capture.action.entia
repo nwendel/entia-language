@@ -3,5 +3,5 @@ action Order.capture() {
         isConfirmed: self.lifecycle is Confirmed
     }
 
-    self.payment: Unpaid to Captured
+    self.payment := Captured
 }

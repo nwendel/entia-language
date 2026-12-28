@@ -3,7 +3,7 @@ action Order.payAndClose(n: Int) {
         unpaid: self.pay is Unpaid
     }
 
-    self.status: Open to Closed {
+    self.status := Closed {
         by := n
     }
     self.payAfter()

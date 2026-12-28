@@ -3,5 +3,5 @@ action Order.place() {
         enough: count(self.lines) >= 2
     }
 
-    self.status: Draft to Placed
+    self.status := Placed
 }

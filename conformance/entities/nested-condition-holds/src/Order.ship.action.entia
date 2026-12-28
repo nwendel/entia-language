@@ -4,10 +4,14 @@ action Order.ship() {
     }
 
     for each line in self.lines {
-        line.status: Picked to Shipped
+        if line.status is Picked {
+            line.status := Shipped
+        }
         for each parcel in line.parcels {
-            parcel.shipping: Packed to Sent
+            if parcel.shipping is Packed {
+                parcel.shipping := Sent
+            }
         }
     }
-    self.fulfillment: Pending to Shipped
+    self.fulfillment := Shipped
 }

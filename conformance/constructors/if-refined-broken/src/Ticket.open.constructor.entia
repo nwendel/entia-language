@@ -5,7 +5,7 @@ constructor Ticket.open(key: Identity<Ticket>, day: Option<Int>, size: Int, urge
             day := 0
             share := 1
             note := day
-            lifecycle: Waiting
+            lifecycle := Waiting
         }
     }
     if urgent {
@@ -16,7 +16,7 @@ constructor Ticket.open(key: Identity<Ticket>, day: Option<Int>, size: Int, urge
                 day := day
                 share := share
                 note := none
-                lifecycle: Planned {
+                lifecycle := Planned {
                     on := day
                 }
             }
@@ -26,7 +26,7 @@ constructor Ticket.open(key: Identity<Ticket>, day: Option<Int>, size: Int, urge
             day := day
             share := 100
             note := day
-            lifecycle: Planned {
+            lifecycle := Planned {
                 on := day
             }
         }
@@ -36,6 +36,6 @@ constructor Ticket.open(key: Identity<Ticket>, day: Option<Int>, size: Int, urge
         day := day
         share := 50
         note := day
-        lifecycle: Waiting
+        lifecycle := Waiting
     }
 }

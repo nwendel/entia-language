@@ -23,6 +23,6 @@ constructor Board.make(
         friends := friends
         tasks := tasks
         notes := notes
-        mode: Busy
+        mode := Busy
     }
 }

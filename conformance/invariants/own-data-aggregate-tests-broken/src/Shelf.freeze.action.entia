@@ -1,5 +1,5 @@
 action Shelf.freeze() {
-    self.mode: Active to Frozen
+    self.mode := Frozen
     for each slot in self.slots {
         slot.count := 0
     }

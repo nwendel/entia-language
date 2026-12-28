@@ -1,0 +1,7 @@
+action Cart.review(reviewer: String, at: Instant) {
+    requires {
+        fromOpen: self.phase is Open
+    }
+
+    self.phase := Review { reviewer := reviewer, at := at }
+}

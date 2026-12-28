@@ -2213,9 +2213,9 @@ mod tests {
                     "T.aggregate.entia",
                     "aggregate T { s: state { start A {} } }"
                 ),
-                ("T.go.action.entia", "action T.go() { self.x: Q to R }"),
+                ("T.go.action.entia", "action T.go() { self.x := R }"),
             ]),
-            ["E0205"]
+            ["E0224"]
         );
     }
 
@@ -2225,7 +2225,7 @@ mod tests {
         assert_eq!(
             codes(&[
                 ("T.aggregate.entia", "aggregate T { s: state { b {} } }"),
-                ("T.go.action.entia", "action T.go() { self.s: A to B }"),
+                ("T.go.action.entia", "action T.go() { self.s := B }"),
             ]),
             Vec::<&str>::new()
         );
@@ -2323,58 +2323,51 @@ mod tests {
             )
         };
         assert_eq!(
-            c("{ self.lifecycle: Draft to Placed { at := d } }"),
+            c("{ self.lifecycle := Placed { at := d } }"),
             Vec::<&str>::new()
         );
-        // Placed to Confirmed carries `at`; `by` must be supplied.
-        assert_eq!(c("{ self.lifecycle: Placed to Confirmed }"), ["E0223"]);
+        // Every field of the new state is written, also one that the state
+        // before has: nothing is taken along (SPEC.md §7.12.3).
+        assert_eq!(c("{ self.lifecycle := Confirmed }"), ["E0223"]);
+        assert_eq!(c("{ self.lifecycle := Confirmed { by := s } }"), ["E0223"]);
         assert_eq!(
-            c("{ self.lifecycle: Placed to Confirmed { by := s } }"),
+            c(
+                "{\n    requires {\n        placed: self.lifecycle is Placed\n    }\n    self.lifecycle := Confirmed { at := self.at, by := s }\n}"
+            ),
             Vec::<&str>::new()
         );
-        // Draft or Placed to Confirmed: `at` does not carry from Draft.
+        assert_eq!(c("{ self.lifecycle := Placed { at := s } }"), ["E0226"]);
+        assert_eq!(c("{ self.lifecycle := Placed { at := x } }"), ["E0225"]);
         assert_eq!(
-            c("{ self.lifecycle: Draft or Placed to Confirmed { by := s } }"),
-            ["E0223"]
-        );
-        assert_eq!(
-            c("{ self.lifecycle: Draft to Placed { at := s } }"),
-            ["E0226"]
-        );
-        assert_eq!(
-            c("{ self.lifecycle: Draft to Placed { at := x } }"),
-            ["E0225"]
-        );
-        assert_eq!(
-            c("{ self.lifecycle: Draft to Placed { at := d, by := s } }"),
+            c("{ self.lifecycle := Placed { at := d, by := s } }"),
             ["E0224"]
         );
         assert_eq!(
-            c("{ self.lifecycle: Draft to Placed { at := d, at := d } }"),
+            c("{ self.lifecycle := Placed { at := d, at := d } }"),
             ["E0222"]
         );
         assert_eq!(
-            c("{ self.lifecycle: Draft to Placed { at := d }, self.lifecycle: Placed to Draft }"),
+            c("{ self.lifecycle := Placed { at := d }, self.lifecycle := Draft }"),
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("{ self.lifecycle: Draft to Placed { at := d }, self.payment: Unpaid to Paid }"),
+            c("{ self.lifecycle := Placed { at := d }, self.payment := Paid }"),
             Vec::<&str>::new()
         );
         assert_eq!(
             c(
-                "{\n    requires {\n        paid: self.payment is Paid\n    }\n    self.lifecycle: Draft to Placed { at := d }\n}"
+                "{\n    requires {\n        paid: self.payment is Paid\n    }\n    self.lifecycle := Placed { at := d }\n}"
             ),
             Vec::<&str>::new()
         );
         assert_eq!(
             c(
-                "{\n    requires {\n        draft: self.lifecycle is Draft\n    }\n    self.lifecycle: Draft to Placed { at := d }\n}"
+                "{\n    requires {\n        draft: self.lifecycle is Draft\n    }\n    self.lifecycle := Placed { at := d }\n}"
             ),
             Vec::<&str>::new()
         );
-        assert_eq!(c("{ self.lifecycl: Draft to Placed }"), ["E0205"]);
-        assert_eq!(c("{ self.lifecycle: Draft to Plced }"), ["E0206"]);
+        assert_eq!(c("{ self.lifecycl := Placed }"), ["E0224"]);
+        assert_eq!(c("{ self.lifecycle := Plced }"), ["E0206"]);
         // Field edits.
         assert_eq!(
             c("{ self.number := s, self.note := s, self.lines.append(i), self.lines.remove(i) }"),
@@ -2386,7 +2379,7 @@ mod tests {
         );
         assert_eq!(c("{ self.number := i }"), ["E0226"]);
         assert_eq!(c("{ self.numbr := s }"), ["E0224"]);
-        assert_eq!(c("{ self.lifecycle := s }"), ["E0224"]);
+        assert_eq!(c("{ self.lifecycle := s }"), ["E0900"]);
         assert_eq!(c("{ self.lines.push(i) }"), ["E0227"]);
         assert_eq!(c("{ self.number.append(s) }"), ["E0226"]);
         assert_eq!(c("{ self.lines.append(s) }"), ["E0226"]);
@@ -2413,54 +2406,54 @@ mod tests {
             )
         };
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle: Draft, payment: Unpaid }"),
+            c("{ number := s, note := o, lines := l, lifecycle := Draft, payment := Unpaid }"),
             Vec::<&str>::new()
         );
         assert_eq!(
             c(
-                "{ number := s, note := s, lines := l, lifecycle: Placed { at := d }, payment: Paid }"
+                "{ number := s, note := s, lines := l, lifecycle := Placed { at := d }, payment := Paid }"
             ),
             Vec::<&str>::new()
         );
         assert_eq!(
-            c("{ number := s, lines := l, lifecycle: Draft, payment: Unpaid }"),
+            c("{ number := s, lines := l, lifecycle := Draft, payment := Unpaid }"),
             ["E0223"]
         );
         // Every dimension is given its start state.
         assert_eq!(
-            c("{ number := s, note := o, lines := l, payment: Unpaid }"),
+            c("{ number := s, note := o, lines := l, payment := Unpaid }"),
             ["E0223"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle: Placed, payment: Paid }"),
+            c("{ number := s, note := o, lines := l, lifecycle := Placed, payment := Paid }"),
             ["E0223"]
         );
         assert_eq!(
             c(
-                "{ number := s, number := s, note := o, lines := l, lifecycle: Draft, payment: Paid }"
+                "{ number := s, number := s, note := o, lines := l, lifecycle := Draft, payment := Paid }"
             ),
             ["E0222"]
         );
         assert_eq!(
             c(
-                "{ number := s, note := o, lines := l, lifecycle: Draft, payment: Paid, payment: Unpaid }"
+                "{ number := s, note := o, lines := l, lifecycle := Draft, payment := Paid, payment := Unpaid }"
             ),
             ["E0222"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle := s, payment: Paid }"),
-            ["E0223", "E0224"]
+            c("{ number := s, note := o, lines := l, lifecycle := s, payment := Paid }"),
+            ["E0900"]
         );
         assert_eq!(
-            c("{ number: Draft, note := o, lines := l, lifecycle: Draft, payment: Paid }"),
-            ["E0223", "E0226"]
+            c("{ number := Draft, note := o, lines := l, lifecycle := Draft, payment := Paid }"),
+            ["E0201"]
         );
         assert_eq!(
-            c("{ number := d, note := o, lines := l, lifecycle: Draft, payment: Paid }"),
+            c("{ number := d, note := o, lines := l, lifecycle := Draft, payment := Paid }"),
             ["E0226"]
         );
         assert_eq!(
-            c("{ number := s, note := o, lines := l, lifecycle: Draft, payment: Pending }"),
+            c("{ number := s, note := o, lines := l, lifecycle := Draft, payment := Pending }"),
             ["E0206"]
         );
         // A start state is never filled in, even one without fields.

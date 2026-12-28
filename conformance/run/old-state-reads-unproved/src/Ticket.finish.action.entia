@@ -1,5 +1,9 @@
 action Ticket.finish(day: Int) {
-    self.status: Assigned to Closed {
+    requires {
+        fromAssigned: self.status is Assigned
+    }
+
+    self.status := Closed {
         summary := "{self.title} done by {self.owner}"
         took := day - self.since
     }

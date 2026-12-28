@@ -4,6 +4,6 @@ constructor Order.wrongType(key: Identity<Order>, count: Int) {
         count := count
         label := count + 1
         lines := []
-        status: Open
+        status := Open
     }
 }

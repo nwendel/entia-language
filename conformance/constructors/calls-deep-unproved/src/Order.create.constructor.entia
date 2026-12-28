@@ -4,6 +4,6 @@ constructor Order.create(key: Identity<Order>, total: Int, lines: List<Line>, sp
         total := total
         lines := lines
         spare := spare
-        st: Draft
+        st := Draft
     }
 }

@@ -7,6 +7,6 @@ constructor Line.pos(lineId: Identity<Line>, qty: Int) {
         lineId := lineId
         qty := qty
         parcels := []
-        status: Open
+        status := Open
     }
 }

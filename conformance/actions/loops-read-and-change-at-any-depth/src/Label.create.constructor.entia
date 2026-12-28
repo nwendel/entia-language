@@ -6,6 +6,6 @@ constructor Label.create(labelId: Identity<Label>, pieces: Int) {
     return Label {
         labelId := labelId
         pieces := pieces
-        status: Open
+        status := Open
     }
 }

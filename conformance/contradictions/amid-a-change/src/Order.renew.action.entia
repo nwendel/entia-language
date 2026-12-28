@@ -3,6 +3,6 @@ action Order.renew() {
         closed: self.status is Closed
     }
 
-    self.pay: Paid to Unpaid
+    self.pay := Unpaid
     self.settle()
 }

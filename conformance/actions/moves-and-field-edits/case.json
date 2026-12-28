@@ -5,7 +5,7 @@
     "7.12.3",
     "7.12.5"
   ],
-  "description": "Fields that carry (placedOn from Placed to Confirmed) need not be supplied; field edits take parameters (T into Option<T>); an action without moves is never dead.",
+  "description": "A field of the state before is written again in the new one (`placedOn` from Placed to Confirmed); field edits take parameters (T into Option<T>); an action without moves is never dead.",
   "verdict": "accepted",
   "diagnostics": [
     {

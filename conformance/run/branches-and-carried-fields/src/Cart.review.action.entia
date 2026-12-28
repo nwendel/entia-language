@@ -1,3 +1,0 @@
-action Cart.review(reviewer: String, at: Instant) {
-    self.phase: Open to Review { reviewer := reviewer, at := at }
-}

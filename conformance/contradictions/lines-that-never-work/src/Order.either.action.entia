@@ -1,8 +1,8 @@
 action Order.either(n: Int) {
     if n > 0 {
-        self.pay: Unpaid to Paid
+        self.pay := Paid
     } else {
         self.inner(n + 3)
-        self.pay: Unpaid to Paid
+        self.pay := Paid
     }
 }

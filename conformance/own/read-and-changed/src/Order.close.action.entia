@@ -3,7 +3,7 @@ action Order.close(day: Int, note: String) {
         open: self.status is Open
     }
 
-    self.status: Open to Closed {
+    self.status := Closed {
         day := day
         note := "{note}, before {self.note}"
     }

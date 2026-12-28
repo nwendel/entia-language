@@ -1379,7 +1379,6 @@ impl<'a> Checker<'a> {
             },
             args: None,
             fields: fields.to_vec(),
-            start: Vec::new(),
         };
         Some((state, ValueExpr { kind, span: e.span }))
     }
@@ -5044,12 +5043,6 @@ impl<'a> Checker<'a> {
                 {
                     self.own_call(cx, scope, let_types, call)
                 }
-                Statement::Move {
-                    place,
-                    sources,
-                    target,
-                    fields,
-                } => Some(self.move_state(cx, scope, let_types, place, sources, target, fields)),
                 _ => None,
             };
             if let Some(made) = own {
@@ -5082,7 +5075,6 @@ impl<'a> Checker<'a> {
                     });
             }
             match statement {
-                Statement::Move { .. } => unreachable!("made above"),
                 // A call of a command (SPEC.md §7.52.3).
                 Statement::Do(value)
                     if matches!(value.ungrouped().kind, ValueExprKind::Try { .. }) =>
@@ -5510,7 +5502,9 @@ impl<'a> Checker<'a> {
                     );
                 }
                 Statement::Return(value) if self.returns_another(scope, value) => {
-                    self.infer(cx, scope, value, true);
+                    for part in value.ungrouped().parts() {
+                        self.without_place(cx, scope, part);
+                    }
                     out = None;
                 }
                 Statement::Return(value) => {
@@ -7501,32 +7495,11 @@ impl<'a> Checker<'a> {
             {
                 self.constants_of(cx, scope, e, name, args, *close, None, quiet)
             }
-            ValueExprKind::Record {
-                name,
-                args,
-                fields,
-                start,
-            } if let Some(ty) = self.makes(name, args.as_deref()) => {
-                let made = self.new_entity(cx, scope, name, fields, start);
+            ValueExprKind::Record { name, args, fields }
+                if let Some(ty) = self.makes(name, args.as_deref()) =>
+            {
+                let made = self.new_entity(cx, scope, name, fields);
                 Typed::of(ty, made)
-            }
-            // `status: Draft` in anything else (SPEC.md §7.25.1).
-            ValueExprKind::Record { fields, start, .. } if let Some(first) = start.first() => {
-                let report = Diagnostic::new(
-                    Code::ActionFormMismatch,
-                    scope.path,
-                    first.dimension.span,
-                    "only what a constructor makes starts in a state: `name: State` is \
-                         written in a constructor, in what it makes",
-                )
-                .with_found(format!("{}: {}", first.dimension.text, first.state.text));
-                if !quiet {
-                    self.report(report);
-                }
-                ValueExpr::given(fields, start).for_each(|v| {
-                    self.infer(cx, scope, v, true);
-                });
-                Typed::failed()
             }
             ValueExprKind::Group(inner) => self.infer(cx, scope, inner, quiet),
             ValueExprKind::Try { call, .. } => {
@@ -8809,7 +8782,6 @@ impl<'a> Checker<'a> {
                 },
                 args: None,
                 fields: fields.to_vec(),
-                start: Vec::new(),
             },
             span: e.span,
         };

@@ -3,6 +3,6 @@ constructor Refund.request(refundId: Identity<Refund>, amount: Int, reason: Stri
         refundId := refundId
         amount := amount
         reason := reason
-        status: Requested
+        status := Requested
     }
 }

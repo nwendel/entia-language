@@ -1,5 +1,5 @@
 action Order.finishInside() {
     if self.lines |> all(lambda line => line.status is Picked or self.lifecycle is Done) and self.lifecycle is Draft {
-        self.lifecycle: Draft to Done
+        self.lifecycle := Done
     }
 }

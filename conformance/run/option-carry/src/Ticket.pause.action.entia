@@ -1,3 +1,0 @@
-action Ticket.pause() {
-    self.phase: Confirmed to Paused
-}

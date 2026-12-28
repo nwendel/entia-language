@@ -1,3 +1,3 @@
 action OrderLine.pick() {
-    self.status: Open to Picked
+    self.status := Picked
 }

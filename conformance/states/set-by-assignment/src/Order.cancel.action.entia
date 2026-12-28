@@ -1,0 +1,11 @@
+action Order.cancel(by: String) {
+    requires {
+        open: self.life is Draft or Confirmed
+    }
+
+    self.life := Cancelled {
+        by := by
+        day := self.life.day
+        confirmedBy := self.life.by
+    }
+}

@@ -3,6 +3,6 @@ constructor Order.restore(id: Identity<Order>, note: String) {
         id := id
         note := note
         quantity := 1
-        status: Draft
+        status := Draft
     }
 }

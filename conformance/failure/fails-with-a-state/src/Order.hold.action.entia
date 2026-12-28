@@ -7,7 +7,7 @@ action Order.hold(by: Int) {
         status := self.status
         at := by
     })
-    self.status: Open to Held {
+    self.status := Held {
         by := by
     }
     self.last := self.status

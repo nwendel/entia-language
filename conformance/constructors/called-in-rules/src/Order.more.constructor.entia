@@ -7,6 +7,6 @@ constructor Order.more(id: Identity<Order>, note: String, quantity: Int) {
         id := id
         note := note
         quantity := quantity
-        status: Draft
+        status := Draft
     }
 }

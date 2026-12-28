@@ -3,5 +3,5 @@ action Account.freeze() {
         empty: self.balance = 0
     }
 
-    self.status: Open to Frozen
+    self.status := Frozen
 }

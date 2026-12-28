@@ -15,13 +15,13 @@ constructor OrderLine.create(
             lineId := lineId
             quantity := quantity
             price := total
-            status: Picked
+            status := Picked
         }
     }
     return OrderLine {
         lineId := lineId
         quantity := quantity
         price := total
-        status: Open
+        status := Open
     }
 }

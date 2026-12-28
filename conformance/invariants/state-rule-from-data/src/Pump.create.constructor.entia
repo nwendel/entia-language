@@ -2,7 +2,7 @@ constructor Pump.create(id: Identity<Pump>) {
     return Pump {
         id := id
         pressure := 0
-        power: Off
-        alarm: Quiet
+        power := Off
+        alarm := Quiet
     }
 }

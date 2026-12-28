@@ -198,8 +198,7 @@ impl Steps<'_> {
                     arm.body = self.block(&arm.body);
                 }
             }
-            // Only an action moves a state.
-            Statement::Move { .. } | Statement::Stop(_) => {}
+            Statement::Stop(_) => {}
         }
     }
 

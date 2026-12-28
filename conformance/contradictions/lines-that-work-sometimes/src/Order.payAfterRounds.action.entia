@@ -6,5 +6,5 @@ action Order.payAfterRounds(n: Int) {
     for each k in 1 to n {
         self.inner(k)
     }
-    self.pay: Unpaid to Paid
+    self.pay := Paid
 }

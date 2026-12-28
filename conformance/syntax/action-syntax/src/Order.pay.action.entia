@@ -1,3 +1,3 @@
 action Order.Pay() {
-    self.payment: Unpaid to Paid
+    self.payment := Paid
 }

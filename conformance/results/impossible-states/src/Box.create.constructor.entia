@@ -3,8 +3,8 @@ constructor Box.create(id: Identity<Box>, lines: List<Line>) {
         id := id
         lines := lines
         spare := []
-        power: Off
-        motor: Still
-        alarm: Quiet
+        power := Off
+        motor := Still
+        alarm := Quiet
     }
 }

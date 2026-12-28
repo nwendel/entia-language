@@ -2,7 +2,7 @@ constructor Ticket.open(key: Identity<Ticket>) {
     return Ticket {
         key := key
         count := 0
-        stage: Early
-        flag: Down
+        stage := Early
+        flag := Down
     }
 }

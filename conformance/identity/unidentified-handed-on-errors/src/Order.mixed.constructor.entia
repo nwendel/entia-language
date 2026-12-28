@@ -6,6 +6,6 @@ constructor Order.mixed(id: Identity<Order>, n: Int) {
         id := id
         note := "b"
         quantity := n
-        status: Draft
+        status := Draft
     }
 }

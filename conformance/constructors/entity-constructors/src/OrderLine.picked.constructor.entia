@@ -3,6 +3,6 @@ constructor OrderLine.picked(lineId: Identity<OrderLine>, quantity: Int, note: O
         lineId := lineId
         quantity := quantity
         note := note
-        status: Picked
+        status := Picked
     }
 }

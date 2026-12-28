@@ -3,11 +3,11 @@ constructor Order.missing(key: Identity<Order>, n: Int) {
         return Order {
             key := key
             total := n
-            lifecycle: Rush
+            lifecycle := Rush
         }
     }
     return Order {
         key := key
-        lifecycle: Closed
+        lifecycle := Closed
     }
 }

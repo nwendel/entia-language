@@ -7,6 +7,6 @@ constructor OrderLine.create(lineId: Identity<OrderLine>, quantity: Int, price: 
         lineId := lineId
         quantity := quantity
         price := price
-        status: Open
+        status := Open
     }
 }

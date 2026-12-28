@@ -1,0 +1,8 @@
+constructor Parcel.create(code: Identity<Parcel>) {
+    return Parcel {
+        code := code
+        pick := Open {
+            box := code.value + 1
+        }
+    }
+}

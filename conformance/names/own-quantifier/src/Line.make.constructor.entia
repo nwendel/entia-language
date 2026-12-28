@@ -3,6 +3,6 @@ constructor Line.make(id: Int) {
         id := Identity<Line> {
             value := id
         }
-        status: Open
+        status := Open
     }
 }

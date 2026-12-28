@@ -1,0 +1,10 @@
+action Cart.reopen() {
+    requires {
+        fromApprovedRejected: self.phase is Approved or Rejected
+    }
+
+    self.phase := Review {
+        reviewer := self.reviewer
+        at := self.at
+    }
+}

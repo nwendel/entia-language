@@ -1,0 +1,7 @@
+action Ticket.close(reason: String) {
+    self.phase := Closed {
+        reason := reason
+        at := self.at
+        weight := self.weight
+    }
+}

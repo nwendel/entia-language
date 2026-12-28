@@ -1,0 +1,9 @@
+constructor Order.create(key: Identity<Order>) {
+    return Order {
+        key := key
+        total := 1
+        life := Open {
+            hint := 1
+        }
+    }
+}

@@ -3,12 +3,16 @@ action Order.holdDeep(n: Int) {
         for each p in l.parcels {
             for each i in p.items {
                 if i.count > n {
-                    i.status: Packed to Held {
-                        note := i.count + p.weight
+                    if i.status is Packed {
+                        i.status := Held {
+                            note := i.count + p.weight
+                        }
                     }
                 } else {
-                    i.status: Packed to Held {
-                        note := none
+                    if i.status is Packed {
+                        i.status := Held {
+                            note := none
+                        }
                     }
                 }
             }

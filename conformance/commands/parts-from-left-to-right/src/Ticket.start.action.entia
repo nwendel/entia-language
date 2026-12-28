@@ -1,5 +1,5 @@
 action Ticket.start() {
-    self.mode: Idle to Busy {
+    self.mode := Busy {
         q := one(5, 60)
         p := one(6, 50)
     }

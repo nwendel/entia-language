@@ -1,0 +1,11 @@
+action Order.cancelConfirmed(closedOn: Option<Date>) {
+    requires {
+        fromDraftConfirmed: self.lifecycle is Draft or Confirmed
+    }
+
+    self.lifecycle := Cancelled {
+        closedOn := closedOn
+        placedOn := self.placedOn
+        by := self.by
+    }
+}

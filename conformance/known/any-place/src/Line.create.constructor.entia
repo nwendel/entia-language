@@ -3,6 +3,6 @@ constructor Line.create(id: Identity<Line>) {
         id := id
         qty := 1
         note := none
-        at: Open
+        at := Open
     }
 }

@@ -3,7 +3,7 @@ action Order.pickAll() {
     let draft := self.lifecycle is Draft and self.total > 3
     for each line in self.lines {
         if draft and line.status is Open {
-            line.status: Open to Picked
+            line.status := Picked
         }
     }
     if open {

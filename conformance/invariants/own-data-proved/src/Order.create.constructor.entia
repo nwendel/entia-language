@@ -5,6 +5,6 @@ constructor Order.create(key: Identity<Order>) {
         worth := 0
         bigLines := 0
         lines := []
-        status: Open
+        status := Open
     }
 }

@@ -1,4 +1,0 @@
-action Cart.hold(sku: Identity<Item>, reason: String) {
-    self.items[sku].status: Open to Held { reason := reason }
-    self.items[sku].note := reason
-}

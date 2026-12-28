@@ -4,13 +4,13 @@
     "7.13.3",
     "7.12.3"
   ],
-  "description": "An action called after another change goes on from it: a field can be set again and a dimension moved again. `cancel` and `hold` stop the fulfillment twice, and `Stopped` is not `Picking or Packed`, so that call never works (`E0310`).",
+  "description": "An action called after another change goes on from it: a field can be set again and a dimension changed again. `cancel` and `hold` stop the fulfillment twice, and `Stopped` is not `Picking or Packed`, so that call never works (`E0310`).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0310",
       "file": "Order.cancel.action.entia",
-      "line": 4,
+      "line": 8,
       "column": 5
     },
     {

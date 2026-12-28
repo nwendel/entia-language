@@ -1,0 +1,5 @@
+action Order.tooLarge(n: Int) {
+    self.total, self.life := 9223372036854775807 + n, Open {
+        hint := deep(n + 5000)
+    }
+}

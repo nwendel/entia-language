@@ -3,5 +3,5 @@ action Task.finish() {
         isOpen: self.lifecycle is Open
     }
 
-    self.lifecycle: Open to Done
+    self.lifecycle := Done
 }

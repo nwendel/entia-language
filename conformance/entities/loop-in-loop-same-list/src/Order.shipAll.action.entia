@@ -9,7 +9,9 @@ action Order.shipAll() {
                 fresh: self.lines |> all(lambda one => one.parcels |> all(lambda parcel => parcel.mark is Fresh))
             }
 
-            other.status: Picked to Shipped
+            if other.status is Picked {
+                other.status := Shipped
+            }
         }
     }
 }

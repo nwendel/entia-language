@@ -1,0 +1,11 @@
+action Order.shipAll() {
+    requires {
+        allPicked: self.lines |> all(lambda line => line.pick is Picked)
+    }
+
+    for each line in self.lines {
+        line.pick := Shipped {
+            box := line.pick.box
+        }
+    }
+}

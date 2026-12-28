@@ -5,6 +5,6 @@ constructor Order.unknownName(key: Identity<Order>) {
         count := doubled
         label := "a"
         lines := []
-        status: Open
+        status := Open
     }
 }

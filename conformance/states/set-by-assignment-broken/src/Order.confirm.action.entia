@@ -1,0 +1,6 @@
+action Order.confirm(by: String) {
+    self.life, self.day := Confirmed {
+        by := by
+        day := self.day
+    }, self.day + 1
+}
