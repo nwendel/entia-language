@@ -36,6 +36,7 @@ mod digits;
 mod example;
 mod failing;
 mod joins;
+mod near;
 mod owners;
 mod reach;
 mod rounds;
@@ -218,6 +219,15 @@ struct Obligation {
     /// A value about which nothing is known was in play when the
     /// obligation arose: a model is then not a counterexample.
     approximate: bool,
+}
+
+/// `term` as something known, where it is so under `path`: for every position that
+/// is bound around the two, as it was for any one of them.
+fn known_where(path: &[String], term: &str) -> String {
+    sums::for_every(match path {
+        [] => term.to_string(),
+        path => format!("(=> (and true {}) {term})", path.join(" ")),
+    })
 }
 
 /// Something stated while a body is read.
@@ -1122,6 +1132,21 @@ struct NamedCall {
     test: Option<(String, String)>,
     /// That the two are the same.
     tie: String,
+    /// Its arguments as terms, with their sorts, where it is in no round.
+    args: Vec<(&'static str, String)>,
+    /// What its body gives, as its arguments are.
+    gives: Vec<(&'static str, String)>,
+}
+
+/// That the parts of two values of a type are the same; `None` where they have others.
+fn same_parts(a: &[(&str, String)], b: &[(&str, String)]) -> Option<String> {
+    let parts = || a.iter().zip(b);
+    (a.len() == b.len() && parts().all(|(a, b)| a.0 == b.0)).then(|| {
+        let same: String = (parts().filter(|(a, b)| a != b))
+            .map(|(a, b)| format!(" (= {} {})", a.1, b.1))
+            .collect();
+        format!("(and true{same})")
+    })
 }
 
 /// The terms, the names in them and the lists of what a call gave that an earlier
@@ -2106,14 +2131,13 @@ impl<'p> Unit<'p> {
         if let Some(known) = named.terms.get(&term) {
             return known.clone();
         }
-        let mut positions = Vec::new();
+        let positions = sums::outer(&term);
         for name in names_in(&term) {
-            if name.starts_with("|each ") {
-                if !term.contains(&format!("(({name} Int))")) {
-                    positions.push(name.to_string());
-                }
-            } else if !name.starts_with("|term ") && !self.consts.has(name) && !self.funs.has(name)
-            {
+            let known = name.starts_with("|each ")
+                || name.starts_with("|term ")
+                || self.consts.has(name)
+                || (self.funs.has(name) && !name.starts_with(changes::MARK));
+            if !known {
                 return term;
             }
         }
@@ -4219,6 +4243,29 @@ impl<'p> Unit<'p> {
         path.is_none() && self.calling.is_none() && !self.stack.is_empty()
     }
 
+    /// Whether `cond`, where the body of a call returns, is what the function
+    /// requires, which was proved before the call: nothing runs after it
+    /// (SPEC.md §7.43.5).
+    fn required(&mut self, env: &Env<'p>, cond: &str, path: Option<&[String]>) -> bool {
+        let Some(function) = env.function.filter(|_| self.reads_result(path)) else {
+            return false;
+        };
+        if function.requires.is_empty() || function.asks().is_some() {
+            return false;
+        }
+        let asked = Env {
+            params: env.params.clone(),
+            lets: Vec::new(),
+            function: None,
+            runs: false,
+        };
+        let cond = sums::bound_alike(cond);
+        (function.requires.iter()).any(|requires| {
+            let term = self.quietly(|unit| unit.boolean(&asked, &requires.expr, None));
+            cond.is_some() && sums::bound_alike(&term) == cond
+        })
+    }
+
     /// The body of `function`, which says whether the constructor `of` has
     /// what it needs, without what was proved in that one.
     fn whether(&mut self, function: usize, of: usize) -> Rc<Vec<FnStmt>> {
@@ -5012,9 +5059,10 @@ impl<'p> Unit<'p> {
         if term.len() < LONG_TERM {
             return Some(term);
         }
-        let mut positions = Vec::new();
+        let positions = sums::outer(&term);
         for name in names_in(&term) {
-            let known = name.starts_with("|term ")
+            let known = name.starts_with("|each ")
+                || name.starts_with("|term ")
                 || self.consts.has(name)
                 || self.funs.has(name)
                 || self.kept_funs.iter().any(|(f, ..)| f == name)
@@ -5024,9 +5072,7 @@ impl<'p> Unit<'p> {
                     kept == name
                         && !matches!(&self.lists[*list], ListDef::Named(of, _) if before(of))
                 });
-            if name.starts_with("|each ") {
-                positions.push(name.to_string());
-            } else if !known {
+            if !known {
                 return (term.len() < MAX_TERM).then_some(term);
             }
         }
@@ -5182,7 +5228,10 @@ impl<'p> Unit<'p> {
                 this.kept_funs.push((function.clone(), sorts, sort));
             }
             let terms: Vec<&str> = args.iter().map(|(_, t)| t.as_str()).collect();
-            format!("({function} {})", terms.join(" "))
+            match terms.is_empty() {
+                true => function,
+                false => format!("({function} {})", terms.join(" ")),
+            }
         };
         Some(match ty {
             Ty::Bool => Sym::Bool(leaf(self, "Bool", name)),
@@ -5520,12 +5569,21 @@ impl<'p> Unit<'p> {
             }
             _ => None,
         };
+        let (mut args, mut gives) = (Vec::new(), Vec::new());
+        let told = self.rounds.is_empty()
+            && call.args.iter().all(|a| self.flatten(a, &mut args, false))
+            && self.flatten(&call.result, &mut gives, false);
+        if !told {
+            (args, gives) = (Vec::new(), Vec::new());
+        }
         self.named_calls.push(NamedCall {
             function: call.function,
             rounds: self.rounds.clone(),
             from: call.from,
             test,
             tie,
+            args,
+            gives,
         });
     }
 
@@ -6415,6 +6473,9 @@ impl<'p> Unit<'p> {
                 *body = rename(body, &mut names);
                 *name = rename(name, &mut names);
             }
+            for (_, term) in call.args.iter_mut().chain(&mut call.gives) {
+                *term = rename(term, &mut names);
+            }
         }
         self.round_facts.extend(facts);
         // A list before the round read other than by its count and items.
@@ -7070,7 +7131,8 @@ impl<'p> Unit<'p> {
                     near.and_then(quick).or_else(|| quick(named))
                 })
         };
-        first().or_else(|| self.proved_tied(index, script, given))
+        (first().or_else(|| self.proved_alike(index, script)))
+            .or_else(|| self.proved_tied(index, script, given))
     }
 
     /// The proof of `script` in few steps with that each call is what its function
@@ -7097,6 +7159,83 @@ impl<'p> Unit<'p> {
             })
     }
 
+    /// Whether `term` reads what a call gave of a function that was called before it.
+    fn repeats(&self, term: &str) -> bool {
+        let mut called: HashSet<usize> = HashSet::new();
+        self.read_calls.iter().any(|call| {
+            let mut gives = Vec::new();
+            terms_of(&call.result, &mut gives);
+            !called.insert(call.function)
+                && (gives.iter()).any(|gives| gives.starts_with('(') && term.contains(gives))
+        })
+    }
+
+    /// The proof of `script`, whose goal reads what calls gave, by that an earlier call
+    /// of the same function was given the same: only that is asked first, which is a
+    /// small question whatever the function does and however much else is known.
+    fn proved_alike(&self, index: usize, script: &str) -> Option<(u32, String)> {
+        let goal = script.trim_end().rfind("\n(assert (not ").map(|i| i + 1)?;
+        let (facts, goal) = script.split_at(goal);
+        let quick = |script: String| match solve_quickly(&script, &self.sums) {
+            Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
+            _ => None,
+        };
+        // The facts, and `more` about calls, with what is asked.
+        let asking = |more: &str, asked: &str| {
+            let more = self.ended_before(index, more.to_string());
+            let mut out = facts.to_string();
+            self.sums.script(&(more.clone() + asked), script, &mut out);
+            out + &more + asked
+        };
+        let read: Vec<&NamedCall> = (self.named_calls.iter())
+            .filter(|call| call.rounds.is_empty() && call.from <= index && !call.args.is_empty())
+            .collect();
+        let mut alike = String::new();
+        let mut steps = 0;
+        // What the last ones gave is of what those before gave.
+        for (at, call) in read.iter().enumerate().rev() {
+            // A name or a number may be there for another reason.
+            let asked =
+                |(_, term): &(&str, String)| term.starts_with('(') && goal.contains(term.as_str());
+            if !call.gives.iter().any(asked) {
+                continue;
+            }
+            let mut asked: HashMap<String, bool> = HashMap::new();
+            let known = alike.len();
+            for earlier in &read[..at] {
+                if earlier.function != call.function || earlier.gives == call.gives {
+                    continue;
+                }
+                let args = same_parts(&earlier.args, &call.args);
+                let gives = same_parts(&earlier.gives, &call.gives);
+                let Some((same, gives)) = args.zip(gives) else {
+                    continue;
+                };
+                let is_same = *asked.entry(same).or_insert_with_key(|same| {
+                    let asked = asking("", &format!("(assert (not {same}))\n"));
+                    let near = near::nearest(&asked);
+                    let proof = quick(near::alone(&asked)).or_else(|| near.and_then(quick));
+                    if let Some((used, _)) = proof {
+                        steps = steps.max(used);
+                    }
+                    proof.is_some()
+                });
+                if is_same {
+                    let _ = writeln!(alike, "(assert {gives})");
+                }
+            }
+            if alike.len() == known {
+                continue;
+            }
+            let asked = asking(&alike, goal);
+            let proof = near::nearest(&asked).and_then(quick);
+            if let Some((used, proof)) = proof.or_else(|| quick(asked)) {
+                return Some((used.max(steps), proof));
+            }
+        }
+        None
+    }
+
     /// `script`, of obligation `index`, with that each call of a function that is
     /// met in more than one reading gave what the function gives on its arguments
     /// (SPEC.md §7.43.5). `None` where there is none.
@@ -7112,8 +7251,13 @@ impl<'p> Unit<'p> {
             })
             .map(|call| format!("(assert {})\n", call.tie))
             .collect();
+        let ties = self.ended_before(index, ties);
         let goal = script.trim_end().rfind("\n(assert (not ").map(|i| i + 1)?;
-        (!ties.is_empty()).then(|| format!("{}{ties}{}", &script[..goal], &script[goal..]))
+        (!ties.is_empty()).then(|| {
+            let mut out = script[..goal].to_string();
+            self.sums.script(&ties, script, &mut out);
+            out + &ties + &script[goal..]
+        })
     }
 
     /// `script` without what loops say for every position of how the lists
@@ -8070,10 +8214,7 @@ impl<'p> Unit<'p> {
                         true => self.asks(need.site, &term, facts.as_deref()),
                         false => self.needs(function, need, &term, facts.as_deref()),
                     }
-                    self.passed.push(match self.guards.len() {
-                        0 => term.clone(),
-                        _ => format!("(=> (and true {}) {term})", self.guards.join(" ")),
-                    });
+                    self.passed.push(known_where(&self.guards, &term));
                     facts = with(&facts, &[&term]);
                     if let Needed::Kept { whole, .. } = &need.what {
                         let whole = self.eval(env, whole, None);
@@ -8398,7 +8539,7 @@ impl<'p> Unit<'p> {
                 }
             };
             if let Some(ret) = partial {
-                if ret.cond == "true" {
+                if ret.cond == "true" || self.required(env, &ret.cond, path) {
                     last = Some(ret.value);
                     break;
                 }
@@ -9515,7 +9656,9 @@ impl<'p> Unit<'p> {
             return self.call(*function, args);
         }
         let built = self.eval(env, of, path);
-        if let Sym::Record(value, fields) = &built {
+        // Any other value of its type was made elsewhere, where its rules are proved.
+        let makes = matches!(of, Expr::Record { .. } | Expr::With { .. });
+        if let (true, Sym::Record(value, fields)) = (makes, &built) {
             let name = self.program.values[*value].name.clone();
             for (invariant, term) in self.invariants(*value, fields) {
                 self.obligations.push(Obligation {
@@ -9557,6 +9700,13 @@ impl<'p> Unit<'p> {
         }
         for (_, name) in &self.kept_lists {
             let _ = writeln!(out, "(declare-const {name} Int)");
+        }
+        // What is asked of every position is asked of one that nothing more is known of.
+        let asked: Vec<&str> = (obligation.path.iter().map(String::as_str))
+            .chain([obligation.term.as_str()])
+            .collect();
+        for position in sums::outer(&asked.join(" ")) {
+            let _ = writeln!(out, "(declare-const {position} Int)");
         }
         for (name, positions, sort, term) in self.named.iter().flat_map(|n| &n.definitions) {
             let positions: Vec<String> = positions.iter().map(|p| format!("({p} Int)")).collect();
@@ -9663,7 +9813,7 @@ impl<'p> Unit<'p> {
             let _ = writeln!(rest, "(assert {fact})");
         }
         let _ = writeln!(rest, "(assert (not {}))", obligation.term);
-        self.sums.script(&rest, &mut out);
+        self.sums.script(&rest, "", &mut out);
         out.push_str(&rest);
         self.ended_before(index, out)
     }
@@ -9844,23 +9994,24 @@ fn solve_quickly(script: &str, sums: &sums::Sums) -> Answer {
 /// Looks for a proof of a lemma only, with a tenth of the budget: first
 /// without the first rounds of the sums (SPEC.md §7.46.8), then with them.
 fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
-    z3::with_z3_config(&z3::Config::new(), || {
-        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, Want::Quick) {
-            return answer;
+    // With only the facts nearest to what is asked first: a proof is then found, or
+    // not, whatever else there is to know (SPEC.md §7.43.5).
+    let near = [
+        near::nearest(script),
+        sums.with_near_firsts(script, false),
+        sums.with_near_firsts(script, true),
+    ];
+    let all = [sums.with_firsts_only(script), sums.with_firsts(script)];
+    let tries = (near.into_iter().flatten()).chain([script.to_string()]);
+    let mut answer = Answer::Unknown;
+    for more in tries.chain(all.into_iter().flatten()) {
+        answer = solve_quickly(&more, sums);
+        if let Answer::Proved(used, proved) = answer {
+            let proved = proved.or_else(|| (more != script).then_some(more));
+            return Answer::Proved(used, proved);
         }
-        if let Some(more) = sums.with_firsts_only(script)
-            && let Answer::Proved(used, proved) = solve_sums_once(&more, sums, Want::Quick)
-        {
-            return Answer::Proved(used, Some(proved.unwrap_or(more)));
-        }
-        match sums.with_firsts(script) {
-            Some(more) => match solve_sums_once(&more, sums, Want::Quick) {
-                Answer::Proved(used, proved) => Answer::Proved(used, Some(proved.unwrap_or(more))),
-                answer => answer,
-            },
-            None => Answer::Unknown,
-        }
-    })
+    }
+    answer
 }
 
 fn solve_sums_alone(script: &str, sums: &sums::Sums, want: Want) -> Answer {
@@ -10224,9 +10375,15 @@ fn written_out(script: &str) -> usize {
     whole
 }
 
-/// Gives `solver` the script to read; whether it did.
+/// Gives `solver` the script to read; whether it did, which only the length of the
+/// script is a reason for not to.
 fn load(solver: &z3::Solver, script: String) -> bool {
-    written_out(&script) <= MAX_WRITTEN && solver.load_smtlib2(script).is_ok()
+    if written_out(&script) > MAX_WRITTEN {
+        return false;
+    }
+    let read = solver.load_smtlib2(script);
+    debug_assert!(read.is_ok(), "a script that Z3 cannot read: {read:?}");
+    read.is_ok()
 }
 
 /// Whether `script`, as it is, is proved in `budget` steps.
@@ -11094,10 +11251,7 @@ impl<'p> Unit<'p> {
                 // The two give the same where both have a meaning: where what the
                 // calls need holds.
                 let needed: Vec<String> = (self.obligations.drain(in_requires..))
-                    .map(|needed| match needed.path.as_slice() {
-                        [] => needed.term,
-                        path => format!("(=> (and true {}) {})", path.join(" "), needed.term),
-                    })
+                    .map(|needed| known_where(&needed.path, &needed.term))
                     .collect();
                 // What may rest on these may help the rule, which assumes them.
                 for stated in &mut self.extra {
@@ -11129,6 +11283,8 @@ struct Compared<'p> {
     assumed: Assumed,
     /// The names of what the body is given.
     inputs: HashSet<String>,
+    /// What was asked about calls that were given the same alone, by its place.
+    asked: HashSet<usize>,
 }
 
 impl<'p> Compared<'p> {
@@ -11138,14 +11294,20 @@ impl<'p> Compared<'p> {
         let inputs = (unit.consts.list.iter()).map(|(name, ..)| name.clone());
         Compared {
             inputs: inputs.collect(),
+            asked: HashSet::new(),
             unit,
             assumed,
         }
     }
 
     /// All of `subject`.
-    fn whole(program: &'p Program, subject: &Subject<'p>, settled: &'p Settled) -> Self {
-        let (unit, mut env, assumed) = begun(Constants::Read, program, subject, settled);
+    fn whole(
+        constants: Constants,
+        program: &'p Program,
+        subject: &Subject<'p>,
+        settled: &'p Settled,
+    ) -> Self {
+        let (unit, mut env, assumed) = begun(constants, program, subject, settled);
         let mut read = Compared::new(unit, Assumed::only(Vec::new()));
         read.assumed = read.unit.requires(&env, subject, assumed);
         let in_requires = read.assumed.in_requires;
@@ -11153,18 +11315,51 @@ impl<'p> Compared<'p> {
         read
     }
 
+    /// All of `subject`, read once.
+    fn read<'c>(
+        read: &'c mut Option<Self>,
+        program: &'p Program,
+        subject: &Subject<'p>,
+        settled: &'p Settled,
+    ) -> &'c mut Self {
+        read.get_or_insert_with(|| Self::whole(Constants::Read, program, subject, settled))
+    }
+
+    /// The obligation `index` where it is `asked`, one of another reading of the same.
+    fn same_asked(&self, index: usize, asked: &Obligation) -> Option<Obligation> {
+        (self.unit.obligations.get(index))
+            .filter(|o| joins::goal_key(o) == joins::goal_key(asked))
+            .cloned()
+    }
+
+    /// The proof of `asked`, which is the obligation `index` of another reading of the
+    /// same, by that an earlier call was given the same.
+    fn alike(&mut self, index: usize, asked: &Obligation) -> Option<(u32, String)> {
+        let obligation = self.same_asked(index, asked)?;
+        if !self.asked.insert(index) {
+            return None;
+        }
+        let script = self.script(index, &obligation)?;
+        self.unit.proved_alike(index, &script)
+    }
+
     /// The proof of `asked`, which is the obligation `index` of another reading of the
     /// same.
     fn again(&mut self, index: usize, asked: &Obligation) -> Option<(u32, String)> {
-        let obligation = (self.unit.obligations.get(index))
-            .filter(|o| joins::goal_key(o) == joins::goal_key(asked))?
-            .clone();
-        self.proved(index, &obligation)
+        let obligation = self.same_asked(index, asked)?;
+        (self.alike(index, asked)).or_else(|| self.proved(index, &obligation))
     }
 
-    /// The proof of `obligation` of this reading, at `index`, where it is about what
+    /// The proof of `obligation`, which is asked after all of this reading.
+    fn of(&mut self, obligation: &Obligation) -> Option<(u32, String)> {
+        let script = self.script(usize::MAX, obligation)?;
+        (self.unit.proved_alike(usize::MAX, &script))
+            .or_else(|| self.proved(usize::MAX, obligation))
+    }
+
+    /// The script of `obligation` of this reading, at `index`, where it is about what
     /// one of the compared calls gave.
-    fn proved(&mut self, index: usize, obligation: &Obligation) -> Option<(u32, String)> {
+    fn script(&mut self, index: usize, obligation: &Obligation) -> Option<String> {
         if !self.unit.compared_calls || !self.reads_call(&obligation.term) {
             return None;
         }
@@ -11173,10 +11368,16 @@ impl<'p> Compared<'p> {
         self.unit.compare_later();
         let merges = std::mem::take(&mut self.unit.merges);
         self.unit.merge_where(merges);
-        let assumed = self.assumed.at(index);
-        let script = self.unit.script(index, assumed, obligation);
+        Some((self.unit).script(index, self.assumed.at(index), obligation))
+    }
+
+    /// The proof of `obligation` of this reading, at `index`, with what each compared
+    /// call gave.
+    fn proved(&mut self, index: usize, obligation: &Obligation) -> Option<(u32, String)> {
+        let script = self.script(index, obligation)?;
+        let given = [self.assumed.at(index), &obligation.path];
         // Without that it was tried before.
-        (self.unit).proved_tied(index, &script, &[assumed, &obligation.path])
+        (self.unit).proved_tied(index, &script, &given)
     }
 
     /// Whether `term` reads what one of the compared calls gave, itself or in what a
@@ -11223,11 +11424,13 @@ fn prove_subject(
     settled: &Settled,
     out: &mut Vec<Diagnostic>,
 ) {
+    // The body read with its calls compared, where one is made again.
+    let mut compared: Option<Compared<'_>> = None;
     let joins::InRows {
         proved,
         resting,
         all,
-    } = joins::proved_in_rows(program, subject, settled);
+    } = joins::proved_in_rows(program, subject, settled, &mut compared);
     if let Some(needs) = all {
         follow(program, subject, settled, needs);
         return;
@@ -11251,8 +11454,6 @@ fn prove_subject(
     let mut keep: HashSet<usize> = HashSet::new();
     // The body run on examples, where one is looked for.
     let mut runs: Option<example::Runs<'_, '_>> = None;
-    // The body read with its calls compared, where something is not proved without.
-    let mut compared: Option<Compared<'_>> = None;
     // What finding the parts that break the rules may still take.
     let mut steps = decided::STEPS;
     // The first obligation that is reported.
@@ -11448,7 +11649,10 @@ fn prove_subject(
         // What is read of the body may be less than what a run makes: an example
         // is shown when a run breaks the rule too (SPEC.md §7.46.15).
         let run_on = !unit.reads_all(obligation, &script);
-        let plain = unit.proved_first(index, &script, &[assumed, &obligation.path]);
+        let plain = (unit.repeats(&obligation.term))
+            .then(|| Compared::read(&mut compared, program, subject, settled))
+            .and_then(|compared| compared.alike(index, obligation))
+            .or_else(|| unit.proved_first(index, &script, &[assumed, &obligation.path]));
         let parts = run_on
             || unit.focused(&script, 0).is_some()
             || unit.focused(&script, usize::MAX).is_some();
@@ -11462,7 +11666,7 @@ fn prove_subject(
         // One of short lists is found in a moment, where the solver may look for a
         // proof as long as it may.
         let short = match quick {
-            None if run_on => {
+            None if run_on || tried.is_some() => {
                 let runs = &mut runs;
                 let runs =
                     runs.get_or_insert_with(|| example::Runs::of(program, subject, settled, &unit));
@@ -11475,13 +11679,18 @@ fn prove_subject(
             None if parts && short.is_none() => Some(unit.prove_focused(&script)),
             None => None,
         };
+        // Of what is tried only whether it is proved is asked.
+        let ask = match tried {
+            Some(_) => solve_proof,
+            None => solve_sums,
+        };
         let answer = match early {
             Some(Some((used, proved))) if !fragile(used) => {
                 certify::record(file, span, &what, Some(&rule), &proved);
                 Answer::Proved(used, None)
             }
             _ if let Some(found) = short => Answer::Broken(found.model),
-            _ => match solve_sums(&script, &unit.sums) {
+            _ => match ask(&script, &unit.sums) {
                 Answer::Broken(_) if run_on => (runs.as_ref())
                     .and_then(|runs| runs.of_solver(&unit.sums, &script, obligation))
                     .map_or(Answer::Unknown, |found| Answer::Broken(found.model)),
@@ -11519,9 +11728,8 @@ fn prove_subject(
         };
         // The same function on equal values gives the same (SPEC.md §7.43.5).
         let answer = match answer {
-            Answer::Unknown => match (compared
-                .get_or_insert_with(|| Compared::whole(program, subject, settled)))
-            .again(index, obligation)
+            Answer::Unknown => match Compared::read(&mut compared, program, subject, settled)
+                .again(index, obligation)
             {
                 Some((used, script)) => {
                     certify::record(file, span, &what, Some(&rule), &script);

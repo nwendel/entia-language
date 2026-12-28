@@ -315,6 +315,7 @@ pub(super) fn proved_in_rows<'p>(
     program: &'p Program,
     subject: &Subject<'p>,
     settled: &'p Settled,
+    again: &mut Option<Compared<'p>>,
 ) -> InRows {
     let function = match subject.body {
         Body::Function(k) => Some(&program.functions[k]),
@@ -347,6 +348,8 @@ pub(super) fn proved_in_rows<'p>(
         // may rest on it.
         let mut broken = false;
         let mut scripts = Vec::new();
+        // The body read with its calls compared, where something is not proved without.
+        let mut compared: Option<Compared<'_>> = None;
         // The calls that begin with the invariants kept: what is in them is
         // proved of the called action on its own.
         let mut keep = HashSet::new();
@@ -357,7 +360,24 @@ pub(super) fn proved_in_rows<'p>(
                 continue;
             }
             if !proved.contains(&key) {
-                let Some(proof) = unit.row_proof(body, index, assumed.at(index), obligation) else {
+                let alike = (unit.repeats(&obligation.term))
+                    .then(|| Compared::read(again, program, subject, settled))
+                    .and_then(|again| again.alike(index, obligation))
+                    .map(|(_, script)| Proof::new("", script, &[]));
+                let proof =
+                    alike.or_else(|| unit.row_proof(body, index, assumed.at(index), obligation));
+                let proof = proof.or_else(|| {
+                    let Constants::Values(_) = unit.constants else {
+                        return None;
+                    };
+                    let compared = compared.get_or_insert_with(|| {
+                        Compared::whole(unit.constants.clone(), program, subject, settled)
+                    });
+                    let proved = compared.again(index, obligation);
+                    let (_, script) = proved?;
+                    Some(Proof::new("", script, &[]))
+                });
+                let Some(proof) = proof else {
                     broken |= matches!(obligation.goal, Goal::Loop { .. });
                     missing |= !matches!(obligation.goal, Goal::Begins(_));
                     open.insert(key);
@@ -792,13 +812,7 @@ impl<'p> Unit<'p> {
                     false => format!("{STILL}{key}"),
                 },
                 index,
-                match obligation.path.is_empty() {
-                    true => obligation.term.clone(),
-                    false => {
-                        let path = obligation.path.join(" ");
-                        format!("(=> (and true {path}) {})", obligation.term)
-                    }
-                },
+                known_where(&obligation.path, &obligation.term),
             ));
         }
         self.joins = Some(joins);
@@ -1052,7 +1066,7 @@ impl<'p> Unit<'p> {
         if let Constants::Values(_) = self.constants {
             let first = self.proved_first(index, &script, &[assumed, &obligation.path]);
             let proved = first.map(|(_, script)| script).or_else(|| {
-                match solve_quickly(&script, &self.sums) {
+                match solve_lemma(&script, &self.sums) {
                     Answer::Proved(_, proved) => Some(proved.unwrap_or(script)),
                     _ => None,
                 }

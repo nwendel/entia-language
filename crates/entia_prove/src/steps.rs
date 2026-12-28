@@ -589,7 +589,7 @@ fn prove_step_as<'p>(
                 (compared, read)
             });
             let obligation = compared.unit.kept_goal(program, &kept, at, read);
-            compared.proved(usize::MAX, &obligation)
+            compared.of(&obligation)
         });
         let answer = match again.flatten() {
             Some((used, proved)) => Answer::Proved(used, Some(proved)),

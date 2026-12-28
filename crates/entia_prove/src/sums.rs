@@ -42,6 +42,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use crate::{names_of, near};
+
 /// An s-expression of SMT-LIB text.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum S {
@@ -343,12 +345,13 @@ fn norm_inner(s: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
 /// `t`, which reads the round, with its first `if` taken out of it:
 /// `f(ite(c, a, b))` is `ite(c, f(a), f(b))`. `None` when there is none.
 fn lift(t: &S, round: &str) -> Option<S> {
+    // Not out of a binder: its condition may read what it binds.
+    fn bound(items: &[S]) -> bool {
+        matches!(items.first(), Some(S::Atom(h)) if binds(h))
+    }
     fn find(t: &S) -> Option<S> {
         let S::List(items) = t else { return None };
-        // Not out of a binder: its condition may read what it binds.
-        if let Some(S::Atom(h)) = items.first()
-            && matches!(h.as_str(), "forall" | "exists" | "let" | "lambda")
-        {
+        if bound(items) {
             return None;
         }
         if let [S::Atom(h), _, _, _] = items.as_slice()
@@ -368,7 +371,7 @@ fn lift(t: &S, round: &str) -> Option<S> {
         }
     }
     let S::List(items) = t else { return None };
-    if !print(t).contains(round) {
+    if bound(items) || !print(t).contains(round) {
         return None;
     }
     // Not the term itself: only an `if` inside it.
@@ -598,6 +601,38 @@ pub(super) fn outer(text: &str) -> Vec<String> {
     out
 }
 
+/// The condition `text` with the positions its quantifiers bind named by the order
+/// they come in, and without the forms that say no more than what is in them: two
+/// that ask the same are then written the same.
+pub(super) fn bound_alike(text: &str) -> Option<String> {
+    fn inner(s: &S) -> &S {
+        let S::List(items) = s else { return s };
+        match items.as_slice() {
+            [S::Atom(ite), test, S::Atom(yes), S::Atom(no)]
+                if ite == "ite" && yes == "true" && no == "false" =>
+            {
+                inner(test)
+            }
+            [S::Atom(or), S::Atom(no), one] if or == "or" && no == "false" => inner(one),
+            _ => s,
+        }
+    }
+    let asked = parse(text)?;
+    let text = print(inner(&asked));
+    let free = outer(&text);
+    let mut names: Vec<&str> = Vec::new();
+    for name in crate::names_in(&text) {
+        if name.starts_with(EACH) && !names.contains(&name) && !free.iter().any(|f| f == name) {
+            names.push(name);
+        }
+    }
+    let mut out = text.clone();
+    for (i, name) in names.iter().enumerate() {
+        out = out.replace(name, &format!("|bound {i}|"));
+    }
+    Some(out)
+}
+
 /// `fact` for every value of the outer positions it reads (it holds for
 /// each, as it holds by how the functions `P` are chosen).
 pub(super) fn for_every(mut fact: String) -> String {
@@ -644,9 +679,17 @@ fn for_every_with(mut body: String, w: &str, pattern: &[String]) -> Option<Strin
 
 /// A term of `cond` that applies a function to `w` itself (`(|item| w)`),
 /// to instantiate a fact about the round `w` with: arithmetic and logic
-/// are not terms a solver matches on.
+/// are not terms a solver matches on, nor is one that reads a position that
+/// `cond` itself goes over, nor a name that is written out where it is read, which
+/// may stand for logic.
 pub(super) fn handle(cond: &str, w: &str) -> Option<String> {
-    fn find(s: &S, w: &str) -> Option<S> {
+    fn reads(s: &S, one: &dyn Fn(&str) -> bool) -> bool {
+        match s {
+            S::Atom(atom) => one(atom),
+            S::List(items) => items.iter().any(|item| reads(item, one)),
+        }
+    }
+    fn find(s: &S, w: &str, bound: &mut Vec<String>) -> Option<S> {
         let S::List(items) = s else { return None };
         let Some(S::Atom(head)) = items.first() else {
             return None;
@@ -674,12 +717,31 @@ pub(super) fn handle(cond: &str, w: &str) -> Option<String> {
                 | "let"
                 | "!"
         );
-        if !builtin && items[1..].iter().any(|a| *a == S::Atom(w.to_string())) {
+        if !builtin
+            && items[1..].iter().any(|a| *a == S::Atom(w.to_string()))
+            && !reads(s, &|name| {
+                let written_out = ["|term ", "|list "].iter().any(|n| name.starts_with(n));
+                written_out || bound.iter().any(|b| b == name)
+            })
+        {
             return Some(s.clone());
         }
-        items[1..].iter().find_map(|i| find(i, w))
+        let around = bound.len();
+        if let ("forall" | "exists" | "let", Some(S::List(binders))) = (head.as_str(), items.get(1))
+        {
+            bound.extend(binders.iter().filter_map(|binder| match binder {
+                S::List(parts) => match parts.first() {
+                    Some(S::Atom(name)) => Some(name.clone()),
+                    _ => None,
+                },
+                S::Atom(_) => None,
+            }));
+        }
+        let found = items[1..].iter().find_map(|i| find(i, w, bound));
+        bound.truncate(around);
+        found
     }
-    find(&parse(cond)?, w).map(|s| print(&s))
+    find(&parse(cond)?, w, &mut Vec::new()).map(|s| print(&s))
 }
 
 /// `t - 1`, written as simply as `t` allows (`n` for `n + 1`, a number
@@ -1922,7 +1984,8 @@ impl Sums {
     /// holds of them, and a constant for every number one is applied to.
     /// The others are left out: they are functions nothing else reads, so
     /// leaving out what holds of them assumes less.
-    pub fn script(&self, text: &str, out: &mut String) {
+    /// `said` is what the script says already.
+    pub fn script(&self, text: &str, said: &str, out: &mut String) {
         use std::fmt::Write as _;
         let named: HashMap<&str, usize> = (self.prefixes.iter().enumerate())
             .map(|(k, p)| (p.name.as_str(), k))
@@ -1937,6 +2000,10 @@ impl Sums {
         };
         let read: Vec<Vec<usize>> = self.facts.iter().map(|fact| names(fact)).collect();
         let mut used = vec![false; self.prefixes.len()];
+        for k in names(said) {
+            used[k] = true;
+        }
+        let before = used.clone();
         let mut todo = names(text);
         while let Some(k) = todo.pop() {
             if std::mem::replace(&mut used[k], true) {
@@ -1945,6 +2012,9 @@ impl Sums {
             for read in read.iter().filter(|read| read.contains(&k)) {
                 todo.extend(read.iter().filter(|&&j| !used[j]));
             }
+        }
+        for (k, one) in used.iter_mut().enumerate() {
+            *one &= !before[k];
         }
         for (_, p) in self.prefixes.iter().enumerate().filter(|(k, _)| used[*k]) {
             let sort = match p.sort {
@@ -2004,13 +2074,11 @@ impl Sums {
     /// names in turn.
     #[cfg(test)]
     pub fn firsts(&self, goal: &str, read: &str) -> String {
-        self.firsts_of(goal, read, true)
+        self.firsts_of(goal, &self.templates(read, true))
     }
 
-    /// [`Sums::firsts`], with the facts of two rounds that count
-    /// (`pairs`) or without them.
-    fn firsts_of(&self, goal: &str, read: &str, pairs: bool) -> String {
-        let facts = self.templates(read, pairs);
+    /// [`Sums::firsts`], with `facts` ([`Sums::templates`]).
+    fn firsts_of(&self, goal: &str, facts: &[String]) -> String {
         if facts.is_empty() {
             return goal.to_string();
         }
@@ -2075,7 +2143,7 @@ impl Sums {
             S::List(out)
         }
         match parse(goal) {
-            Some(g) => print(&walk(&g, false, &facts)),
+            Some(g) => print(&walk(&g, false, facts)),
             None => goal.to_string(),
         }
     }
@@ -2084,24 +2152,39 @@ impl Sums {
     /// hold, last) with the first rounds of `firsts` in its goal, and
     /// their functions declared. `None` when it gets none.
     pub fn with_firsts(&self, script: &str) -> Option<String> {
-        self.with_firsts_of(script, true)
+        self.with_firsts_of(script, true, false)
     }
 
     /// [`Sums::with_firsts`] without the facts of two rounds that count
     /// (SPEC.md §7.46.9): tried first, so a proof that needs only the
     /// first rounds is not given more to read. `None` when it gets none.
     pub fn with_firsts_only(&self, script: &str) -> Option<String> {
-        self.with_firsts_of(script, false)
+        self.with_firsts_of(script, false, false)
     }
 
-    fn with_firsts_of(&self, script: &str, pairs: bool) -> Option<String> {
+    /// [`Sums::with_firsts`], or without `pairs` [`Sums::with_firsts_only`], with only
+    /// the facts nearest to the goal, those of the first rounds among them.
+    pub fn with_near_firsts(&self, script: &str, pairs: bool) -> Option<String> {
+        self.with_firsts_of(script, pairs, true)
+    }
+
+    fn with_firsts_of(&self, script: &str, pairs: bool, near: bool) -> Option<String> {
         let body = script.trim_end();
         let start = body.rfind("\n(assert (not ").map(|i| i + 1).unwrap_or(0);
         let last = &body[start..];
         let goal = last.strip_prefix("(assert (not ")?.strip_suffix("))")?;
         let read = &body[..start];
-        let more = self.firsts_of(goal, read, pairs);
-        let ground = self.ground_firsts(goal, read, pairs);
+        let mut facts = self.templates(read, pairs);
+        if near {
+            // Those of a sum of what the goal leads to.
+            let seen = near::led_to(script)?;
+            facts.retain(|fact| {
+                let mut of = names_of(fact).filter(|name| name.contains("[]"));
+                of.all(|name| seen.contains(name))
+            });
+        }
+        let more = self.firsts_of(goal, &facts);
+        let ground = self.ground_firsts(goal, &facts);
         if more == goal && ground.is_empty() {
             return None;
         }
@@ -2117,7 +2200,10 @@ impl Sums {
             out.push_str(&format!("(assert {g})\n"));
         }
         out.push_str(&format!("(assert (not {more}))\n"));
-        Some(out)
+        match near {
+            true => near::nearest(&out).or(Some(out)),
+            false => Some(out),
+        }
     }
 
     /// `script` with what is said of the sums and the lists it names that
@@ -2143,7 +2229,7 @@ impl Sums {
         if !counts.is_empty() {
             let there: HashSet<&str> = script.lines().collect();
             let mut read = String::new();
-            self.script(&counts, &mut read);
+            self.script(&counts, "", &mut read);
             for line in read.lines().filter(|line| !there.contains(line)) {
                 steps.push_str(line);
                 steps.push('\n');
@@ -2554,11 +2640,11 @@ impl Sums {
     /// constant (`(|items[]| |a|)` where a fact reads
     /// `(|items[]| |sum all 1|)`): they hold for every position, so also
     /// for these. At most a few.
-    fn ground_firsts(&self, goal: &str, read: &str, pairs: bool) -> Vec<String> {
+    fn ground_firsts(&self, goal: &str, facts: &[String]) -> Vec<String> {
         const MOST: usize = 8;
         let mut out: Vec<String> = Vec::new();
-        for fact in self.templates(read, pairs) {
-            for x in named(&fact, goal) {
+        for fact in facts {
+            for x in named(fact, goal) {
                 let fact = fact.replace("|sum all 1|", &x);
                 if !out.contains(&fact) && out.len() < MOST {
                     out.push(fact);
@@ -3423,7 +3509,7 @@ mod tests {
     fn proved(sums: &Sums, decls: &str, left: &str, right: &str) -> bool {
         let mut script = decls.to_string();
         let goal = format!("(assert (not (= {left} {right})))\n");
-        sums.script(&goal, &mut script);
+        sums.script(&goal, "", &mut script);
         script.push_str(&goal);
         matches!(crate::solve_sums(&script, sums), crate::Answer::Proved(..))
     }
@@ -3778,7 +3864,7 @@ mod tests {
         let two = sums.sum("0", last, "|each 1|", "(|b[]| |each 1|)", Sort::Int);
         let (one, two) = (one.expect("a sum"), two.expect("a sum"));
         let mut script = String::new();
-        sums.script(&format!("{one} {two}"), &mut script);
+        sums.script(&format!("{one} {two}"), "", &mut script);
         for name in ["|a[]|", "|b[]|"] {
             script = format!("(declare-fun {name} (Int) Int)\n{script}");
         }

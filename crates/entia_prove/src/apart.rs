@@ -183,7 +183,7 @@ impl<'p> Unit<'p> {
             return;
         }
         if let Some(all) = told.and_then(|told| self.told.get_mut(&told)) {
-            all.push(format!("(=> (and true {}) {term})", path.join(" ")));
+            all.push(known_where(&path, &term));
         }
         if !said.is_empty() {
             self.obligations.push(Obligation {

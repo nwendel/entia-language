@@ -566,7 +566,10 @@ fn contradict(program: &Program, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Opt
         Answer::Proved(..) => true,
         // What is known of sums is told apart from the rest only there.
         _ if !unit.sums.prefixes.is_empty() => {
-            matches!(solve_proof(&script, &unit.sums), Answer::Proved(..))
+            matches!(
+                solve_for(&script, &unit.sums, Want::Quick),
+                Answer::Proved(..)
+            )
         }
         _ => false,
     };
@@ -789,7 +792,7 @@ fn cannot_be(unit: &Unit<'_>, assumed: &Assumed, path: &[String], needs: &[usize
     let mut facts = assumed.at(last).to_vec();
     facts.extend(needs.iter().map(|&n| {
         let Obligation { path, term, .. } = &unit.obligations[n];
-        format!("(=> (and true {}) {term})", path.join(" "))
+        known_where(path, term)
     }));
     let nothing = Obligation {
         path: path.to_vec(),
