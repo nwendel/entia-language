@@ -1,0 +1,35 @@
+function firstThreeAndAll(a: Int, b: Int, xs: List<Int>): Bool {
+    ensures {
+        same: a >= 0 implies result
+    }
+
+    var x: List<Int> := []
+    for each i in a to a + b {
+        if count(x) < 3 {
+            x := x |> append(i)
+        }
+    }
+    for each i in 1 to a + b {
+        x := x |> append(i)
+        if i = 3 {
+            x := x |> append(i + 1)
+        }
+    }
+    var y: List<Int> := []
+    for each i in a to (a + b) + 1 {
+        if i <= a + b {
+            if not (not (count(y) < 3)) {
+                y := y |> append(i)
+            }
+        }
+    }
+    for each i in 1 to a + b {
+        if i >= 1 {
+            y := y |> append(i)
+            if i = 3 {
+                y := y |> append(i + 1)
+            }
+        }
+    }
+    return count(x) = count(y)
+}

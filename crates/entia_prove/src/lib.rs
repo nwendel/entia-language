@@ -10281,13 +10281,12 @@ fn with_values(script: &str) -> String {
 }
 
 /// The steps that `script` may take. What reads the items that rounds appended to a
-/// list is proved in few steps or not at all, the more so where it compares two, and
-/// each step takes longer: more of them only make a refusal wait.
+/// list is proved in few steps or not at all, and each step takes longer: more of them
+/// only make a refusal wait.
 fn whole_budget(script: &str) -> u32 {
-    match goal_of(script) {
-        goal if compares_lists(goal) => BUDGET / 10,
-        _ if script.contains("(declare-fun |rank ") => BUDGET / 5,
-        _ => BUDGET,
+    match script.contains("(declare-fun |rank ") {
+        true => BUDGET / 3,
+        false => BUDGET,
     }
 }
 
@@ -10342,22 +10341,35 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
     // So it does for the most part where two lists are compared item by item.
     if known.is_some() || compares_lists(goal) {
         let tried = (sums.unproved.lock().ok()).and_then(|tried| tried.get(script).copied());
-        let direct = match known {
-            Some(true) => Direct::OutOfTime,
-            _ if tried.is_some_and(|tried| tried >= budget) => Direct::Unknown,
-            _ => solved_directly(&full, budget, true),
-        };
-        return match direct {
-            Direct::Proved(used) => Answer::Proved(used, None),
-            other => {
-                if let (Direct::OutOfTime, Ok(mut goals)) = (other, sums.endless.lock()) {
-                    goals.insert(goal.to_string(), true);
-                }
-                match want == Want::Example && !sums.are_in(&full) {
-                    true => short_example(&full, budget),
-                    false => Answer::Unknown,
+        if tried.is_none_or(|tried| tried < budget) {
+            // Without looking for a model it says soon that it has no proof: most are found
+            // so, some only with a few. Where that ran out of time it is not done again, nor
+            // where a quick try used up its steps without one.
+            let endless = known == Some(true);
+            let mut used_up = false;
+            if want == Want::Quick || endless {
+                match solved_directly(&full, budget, Models::None) {
+                    Direct::Proved(used) => return Answer::Proved(used, None),
+                    Direct::OutOfSteps => used_up = true,
+                    Direct::OutOfTime | Direct::Unknown => {}
                 }
             }
+            if !endless && !used_up {
+                match solved_directly(&full, budget, Models::Few) {
+                    Direct::Proved(used) => return Answer::Proved(used, None),
+                    Direct::OutOfTime => {
+                        if let Ok(mut goals) = sums.endless.lock() {
+                            goals.insert(goal.to_string(), true);
+                        }
+                    }
+                    Direct::OutOfSteps | Direct::Unknown => {}
+                }
+            }
+        }
+        return match want == Want::Example {
+            true if sums.are_in(&full) => small_example(&full, sums, budget),
+            true => short_example(&full, budget),
+            false => Answer::Unknown,
         };
     }
     let params = limits_of(budget);
@@ -10378,8 +10390,11 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
             if out_of_time && let Ok(mut goals) = sums.endless.lock() {
                 goals.insert(goal.to_string(), false);
             }
-            let simply = out_of_time || want == Want::Quick;
-            if let Direct::Proved(used) = solved_directly(&full, budget, simply) {
+            let models = match out_of_time || want == Want::Quick {
+                true => Models::None,
+                false => Models::Any,
+            };
+            if let Direct::Proved(used) = solved_directly(&full, budget, models) {
                 return Answer::Proved(used, None);
             }
             if want != Want::Example || sums.are_in(&full) {
@@ -10403,10 +10418,17 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
         z3::SatResult::Sat if want != Want::Example => return Answer::Unknown,
         z3::SatResult::Sat => {}
     }
+    small_example(&full, sums, budget)
+}
+
+/// One where the numbers that the sums of `script` are taken to are small, so that a
+/// model's sums are those of a list.
+fn small_example(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
     for limit in sums::SMALL {
-        let small = sums.small(&full, limit);
         let solver = z3::Solver::new();
-        if solver.set_params(&params).is_err() || !load(&solver, small) {
+        if solver.set_params(&limits_of(budget)).is_err()
+            || !load(&solver, sums.small(script, limit))
+        {
             return Answer::Unknown;
         }
         if let z3::SatResult::Sat = solver.check() {
@@ -10458,19 +10480,21 @@ fn short_lists(script: &str) -> Option<String> {
 /// `if`s of a list changed several times in a row apart, more of them for
 /// each change, and a proof that is short without it is not found.
 ///
-/// Where the first try ran out of time (`out_of_time`) it was looking for a model,
-/// which takes no steps: that is not tried twice.
-fn solved_directly(script: &str, budget: u32, out_of_time: bool) -> Direct {
+/// `models` says how often it may look for a model.
+fn solved_directly(script: &str, budget: u32, models: Models) -> Direct {
     // In a context of its own, as in `solve_sums`.
     z3::with_z3_config(&z3::Config::new(), || {
         let solver = z3::Solver::new();
         // With a scope to go back to it reads what it is given as it is.
         solver.push();
         let mut limits = limits_of(budget);
-        // Looking for a model a few times only it takes its steps far sooner, or none any
-        // more. How often is counted, so that no answer hangs on the machine.
-        if out_of_time {
-            limits.set_u32("mbqi.max_iterations", MODELS_TRIED);
+        // Looking for none, or only a few, it takes its steps far sooner, or none any more.
+        match models {
+            Models::Any => {}
+            Models::Few => limits.set_u32("mbqi.max_iterations", 30),
+            Models::None => limits.set_bool("mbqi", false),
+        }
+        if models != Models::Any {
             limits.set_u32("timeout", TIMEOUT_MS / 4);
         }
         if solver.set_params(&limits).is_err() || !load(&solver, script.to_string()) {
@@ -10481,7 +10505,8 @@ fn solved_directly(script: &str, budget: u32, out_of_time: bool) -> Direct {
         let used = steps(&solver).saturating_sub(before);
         match result {
             z3::SatResult::Unsat => Direct::Proved(used),
-            _ if out_of_time && stopped(&solver) && used < budget => Direct::OutOfTime,
+            _ if models != Models::Any && stopped(&solver) && used < budget => Direct::OutOfTime,
+            _ if stopped(&solver) => Direct::OutOfSteps,
             _ => Direct::Unknown,
         }
     })
@@ -10507,15 +10532,22 @@ fn solved_eagerly(script: &str, budget: u32) -> Option<u32> {
     })
 }
 
-/// How often Z3 looks for a model of the rules for all positions, where it would
-/// go on without end.
-const MODELS_TRIED: u32 = 30;
+/// How often Z3 looks for a model of the rules for all positions, where it finds
+/// nothing else to do. It may go on with that without end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Models {
+    Any,
+    Few,
+    None,
+}
 
 /// What `solved_directly` finds.
 enum Direct {
     /// A proof, that took so many steps.
     Proved(u32),
     Unknown,
+    /// None with all its steps.
+    OutOfSteps,
     /// None before its time was up, with steps left.
     OutOfTime,
 }

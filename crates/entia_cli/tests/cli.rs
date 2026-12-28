@@ -1165,6 +1165,39 @@ fn many_branches_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(10), "{:?}", took);
 }
 
+/// The same where the body reads a list: each question the solver gives up on
+/// is asked of a new one, so there is an end to how many are asked.
+#[test]
+fn many_branches_after_a_list_stay_within_budget() {
+    let dir = scratch("many-branches-list");
+    std::fs::write(
+        dir.join("imports.entia"),
+        "import standard {\n    value Int\n    operator \"+\"(Int, Int)\n    operator \"<\"(Int, \
+         Int)\n}\n\nimport standard.collections {\n    type List\n    function where(List, \
+         function)\n    function count(List)\n}\n",
+    )
+    .unwrap();
+    let changes: String = (0..200)
+        .map(|k| format!("    if x < {k} {{\n        x := x + n\n    }}\n"))
+        .collect();
+    std::fs::write(
+        dir.join("changes.function.List.Int.entia"),
+        format!(
+            "function changes(xs: List<Int>, n: Int): Int {{\n    let kept := xs |> \
+             where(lambda x => n < x)\n    var x := count(kept)\n{changes}    return x\n}}\n"
+        ),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let (code, out, _) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(25),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.28.2): that two orders of a
 /// store are not the same is asked for each pair of names, and for each order
 /// that a called command changes, however many calls it takes to reach them.

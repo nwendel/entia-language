@@ -72,32 +72,6 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
-  known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In five pull requests:
-  1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
-     turned round, the first three, two items that change places, one list split into any number of them), also in an action that sets an aggregate's list; and a sum is at
-     most another where each of its terms is, so some of a list of positive numbers never add up to more than all of them,
-     and items of at most 10 to at most 10 times how many there are. Of the 122 true promises of the
-     trial 64 were accepted, was 40.
-  2. Done: a round may append several items (SPEC §7.46.13): two appends in a round, a second one only for some, a loop in the round, so a list of lists made one,
-     at any depth, with items before or after each row. With it: a sum is at most another in lists of lists of any depth; what a loop's own
-     `invariants` say is known after it, also of a loop that adds or appends; and a promise that cannot be proved is refused faster (`functions/first-rounds-unproved`
-     in 11 s, was 15 s before this build). Of the 122 true promises of the trial 66 are accepted.
-  3. Done: two lists are compared item by item (SPEC §7.46.14): `reversed(reversed(items)) = items`, a `where` that keeps all, two tests in either order or at once, rows
-     joined in one loop or in two, also in lists of lists and where that is known only after an `if`; what is known of a list is known of one equal to it. With it: the same `where` in
-     every round of a loop keeps as many each time, and how many items the list has before a round is known at any depth (`if count(out) < most` in a loop in a loop,
-     an item that is `count(out)`). An action that appends an item to a list and to the `where` kept beside it keeps the two alike; lists made for each item of another
-     list are compared too; a list equal to `[1, 2]` has its sum. Of the 122 true promises of the trial 70 are accepted.
-  4. Done: a true promise never gets "does not hold" (SPEC §7.46.15): the body is run on the example, every loop round by round, before it is shown, in functions, commands,
-     constructors and actions. With it, false ones that were "cannot be proved" have an example: the `invariants` of a loop, what is asked after a loop, and lists that the
-     solver gave up on (45 rules in 26 of the test programs).
-     How a body is run on an example is in one place, `crates/entia_prove/src/example.rs` (`Runs`: the inputs with their values, and what a run leaves): "Point errors at the
-     wrong list item" is to use it too.
-  5. Done, the last: one item more inside each item of another list, and rounds `1 to a` against `0 to a - 1` in a loop in a loop; a list equal to one written out has its sum and
-     count however it was made, and so do the lists it is made of; every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`,
-     and got "does not hold" with a third); and refusals that took over 10 seconds take less (of 170 random programs that compare what two loops made 15 did, of 210 now none).
-     Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
-  The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
 - "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
   the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
   because the body can be read or because more is known. No name of a function or a type in the prover. Done, in two pull requests (the second and the third piece were built as one: naming a call by its arguments needed both):
@@ -125,7 +99,34 @@ Running:
   3. Open: an invariant that an action breaks.
   What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
   Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
-- Last done: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
+- Last done: "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
+  known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In five pull requests:
+  1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
+     turned round, the first three, two items that change places, one list split into any number of them), also in an action that sets an aggregate's list; and a sum is at
+     most another where each of its terms is, so some of a list of positive numbers never add up to more than all of them,
+     and items of at most 10 to at most 10 times how many there are. Of the 122 true promises of the
+     trial 64 were accepted, was 40.
+  2. Done: a round may append several items (SPEC §7.46.13): two appends in a round, a second one only for some, a loop in the round, so a list of lists made one,
+     at any depth, with items before or after each row. With it: a sum is at most another in lists of lists of any depth; what a loop's own
+     `invariants` say is known after it, also of a loop that adds or appends; and a promise that cannot be proved is refused faster (`functions/first-rounds-unproved`
+     in 11 s, was 15 s before this build). Of the 122 true promises of the trial 66 are accepted.
+  3. Done: two lists are compared item by item (SPEC §7.46.14): `reversed(reversed(items)) = items`, a `where` that keeps all, two tests in either order or at once, rows
+     joined in one loop or in two, also in lists of lists and where that is known only after an `if`; what is known of a list is known of one equal to it. With it: the same `where` in
+     every round of a loop keeps as many each time, and how many items the list has before a round is known at any depth (`if count(out) < most` in a loop in a loop,
+     an item that is `count(out)`). An action that appends an item to a list and to the `where` kept beside it keeps the two alike; lists made for each item of another
+     list are compared too; a list equal to `[1, 2]` has its sum. Of the 122 true promises of the trial 70 are accepted.
+  4. Done: a true promise never gets "does not hold" (SPEC §7.46.15): the body is run on the example, every loop round by round, before it is shown, in functions, commands,
+     constructors and actions. With it, false ones that were "cannot be proved" have an example: the `invariants` of a loop, what is asked after a loop, and lists that the
+     solver gave up on (45 rules in 26 of the test programs).
+     How a body is run on an example is in one place, `crates/entia_prove/src/example.rs` (`Runs`: the inputs with their values, and what a run leaves): "Point errors at the
+     wrong list item" is to use it too.
+  5. Done, the last: one item more inside each item of another list, and rounds `1 to a` against `0 to a - 1` in a loop in a loop; a list equal to one written out has its sum and
+     count however it was made, and so do the lists it is made of; every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`,
+     and got "does not hold" with a third); and refusals that took over 10 seconds take less: of 562 random programs that
+     compare what two loops made, checked four at a time on 4 cores, 9 take more, 19 seconds at most (it was 29).
+     Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
+  The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
+- Before that: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
   build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
   expression that gives a state; `transitions` say which changes are allowed, and the build proves that. Done, in two pull requests:
   1. Done: `self.lifecycle := Confirmed { ... }` for a state that is written out, of the aggregate, of an entity by its identity or in a loop, several at once, and as
@@ -220,7 +221,7 @@ time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up s
 before saving and changing states. In a trial steps 1 and 3 had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
 
-1. (Running, see above: "Know where a list's items come from".)
+1. (Done, see above: "Know where a list's items come from".)
 2. (Done, see above: "Prove that the same call gives the same".)
 3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
