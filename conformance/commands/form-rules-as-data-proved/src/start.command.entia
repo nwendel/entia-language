@@ -1,0 +1,12 @@
+command start() {
+    uses {
+        Console
+    }
+
+    let key := FormKey {
+        key := "habits"
+    }
+    let sent := Sent.send(key) |> withIdentity(1)
+    sent.submit(fill(formOf(key)))
+    Console.write("{points(sent) |> sum(lambda point => point)} points")
+}

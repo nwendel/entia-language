@@ -1,0 +1,3 @@
+function formOf(key: FormKey): Form {
+    return Forms.every.all |> first(lambda form => form.key = key.key)
+}

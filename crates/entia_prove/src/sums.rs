@@ -230,6 +230,10 @@ impl Poly {
         Some(out)
     }
     fn mul(&self, o: &Poly) -> Option<Poly> {
+        // Of many `if`s it would double with each, and be given up at the end.
+        if self.0.len().min(o.0.len()) > 1 && self.0.len() * o.0.len() > MAX_PRODUCT {
+            return None;
+        }
         let mut out = Poly::default();
         for (m1, c1) in &self.0 {
             for (m2, c2) in &o.0 {
@@ -249,21 +253,29 @@ impl Poly {
 /// is (a product of many `if`s grows fast).
 const MAX_TERMS: usize = 64;
 
+/// How many monomials are multiplied out of two that each have several.
+const MAX_PRODUCT: usize = 16 * MAX_TERMS;
+
 /// How many monomials a comparison may be that reads what `if`s left: one that
 /// is more is a condition as it is, so that a row of `if`s that each read what
 /// those before them left is as many conditions.
 const MAX_LIFTED: usize = 16;
 
+/// How many `if`s are taken out of the comparisons and terms of one round
+/// ([`lift`]): each makes two of what it is taken out of, so a value that is one of
+/// many would take twice the time for each more.
+const MAX_LIFTS: usize = 256;
+
 /// `s` as a polynomial in what reads the round and what does not. A sum may
 /// have as many parts as were added, each of [`MAX_TERMS`] at most.
-fn norm(s: &S, round: &str) -> Option<Poly> {
-    let p = norm_inner(s, round)?;
+fn norm(s: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
+    let p = norm_inner(s, round, lifts)?;
     let added = matches!(s, S::List(items)
         if matches!(items.first(), Some(S::Atom(h)) if h == "+" || h == "-"));
     (added || p.0.len() <= MAX_TERMS).then_some(p)
 }
 
-fn norm_inner(s: &S, round: &str) -> Option<Poly> {
+fn norm_inner(s: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
     let items = match s {
         S::Atom(a) => {
             return Some(match numeral(a) {
@@ -280,48 +292,49 @@ fn norm_inner(s: &S, round: &str) -> Option<Poly> {
     let args = &items[1..];
     let arith = matches!(head, "+" | "-" | "*" | "/" | "ite");
     if !arith && let Some(lifted) = lift(s, round) {
-        return norm(&lifted, round);
+        *lifts = lifts.checked_sub(1)?;
+        return norm(&lifted, round, lifts);
     }
     match (head, args.len()) {
         ("+", _) => {
             let mut out = Poly::default();
             for a in args {
-                out = out.add(&norm(a, round)?)?;
+                out = out.add(&norm(a, round, lifts)?)?;
             }
             Some(out)
         }
-        ("-", 1) => norm(&args[0], round)?.scale(Rat::int(-1)),
+        ("-", 1) => norm(&args[0], round, lifts)?.scale(Rat::int(-1)),
         ("-", n) if n > 1 => {
-            let mut out = norm(&args[0], round)?;
+            let mut out = norm(&args[0], round, lifts)?;
             for a in &args[1..] {
-                out = out.add(&norm(a, round)?.scale(Rat::int(-1))?)?;
+                out = out.add(&norm(a, round, lifts)?.scale(Rat::int(-1))?)?;
             }
             Some(out)
         }
         ("*", _) => {
             let mut out = Poly::constant(Rat::int(1));
             for a in args {
-                out = out.mul(&norm(a, round)?)?;
+                out = out.mul(&norm(a, round, lifts)?)?;
             }
             Some(out)
         }
         // A `Decimal` without digits after the point.
         ("to_real", 1) if matches!(&args[0], S::Atom(a) if numeral(a).is_some()) => {
-            norm(&args[0], round)
+            norm(&args[0], round, lifts)
         }
         // A division of reals by a number.
         ("/", 2) => match &args[1] {
             S::Atom(d) => match numeral(d) {
-                Some(r) if !r.is_zero() => norm(&args[0], round)?.scale(Rat::new(r.1, r.0)?),
+                Some(r) if !r.is_zero() => norm(&args[0], round, lifts)?.scale(Rat::new(r.1, r.0)?),
                 _ => Some(Poly::atom(Atom::Term(print(s)))),
             },
             _ => Some(Poly::atom(Atom::Term(print(s)))),
         },
         // b + [c] * (a - b)
         ("ite", 3) => {
-            let (a, b) = (norm(&args[1], round)?, norm(&args[2], round)?);
+            let (a, b) = (norm(&args[1], round, lifts)?, norm(&args[2], round, lifts)?);
             let diff = a.add(&b.scale(Rat::int(-1))?)?;
-            b.add(&indicator(&args[0], round)?.mul(&diff)?)
+            b.add(&indicator(&args[0], round, lifts)?.mul(&diff)?)
         }
         _ => Some(Poly::atom(Atom::Term(print(s)))),
     }
@@ -372,7 +385,7 @@ fn lift(t: &S, round: &str) -> Option<S> {
 
 /// `[c]` as a polynomial in the indicators of the conditions `c` is made
 /// of.
-fn indicator(c: &S, round: &str) -> Option<Poly> {
+fn indicator(c: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
     let one = || Poly::constant(Rat::int(1));
     let not = |p: Poly| one().add(&p.scale(Rat::int(-1))?);
     if let S::Atom(a) = c {
@@ -392,33 +405,43 @@ fn indicator(c: &S, round: &str) -> Option<Poly> {
     let args = &items[1..];
     let logic = matches!(head, "not" | "and" | "or" | "=>" | "ite");
     if !logic && let Some(lifted) = lift(c, round) {
-        let read = indicator(&lifted, round).filter(|p| p.0.len() <= MAX_LIFTED);
+        let Some(left) = lifts.checked_sub(1) else {
+            return Some(Poly::atom(Atom::Ind(print(c))));
+        };
+        *lifts = left;
+        let read = indicator(&lifted, round, lifts).filter(|p| p.0.len() <= MAX_LIFTED);
         return Some(read.unwrap_or_else(|| Poly::atom(Atom::Ind(print(c)))));
     }
     match head {
         // [ite(c, a, b)] = [b] + [c] * ([a] - [b])
         "ite" if args.len() == 3 => {
-            let (a, b) = (indicator(&args[1], round)?, indicator(&args[2], round)?);
+            let (a, b) = (
+                indicator(&args[1], round, lifts)?,
+                indicator(&args[2], round, lifts)?,
+            );
             let diff = a.add(&b.scale(Rat::int(-1))?)?;
-            b.add(&indicator(&args[0], round)?.mul(&diff)?)
+            b.add(&indicator(&args[0], round, lifts)?.mul(&diff)?)
         }
-        "not" if args.len() == 1 => not(indicator(&args[0], round)?),
+        "not" if args.len() == 1 => not(indicator(&args[0], round, lifts)?),
         "and" => {
             let mut out = one();
             for a in args {
-                out = out.mul(&indicator(a, round)?)?;
+                out = out.mul(&indicator(a, round, lifts)?)?;
             }
             Some(out)
         }
         "or" => {
             let mut none = one();
             for a in args {
-                none = none.mul(&not(indicator(a, round)?)?)?;
+                none = none.mul(&not(indicator(a, round, lifts)?)?)?;
             }
             not(none)
         }
         "=>" if args.len() == 2 => {
-            let (a, b) = (indicator(&args[0], round)?, indicator(&args[1], round)?);
+            let (a, b) = (
+                indicator(&args[0], round, lifts)?,
+                indicator(&args[1], round, lifts)?,
+            );
             not(a.mul(&not(b)?)?)
         }
         _ => Some(Poly::atom(Atom::Ind(print(c)))),
@@ -2772,7 +2795,8 @@ impl Sums {
         // What has too many parts is one: the sum of the same term is the same
         // however often it is read.
         let read = parse(term)?;
-        let poly = norm(&read, round).unwrap_or_else(|| Poly::atom(Atom::Term(print(&read))));
+        let poly = norm(&read, round, &mut { MAX_LIFTS })
+            .unwrap_or_else(|| Poly::atom(Atom::Term(print(&read))));
         let mut parts = Vec::new();
         for (mono, coef) in &poly.0 {
             let (free, bound): (Vec<Atom>, Vec<Atom>) = mono.iter().cloned().partition(|a| {

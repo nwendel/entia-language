@@ -7067,15 +7067,17 @@ by its name.
   `value Pair { left, right: List<Int>; invariants { sameItems: left |>
   allPaired(kept(right), lambda a, b => a = b) } }`, a function that
   reads `kept(pair.right) |> at(0)` where `count(pair.left) >= 1` is
-  proved, though `kept` builds its list with `append` in a loop. Calls
-  read inside a reading "for every position" are not compared (a fact
-  there would be one fact for every position). A list inside an item of
+  proved, though `kept` builds its list with `append` in a loop.
+  A list inside an item of
   a list is compared item by item too (Y4), so a list in a result is the
   same list at every depth. Calls whose bodies the proofs read exactly need
-  nothing more, and at most 64 calls are compared in one proof, so the
-  proofs stay fast. Arguments count as the same where the proofs read
+  nothing more. However many calls a proof reads, each is compared with those
+  of the same function. Arguments count as the same where the proofs read
   them as the same terms (the same parameter, field or `let`), a `Decimal` with
-  the same digits (§7.30.5).
+  the same digits (§7.30.5), and what the same call gave: what a call gives is
+  one value however often its body is read, so with `closed implies
+  score(kept(answers) |> append(last)) > 3` known, the same expression under
+  `if closed` is more than 3.
   A list made in the same way from the same parts is one list wherever it
   is read (G20): the list a state or a case of a choice holds
   (`sheet.life.answers`), an item appended, set or taken out, the list one
@@ -7083,8 +7085,10 @@ by its name.
   also where they are made from the same list. So with an aggregate's invariant `life is Closed implies
   follow(form, life.answers)`, a function that `requires` that `sheet.life is
   Closed` may call one that asks for `follow(sheet.form, sheet.life.answers)`.
-  Two lists made by a function that is given a `lambda` are not yet one where
-  the `lambda` is written twice.
+  Two functions that take, do and promise the same are one function in this,
+  whatever they and what they take are called and wherever they are written: so
+  `answers |> where(lambda a => a > 0)` written twice is one list. (Whether two
+  functions kept in a field are equal is another question, §7.50.8.)
   Where the earlier call was read under no condition (outside every
   `if` branch and every round of a loop the proofs read round by round,
   §7.46.9), what its reading says holds wherever the proof goes on: a
@@ -7098,6 +7102,28 @@ by its name.
   body that reads `askedQuestions(answers.definition, answers.answers)`
   share one reading of `askedQuestions`; what the proofs accept is the
   same either way.
+- *A call made for every item (G20).* A call inside a reading "for every
+  position", or in the rounds of a loop read for all of them at once, whose body
+  names a value of its own (what a loop left, a list it made) is the function on
+  its arguments: one value for each, about which its body says nothing there. So
+  is the same call outside, there with what its body says of it. So with `answers |> all(lambda a => points(a)
+  > 3)` a function may return `points(answers |> at(i))` as more than 3, though
+  `points` has a loop; the same holds of a call on a list made on the way
+  (`rows |> all(lambda row => total(row |> append(k)) > 3)`), and of one that a
+  loop's rounds add up. What tells it is only that the two are one, so
+  `points(a + 1)` for every item says nothing of `points(answers |> at(i))`.
+- *What a call gives comes first, what its body says after (G20).* A proof that
+  needs only that two calls are one is lost among what their bodies say of the
+  rounds of their loops, and the more is known the slower it is. So each proof is
+  tried first with what every call gave as a plain value, and only then with
+  what is known of how it came about. The same goes for the program's constants: a proof
+  is tried first with a constant as a value about which its type's rules are known
+  alone (its `invariants`, proved once for the constant, §7.42.6), and what is written in it is read where that is
+  not enough. So a rule about `formOf(sent.form)` is proved without a look at the
+  questions of any form, in the same time for two forms and for forty, and one about the
+  points of `Form.habits` still reads them. The order changes no answer that a
+  proof without a limit would give: each try is a proof on its own, from
+  facts that hold.
 
 So `any` (§7.41), written in Entia as a loop that returns `true` at the
 first item that passes, means to the proofs "there is a position from 0

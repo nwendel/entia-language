@@ -1,0 +1,3 @@
+function kept(answers: List<Int>, skipped: Int): List<Int> {
+    return answers |> where(lambda a => not (a = skipped))
+}

@@ -2030,6 +2030,8 @@ pub struct Program {
     /// proof that fails (SPEC.md §7.8).
     #[serde(skip)]
     pub broken: Vec<Broken>,
+    #[serde(skip)]
+    pub(crate) alike: crate::alike::Alike,
 }
 
 impl Program {

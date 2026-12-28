@@ -1,0 +1,11 @@
+function grownTwice(xs: List<Int>, k: Int): Int {
+    requires {
+        r: g(grown(xs, k)) > 3
+    }
+
+    ensures {
+        a: result > 3
+    }
+
+    return g(grown(xs, k))
+}

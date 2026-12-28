@@ -1,0 +1,14 @@
+function ofAValue(answers: List<Int>, skipped: Int, last: Int, closed: Bool): Int {
+    requires {
+        enough: closed implies capped(measured(kept(answers, skipped))) > 3
+    }
+
+    ensures {
+        enough: closed implies result > 3
+    }
+
+    if closed {
+        return capped(measured(kept(answers, skipped)))
+    }
+    return 0
+}

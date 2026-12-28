@@ -1,0 +1,16 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A call made for every item says nothing of a call on something else: another number, a list with another item last, and a list made by another `lambda`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    { "code": "E0311", "file": "another.function.List.Int.entia", "line": 8, "column": 9 },
+    { "code": "E0310", "file": "changedOther.function.List.Int.Int.entia", "line": 8, "column": 9 },
+    { "code": "E0310", "file": "decimals.function.List.Int.entia", "line": 7, "column": 9 },
+    { "code": "E0311", "file": "longerByOther.function.List.Int.Int.entia", "line": 8, "column": 9 },
+    { "code": "E0310", "file": "notChanged.function.List.Int.Int.entia", "line": 8, "column": 9 },
+    { "code": "E0311", "file": "someOther.function.List.Int.Int.entia", "line": 8, "column": 9 }
+  ]
+}

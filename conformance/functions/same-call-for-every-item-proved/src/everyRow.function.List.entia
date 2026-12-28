@@ -1,0 +1,11 @@
+function everyRow(rows: List<List<Int>>): Bool {
+    requires {
+        r: rows |> all(lambda row => g(row) > 3)
+    }
+
+    ensures {
+        a: result
+    }
+
+    return rows |> all(lambda row => g(row) > 2)
+}

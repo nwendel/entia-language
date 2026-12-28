@@ -1,0 +1,10 @@
+action Sent.submit(answers: List<Answer>) {
+    requires {
+        followQuestions: followQuestions(formOf(self.form), answers)
+        pickAnOption: pickAnOption(formOf(self.form), answers)
+    }
+
+    self.status := Closed {
+        answers := answers
+    }
+}

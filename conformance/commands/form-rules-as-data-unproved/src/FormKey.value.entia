@@ -1,0 +1,7 @@
+value FormKey {
+    key: String
+
+    invariants {
+        known: Forms.every.all |> any(lambda form => form.key = key)
+    }
+}

@@ -1,0 +1,5 @@
+/// Whether each answer is one of its question's options.
+function pickAnOption(form: Form, answers: List<Answer>): Bool {
+    return answers |> allPaired(askedQuestions(form, answers), lambda answer, question =>
+        question.options |> any(lambda option => option.key = answer.option))
+}

@@ -1,0 +1,5 @@
+function isAsked(question: Question, rules: List<Rule>, answers: List<Answer>): Bool {
+    return not (rules |> any(lambda skip =>
+        skip.skipped |> contains(question.key) and answers |> any(lambda answer =>
+            answer.question = skip.question and answer.option = skip.option)))
+}

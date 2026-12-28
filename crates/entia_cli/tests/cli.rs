@@ -1668,6 +1668,36 @@ fn wrong_rows_of_ifs_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(75), "{took:?}");
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.43.5): proofs about what a
+/// call gives don't read more constants as more of them are written. Read into
+/// every proof, 18 more forms once took over 100 seconds.
+#[test]
+fn more_constants_stay_within_budget() {
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/commands/form-rules-as-data-proved/src");
+    let dir = scratch("many-forms");
+    copy_tree(&case, &dir);
+    let form = std::fs::read_to_string(dir.join("Form.sleep.constant.entia")).unwrap();
+    let mut every = String::from("Form.habits, Form.sleep");
+    for k in 0..40 {
+        let another = form
+            .replace("Form.sleep", &format!("Form.sleep{k}"))
+            .replace("\"sleep\"", &format!("\"sleep{k}\""));
+        std::fs::write(dir.join(format!("Form.sleep{k}.constant.entia")), another).unwrap();
+        every += &format!(", Form.sleep{k}");
+    }
+    std::fs::write(
+        dir.join("Forms.every.constant.entia"),
+        format!("constant Forms.every := Forms {{\n    all := [{every}]\n}}\n"),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let (code, out, err) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
 /// whose conditions on the loop entity's own lists split its entities is
 /// checked quickly, however many ways its body has: 24 of them once ran out

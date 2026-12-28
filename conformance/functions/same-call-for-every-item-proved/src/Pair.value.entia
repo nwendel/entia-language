@@ -1,0 +1,4 @@
+value Pair {
+    a: Int
+    b: Int
+}
