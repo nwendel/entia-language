@@ -72,22 +72,6 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
-  the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
-  because the body can be read or because more is known. No name of a function or a type in the prover. In three pull requests:
-  1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
-     `[]`), so a call on it is the same call. A function that `requires` `sheet.life is Closed` may use what the aggregate's invariants say of `sheet.life.answers`.
-     With it an older mistake, found by the build's random programs: a loop that makes a list empty in some rounds (`if d { lines := [] }`) was read as one that leaves it as it
-     was, so a false rule about its count or its items could be proved, also an invariant of an aggregate (`functions/list-emptied-in-a-loop-unproved`).
-  2. Open: what a call gave is first taken as a plain value, and its body is read only where that is not enough. Today a proof drowns in how the called functions'
-     loops made their lists: `firstOrNone` in a round of a loop, a rule beside the one that matters added or taken away, and
-     `definitionOf(key)`, which finds one of the program's constants. With it: time that does not grow with the number or size of constants a proof does not need (the app
-     with 2 definitions takes 19 s and with 18 100 s), with a test program of many large constants and one of many definitions; and why an action that
-     changes nothing of the answers takes 15 s and more to check.
-     Also here: a call on a list that a loop over written numbers makes (`grown(xs, k)` with `for each i in 1 to 3`), and a call inside what is said of
-     every item (`rows |> all(lambda row => total(row |> append(k)) > 3)`, then the same call on `rows |> at(i)`): both are the same call and not yet seen as it.
-  3. Open: a call is one value of its arguments also where a command's loop is compared with a function's, for any test (`answers |> any(...)`), so skip rules can be
-     data; and the same `lambda` written twice is one function, so `where` with it gives one list.
 - Last done: "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
   rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
   function or a type in the compiler. In three pull requests:
@@ -102,6 +86,23 @@ Running:
      invariant under it. The run's own values are used, or an example with short lists where the one that is shown has too long ones. Two entities with one identity are both shown.
   What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
   Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
+- Before that: "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
+  the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
+  because the body can be read or because more is known. No name of a function or a type in the prover. Done, in two pull requests (the second and the third piece were built as one: naming a call by its arguments needed both):
+  1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
+     `[]`), so a call on it is the same call. A function that `requires` `sheet.life is Closed` may use what the aggregate's invariants say of `sheet.life.answers`.
+     With it an older mistake, found by the build's random programs: a loop that makes a list empty in some rounds (`if d { lines := [] }`) was read as one that leaves it as it
+     was, so a false rule about its count or its items could be proved, also an invariant of an aggregate (`functions/list-emptied-in-a-loop-unproved`).
+  2. Done: a proof is tried first with what each call gave as a plain value and with each constant as a value of which only its type's rules are known, and only then with
+     more. So `firstOrNone` in a round of a loop is proved, a rule beside the one that matters changes nothing, and `definitionOf(key)`, which finds one of the program's
+     constants, takes the same time for any number of them (the app with 18 definitions 20 s, was over 100; a program with 42 forms is a budget test).
+     A call made for every item of a list, or in the rounds of a loop, is the function on its arguments, and is one with the same call elsewhere: so skip rules can be data,
+     with a command's loop that asks the same as a function's. The same `lambda` written twice is one function; a list that a loop over written numbers makes is one list
+     each time; and under an `if` a call on what other calls gave is the same call. The cap of 64 remembered calls in a proof is gone.
+     Equal values are the same arguments, whatever they are called and wherever the calls are written: `if xs = ys { return total(xs) = total(ys) }`.
+     The four programs of the AUDIT app that were refused are accepted: skip rules as data, `firstOrNone`, `definitionOf(key)`, and a function over what a state holds.
+  Limits there will always be: a proof that needs more than "the same call" may still be too much work (`E0311`), such as a rule on a list of 320 texts written out in a
+  function (`constants/known-past-budget`; the same list as a constant is accepted).
 - Before that: "Know where a list's items come from" (step 1 of the list work, Niklas 2026-12-27; G16, SPEC §7.46.12). The rule for the whole build: what is
   known of a list follows from the rounds that made its items, for every loop that makes one, with no name of a function in the prover. In five pull requests:
   1. Done: a sum or a count over a list is one over what made its items, through any number of steps (`where`, `select`, one list after another, a list
@@ -225,7 +226,7 @@ before saving and changing states. In a trial steps 1 and 3 had most of what is 
 intrinsic.
 
 1. (Done, see above: "Know where a list's items come from".)
-2. (Running, see above: "Prove that the same call gives the same".)
+2. (Done, see above: "Prove that the same call gives the same".)
 3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
@@ -1399,6 +1400,9 @@ Noted for later, not queued (Niklas brings them up):
   keeping them took the suite from 993 to about 130 seconds in a trial (2026-12-25). Niklas
   chose to wait for the incremental build with that. This is also what takes `--certify` off hold:
   "Left with `--certify` on hold" says what to do then.
+  What it can follow (Niklas 2026-12-28, "sounds reasonable"): things inside one folder may depend on each other in circles (a value and the functions its
+  rules call, a function that calls itself, later functions that call each other); folders may not, so the areas of a program form a DAG and a circle never
+  spreads further than its own folder. Actions that call each other in a circle stay refused.
 - Listing the libraries a program uses in its deployable file
   (2026-12-11).
 - The word `effect` (2026-12-11): kept for now, Niklas wants to revisit
@@ -3169,6 +3173,15 @@ is breadth, not risk.
 ## Phase 2 — The checkers (the differentiators)
 
 - [ ] 2.1 Group ownership + dependency DAG (acyclic, `may use`).
+      Circles are allowed inside a folder and not between folders
+      (2026-12-28, see the incremental build under "Noted for later").
+      Open, for the design of groups: (1) subfolders (Niklas: "not sure how
+      subfolder/parentfolder relates to that"). Proposed, not decided: the
+      same rule at every level: folders next to each other form no circle,
+      each counting with everything inside it, and the files directly in a
+      folder count as one more neighbour of its subfolders. (2)
+      `constantsOf()` hides a dependency: a catalog in one folder depends
+      on constants in another folder that uses the first.
 - [ ] 2.2 Permission catalog: declarations, implication chains, dead-permission
       warnings, "what does X unlock" query.
 - [x] 2.3 State reachability checker: combination invariants proved over

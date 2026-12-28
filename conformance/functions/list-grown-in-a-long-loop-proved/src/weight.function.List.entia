@@ -1,0 +1,10 @@
+function weight(steps: List<Int>): Int {
+    var sum := 0
+    for each step in steps {
+        sum := sum * 3 + step
+        if sum > 20 {
+            return sum - 25
+        }
+    }
+    return sum
+}

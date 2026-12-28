@@ -1,0 +1,10 @@
+function weighed(xs: List<Int>, k: Int): Int {
+    var t := 0
+    for each x in xs {
+        t := t * k + x
+        if t > 20 {
+            return t - k
+        }
+    }
+    return t
+}

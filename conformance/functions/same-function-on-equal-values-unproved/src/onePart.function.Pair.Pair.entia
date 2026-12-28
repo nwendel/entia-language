@@ -1,0 +1,11 @@
+function onePart(a: Pair, b: Pair): Bool {
+    requires {
+        equal: a.items = b.items
+    }
+
+    ensures {
+        same: result
+    }
+
+    return scoreOf(a) = scoreOf(b)
+}

@@ -1,0 +1,13 @@
+function pairs(xs: List<Pair>, i: Int): Bool {
+    requires {
+        inside: i >= 0 and i < count(xs)
+        r: xs |> all(lambda x => h(x).a > h(x).b)
+    }
+
+    ensures {
+        a: result
+    }
+
+    let p := h(xs |> at(i))
+    return p.a > p.b
+}

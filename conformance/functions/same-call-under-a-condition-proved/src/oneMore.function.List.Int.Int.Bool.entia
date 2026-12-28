@@ -1,0 +1,14 @@
+function oneMore(answers: List<Int>, skipped: Int, last: Int, closed: Bool): Int {
+    requires {
+        enough: closed implies score(kept(answers, skipped) |> append(last), 0) > 3
+    }
+
+    ensures {
+        enough: closed implies result > 3
+    }
+
+    if closed {
+        return score(kept(answers, skipped) |> append(last), 0)
+    }
+    return 0
+}

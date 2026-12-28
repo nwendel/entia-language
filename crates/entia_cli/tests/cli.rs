@@ -1701,6 +1701,113 @@ fn wrong_rows_of_ifs_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(75), "{took:?}");
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.43.5): proofs about what a
+/// call gives don't read more constants as more of them are written. Read into
+/// every proof, 18 more forms once took over 100 seconds.
+#[test]
+fn more_constants_stay_within_budget() {
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/commands/form-rules-as-data-proved/src");
+    let dir = scratch("many-forms");
+    copy_tree(&case, &dir);
+    let form = std::fs::read_to_string(dir.join("Form.sleep.constant.entia")).unwrap();
+    let mut every = String::from("Form.habits, Form.sleep");
+    for k in 0..40 {
+        let another = form
+            .replace("Form.sleep", &format!("Form.sleep{k}"))
+            .replace("\"sleep\"", &format!("\"sleep{k}\""));
+        std::fs::write(dir.join(format!("Form.sleep{k}.constant.entia")), another).unwrap();
+        every += &format!(", Form.sleep{k}");
+    }
+    std::fs::write(
+        dir.join("Forms.every.constant.entia"),
+        format!("constant Forms.every := Forms {{\n    all := [{every}]\n}}\n"),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let (code, out, err) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
+}
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.43.5): what is not proved
+/// is refused soon, however many calls there are to compare: 18 of one function,
+/// each on a list of its own, once took three times as long.
+#[test]
+fn unproved_calls_on_many_lists_stay_within_budget() {
+    let dir = scratch("many-calls-compared");
+    let imports = "import standard {
+    value Int
+    operator \"*\"(Int, Int)
+    operator \"+\"(Int, Int)
+    operator \"-\"(Int, Int)
+    operator \"=\"(Item, Item)
+    operator \">\"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function where(List, function)
+}
+";
+    std::fs::write(dir.join("imports.entia"), imports).unwrap();
+    let score = "function score(xs: List<Int>): Int {
+    var sum := 0
+    for each x in xs {
+        sum := sum * 3 + x
+        if sum > 20 {
+            return sum - 25
+        }
+    }
+    return sum
+}
+";
+    std::fs::write(dir.join("score.function.List.entia"), score).unwrap();
+    for k in 0..9 {
+        let kept = format!(
+            "function kept{k}(answers: List<Int>): List<Int> {{
+    var out: List<Int> := []
+    for each answer in answers {{
+        if answer * answer > {} * answer {{
+            out := out |> append(answer + {k})
+        }}
+    }}
+    return out
+}}
+",
+            k + 2
+        );
+        std::fs::write(dir.join(format!("kept{k}.function.List.entia")), kept).unwrap();
+    }
+    let scores = |of: &str| {
+        let each: Vec<String> = (0..9).map(|k| format!("score(kept{k}({of}))")).collect();
+        each.join(" + ")
+    };
+    let total = format!(
+        "function total(answers: List<Int>, other: List<Int>): Int {{
+    requires {{
+        alike: (answers |> where(lambda a => a * a > a)) = (other |> where(lambda a => a * a > a))
+    }}
+
+    ensures {{
+        same: result = {}
+    }}
+
+    return {}
+}}
+",
+        scores("other"),
+        scores("answers")
+    );
+    std::fs::write(dir.join("total.function.List.List.entia"), total).unwrap();
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("E0311"), "{out}");
+    assert!(took < std::time::Duration::from_secs(35), "{took:?}");
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.14.10): a `for each`
 /// whose conditions on the loop entity's own lists split its entities is
 /// checked quickly, however many ways its body has: 24 of them once ran out

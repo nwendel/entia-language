@@ -1,0 +1,11 @@
+function ofTheThird(xs: List<Int>, ys: List<Int>, zs: List<Int>): Bool {
+    requires {
+        equal: xs = ys and ys = zs
+    }
+
+    ensures {
+        same: result
+    }
+
+    return score(xs) = score(zs)
+}

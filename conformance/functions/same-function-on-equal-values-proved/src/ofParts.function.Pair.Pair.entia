@@ -1,0 +1,11 @@
+function ofParts(a: Pair, b: Pair): Bool {
+    requires {
+        equal: a.low = b.low and a.items = b.items
+    }
+
+    ensures {
+        same: result
+    }
+
+    return scoreOf(a) = scoreOf(b)
+}

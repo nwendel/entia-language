@@ -1,0 +1,10 @@
+function measured(answers: List<Int>): Measured {
+    var mean := 0.0
+    for each a in answers {
+        mean := mean * 0.5 + 1.5
+    }
+    return Measured {
+        many := count(answers)
+        mean := mean
+    }
+}

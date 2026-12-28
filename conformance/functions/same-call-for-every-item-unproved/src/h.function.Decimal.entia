@@ -1,0 +1,10 @@
+function h(n: Decimal): Decimal {
+    var t := n
+    for each x in 1 to 3 {
+        t := t * 3.0
+        if t > 40.0 {
+            return t
+        }
+    }
+    return t
+}

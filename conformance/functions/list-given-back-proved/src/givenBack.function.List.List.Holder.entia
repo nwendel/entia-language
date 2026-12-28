@@ -1,0 +1,15 @@
+function givenBack(xs: List<Int>, ys: List<Int>, h: Holder): Bool {
+    ensures {
+        a: result
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        if x > 2 {
+            out := out |> append(x)
+        }
+    }
+    let again := same(out)
+    let other := g(again)
+    return h.test(again) = h.test(out) and g(out) = other
+}

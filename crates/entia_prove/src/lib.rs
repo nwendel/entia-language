@@ -20,8 +20,10 @@ use entia_check::run::{
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Severity, Span};
 use std::borrow::Cow;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -501,6 +503,14 @@ struct Unit<'p> {
     /// What stands for a list given to an unknown kept function, by its
     /// number among `lists`: the same list, the same term.
     kept_lists: Vec<(usize, String)>,
+    /// What stands for each list that something stands for.
+    list_terms: HashMap<usize, String>,
+    /// Names for the long ones of those, each a function of the positions it reads: a
+    /// list that is one of two made from the same list is told with that one's name.
+    long_lists: Vec<(String, Vec<String>, String)>,
+    /// The call that made a list that a loop makes, and where in what it gave
+    /// the list is: that tells it apart.
+    made_by: HashMap<usize, MadeBy>,
     /// What each unknown kept function was given, where there is a list in it.
     lists_given: HashMap<String, Vec<Vec<Sym>>>,
     /// Two of `lists` that were compared, by their numbers, and the formula that
@@ -517,6 +527,10 @@ struct Unit<'p> {
     /// function on the same arguments gives the same result (SPEC.md
     /// §7.43.5).
     calls: Vec<Call>,
+    /// What is one value with what an earlier call gave, by that.
+    one_value: OneValue,
+    /// Those of `calls` that may be the same, by `glance`.
+    calls_by: HashMap<u64, Vec<usize>>,
     /// Whether what has been read leaves something of a value open that
     /// another reading may choose otherwise (the order of the items a
     /// loop appended, `picked`): then two calls are said to be one.
@@ -557,6 +571,9 @@ struct Unit<'p> {
     /// The `Int` terms that `defined` gave a name of its own, by name, so
     /// that the numbers a name can be are known (`bounds`).
     named_ints: HashMap<String, String>,
+    /// The name of each part of what a line left, with the term it stands for, by
+    /// that term with one name for what is one value, and the rounds it is read in.
+    round_values: HashMap<(String, Vec<String>), (String, String)>,
     /// The rounds of the loops read exactly that are going on (§7.46.7),
     /// outermost first: what a command answers in one of them is a
     /// function of them (SPEC.md §7.46.9).
@@ -619,6 +636,25 @@ struct Unit<'p> {
     /// What is known where `if`s end, when each is settled before the next
     /// (SPEC.md §7.19.8).
     joins: Option<joins::Joins<'p>>,
+    /// What calls in rounds gave that says something of whole lists, each with
+    /// what names it: the function on its arguments.
+    named_calls: Vec<NamedCall>,
+    read_calls: Vec<ReadCall>,
+    /// The functions, each the first that is alike, that were called for every
+    /// round of a loop or item of a list, and what they gave could not be said by
+    /// their arguments: what any call of one gave is to be known. With whether one was
+    /// met on its arguments alone.
+    met: HashMap<usize, bool>,
+    /// Whether each call of a function outside any round is compared with those of it
+    /// before: other terms may stand for the same values (`if a = b`). That is much to
+    /// know, so only what is not proved without it is read so ([`Compared`]).
+    compares_calls: bool,
+    /// Whether there were two to compare.
+    compared_calls: bool,
+    /// What is known of what the program's constants hold.
+    constants: Constants,
+    /// Those met of which nothing is known ([`Constants::Values`]).
+    unknown_constants: Vec<usize>,
 }
 
 /// The terms named so far, by what they say, and their definitions in
@@ -627,6 +663,30 @@ struct Unit<'p> {
 struct Named {
     terms: HashMap<String, String>,
     definitions: Vec<(String, Vec<String>, &'static str, String)>,
+}
+
+/// The terms that `sym` is made of; of a list whose items are not all known, how
+/// many it has.
+fn terms_of<'a>(sym: &'a Sym, out: &mut Vec<&'a str>) {
+    match sym {
+        Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) | Sym::Items(t, _) => out.push(t),
+        Sym::Record(_, parts) => parts.iter().for_each(|p| terms_of(p, out)),
+        Sym::List(items) => items.iter().for_each(|p| terms_of(p, out)),
+        Sym::Option { some, value } => {
+            out.push(some);
+            terms_of(value, out);
+        }
+        Sym::Choice { tag, cases } => {
+            out.push(tag);
+            cases.iter().for_each(|p| terms_of(p, out));
+        }
+        Sym::Entity {
+            fields, tags, held, ..
+        } => {
+            out.extend(tags.iter().map(String::as_str));
+            fields.iter().chain(held).for_each(|p| terms_of(p, out));
+        }
+    }
 }
 
 /// How long a term is at least that is given a name (`Unit::named_term`).
@@ -771,13 +831,25 @@ fn machinery(text: &str) -> Vec<String> {
     out
 }
 
+/// Whether `text` reads a name that stands for what a loop made or found.
+fn made_by_loops(text: &str) -> bool {
+    const KINDS: [&str; 9] = [
+        "rank ",
+        "place ",
+        "appended ",
+        "before ",
+        "kept prefix ",
+        "found ",
+        "spot ",
+        "sum ",
+        "first ",
+    ];
+    (text.split('|').skip(1).step_by(2)).any(|name| KINDS.iter().any(|k| name.starts_with(k)))
+}
+
 /// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
 /// past that, a loop is read as for any numbers.
 const UNROLLED: usize = 100_000;
-
-/// The most calls one proof remembers to say that the same call gives the
-/// same result (SPEC.md §7.43.5): each new call is compared with them.
-const REMEMBERED: usize = 64;
 
 /// The number an `Int` term is when it is a literal: `3`, `(- 3)`, or
 /// `+`, `-` and `*` of such.
@@ -1033,6 +1105,367 @@ fn no_function() -> Sym {
         tag: "0".to_string(),
         cases: Vec::new(),
     }
+}
+
+/// A call in a round of a loop, by what it gave and by its arguments
+/// (SPEC.md §7.43.5).
+#[derive(Debug, Clone)]
+struct NamedCall {
+    /// The first function that is alike.
+    function: usize,
+    /// The rounds it was read in.
+    rounds: Vec<String>,
+    /// The first obligation it may help to prove.
+    from: usize,
+    /// What its body gives and the function on its arguments, where it is a test
+    /// of whole lists in a round.
+    test: Option<(String, String)>,
+    /// That the two are the same.
+    tie: String,
+}
+
+/// The terms, the names in them and the lists of what a call gave that an earlier
+/// call, of the same function on the same arguments, gave as others: each by the
+/// first.
+#[derive(Debug, Clone, Default)]
+struct OneValue {
+    terms: HashMap<String, String>,
+    lists: HashMap<usize, usize>,
+}
+
+impl OneValue {
+    /// Notes that the term `later` is `first`: name by name where the two are
+    /// written the same but for their names, since the second reading of a body names
+    /// what the first did.
+    fn note_term(&mut self, first: &str, later: &str) {
+        if first == later || !later.contains('|') {
+            return;
+        }
+        let first = self.term(first);
+        let shape = |term: &str| {
+            term.split('|')
+                .step_by(2)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        };
+        if names_of(later).next() != Some(later) && shape(&first) == shape(later) {
+            for (first, later) in names_of(&first).zip(names_of(later)) {
+                if first != later {
+                    (self.terms.entry(later.to_string())).or_insert_with(|| first.to_string());
+                }
+            }
+        } else {
+            self.terms.entry(later.to_string()).or_insert(first);
+        }
+    }
+
+    /// `term` with each name in it by the first that is one with it.
+    fn term(&self, term: &str) -> String {
+        if let Some(first) = self.terms.get(term) {
+            return first.clone();
+        }
+        if self.terms.is_empty() || !names_of(term).any(|name| self.terms.contains_key(name)) {
+            return term.to_string();
+        }
+        let mut out = String::new();
+        let mut rest = term;
+        for name in names_of(term) {
+            let at = rest.find('|').expect("the name is there");
+            out += &rest[..at];
+            out += self.terms.get(name).map_or(name, |first| first);
+            rest = &rest[at + name.len()..];
+        }
+        out + rest
+    }
+
+    fn list(&self, list: usize) -> usize {
+        *self.lists.get(&list).unwrap_or(&list)
+    }
+
+    /// How a list is made, with each part of it by the first that is one with it.
+    fn made(&self, def: &ListDef) -> ListDef {
+        match def.clone() {
+            ListDef::Append { of, count, item } => ListDef::Append {
+                of: of.map(|of| self.list(of)),
+                count: self.term(&count),
+                item: self.first(&item),
+            },
+            ListDef::Set { of, position, item } => ListDef::Set {
+                of: self.list(of),
+                position: self.term(&position),
+                item: self.first(&item),
+            },
+            ListDef::RemoveAt {
+                of,
+                position,
+                count,
+            } => ListDef::RemoveAt {
+                of: self.list(of),
+                position: self.term(&position),
+                count: self.term(&count),
+            },
+            ListDef::Map { of, element, item } => ListDef::Map {
+                of: self.list(of),
+                element,
+                item,
+            },
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => ListDef::Choose {
+                cond: self.term(&cond),
+                then: self.list(then),
+                otherwise: self.list(otherwise),
+            },
+            ListDef::Rounded(of) => ListDef::Rounded(self.list(of)),
+            ListDef::Known(items) => {
+                ListDef::Known(Rc::new(items.iter().map(|i| self.first(i)).collect()))
+            }
+            own @ (ListDef::Named(..) | ListDef::Walked { .. } | ListDef::Picked { .. }) => own,
+        }
+    }
+
+    /// Notes that `later` is `first`. `digits` tells which terms of a `Decimal`
+    /// are always a number with the same digits.
+    fn note(&mut self, first: &Sym, later: &Sym, digits: &impl Fn(&str) -> bool) {
+        let mut term = |first: &str, later: &str| self.note_term(first, later);
+        let mut each: Vec<(&Sym, &Sym)> = Vec::new();
+        match (first, later) {
+            (Sym::Bool(a), Sym::Bool(b))
+            | (Sym::Int(a), Sym::Int(b))
+            | (Sym::Text(a), Sym::Text(b)) => term(a, b),
+            (Sym::Dec(a), Sym::Dec(b)) if digits(a) && digits(b) => term(a, b),
+            (Sym::List(x), Sym::List(y)) if x.len() == y.len() => {
+                each.extend(x.iter().zip(y.iter()));
+            }
+            (
+                Sym::Entity {
+                    entity: e,
+                    fields: x,
+                    tags: a,
+                    held: h,
+                },
+                Sym::Entity {
+                    entity: f,
+                    fields: y,
+                    tags: b,
+                    held: i,
+                },
+            ) if e == f => {
+                a.iter().zip(b).for_each(|(a, b)| term(a, b));
+                each.extend(x.iter().chain(h).zip(y.iter().chain(i)));
+            }
+            (Sym::Record(v, x), Sym::Record(w, y)) if v == w => each.extend(x.iter().zip(y)),
+            (Sym::Option { some: a, value: x }, Sym::Option { some: b, value: y }) => {
+                term(a, b);
+                each.push((x, y));
+            }
+            (Sym::Choice { tag: a, cases: x }, Sym::Choice { tag: b, cases: y })
+                if x.len() == y.len() =>
+            {
+                term(a, b);
+                each.extend(x.iter().zip(y));
+            }
+            (Sym::Items(a, Some(k)), Sym::Items(b, Some(l))) => {
+                term(a, b);
+                if k != l {
+                    let k = self.list(*k);
+                    self.lists.entry(*l).or_insert(k);
+                }
+            }
+            _ => {}
+        }
+        each.into_iter().for_each(|(a, b)| self.note(a, b, digits));
+    }
+
+    /// `sym` with each part of it by the first that is one with it.
+    fn first(&self, sym: &Sym) -> Sym {
+        let term = |t: &String| self.term(t);
+        let all = |of: &[Sym]| of.iter().map(|s| self.first(s)).collect();
+        match sym {
+            _ if self.terms.is_empty() && self.lists.is_empty() => sym.clone(),
+            Sym::Bool(t) => Sym::Bool(term(t)),
+            Sym::Int(t) => Sym::Int(term(t)),
+            Sym::Text(t) => Sym::Text(term(t)),
+            Sym::Items(count, list) => Sym::Items(term(count), list.map(|l| self.list(l))),
+            Sym::Record(value, parts) => Sym::Record(*value, all(parts)),
+            Sym::Option { some, value } => Sym::Option {
+                some: term(some),
+                value: Box::new(self.first(value)),
+            },
+            Sym::Choice { tag, cases } => Sym::Choice {
+                tag: term(tag),
+                cases: all(cases),
+            },
+            Sym::Dec(t) => Sym::Dec(term(t)),
+            Sym::List(items) => match all(items) {
+                same if same == **items => sym.clone(),
+                others => Sym::List(Rc::new(others)),
+            },
+            Sym::Entity {
+                entity,
+                fields,
+                tags,
+                held,
+            } => Sym::Entity {
+                entity: *entity,
+                fields: all(fields),
+                tags: tags.iter().map(term).collect(),
+                held: all(held),
+            },
+        }
+    }
+}
+
+/// Where a list was made (`Unit::made_by`): by the call of `function` on `args`,
+/// at `place` in the fields of what it gave.
+#[derive(Debug, Clone)]
+struct MadeBy {
+    function: usize,
+    args: Vec<Sym>,
+    place: Vec<usize>,
+}
+
+/// A call read outside any round, to be named where its function is met in one
+/// (`Unit::met`).
+#[derive(Debug, Clone)]
+struct ReadCall {
+    function: usize,
+    args: Vec<Sym>,
+    result: Sym,
+    from: usize,
+}
+
+/// A number for a call of `function` on `args`: the same for two that are the
+/// same (`Unit::identical`), and mostly another for two that are not. Of a list
+/// written out it reads the first and the last item, so that a call costs no
+/// more for a longer one.
+fn glance(function: usize, args: &[Sym]) -> u64 {
+    fn of(sym: &Sym, to: &mut DefaultHasher) {
+        let text = |t: &str, to: &mut DefaultHasher| {
+            t.len().hash(to);
+            let bytes = t.as_bytes();
+            bytes[..bytes.len().min(GLANCE)].hash(to);
+            bytes[bytes.len().saturating_sub(GLANCE)..].hash(to);
+        };
+        match sym {
+            Sym::Bool(t) | Sym::Int(t) | Sym::Text(t) | Sym::Items(t, _) => text(t, to),
+            Sym::Dec(_) => {}
+            Sym::Option { some, value } => {
+                text(some, to);
+                of(value, to);
+            }
+            Sym::Choice { tag, cases } => {
+                text(tag, to);
+                cases.iter().for_each(|c| of(c, to));
+            }
+            Sym::Record(value, parts) => {
+                value.hash(to);
+                parts.iter().for_each(|p| of(p, to));
+            }
+            Sym::Entity { tags, fields, .. } => {
+                tags.iter().for_each(|t| text(t, to));
+                fields.iter().for_each(|f| of(f, to));
+            }
+            Sym::List(items) => {
+                items.len().hash(to);
+                items
+                    .first()
+                    .into_iter()
+                    .chain(items.last())
+                    .for_each(|i| of(i, to));
+            }
+        }
+    }
+    let mut to = DefaultHasher::new();
+    function.hash(&mut to);
+    args.iter().for_each(|a| of(a, &mut to));
+    to.finish()
+}
+
+/// How much of the start and the end of a term `glance` reads.
+const GLANCE: usize = 64;
+
+/// `script` with each part of what it asserts that is what one of `calls`
+/// gave, in any round, written as that call. `None` where there is none.
+fn with_calls(script: &str, calls: &[NamedCall]) -> Option<String> {
+    use sums::S;
+    type Rounds<'a> = HashMap<&'a str, &'a S>;
+    fn same<'a>(of: &'a S, is: &'a S, call: &'a NamedCall, rounds: &mut Rounds<'a>) -> bool {
+        match (of, is) {
+            (S::Atom(a), _) if call.rounds.contains(a) => match rounds.get(a.as_str()) {
+                Some(round) => *round == is,
+                None => rounds.insert(a, is).is_none(),
+            },
+            (S::Atom(a), S::Atom(b)) => a == b,
+            (S::List(a), S::List(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, call, rounds))
+            }
+            _ => false,
+        }
+    }
+    type Test<'a> = (S, S, &'a NamedCall);
+    /// `name` with what each round of the call is here, all at once; `None` where
+    /// the body does not say what one is.
+    fn there(name: &S, call: &NamedCall, rounds: &Rounds<'_>) -> Option<S> {
+        Some(match name {
+            S::Atom(a) if call.rounds.contains(a) => (*rounds.get(a.as_str())?).clone(),
+            S::Atom(_) => name.clone(),
+            S::List(items) => {
+                let items = items.iter().map(|s| there(s, call, rounds));
+                S::List(items.collect::<Option<_>>()?)
+            }
+        })
+    }
+    fn within(s: &S, calls: &[Test<'_>], found: &mut bool) -> String {
+        for (body, name, call) in calls {
+            let mut rounds = HashMap::new();
+            if same(body, s, call, &mut rounds)
+                && let Some(name) = there(name, call, &rounds)
+            {
+                *found = true;
+                return sums::print(&name);
+            }
+        }
+        match s {
+            S::Atom(a) => a.clone(),
+            S::List(items) => {
+                let items: Vec<String> = items.iter().map(|s| within(s, calls, found)).collect();
+                format!("({})", items.join(" "))
+            }
+        }
+    }
+    let calls: Vec<Test<'_>> = (calls.iter())
+        .filter_map(|call| {
+            let (body, name) = call.test.as_ref()?;
+            Some((sums::parse(body)?, sums::parse(name)?, call))
+        })
+        .collect();
+    let mut found = false;
+    let mut out = String::with_capacity(script.len());
+    for line in script.lines() {
+        let named = (line
+            .starts_with("(assert ")
+            .then(|| sums::parse(line))
+            .flatten())
+        .map(|line| within(&line, &calls, &mut found));
+        out.push_str(named.as_deref().unwrap_or(line));
+        out.push('\n');
+    }
+    found.then_some(out)
+}
+
+/// How a reading reads what is made of nothing (a constant, a function without
+/// parameters) and holds a list: that may be large.
+#[derive(Debug, Clone, Default)]
+enum Constants {
+    /// As a value of its type that is the same each time: these, by their place
+    /// among the functions, and nothing of any other.
+    Values(Vec<usize>),
+    /// As what it holds.
+    #[default]
+    Read,
 }
 
 /// A function being read, and what it is given; nothing for the one that is
@@ -1448,7 +1881,12 @@ struct Mark {
     later: usize,
     definitions: usize,
     named: usize,
+    named_calls: usize,
+    read_calls: usize,
     approximate: bool,
+    kept_called: bool,
+    calls: usize,
+    long_lists: usize,
 }
 
 struct Env<'p> {
@@ -1600,11 +2038,16 @@ impl<'p> Unit<'p> {
             inside_function: false,
             apart: 0,
             kept_lists: Vec::new(),
+            list_terms: HashMap::new(),
+            long_lists: Vec::new(),
+            made_by: HashMap::new(),
             lists_given: HashMap::new(),
             same_lists: Vec::new(),
             items_compared: Vec::new(),
             items_made: Vec::new(),
             calls: Vec::new(),
+            one_value: OneValue::default(),
+            calls_by: HashMap::new(),
             bound_lists: Vec::new(),
             position: Vec::new(),
             bound: 0,
@@ -1615,6 +2058,7 @@ impl<'p> Unit<'p> {
             unrolled: 0,
             rounded: HashMap::new(),
             named_ints: HashMap::new(),
+            round_values: HashMap::new(),
             rounds: Vec::new(),
             round_facts: Vec::new(),
             shared: Shared::default(),
@@ -1637,6 +2081,13 @@ impl<'p> Unit<'p> {
             tests: Vec::new(),
             foresees: false,
             joins: None,
+            named_calls: Vec::new(),
+            read_calls: Vec::new(),
+            met: HashMap::new(),
+            compares_calls: false,
+            compared_calls: false,
+            constants: Constants::Read,
+            unknown_constants: Vec::new(),
             reading: Reading::default(),
         }
     }
@@ -1713,7 +2164,12 @@ impl<'p> Unit<'p> {
             later: self.later.len(),
             definitions: self.definitions.len(),
             named: self.named.as_ref().map_or(0, |n| n.definitions.len()),
+            named_calls: self.named_calls.len(),
+            read_calls: self.read_calls.len(),
+            kept_called: self.kept_called,
             approximate: self.approximate,
+            calls: self.calls.len(),
+            long_lists: self.long_lists.len(),
         }
     }
 
@@ -1768,6 +2224,14 @@ impl<'p> Unit<'p> {
         let lists = self.lists.len();
         self.own.retain(|(l, _)| *l < lists);
         self.definitions.truncate(mark.definitions);
+        self.named_calls.truncate(mark.named_calls);
+        if self.long_lists.len() > mark.long_lists {
+            let gone = self.long_lists.split_off(mark.long_lists);
+            (self.list_terms).retain(|_, term| !gone.iter().any(|(name, ..)| term.contains(name)));
+        }
+        self.calls.truncate(mark.calls);
+        (self.calls_by.values_mut()).for_each(|calls| calls.retain(|k| *k < mark.calls));
+        self.read_calls.truncate(mark.read_calls);
         // A term named since may read a constant taken back.
         if let Some(named) = &mut self.named {
             for (_, _, _, term) in named.definitions.split_off(mark.named) {
@@ -1777,6 +2241,7 @@ impl<'p> Unit<'p> {
         self.sums.facts.truncate(mark.sums);
         self.sums.points.truncate(mark.points);
         self.approximate = mark.approximate;
+        self.kept_called = mark.kept_called;
     }
 
     /// What `read` gives; when that is nothing, nothing it stated or named
@@ -1814,6 +2279,9 @@ impl<'p> Unit<'p> {
             funs: after.funs,
             kept_funs: after.kept_funs,
             kept_lists: after.kept_lists,
+            list_terms: after.list_terms,
+            long_lists: after.long_lists,
+            made_by: after.made_by,
             same_lists: after.same_lists,
             kept_tag_terms: after.kept_tag_terms,
             sums_added: after.sums_added,
@@ -1841,6 +2309,11 @@ impl<'p> Unit<'p> {
             approximate: after.approximate,
             loose: after.loose,
             kept_called: after.kept_called,
+            named_calls: after.named_calls,
+            read_calls: after.read_calls,
+            met: after.met,
+            compares_calls: after.compares_calls,
+            compared_calls: after.compared_calls,
             lists_compared: after.lists_compared,
             unsaid: after.unsaid,
             ..before
@@ -2122,10 +2595,13 @@ impl<'p> Unit<'p> {
     /// A term that names a round or a position is of that reading alone, so what
     /// is found was made in it too.
     fn one_list(&mut self, count: String, def: ListDef) -> usize {
-        let key = def.parts(&count);
+        let made = self.one_value.made(&def);
+        let key = made.parts(&self.one_value.term(&count));
         if let Some(key) = &key {
             let mut known = self.made_lists.get(key).into_iter().flatten().copied();
-            if let Some(same) = known.find(|&list| self.made_alike(&self.lists[list], &def)) {
+            if let Some(same) =
+                known.find(|&list| self.made_alike(&self.one_value.made(&self.lists[list]), &made))
+            {
                 return same;
             }
         }
@@ -2755,11 +3231,16 @@ impl<'p> Unit<'p> {
         let same = format!("(and {counts} {equal})");
         // Lists whose decimals are written differently are equal, and not the
         // same to a function (`digits`).
+        let list = a;
         if let (Sym::Items(_, Some(a)), Sym::Items(_, Some(b))) = (a, b)
             && (digits || !self.has_decimal(element, &mut Vec::new()))
-            && !self.same_lists.iter().any(|(.., said)| *said == same)
+            && !(self.same_lists.iter())
+                .any(|(c, d, said)| (c, d) == (a, b) && said.contains(&same))
         {
-            self.same_lists.push((*a, *b, same.clone()));
+            // What stands for a list of no items says nothing (`list_term`).
+            let any = format!("(not (= {} 0))", Self::count(list));
+            self.same_lists
+                .push((*a, *b, format!("(and {any} {same})")));
         }
         Some(same)
     }
@@ -4269,30 +4750,32 @@ impl<'p> Unit<'p> {
         syms.iter().map(|sym| 1 + parts(sym)).sum()
     }
 
+    /// The result of `function` as a function of `args`: the same for the same
+    /// arguments, and nothing else is known of it. `None` where the arguments
+    /// or the result cannot be told as terms.
+    fn on_arguments(&mut self, function: usize, args: &[Sym]) -> Option<Sym> {
+        let callee = self.function(self.program.first_alike(function));
+        let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
+        let mut parts = Vec::new();
+        if !args.iter().all(|a| self.flatten(a, &mut parts, false)) {
+            return None;
+        }
+        // One function for each list of sorts the arguments have: known lists of
+        // other lengths have other sorts.
+        let sorts: Vec<&str> = parts.iter().map(|(s, _)| *s).collect();
+        let name = format!("kept {} of {}", callee.name, sorts.join(" "));
+        self.applied(&result.clone(), &name, &parts)
+    }
+
     /// The result of the call of a kept function that is not known: each
     /// part of it a function of the arguments, where they are made of
     /// parts that are terms; otherwise a value about which nothing is
     /// known. It is valid where the call is reached.
-    fn kept_call(&mut self, callee: &'p Function, args: &[Sym]) -> Sym {
-        let result = callee
-            .refined
-            .result
-            .as_ref()
-            .unwrap_or(&callee.result)
-            .clone();
-        let mut parts = Vec::new();
-        let flat = args.iter().all(|a| self.flatten(a, &mut parts, false));
-        let applied = match flat {
-            true => {
-                // One function for each list of sorts the arguments have:
-                // known lists of other lengths have other sorts.
-                let sorts: Vec<&str> = parts.iter().map(|(s, _)| *s).collect();
-                let name = format!("kept {} of {}", callee.name, sorts.join(" "));
-                self.applied(&result, &name, &parts)
-            }
-            false => None,
-        };
-        let Some(value) = applied else {
+    fn kept_call(&mut self, function: usize, args: &[Sym]) -> Sym {
+        let callee = self.function(function);
+        let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
+        let result = result.clone();
+        let Some(value) = self.on_arguments(function, args) else {
             return self.opaque(&result, "result");
         };
         self.kept_called = true;
@@ -4389,7 +4872,8 @@ impl<'p> Unit<'p> {
             Sym::Record(_, parts) => return parts.iter().all(|p| self.flatten(p, out, numbers)),
             Sym::Option { some, value } => {
                 out.push(("Bool", some.clone()));
-                return self.flatten(value, out, numbers);
+                // What it holds counts only where there is some, as `=` reads it.
+                return self.flatten_where(some, value, out, numbers);
             }
             Sym::Choice { tag, cases } => {
                 out.push(("Int", tag.clone()));
@@ -4398,18 +4882,9 @@ impl<'p> Unit<'p> {
                 // values give the same terms (SPEC.md §7.50.8).
                 let n = cases.len();
                 for (k, case) in cases.iter().enumerate() {
-                    let mut parts = Vec::new();
-                    if !self.flatten(case, &mut parts, numbers) {
-                        return false;
-                    }
                     let counts = format!("(or (= {tag} {k}) (< {tag} 0) (>= {tag} {n}))");
-                    for (sort, term) in parts {
-                        let none = match sort {
-                            "Bool" => "false",
-                            "Real" => "0.0",
-                            _ => "0",
-                        };
-                        out.push((sort, format!("(ite {counts} {term} {none})")));
+                    if !self.flatten_where(&counts, case, out, numbers) {
+                        return false;
                     }
                 }
             }
@@ -4418,29 +4893,9 @@ impl<'p> Unit<'p> {
                 return items.iter().all(|i| self.flatten(i, out, numbers));
             }
             Sym::Items(count, Some(list)) => {
-                if self.bound_lists.first().is_some_and(|first| list >= first) {
-                    // A list inside an item of a list is the one at those
-                    // positions, also in a reading "for every position":
-                    // a function of them tells it apart.
-                    let ListDef::Named(name, outer) = &self.lists[*list] else {
-                        return false;
-                    };
-                    if outer.is_empty() {
-                        return false;
-                    }
-                    let function = quoted(&format!("the list {name}"));
-                    if !self.funs.has(&function) {
-                        self.funs.add(function.clone(), outer.len(), "Int");
-                    }
-                    let mut term = format!("({function} {})", outer.join(" "));
-                    if numbers {
-                        term = self.numbers(&term);
-                    }
-                    out.push(("Int", count.clone()));
-                    out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
-                    return true;
-                }
-                let mut term = self.list_term(*list);
+                let Some(mut term) = self.list_term(*list) else {
+                    return false;
+                };
                 if numbers {
                     term = self.numbers(&term);
                 }
@@ -4453,50 +4908,206 @@ impl<'p> Unit<'p> {
         true
     }
 
-    /// What stands for a list whose items are not all known: one term for it,
-    /// and for a list made of another's items a function of what stands for
-    /// that one, so that equal lists make equal ones.
-    fn list_term(&mut self, list: usize) -> String {
-        if let Some((_, term)) = self.kept_lists.iter().find(|(l, _)| *l == list) {
-            return term.clone();
+    /// The parts of `value` ([`Self::flatten`]) where `counts` holds, and elsewhere the
+    /// same terms for every value.
+    fn flatten_where(
+        &mut self,
+        counts: &str,
+        value: &Sym,
+        out: &mut Vec<(&'static str, String)>,
+        numbers: bool,
+    ) -> bool {
+        let mut parts = Vec::new();
+        if !self.flatten(value, &mut parts, numbers) {
+            return false;
         }
-        if let ListDef::Map { of, item, .. } = &self.lists[list] {
-            let (of, item) = (*of, item.without_places());
-            let made = self.items_made.iter().position(|i| *i == item);
-            let made = made.unwrap_or_else(|| {
-                self.items_made.push(item);
-                self.items_made.len() - 1
-            });
-            let inner = self.list_term(of);
-            let function = quoted(&format!("every item made {made}"));
-            if !self.kept_funs.iter().any(|(f, _, _)| *f == function) {
-                (self.kept_funs).push((function.clone(), vec!["Int"], "Int"));
-            }
-            return format!("({function} {inner})");
-        }
-        let term = quoted(&format!("kept list {list}"));
-        self.kept_lists.push((list, term.clone()));
-        term
+        out.extend(parts.into_iter().map(|(sort, term)| {
+            let none = match (counts, sort) {
+                ("true", _) => return (sort, term),
+                (_, "Bool") => "false",
+                (_, "Real") => "0.0",
+                _ => "0",
+            };
+            (sort, format!("(ite {counts} {term} {none})"))
+        }));
+        true
     }
 
-    /// What stands for a list ([`Self::list_term`], `flatten`), where something
-    /// does.
-    fn known_term(&self, list: usize) -> Option<String> {
-        if let Some((_, term)) = self.kept_lists.iter().find(|(l, _)| *l == list) {
+    /// What stands for a list whose items are not all known: one term for it,
+    /// and for a list made from others a function of what stands for those and of
+    /// what else it is made from, so that lists made in the same way from the same
+    /// are one. `None` for one made in a reading "for every position" that is not
+    /// told by those positions.
+    ///
+    /// It tells the items of a list that has any, and not whether it has: a list that
+    /// one side of an `if` makes empty is told as the other side is. So whoever reads
+    /// it says how many items there are too (`flatten`), or that there are some
+    /// (`same_lists`); and of a list made from others with more items than one of
+    /// those, that one is read under its count.
+    fn list_term(&mut self, list: usize) -> Option<String> {
+        let list = self.one_value.list(list);
+        if let Some(term) = self.list_terms.get(&list) {
             return Some(term.clone());
         }
-        match &self.lists[list] {
-            ListDef::Map { of, item, .. } => {
-                let item = item.without_places();
-                let made = self.items_made.iter().position(|i| *i == item)?;
-                let function = quoted(&format!("every item made {made}"));
-                Some(format!("({function} {})", self.known_term(*of)?))
+        let made = |this: &mut Self, how: &str, parts: Vec<(&'static str, String)>| {
+            let (sorts, terms): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
+            let function = quoted(&format!("{how} of {}", sorts.join(" ")));
+            if !this.kept_funs.iter().any(|(f, ..)| *f == function) {
+                (this.kept_funs).push((function.clone(), sorts, "Int"));
             }
+            format!("({function} {})", terms.join(" "))
+        };
+        let term = match self.lists[list].clone() {
+            // The one at those positions.
             ListDef::Named(name, outer) if !outer.is_empty() => {
                 let function = quoted(&format!("the list {name}"));
-                (self.funs.has(&function)).then(|| format!("({function} {})", outer.join(" ")))
+                if !self.funs.has(&function) {
+                    self.funs.add(function.clone(), outer.len(), "Int");
+                }
+                Some(format!("({function} {})", outer.join(" ")))
             }
+            ListDef::Map { of, item, .. } => {
+                let item = item.without_places();
+                let how = self.items_made.iter().position(|i| *i == item);
+                let how = how.unwrap_or_else(|| {
+                    self.items_made.push(item);
+                    self.items_made.len() - 1
+                });
+                let of = self.list_term(of)?;
+                Some(made(
+                    self,
+                    &format!("every item made {how}"),
+                    vec![("Int", of)],
+                ))
+            }
+            ListDef::Append { of, count, item } if of.is_some() || count == "0" => {
+                let of = match of {
+                    Some(of) => self.list_term(of)?,
+                    None => "0".to_string(),
+                };
+                let mut parts = vec![("Int", count.clone())];
+                parts.push(("Int", format!("(ite (= {count} 0) 0 {of})")));
+                (self.flatten(&item, &mut parts, false)).then(|| made(self, "appended", parts))
+            }
+            ListDef::Set { of, position, item } => {
+                let mut parts = vec![("Int", self.list_term(of)?), ("Int", position)];
+                (self.flatten(&item, &mut parts, false)).then(|| made(self, "set", parts))
+            }
+            ListDef::RemoveAt { of, position, .. } => {
+                let of = self.list_term(of)?;
+                Some(made(self, "removed", vec![("Int", of), ("Int", position)]))
+            }
+            ListDef::Choose {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let (then, otherwise) = (self.list_term(then)?, self.list_term(otherwise)?);
+                Some(format!("(ite {cond} {then} {otherwise})"))
+            }
+            ListDef::Rounded(of) => self.list_term(of),
+            ListDef::Picked { .. } | ListDef::Walked { .. } => self.made_by_call(list),
             _ => None,
+        };
+        let every = self.bound_lists.first().is_some_and(|first| list >= *first);
+        let term = match term {
+            None if !every => {
+                let term = quoted(&format!("kept list {list}"));
+                self.kept_lists.push((list, term.clone()));
+                term
+            }
+            term => self.named_list(term?)?,
+        };
+        self.list_terms.insert(list, term.clone());
+        Some(term)
+    }
+
+    /// `term`, which stands for a list, or its name where it is long. One that reads
+    /// what a list was before a round is left as it is, since that is looked for in
+    /// it; `None` where that is too long to be of use.
+    fn named_list(&mut self, term: String) -> Option<String> {
+        if term.len() < LONG_TERM {
+            return Some(term);
+        }
+        let mut positions = Vec::new();
+        for name in names_in(&term) {
+            let known = name.starts_with("|term ")
+                || self.consts.has(name)
+                || self.funs.has(name)
+                || self.kept_funs.iter().any(|(f, ..)| f == name)
+                || self.long_lists.iter().any(|(long, ..)| long == name)
+                || (self.kept_lists.iter()).any(|(list, kept)| {
+                    let before = |of: &str| of.starts_with("picked ");
+                    kept == name
+                        && !matches!(&self.lists[*list], ListDef::Named(of, _) if before(of))
+                });
+            if name.starts_with("|each ") {
+                positions.push(name.to_string());
+            } else if !known {
+                return (term.len() < MAX_TERM).then_some(term);
+            }
+        }
+        self.fresh += 1;
+        let name = format!("|list {}|", self.fresh);
+        let call = match positions.is_empty() {
+            true => name.clone(),
+            false => format!("({name} {})", positions.join(" ")),
+        };
+        self.long_lists.push((name, positions, term));
+        Some(call)
+    }
+
+    /// What stands for `list` where a call made it: the call is the same function
+    /// on its arguments.
+    fn made_by_call(&mut self, list: usize) -> Option<String> {
+        let by = self.made_by.get(&list)?.clone();
+        let mut given = self.on_arguments(by.function, &by.args)?;
+        for k in by.place {
+            let Sym::Record(_, mut fields) = given else {
+                return None;
+            };
+            given = fields.swap_remove(k);
+        }
+        match given {
+            Sym::Items(_, Some(named)) => self.list_term(named),
+            _ => None,
+        }
+    }
+
+    /// Notes for each list that a loop made in `result` that the call of
+    /// `function` on `args` gave it, unless one inside it did.
+    /// The lists before `since` were there before the call, which may give back one
+    /// it was given.
+    fn note_made(
+        &mut self,
+        function: usize,
+        args: &[Sym],
+        since: usize,
+        result: &Sym,
+        place: &mut Vec<usize>,
+    ) {
+        match result {
+            Sym::Items(_, Some(list))
+                if *list >= since
+                    && matches!(
+                        self.lists[*list],
+                        ListDef::Picked { .. } | ListDef::Walked { .. }
+                    ) =>
+            {
+                self.made_by.entry(*list).or_insert_with(|| MadeBy {
+                    function,
+                    args: args.to_vec(),
+                    place: place.clone(),
+                });
+            }
+            Sym::Record(_, fields) => {
+                for (k, field) in fields.iter().enumerate() {
+                    place.push(k);
+                    self.note_made(function, args, since, field, place);
+                    place.pop();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -4505,7 +5116,7 @@ impl<'p> Unit<'p> {
     fn same_terms(&self) -> Vec<String> {
         (self.same_lists.iter())
             .filter_map(|(a, b, equal)| {
-                let (a, b) = (self.known_term(*a)?, self.known_term(*b)?);
+                let (a, b) = (self.list_terms.get(a)?, self.list_terms.get(b)?);
                 Some(sums::for_every(format!("(=> {equal} (= {a} {b}))")))
             })
             .collect()
@@ -4615,6 +5226,29 @@ impl<'p> Unit<'p> {
                 }
                 Sym::Record(index, parts)
             }
+            // The list at its arguments, as one inside an item of a list is the
+            // one at the places of that.
+            Ty::List(_) => {
+                let count = leaf(self, "Int", &format!("count({name})"));
+                let mut places = Vec::new();
+                for (sort, term) in args {
+                    places.push(match *sort {
+                        "Int" => term.clone(),
+                        "Bool" => format!("(ite {term} 1 0)"),
+                        _ => return None,
+                    });
+                }
+                let key = (name.to_string(), places);
+                let list = match self.inner_lists.get(&key) {
+                    Some(list) => *list,
+                    None => {
+                        (self.lists).push(ListDef::Named(key.0.clone(), key.1.clone()));
+                        self.inner_lists.insert(key, self.lists.len() - 1);
+                        self.lists.len() - 1
+                    }
+                };
+                Sym::Items(count, Some(list))
+            }
             _ => return None,
         })
     }
@@ -4626,7 +5260,7 @@ impl<'p> Unit<'p> {
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
         if self.rules.is_given(function) {
-            return self.kept_call(callee, &args);
+            return self.kept_call(function, &args);
         }
         // The call of a function kept in a field that is not known
         // (SPEC.md §7.50.6): the same function on the same arguments gives
@@ -4644,7 +5278,7 @@ impl<'p> Unit<'p> {
             if let Some((call, was)) = self.read_functions.get(tag).cloned()
                 && reads.is_none()
             {
-                let kept = self.kept_call(callee, &args);
+                let kept = self.kept_call(function, &args);
                 let mut args = args;
                 *args.last_mut().expect("the function") = was;
                 let result = self.call(call, args);
@@ -4682,7 +5316,7 @@ impl<'p> Unit<'p> {
             if tag.parse::<usize>().is_err() || cases.is_empty() {
                 return match reads {
                     Some(call) => self.read_function(callee, call, &args[0]),
-                    None => self.kept_call(callee, &args),
+                    None => self.kept_call(function, &args),
                 };
             }
             again = CALLS_THROUGH_FUNCTIONS;
@@ -4714,11 +5348,9 @@ impl<'p> Unit<'p> {
         // Only arguments the proofs tell apart are kept: a list whose items
         // are not known by position (inside an item of a list) may be
         // another list with the same count.
-        let remembered = (self.bound == 0
-            && self.position.is_empty()
-            && self.calls.len() < REMEMBERED
-            && args.iter().all(Self::numbered))
-        .then(|| args.clone());
+        let remembered =
+            (self.bound == 0 && self.position.is_empty() && args.iter().all(Self::numbered))
+                .then(|| args.clone());
         // The same function on the same arguments gives the same result
         // (SPEC.md §7.43.5): where an earlier reading's facts hold
         // unconditionally, its result is this one's, and the body is not
@@ -4726,14 +5358,12 @@ impl<'p> Unit<'p> {
         // what the first knows (each loop's rounds, the lists it builds),
         // said to be the first by `same_call`: as true, but every proof
         // about the two must then go through that link.
-        if let Some(args) = &remembered
-            && let Some((k, earlier)) = (self.calls.iter().enumerate()).find(|(k, c)| {
-                c.shared
-                    && c.function == function
-                    && self.all_identical(&c.args, args)
-                    && self.is_remembered(*k)
-            })
-        {
+        let earlier = remembered.as_ref().and_then(|args| {
+            (self.same_calls(function, args).into_iter())
+                .find(|k| self.calls[*k].shared && self.is_remembered(*k))
+        });
+        if let Some(k) = earlier {
+            let earlier = &self.calls[k];
             let result = earlier.result.clone();
             self.approximate |= earlier.approximate;
             self.loose |= earlier.loose;
@@ -4747,6 +5377,9 @@ impl<'p> Unit<'p> {
             let result = callee.refined.result.as_ref().unwrap_or(&callee.result);
             return self.opaque(result, "result");
         }
+        if let Some(value) = self.constant_value(function) {
+            return value;
+        }
         let approximate = std::mem::replace(&mut self.approximate, false);
         let loose = std::mem::replace(&mut self.loose, false);
         let mut env = Env {
@@ -4759,6 +5392,12 @@ impl<'p> Unit<'p> {
             function,
             args: env.params.clone(),
         });
+        let given = env.params.clone();
+        let every =
+            (self.bound > self.rounds.len() || !self.position.is_empty()).then(|| self.stated());
+        let fresh = self.fresh;
+        let named = (self.consts.list.len(), self.funs.list.len());
+        let lists = self.lists.len();
         // What it needs was asked before it.
         let calling = self.calling.take();
         let result = match callee.asks() {
@@ -4771,6 +5410,16 @@ impl<'p> Unit<'p> {
         self.calling = calling;
         self.stack.pop();
         self.is_done();
+        if let Some(mark) = every
+            && (self.consts.list.len() > mark.consts
+                || self.extra.len() > mark.extra
+                || self.approximate)
+        {
+            self.take_back(&mark);
+            (self.approximate, self.loose) = (approximate, loose);
+            self.is_call(None);
+            return self.alone_call(function, &given);
+        }
         let result = result.expect("a function returns").value;
         self.promised(callee, env.params, &result);
         let (body_approximate, body_loose) = (self.approximate, self.loose);
@@ -4778,11 +5427,212 @@ impl<'p> Unit<'p> {
         self.approximate |= approximate;
         self.loose |= loose;
         let calls = self.calls.len();
-        if let Some(args) = remembered.filter(|_| unknown) {
+        // One that named nothing is written the same when it is read again.
+        let names = self.fresh > fresh;
+        if let Some(args) = remembered.filter(|_| unknown || names) {
             self.same_call(function, args, &result, (body_approximate, body_loose));
         }
         self.is_call((self.calls.len() > calls).then_some(calls));
+        let quantified =
+            matches!(&result, Sym::Bool(t) if t.contains("(exists ") || t.contains("(forall "));
+        let exact =
+            !(unknown || quantified || named != (self.consts.list.len(), self.funs.list.len()));
+        if self.position.is_empty() && self.bound == self.rounds.len() {
+            self.note_made(function, &given, lists, &result, &mut Vec::new());
+            self.name_call(function, &given, &result, exact);
+        }
         result
+    }
+
+    /// The calls that say whether a round of a loop appends to a list.
+    fn round_tests(&self) -> Vec<NamedCall> {
+        let sizes: String = (self.picked_lists.iter())
+            .map(|list| format!("(assert {})\n", list.size))
+            .collect();
+        (self.named_calls.iter())
+            .filter(|call| with_calls(&sizes, std::slice::from_ref(call)).is_some())
+            .cloned()
+            .collect()
+    }
+
+    /// Notes what the call of `function` on `args` gave, so that where the same
+    /// call is met again it is seen to give the same, though its items are not
+    /// the same terms there. `exact` says that all of it is said by its arguments.
+    fn name_call(&mut self, function: usize, args: &[Sym], result: &Sym, exact: bool) {
+        let call = ReadCall {
+            function: self.program.first_alike(function),
+            args: args.to_vec(),
+            result: result.clone(),
+            from: self.obligations.len(),
+        };
+        match self.rounds.is_empty() {
+            true => {
+                if self.compares_calls {
+                    self.given_before(self.function(call.function), &call.args);
+                    if self.read_calls.iter().any(|c| c.function == call.function) {
+                        self.compared_calls = true;
+                        self.meet(call.function, false);
+                    }
+                }
+                if self.met.contains_key(&call.function) {
+                    self.tie_call(&call);
+                }
+                self.read_calls.push(call);
+            }
+            // What is read in a round is named there, where its names are known.
+            false if !exact => {
+                self.meet(call.function, false);
+                self.tie_call(&call);
+            }
+            false => {}
+        }
+    }
+
+    /// Notes that `function` is met in a round of a loop, or on its arguments
+    /// alone, and names the calls of it before.
+    fn meet(&mut self, function: usize, alone: bool) {
+        let first = !self.met.contains_key(&function);
+        *self.met.entry(function).or_default() |= alone;
+        if !first {
+            return;
+        }
+        let read: Vec<ReadCall> = (self.read_calls.iter())
+            .filter(|call| call.function == function)
+            .cloned()
+            .collect();
+        // Those were read outside any round.
+        let rounds = std::mem::take(&mut self.rounds);
+        let guards = std::mem::take(&mut self.guards);
+        read.iter().for_each(|call| self.tie_call(call));
+        (self.rounds, self.guards) = (rounds, guards);
+    }
+
+    /// Notes that `call` gave what its function gives on its arguments.
+    fn tie_call(&mut self, call: &ReadCall) {
+        let Some(named) = self.on_arguments(call.function, &call.args) else {
+            return;
+        };
+        let callee = self.function(call.function);
+        let ty = callee.refined.result.as_ref().unwrap_or(&callee.result);
+        let approximate = self.approximate;
+        let same = self.same(&ty.clone(), &named, &call.result);
+        self.approximate = approximate;
+        let binders: Vec<String> = (self.rounds.iter()).map(|r| format!("({r} Int)")).collect();
+        let tie = match binders.is_empty() {
+            true => same,
+            false => {
+                let guards = self.guards.join(" ");
+                format!(
+                    "(forall ({}) (=> (and true {guards}) {same}))",
+                    binders.join(" ")
+                )
+            }
+        };
+        let test = match (&call.result, named) {
+            (Sym::Bool(body), Sym::Bool(name))
+                if !binders.is_empty()
+                    && (body.contains("(exists ") || body.contains("(forall ")) =>
+            {
+                Some((body.clone(), name))
+            }
+            _ => None,
+        };
+        self.named_calls.push(NamedCall {
+            function: call.function,
+            rounds: self.rounds.clone(),
+            from: call.from,
+            test,
+            tie,
+        });
+    }
+
+    /// The call of `function` on `args` where its body cannot be read: in a
+    /// reading "for every position", which can state nothing of one.
+    fn alone_call(&mut self, function: usize, args: &[Sym]) -> Sym {
+        self.meet(self.program.first_alike(function), true);
+        self.kept_call(function, args)
+    }
+
+    /// Reads the program's constants as `constants` says, before anything else is
+    /// read.
+    fn take_constants(&mut self, constants: Constants) {
+        self.constants = constants.clone();
+        if let Constants::Values(known) = constants {
+            for function in known {
+                let callee = self.function(function);
+                let gives = callee.refined.result.as_ref().unwrap_or(&callee.result);
+                let result = self.opaque(&gives.clone(), &callee.name);
+                self.promised(callee, Vec::new(), &result);
+                self.approximate = false;
+                self.remember(Call {
+                    function,
+                    args: Vec::new(),
+                    result,
+                    shared: true,
+                    approximate: false,
+                    loose: false,
+                });
+            }
+        }
+    }
+
+    /// What `function`, which takes nothing, gives, where only that it is a
+    /// value of its type and as promised is to be known of it
+    /// ([`Constants::Values`]).
+    fn constant_value(&mut self, function: usize) -> Option<Sym> {
+        let callee = self.function(function);
+        let gives = callee.refined.result.as_ref().unwrap_or(&callee.result);
+        let Constants::Values(known) = &self.constants else {
+            return None;
+        };
+        let known = known.contains(&function);
+        if !callee.refined.params.is_empty() || !self.holds_list(gives) {
+            return None;
+        }
+        if let Some(call) = self.same_calls(function, &[]).first().copied() {
+            return Some(self.calls[call].result.clone());
+        }
+        if !known && !self.unknown_constants.contains(&function) {
+            self.unknown_constants.push(function);
+        }
+        Some(self.opaque(&gives.clone(), "result"))
+    }
+
+    /// Whether a value of type `ty` is a list, or has one in it.
+    fn holds_list(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Refined { base, .. } | Ty::Identity { base, .. } => self.holds_list(base),
+            Ty::Option(inner) => self.holds_list(inner),
+            Ty::ValueRef(value) => {
+                let fields = &self.program.values[self.value_index(value)].fields;
+                fields.iter().any(|f| self.holds_list(&f.ty))
+            }
+            Ty::Bool | Ty::Int | Ty::Decimal | Ty::String | Ty::Date | Ty::Instant => false,
+            _ => true,
+        }
+    }
+
+    /// The remembered calls of `function` on `args`, by their place in `calls`.
+    fn same_calls(&self, function: usize, args: &[Sym]) -> Vec<usize> {
+        let function = self.program.first_alike(function);
+        let args: Vec<Sym> = args.iter().map(|a| self.one_value.first(a)).collect();
+        let alike = self.calls_by.get(&glance(function, &args));
+        (alike.into_iter().flatten().copied())
+            .filter(|k| {
+                let call = &self.calls[*k];
+                call.function == function && self.all_identical(&call.args, &args)
+            })
+            .collect()
+    }
+
+    fn remember(&mut self, mut call: Call) {
+        call.function = self.program.first_alike(call.function);
+        call.args = (call.args.iter())
+            .map(|a| self.one_value.first(a))
+            .collect();
+        let glance = glance(call.function, &call.args);
+        (self.calls_by.entry(glance).or_default()).push(self.calls.len());
+        self.calls.push(call);
     }
 
     fn all_identical(&self, a: &[Sym], b: &[Sym]) -> bool {
@@ -4854,24 +5704,21 @@ impl<'p> Unit<'p> {
                 .unwrap_or(&callee.result)
                 .clone()
         };
-        let earlier: Vec<Sym> = self
-            .calls
-            .iter()
-            .filter(|c| c.function == function && self.all_identical(&c.args, &args))
-            .map(|c| c.result.clone())
+        let earlier: Vec<Sym> = (self.same_calls(function, &args).into_iter())
+            .map(|k| self.calls[k].result.clone())
             .collect();
+        let first = earlier.is_empty();
         for before in earlier {
+            let mut one_value = std::mem::take(&mut self.one_value);
+            one_value.note(&before, result, &|term| self.tells_digits(term));
+            self.one_value = one_value;
             let fact = self.same(&ty, &before, result);
             self.links.push(fact.clone());
             self.state(fact);
         }
-        if !self
-            .calls
-            .iter()
-            .any(|c| c.function == function && self.all_identical(&c.args, &args))
-        {
+        if first {
             let shared = self.guards.is_empty() && self.rounds.is_empty();
-            self.calls.push(Call {
+            self.remember(Call {
                 function,
                 args,
                 result: result.clone(),
@@ -5078,6 +5925,15 @@ impl<'p> Unit<'p> {
             return known;
         }
         let made = self.rename_list(list, from, to, since);
+        if made != list
+            && !self.made_by.contains_key(&made)
+            && let Some(by) = self.made_by.get(&list).cloned()
+        {
+            let args = (by.args.into_iter())
+                .map(|arg| self.renamed(arg, from, to, since))
+                .collect();
+            self.made_by.insert(made, MadeBy { args, ..by });
+        }
         self.renamed_lists.insert(key, made);
         made
     }
@@ -5343,6 +6199,7 @@ impl<'p> Unit<'p> {
     ) -> Option<Vec<(usize, Sym)>> {
         // This reading of the loop (one body may be read for many calls).
         let reading = self.fresh;
+        let calls_before = self.named_calls.len();
         // Outside any reading "for every position", or inside rounds of
         // such loops only (SPEC.md §7.46.9): then what is named here is a
         // function of those rounds, and what holds of it is stated for
@@ -5568,6 +6425,13 @@ impl<'p> Unit<'p> {
         }
         for f in &mut facts {
             f.said = rename(&f.said, &mut names);
+        }
+        for call in self.named_calls.iter_mut().skip(calls_before) {
+            call.tie = rename(&call.tie, &mut names);
+            if let Some((body, name)) = &mut call.test {
+                *body = rename(body, &mut names);
+                *name = rename(name, &mut names);
+            }
         }
         self.round_facts.extend(facts);
         // A list before the round read other than by its count and items.
@@ -6181,9 +7045,125 @@ impl<'p> Unit<'p> {
                 break;
             }
         }
-        let left = merges.into_iter().filter(|m| m.compared);
-        self.merged_where
-            .extend(left.map(|m| (format!("(=> {} {})", m.premise, m.conclusion), m.from, true)));
+        self.merge_where(merges);
+    }
+
+    /// What lists that are compared have in common, each where its premise holds.
+    fn merge_where(&mut self, merges: Vec<Merge>) {
+        let compared = merges.into_iter().filter(|m| m.compared);
+        (self.merged_where).extend(
+            compared.map(|m| (format!("(=> {} {})", m.premise, m.conclusion), m.from, true)),
+        );
+    }
+
+    /// The proof of `script` that is found in few steps where there is one: with
+    /// what calls gave as plain values, with the facts about what the goal reads
+    /// alone, and with the tests that rounds make as calls. Gives the steps it took
+    /// and the script proved.
+    fn proved_first(
+        &self,
+        index: usize,
+        script: &str,
+        given: &[&[String]],
+    ) -> Option<(u32, String)> {
+        let quick = |script: String| match solve_quickly(&script, &self.sums) {
+            Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
+            _ => None,
+        };
+        let eager = |script: &str| {
+            solved_eagerly(script, BUDGET / 25).map(|used| (used, script.to_string()))
+        };
+        let first = || {
+            let plain = self.plainly(script, given)?;
+            if let Some(proof) = quick(plain) {
+                return Some(proof);
+            }
+            let named = with_calls(script, &self.round_tests());
+            let near = self.focused(named.as_deref().unwrap_or(script), 0);
+            (near.as_deref().and_then(eager))
+                .or_else(|| eager(named.as_deref().unwrap_or(script)))
+                .or_else(|| {
+                    let named = named?;
+                    near.and_then(quick).or_else(|| quick(named))
+                })
+        };
+        first().or_else(|| self.proved_tied(index, script, given))
+    }
+
+    /// The proof of `script` in few steps with that each call is what its function
+    /// gives on its arguments ([`Self::tied`]).
+    fn proved_tied(
+        &self,
+        index: usize,
+        script: &str,
+        given: &[&[String]],
+    ) -> Option<(u32, String)> {
+        let tied = self.tied(index, script)?;
+        let quick = |script: String, answer: Answer| match answer {
+            Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
+            _ => None,
+        };
+        (self.plainly(&tied, given))
+            .and_then(|plain| {
+                let answer = solve_quickly(&plain, &self.sums);
+                quick(plain, answer)
+            })
+            .or_else(|| {
+                let answer = solve_for(&tied, &self.sums, Want::Quick);
+                quick(tied, answer)
+            })
+    }
+
+    /// `script`, of obligation `index`, with that each call of a function that is
+    /// met in more than one reading gave what the function gives on its arguments
+    /// (SPEC.md §7.43.5). `None` where there is none.
+    fn tied(&self, index: usize, script: &str) -> Option<String> {
+        let mut named: HashMap<usize, usize> = HashMap::new();
+        for call in &self.named_calls {
+            *named.entry(call.function).or_default() += 1;
+        }
+        let ties: String = (self.named_calls.iter())
+            .filter(|call| {
+                let alone = self.met.get(&call.function) == Some(&true);
+                call.from <= index && (alone || named[&call.function] > 1)
+            })
+            .map(|call| format!("(assert {})\n", call.tie))
+            .collect();
+        let goal = script.trim_end().rfind("\n(assert (not ").map(|i| i + 1)?;
+        (!ties.is_empty()).then(|| format!("{}{ties}{}", &script[..goal], &script[goal..]))
+    }
+
+    /// `script` without what loops say for every position of how the lists
+    /// they read exactly are made: what calls gave is then a value like any
+    /// other, of which the proof knows what is promised, assumed (`given`)
+    /// and learned on the way. `None` when that leaves every fact.
+    fn plainly(&self, script: &str, given: &[&[String]]) -> Option<String> {
+        let body = script.trim_end();
+        let start = body.rfind("\n(assert (not ").map(|i| i + 1)?;
+        let (facts, goal) = (&body[..start], &body[start..]);
+        let given: HashSet<&str> = given
+            .iter()
+            .flat_map(|g| g.iter())
+            .map(|g| &g[..])
+            .collect();
+        let mut out = String::new();
+        let mut dropped = false;
+        for line in facts.lines() {
+            let fact = (line.strip_prefix("(assert ")).and_then(|rest| rest.strip_suffix(')'));
+            if let Some(fact) = fact
+                && fact.contains("(forall ")
+                && !given.contains(fact)
+                && made_by_loops(fact)
+            {
+                dropped = true;
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str(goal);
+        out.push('\n');
+        dropped.then_some(out)
     }
 
     /// `script` with only the facts about the lists its goal reads, and
@@ -6515,6 +7495,16 @@ impl<'p> Unit<'p> {
             // goal Lean can take apart (`¬∀` gives a named position).
             let mut proved = Vec::new();
             for part in conjuncts(&m.premise) {
+                // The same call gives the same: what is so of its name is so of
+                // what it gave.
+                let named = format!("{out}(assert (not {part}))\n");
+                if let Some(script) = with_calls(&named, &self.named_calls) {
+                    let answer = solve_lemma(&script, &self.sums);
+                    if let Answer::Proved(_, done) = answer {
+                        proved.push(done.unwrap_or(script));
+                        continue;
+                    }
+                }
                 let script = format!("{out}(assert (not {part}))\n");
                 match solve_lemma(&script, &self.sums) {
                     Answer::Proved(_, done) => proved.push(done.unwrap_or(script)),
@@ -8242,9 +9232,23 @@ impl<'p> Unit<'p> {
             if !term.starts_with('(') || literal(&term).is_some() {
                 return term;
             }
+            let rounds = [this.rounds.as_slice(), &this.position].concat();
+            let key = (this.one_value.term(&term), rounds);
+            let first = (this.round_values.get(&key))
+                .filter(|(name, _)| names_of(name).all(|n| this.consts.has(n) || this.funs.has(n)))
+                .cloned();
+            if let Some((name, of)) = &first
+                && *of == term
+            {
+                return name.clone();
+            }
             this.fresh += 1;
             let name = this.constant(&format!("round value {}", this.fresh), sort, None);
             this.state(format!("(= {name} {term})"));
+            match first {
+                Some((first, _)) => this.one_value.note_term(&first, &name),
+                None => drop(this.round_values.insert(key, (name.clone(), term.clone()))),
+            }
             if sort == "Real" {
                 this.named_decimal(&name, &term);
             }
@@ -8575,6 +9579,14 @@ impl<'p> Unit<'p> {
         for (name, sorts, sort) in &self.kept_funs {
             let _ = writeln!(out, "(declare-fun {name} ({}) {sort})", sorts.join(" "));
         }
+        for (name, positions, term) in &self.long_lists {
+            let positions: Vec<String> = positions.iter().map(|p| format!("({p} Int)")).collect();
+            let _ = writeln!(
+                out,
+                "(define-fun {name} ({}) Int {term})",
+                positions.join(" ")
+            );
+        }
         if self.uses_length {
             let _ = writeln!(out, "(declare-fun |length| (Int) Int)");
             let _ = writeln!(out, "{LENGTH_AT_LEAST_0}");
@@ -8829,6 +9841,14 @@ fn solve_for(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // checks (its terms, their order) cannot change this answer: a proof
     // gives the same answer whatever else the program holds.
     z3::with_z3_config(&z3::Config::new(), || solve_sums_alone(script, sums, want))
+}
+
+/// Looks for a proof only, with a tenth of the budget and nothing more
+/// said of the sums.
+fn solve_quickly(script: &str, sums: &sums::Sums) -> Answer {
+    z3::with_z3_config(&z3::Config::new(), || {
+        solve_sums_once(script, sums, Want::Quick)
+    })
 }
 
 /// Looks for a proof of a lemma only, with a tenth of the budget: first
@@ -9532,6 +10552,26 @@ fn solved_directly(script: &str, budget: u32, models: Models) -> Direct {
     })
 }
 
+/// The steps of a proof of `script` that takes few, at most `budget`, by the
+/// solver reading each fact at every place it matches at once, also where nothing
+/// says yet that the place matters: a proof through the facts of several loops is
+/// found so in few steps, or not at all.
+fn solved_eagerly(script: &str, budget: u32) -> Option<u32> {
+    z3::with_z3_config(&z3::Config::new(), || {
+        let solver = z3::Solver::new();
+        solver.push();
+        let mut limits = limits_of(budget);
+        limits.set_bool("mbqi", false);
+        limits.set_u32("relevancy", 0);
+        if solver.set_params(&limits).is_err() || !load(&solver, script.to_string()) {
+            return None;
+        }
+        let before = steps(&solver);
+        let proved = solver.check() == z3::SatResult::Unsat;
+        proved.then(|| steps(&solver).saturating_sub(before))
+    })
+}
+
 /// How often Z3 looks for a model of the rules for all positions, where it finds
 /// nothing else to do. It may go on with that without end.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9876,11 +10916,20 @@ enum Body<'p> {
 /// Starts reading `subject`: what it is read in, and what holds of its
 /// parameters.
 fn begun<'p>(
+    constants: Constants,
     program: &'p Program,
     subject: &Subject<'p>,
     settled: &'p Settled,
 ) -> (Unit<'p>, Env<'p>, Vec<String>) {
-    begun_with(contradict::Rules::default(), program, subject, settled)
+    begun_given(
+        contradict::Rules::default(),
+        constants,
+        program,
+        subject,
+        settled,
+        example::Inputs::Any,
+        BTreeMap::new(),
+    )
 }
 
 /// `begun`, with only the rules that `rules` says.
@@ -9892,6 +10941,7 @@ fn begun_with<'p>(
 ) -> (Unit<'p>, Env<'p>, Vec<String>) {
     begun_given(
         rules,
+        Constants::Read,
         program,
         subject,
         settled,
@@ -9904,6 +10954,7 @@ fn begun_with<'p>(
 /// texts that those name.
 fn begun_given<'p>(
     rules: contradict::Rules,
+    constants: Constants,
     program: &'p Program,
     subject: &Subject<'p>,
     settled: &'p Settled,
@@ -9912,6 +10963,7 @@ fn begun_given<'p>(
 ) -> (Unit<'p>, Env<'p>, Vec<String>) {
     let mut unit = Unit::new(program, subject.refine_sites);
     unit.rules = rules;
+    unit.take_constants(constants);
     // A constructor makes something new and changes nothing.
     unit.changes_owner = matches!(subject.body, Body::Action(f) if f.makes().is_none());
     unit.tries = matches!(subject.body, Body::Action(_));
@@ -10070,6 +11122,101 @@ impl<'p> Unit<'p> {
     }
 }
 
+/// A reading in which each call is compared with those of the same function before it
+/// (SPEC.md §7.43.5), for what is not proved without that.
+struct Compared<'p> {
+    unit: Unit<'p>,
+    assumed: Assumed,
+    /// The names of what the body is given.
+    inputs: HashSet<String>,
+}
+
+impl<'p> Compared<'p> {
+    /// `unit`, which has read only what the body is given, of which `assumed` holds.
+    fn new(mut unit: Unit<'p>, assumed: Assumed) -> Self {
+        unit.compares_calls = true;
+        let inputs = (unit.consts.list.iter()).map(|(name, ..)| name.clone());
+        Compared {
+            inputs: inputs.collect(),
+            unit,
+            assumed,
+        }
+    }
+
+    /// All of `subject`.
+    fn whole(program: &'p Program, subject: &Subject<'p>, settled: &'p Settled) -> Self {
+        let (unit, mut env, assumed) = begun(Constants::Read, program, subject, settled);
+        let mut read = Compared::new(unit, Assumed::only(Vec::new()));
+        read.assumed = read.unit.requires(&env, subject, assumed);
+        let in_requires = read.assumed.in_requires;
+        read.unit.whole(&mut env, subject, in_requires);
+        read
+    }
+
+    /// The proof of `asked`, which is the obligation `index` of another reading of the
+    /// same.
+    fn again(&mut self, index: usize, asked: &Obligation) -> Option<(u32, String)> {
+        let obligation = (self.unit.obligations.get(index))
+            .filter(|o| joins::goal_key(o) == joins::goal_key(asked))?
+            .clone();
+        self.proved(index, &obligation)
+    }
+
+    /// The proof of `obligation` of this reading, at `index`, where it is about what
+    /// one of the compared calls gave.
+    fn proved(&mut self, index: usize, obligation: &Obligation) -> Option<(u32, String)> {
+        if !self.unit.compared_calls || !self.reads_call(&obligation.term) {
+            return None;
+        }
+        // There are many lists to compare here: none of what they have in common is
+        // proved first, which could take minutes where the goal is false.
+        self.unit.compare_later();
+        let merges = std::mem::take(&mut self.unit.merges);
+        self.unit.merge_where(merges);
+        let assumed = self.assumed.at(index);
+        let script = self.unit.script(index, assumed, obligation);
+        // Without that it was tried before.
+        (self.unit).proved_tied(index, &script, &[assumed, &obligation.path])
+    }
+
+    /// Whether `term` reads what one of the compared calls gave, itself or in what a
+    /// name in it stands for.
+    fn reads_call(&self, term: &str) -> bool {
+        let unit = &self.unit;
+        let mut terms = Vec::new();
+        for call in &unit.read_calls {
+            if unit.met.contains_key(&call.function) {
+                terms_of(&call.result, &mut terms);
+            }
+        }
+        let given: HashSet<&str> = (terms.into_iter().flat_map(names_of))
+            .filter(|name| !self.inputs.contains(*name))
+            .collect();
+        let stated: HashMap<&str, &str> = (unit.extra.iter())
+            .filter_map(|fact| {
+                let said = fact
+                    .said
+                    .strip_prefix("(= ")
+                    .filter(|s| s.starts_with('|'))?;
+                Some((names_of(said).next()?, said))
+            })
+            .collect();
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut left: Vec<&str> = names_of(term).collect();
+        while let Some(name) = left.pop() {
+            if given.contains(name) {
+                return true;
+            }
+            if seen.insert(name)
+                && let Some(said) = stated.get(name)
+            {
+                left.extend(names_of(said));
+            }
+        }
+        false
+    }
+}
+
 fn prove_subject(
     program: &Program,
     subject: &Subject<'_>,
@@ -10085,7 +11232,7 @@ fn prove_subject(
         follow(program, subject, settled, needs);
         return;
     }
-    let (mut unit, mut env, assumed) = begun(program, subject, settled);
+    let (mut unit, mut env, assumed) = begun(Constants::Read, program, subject, settled);
     let assumed = unit.requires(&env, subject, assumed);
     unit.whole(&mut env, subject, assumed.in_requires);
     if let Body::Function(k) = subject.body {
@@ -10104,6 +11251,8 @@ fn prove_subject(
     let mut keep: HashSet<usize> = HashSet::new();
     // The body run on examples, where one is looked for.
     let mut runs: Option<example::Runs<'_, '_>> = None;
+    // The body read with its calls compared, where something is not proved without.
+    let mut compared: Option<Compared<'_>> = None;
     // What finding the parts that break the rules may still take.
     let mut steps = decided::STEPS;
     // The first obligation that is reported.
@@ -10299,29 +11448,32 @@ fn prove_subject(
         // What is read of the body may be less than what a run makes: an example
         // is shown when a run breaks the rule too (SPEC.md §7.46.15).
         let run_on = !unit.reads_all(obligation, &script);
-        let early = match run_on
+        let plain = unit.proved_first(index, &script, &[assumed, &obligation.path]);
+        let parts = run_on
             || unit.focused(&script, 0).is_some()
-            || unit.focused(&script, usize::MAX).is_some()
-        {
-            false => None,
-            true => match solve_lemma(&script, &unit.sums) {
-                Answer::Proved(used, proved) => {
-                    Some(Some((used, proved.unwrap_or(script.clone()))))
-                }
-                Answer::Broken(_) => None,
-                Answer::Unknown => Some(unit.prove_focused(&script)),
+            || unit.focused(&script, usize::MAX).is_some();
+        let quick = match plain {
+            None if parts => match solve_lemma(&script, &unit.sums) {
+                Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script.clone()))),
+                _ => None,
             },
+            plain => plain,
         };
         // One of short lists is found in a moment, where the solver may look for a
         // proof as long as it may.
-        let short = match early {
-            Some(None) | None if run_on => {
+        let short = match quick {
+            None if run_on => {
                 let runs = &mut runs;
                 let runs =
                     runs.get_or_insert_with(|| example::Runs::of(program, subject, settled, &unit));
                 runs.short(obligation)
             }
             _ => None,
+        };
+        let early = match quick {
+            Some(quick) => Some(Some(quick)),
+            None if parts && short.is_none() => Some(unit.prove_focused(&script)),
+            None => None,
         };
         let answer = match early {
             Some(Some((used, proved))) if !fragile(used) => {
@@ -10364,6 +11516,20 @@ fn prove_subject(
                 },
                 answer => answer,
             },
+        };
+        // The same function on equal values gives the same (SPEC.md §7.43.5).
+        let answer = match answer {
+            Answer::Unknown => match (compared
+                .get_or_insert_with(|| Compared::whole(program, subject, settled)))
+            .again(index, obligation)
+            {
+                Some((used, script)) => {
+                    certify::record(file, span, &what, Some(&rule), &script);
+                    Answer::Proved(used, None)
+                }
+                None => Answer::Unknown,
+            },
+            answer => answer,
         };
         if let Some(need) = tried {
             let proved = matches!(answer, Answer::Proved(used, _) if !fragile(used));
@@ -10885,7 +12051,7 @@ fn any_loop(block: &[FnStmt], such: &dyn Fn(&[LoopInvariant]) -> bool) -> bool {
 fn drop_unkept(program: &Program, function: &mut Function) -> bool {
     let settled = Settled::default();
     let subject = action_subject(function);
-    let (mut unit, mut env, assumed) = begun(program, &subject, &settled);
+    let (mut unit, mut env, assumed) = begun(Constants::Read, program, &subject, &settled);
     unit.keeping = Some(Vec::new());
     unit.block(&mut env, &function.body, Some(&[]));
     if let (false, Some(span)) = (unit.compares_none(), subject.sites.first()) {

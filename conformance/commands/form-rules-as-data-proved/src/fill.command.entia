@@ -1,0 +1,24 @@
+/// Asks the questions of a form that are asked, given the answers so far.
+command fill(form: Form): List<Answer> {
+    uses {
+        Console
+    }
+
+    ensures {
+        followQuestions: followQuestions(form, result)
+        pickAnOption: pickAnOption(form, result)
+    }
+
+    var answers: List<Answer> := []
+    for each position in 0 to count(form.questions) - 1 {
+        let question := form.questions |> at(position)
+        if question |> isAsked(form.rules, answers) {
+            let option := ask(question)
+            answers := answers |> append(Answer {
+                question := question.key
+                option := option
+            })
+        }
+    }
+    return answers
+}

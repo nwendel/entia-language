@@ -1,0 +1,1286 @@
+function written(): Translation {
+    return Translation {
+        texts := [
+            Entry {
+                key := "k0"
+                text := "t0"
+            },
+            Entry {
+                key := "k1"
+                text := "t1"
+            },
+            Entry {
+                key := "k2"
+                text := "t2"
+            },
+            Entry {
+                key := "k3"
+                text := "t3"
+            },
+            Entry {
+                key := "k4"
+                text := "t4"
+            },
+            Entry {
+                key := "k5"
+                text := "t5"
+            },
+            Entry {
+                key := "k6"
+                text := "t6"
+            },
+            Entry {
+                key := "k7"
+                text := "t7"
+            },
+            Entry {
+                key := "k8"
+                text := "t8"
+            },
+            Entry {
+                key := "k9"
+                text := "t9"
+            },
+            Entry {
+                key := "k10"
+                text := "t10"
+            },
+            Entry {
+                key := "k11"
+                text := "t11"
+            },
+            Entry {
+                key := "k12"
+                text := "t12"
+            },
+            Entry {
+                key := "k13"
+                text := "t13"
+            },
+            Entry {
+                key := "k14"
+                text := "t14"
+            },
+            Entry {
+                key := "k15"
+                text := "t15"
+            },
+            Entry {
+                key := "k16"
+                text := "t16"
+            },
+            Entry {
+                key := "k17"
+                text := "t17"
+            },
+            Entry {
+                key := "k18"
+                text := "t18"
+            },
+            Entry {
+                key := "k19"
+                text := "t19"
+            },
+            Entry {
+                key := "k20"
+                text := "t20"
+            },
+            Entry {
+                key := "k21"
+                text := "t21"
+            },
+            Entry {
+                key := "k22"
+                text := "t22"
+            },
+            Entry {
+                key := "k23"
+                text := "t23"
+            },
+            Entry {
+                key := "k24"
+                text := "t24"
+            },
+            Entry {
+                key := "k25"
+                text := "t25"
+            },
+            Entry {
+                key := "k26"
+                text := "t26"
+            },
+            Entry {
+                key := "k27"
+                text := "t27"
+            },
+            Entry {
+                key := "k28"
+                text := "t28"
+            },
+            Entry {
+                key := "k29"
+                text := "t29"
+            },
+            Entry {
+                key := "k30"
+                text := "t30"
+            },
+            Entry {
+                key := "k31"
+                text := "t31"
+            },
+            Entry {
+                key := "k32"
+                text := "t32"
+            },
+            Entry {
+                key := "k33"
+                text := "t33"
+            },
+            Entry {
+                key := "k34"
+                text := "t34"
+            },
+            Entry {
+                key := "k35"
+                text := "t35"
+            },
+            Entry {
+                key := "k36"
+                text := "t36"
+            },
+            Entry {
+                key := "k37"
+                text := "t37"
+            },
+            Entry {
+                key := "k38"
+                text := "t38"
+            },
+            Entry {
+                key := "k39"
+                text := "t39"
+            },
+            Entry {
+                key := "k40"
+                text := "t40"
+            },
+            Entry {
+                key := "k41"
+                text := "t41"
+            },
+            Entry {
+                key := "k42"
+                text := "t42"
+            },
+            Entry {
+                key := "k43"
+                text := "t43"
+            },
+            Entry {
+                key := "k44"
+                text := "t44"
+            },
+            Entry {
+                key := "k45"
+                text := "t45"
+            },
+            Entry {
+                key := "k46"
+                text := "t46"
+            },
+            Entry {
+                key := "k47"
+                text := "t47"
+            },
+            Entry {
+                key := "k48"
+                text := "t48"
+            },
+            Entry {
+                key := "k49"
+                text := "t49"
+            },
+            Entry {
+                key := "k50"
+                text := "t50"
+            },
+            Entry {
+                key := "k51"
+                text := "t51"
+            },
+            Entry {
+                key := "k52"
+                text := "t52"
+            },
+            Entry {
+                key := "k53"
+                text := "t53"
+            },
+            Entry {
+                key := "k54"
+                text := "t54"
+            },
+            Entry {
+                key := "k55"
+                text := "t55"
+            },
+            Entry {
+                key := "k56"
+                text := "t56"
+            },
+            Entry {
+                key := "k57"
+                text := "t57"
+            },
+            Entry {
+                key := "k58"
+                text := "t58"
+            },
+            Entry {
+                key := "k59"
+                text := "t59"
+            },
+            Entry {
+                key := "k60"
+                text := "t60"
+            },
+            Entry {
+                key := "k61"
+                text := "t61"
+            },
+            Entry {
+                key := "k62"
+                text := "t62"
+            },
+            Entry {
+                key := "k63"
+                text := "t63"
+            },
+            Entry {
+                key := "k64"
+                text := "t64"
+            },
+            Entry {
+                key := "k65"
+                text := "t65"
+            },
+            Entry {
+                key := "k66"
+                text := "t66"
+            },
+            Entry {
+                key := "k67"
+                text := "t67"
+            },
+            Entry {
+                key := "k68"
+                text := "t68"
+            },
+            Entry {
+                key := "k69"
+                text := "t69"
+            },
+            Entry {
+                key := "k70"
+                text := "t70"
+            },
+            Entry {
+                key := "k71"
+                text := "t71"
+            },
+            Entry {
+                key := "k72"
+                text := "t72"
+            },
+            Entry {
+                key := "k73"
+                text := "t73"
+            },
+            Entry {
+                key := "k74"
+                text := "t74"
+            },
+            Entry {
+                key := "k75"
+                text := "t75"
+            },
+            Entry {
+                key := "k76"
+                text := "t76"
+            },
+            Entry {
+                key := "k77"
+                text := "t77"
+            },
+            Entry {
+                key := "k78"
+                text := "t78"
+            },
+            Entry {
+                key := "k79"
+                text := "t79"
+            },
+            Entry {
+                key := "k80"
+                text := "t80"
+            },
+            Entry {
+                key := "k81"
+                text := "t81"
+            },
+            Entry {
+                key := "k82"
+                text := "t82"
+            },
+            Entry {
+                key := "k83"
+                text := "t83"
+            },
+            Entry {
+                key := "k84"
+                text := "t84"
+            },
+            Entry {
+                key := "k85"
+                text := "t85"
+            },
+            Entry {
+                key := "k86"
+                text := "t86"
+            },
+            Entry {
+                key := "k87"
+                text := "t87"
+            },
+            Entry {
+                key := "k88"
+                text := "t88"
+            },
+            Entry {
+                key := "k89"
+                text := "t89"
+            },
+            Entry {
+                key := "k90"
+                text := "t90"
+            },
+            Entry {
+                key := "k91"
+                text := "t91"
+            },
+            Entry {
+                key := "k92"
+                text := "t92"
+            },
+            Entry {
+                key := "k93"
+                text := "t93"
+            },
+            Entry {
+                key := "k94"
+                text := "t94"
+            },
+            Entry {
+                key := "k95"
+                text := "t95"
+            },
+            Entry {
+                key := "k96"
+                text := "t96"
+            },
+            Entry {
+                key := "k97"
+                text := "t97"
+            },
+            Entry {
+                key := "k98"
+                text := "t98"
+            },
+            Entry {
+                key := "k99"
+                text := "t99"
+            },
+            Entry {
+                key := "k100"
+                text := "t100"
+            },
+            Entry {
+                key := "k101"
+                text := "t101"
+            },
+            Entry {
+                key := "k102"
+                text := "t102"
+            },
+            Entry {
+                key := "k103"
+                text := "t103"
+            },
+            Entry {
+                key := "k104"
+                text := "t104"
+            },
+            Entry {
+                key := "k105"
+                text := "t105"
+            },
+            Entry {
+                key := "k106"
+                text := "t106"
+            },
+            Entry {
+                key := "k107"
+                text := "t107"
+            },
+            Entry {
+                key := "k108"
+                text := "t108"
+            },
+            Entry {
+                key := "k109"
+                text := "t109"
+            },
+            Entry {
+                key := "k110"
+                text := "t110"
+            },
+            Entry {
+                key := "k111"
+                text := "t111"
+            },
+            Entry {
+                key := "k112"
+                text := "t112"
+            },
+            Entry {
+                key := "k113"
+                text := "t113"
+            },
+            Entry {
+                key := "k114"
+                text := "t114"
+            },
+            Entry {
+                key := "k115"
+                text := "t115"
+            },
+            Entry {
+                key := "k116"
+                text := "t116"
+            },
+            Entry {
+                key := "k117"
+                text := "t117"
+            },
+            Entry {
+                key := "k118"
+                text := "t118"
+            },
+            Entry {
+                key := "k119"
+                text := "t119"
+            },
+            Entry {
+                key := "k120"
+                text := "t120"
+            },
+            Entry {
+                key := "k121"
+                text := "t121"
+            },
+            Entry {
+                key := "k122"
+                text := "t122"
+            },
+            Entry {
+                key := "k123"
+                text := "t123"
+            },
+            Entry {
+                key := "k124"
+                text := "t124"
+            },
+            Entry {
+                key := "k125"
+                text := "t125"
+            },
+            Entry {
+                key := "k126"
+                text := "t126"
+            },
+            Entry {
+                key := "k127"
+                text := "t127"
+            },
+            Entry {
+                key := "k128"
+                text := "t128"
+            },
+            Entry {
+                key := "k129"
+                text := "t129"
+            },
+            Entry {
+                key := "k130"
+                text := "t130"
+            },
+            Entry {
+                key := "k131"
+                text := "t131"
+            },
+            Entry {
+                key := "k132"
+                text := "t132"
+            },
+            Entry {
+                key := "k133"
+                text := "t133"
+            },
+            Entry {
+                key := "k134"
+                text := "t134"
+            },
+            Entry {
+                key := "k135"
+                text := "t135"
+            },
+            Entry {
+                key := "k136"
+                text := "t136"
+            },
+            Entry {
+                key := "k137"
+                text := "t137"
+            },
+            Entry {
+                key := "k138"
+                text := "t138"
+            },
+            Entry {
+                key := "k139"
+                text := "t139"
+            },
+            Entry {
+                key := "k140"
+                text := "t140"
+            },
+            Entry {
+                key := "k141"
+                text := "t141"
+            },
+            Entry {
+                key := "k142"
+                text := "t142"
+            },
+            Entry {
+                key := "k143"
+                text := "t143"
+            },
+            Entry {
+                key := "k144"
+                text := "t144"
+            },
+            Entry {
+                key := "k145"
+                text := "t145"
+            },
+            Entry {
+                key := "k146"
+                text := "t146"
+            },
+            Entry {
+                key := "k147"
+                text := "t147"
+            },
+            Entry {
+                key := "k148"
+                text := "t148"
+            },
+            Entry {
+                key := "k149"
+                text := "t149"
+            },
+            Entry {
+                key := "k150"
+                text := "t150"
+            },
+            Entry {
+                key := "k151"
+                text := "t151"
+            },
+            Entry {
+                key := "k152"
+                text := "t152"
+            },
+            Entry {
+                key := "k153"
+                text := "t153"
+            },
+            Entry {
+                key := "k154"
+                text := "t154"
+            },
+            Entry {
+                key := "k155"
+                text := "t155"
+            },
+            Entry {
+                key := "k156"
+                text := "t156"
+            },
+            Entry {
+                key := "k157"
+                text := "t157"
+            },
+            Entry {
+                key := "k158"
+                text := "t158"
+            },
+            Entry {
+                key := "k159"
+                text := "t159"
+            },
+            Entry {
+                key := "k160"
+                text := "t160"
+            },
+            Entry {
+                key := "k161"
+                text := "t161"
+            },
+            Entry {
+                key := "k162"
+                text := "t162"
+            },
+            Entry {
+                key := "k163"
+                text := "t163"
+            },
+            Entry {
+                key := "k164"
+                text := "t164"
+            },
+            Entry {
+                key := "k165"
+                text := "t165"
+            },
+            Entry {
+                key := "k166"
+                text := "t166"
+            },
+            Entry {
+                key := "k167"
+                text := "t167"
+            },
+            Entry {
+                key := "k168"
+                text := "t168"
+            },
+            Entry {
+                key := "k169"
+                text := "t169"
+            },
+            Entry {
+                key := "k170"
+                text := "t170"
+            },
+            Entry {
+                key := "k171"
+                text := "t171"
+            },
+            Entry {
+                key := "k172"
+                text := "t172"
+            },
+            Entry {
+                key := "k173"
+                text := "t173"
+            },
+            Entry {
+                key := "k174"
+                text := "t174"
+            },
+            Entry {
+                key := "k175"
+                text := "t175"
+            },
+            Entry {
+                key := "k176"
+                text := "t176"
+            },
+            Entry {
+                key := "k177"
+                text := "t177"
+            },
+            Entry {
+                key := "k178"
+                text := "t178"
+            },
+            Entry {
+                key := "k179"
+                text := "t179"
+            },
+            Entry {
+                key := "k180"
+                text := "t180"
+            },
+            Entry {
+                key := "k181"
+                text := "t181"
+            },
+            Entry {
+                key := "k182"
+                text := "t182"
+            },
+            Entry {
+                key := "k183"
+                text := "t183"
+            },
+            Entry {
+                key := "k184"
+                text := "t184"
+            },
+            Entry {
+                key := "k185"
+                text := "t185"
+            },
+            Entry {
+                key := "k186"
+                text := "t186"
+            },
+            Entry {
+                key := "k187"
+                text := "t187"
+            },
+            Entry {
+                key := "k188"
+                text := "t188"
+            },
+            Entry {
+                key := "k189"
+                text := "t189"
+            },
+            Entry {
+                key := "k190"
+                text := "t190"
+            },
+            Entry {
+                key := "k191"
+                text := "t191"
+            },
+            Entry {
+                key := "k192"
+                text := "t192"
+            },
+            Entry {
+                key := "k193"
+                text := "t193"
+            },
+            Entry {
+                key := "k194"
+                text := "t194"
+            },
+            Entry {
+                key := "k195"
+                text := "t195"
+            },
+            Entry {
+                key := "k196"
+                text := "t196"
+            },
+            Entry {
+                key := "k197"
+                text := "t197"
+            },
+            Entry {
+                key := "k198"
+                text := "t198"
+            },
+            Entry {
+                key := "k199"
+                text := "t199"
+            },
+            Entry {
+                key := "k200"
+                text := "t200"
+            },
+            Entry {
+                key := "k201"
+                text := "t201"
+            },
+            Entry {
+                key := "k202"
+                text := "t202"
+            },
+            Entry {
+                key := "k203"
+                text := "t203"
+            },
+            Entry {
+                key := "k204"
+                text := "t204"
+            },
+            Entry {
+                key := "k205"
+                text := "t205"
+            },
+            Entry {
+                key := "k206"
+                text := "t206"
+            },
+            Entry {
+                key := "k207"
+                text := "t207"
+            },
+            Entry {
+                key := "k208"
+                text := "t208"
+            },
+            Entry {
+                key := "k209"
+                text := "t209"
+            },
+            Entry {
+                key := "k210"
+                text := "t210"
+            },
+            Entry {
+                key := "k211"
+                text := "t211"
+            },
+            Entry {
+                key := "k212"
+                text := "t212"
+            },
+            Entry {
+                key := "k213"
+                text := "t213"
+            },
+            Entry {
+                key := "k214"
+                text := "t214"
+            },
+            Entry {
+                key := "k215"
+                text := "t215"
+            },
+            Entry {
+                key := "k216"
+                text := "t216"
+            },
+            Entry {
+                key := "k217"
+                text := "t217"
+            },
+            Entry {
+                key := "k218"
+                text := "t218"
+            },
+            Entry {
+                key := "k219"
+                text := "t219"
+            },
+            Entry {
+                key := "k220"
+                text := "t220"
+            },
+            Entry {
+                key := "k221"
+                text := "t221"
+            },
+            Entry {
+                key := "k222"
+                text := "t222"
+            },
+            Entry {
+                key := "k223"
+                text := "t223"
+            },
+            Entry {
+                key := "k224"
+                text := "t224"
+            },
+            Entry {
+                key := "k225"
+                text := "t225"
+            },
+            Entry {
+                key := "k226"
+                text := "t226"
+            },
+            Entry {
+                key := "k227"
+                text := "t227"
+            },
+            Entry {
+                key := "k228"
+                text := "t228"
+            },
+            Entry {
+                key := "k229"
+                text := "t229"
+            },
+            Entry {
+                key := "k230"
+                text := "t230"
+            },
+            Entry {
+                key := "k231"
+                text := "t231"
+            },
+            Entry {
+                key := "k232"
+                text := "t232"
+            },
+            Entry {
+                key := "k233"
+                text := "t233"
+            },
+            Entry {
+                key := "k234"
+                text := "t234"
+            },
+            Entry {
+                key := "k235"
+                text := "t235"
+            },
+            Entry {
+                key := "k236"
+                text := "t236"
+            },
+            Entry {
+                key := "k237"
+                text := "t237"
+            },
+            Entry {
+                key := "k238"
+                text := "t238"
+            },
+            Entry {
+                key := "k239"
+                text := "t239"
+            },
+            Entry {
+                key := "k240"
+                text := "t240"
+            },
+            Entry {
+                key := "k241"
+                text := "t241"
+            },
+            Entry {
+                key := "k242"
+                text := "t242"
+            },
+            Entry {
+                key := "k243"
+                text := "t243"
+            },
+            Entry {
+                key := "k244"
+                text := "t244"
+            },
+            Entry {
+                key := "k245"
+                text := "t245"
+            },
+            Entry {
+                key := "k246"
+                text := "t246"
+            },
+            Entry {
+                key := "k247"
+                text := "t247"
+            },
+            Entry {
+                key := "k248"
+                text := "t248"
+            },
+            Entry {
+                key := "k249"
+                text := "t249"
+            },
+            Entry {
+                key := "k250"
+                text := "t250"
+            },
+            Entry {
+                key := "k251"
+                text := "t251"
+            },
+            Entry {
+                key := "k252"
+                text := "t252"
+            },
+            Entry {
+                key := "k253"
+                text := "t253"
+            },
+            Entry {
+                key := "k254"
+                text := "t254"
+            },
+            Entry {
+                key := "k255"
+                text := "t255"
+            },
+            Entry {
+                key := "k256"
+                text := "t256"
+            },
+            Entry {
+                key := "k257"
+                text := "t257"
+            },
+            Entry {
+                key := "k258"
+                text := "t258"
+            },
+            Entry {
+                key := "k259"
+                text := "t259"
+            },
+            Entry {
+                key := "k260"
+                text := "t260"
+            },
+            Entry {
+                key := "k261"
+                text := "t261"
+            },
+            Entry {
+                key := "k262"
+                text := "t262"
+            },
+            Entry {
+                key := "k263"
+                text := "t263"
+            },
+            Entry {
+                key := "k264"
+                text := "t264"
+            },
+            Entry {
+                key := "k265"
+                text := "t265"
+            },
+            Entry {
+                key := "k266"
+                text := "t266"
+            },
+            Entry {
+                key := "k267"
+                text := "t267"
+            },
+            Entry {
+                key := "k268"
+                text := "t268"
+            },
+            Entry {
+                key := "k269"
+                text := "t269"
+            },
+            Entry {
+                key := "k270"
+                text := "t270"
+            },
+            Entry {
+                key := "k271"
+                text := "t271"
+            },
+            Entry {
+                key := "k272"
+                text := "t272"
+            },
+            Entry {
+                key := "k273"
+                text := "t273"
+            },
+            Entry {
+                key := "k274"
+                text := "t274"
+            },
+            Entry {
+                key := "k275"
+                text := "t275"
+            },
+            Entry {
+                key := "k276"
+                text := "t276"
+            },
+            Entry {
+                key := "k277"
+                text := "t277"
+            },
+            Entry {
+                key := "k278"
+                text := "t278"
+            },
+            Entry {
+                key := "k279"
+                text := "t279"
+            },
+            Entry {
+                key := "k280"
+                text := "t280"
+            },
+            Entry {
+                key := "k281"
+                text := "t281"
+            },
+            Entry {
+                key := "k282"
+                text := "t282"
+            },
+            Entry {
+                key := "k283"
+                text := "t283"
+            },
+            Entry {
+                key := "k284"
+                text := "t284"
+            },
+            Entry {
+                key := "k285"
+                text := "t285"
+            },
+            Entry {
+                key := "k286"
+                text := "t286"
+            },
+            Entry {
+                key := "k287"
+                text := "t287"
+            },
+            Entry {
+                key := "k288"
+                text := "t288"
+            },
+            Entry {
+                key := "k289"
+                text := "t289"
+            },
+            Entry {
+                key := "k290"
+                text := "t290"
+            },
+            Entry {
+                key := "k291"
+                text := "t291"
+            },
+            Entry {
+                key := "k292"
+                text := "t292"
+            },
+            Entry {
+                key := "k293"
+                text := "t293"
+            },
+            Entry {
+                key := "k294"
+                text := "t294"
+            },
+            Entry {
+                key := "k295"
+                text := "t295"
+            },
+            Entry {
+                key := "k296"
+                text := "t296"
+            },
+            Entry {
+                key := "k297"
+                text := "t297"
+            },
+            Entry {
+                key := "k298"
+                text := "t298"
+            },
+            Entry {
+                key := "k299"
+                text := "t299"
+            },
+            Entry {
+                key := "k300"
+                text := "t300"
+            },
+            Entry {
+                key := "k301"
+                text := "t301"
+            },
+            Entry {
+                key := "k302"
+                text := "t302"
+            },
+            Entry {
+                key := "k303"
+                text := "t303"
+            },
+            Entry {
+                key := "k304"
+                text := "t304"
+            },
+            Entry {
+                key := "k305"
+                text := "t305"
+            },
+            Entry {
+                key := "k306"
+                text := "t306"
+            },
+            Entry {
+                key := "k307"
+                text := "t307"
+            },
+            Entry {
+                key := "k308"
+                text := "t308"
+            },
+            Entry {
+                key := "k309"
+                text := "t309"
+            },
+            Entry {
+                key := "k310"
+                text := "t310"
+            },
+            Entry {
+                key := "k311"
+                text := "t311"
+            },
+            Entry {
+                key := "k312"
+                text := "t312"
+            },
+            Entry {
+                key := "k313"
+                text := "t313"
+            },
+            Entry {
+                key := "k314"
+                text := "t314"
+            },
+            Entry {
+                key := "k315"
+                text := "t315"
+            },
+            Entry {
+                key := "k316"
+                text := "t316"
+            },
+            Entry {
+                key := "k317"
+                text := "t317"
+            },
+            Entry {
+                key := "k318"
+                text := "t318"
+            },
+            Entry {
+                key := "k319"
+                text := "t319"
+            }
+        ]
+    }
+}

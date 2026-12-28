@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "The same function on equal values gives the same, outside any loop too: lists, numbers, values, options and texts, where they are said to be equal, tested to be, or that follows, also in an action (SPEC.md §7.43.5).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

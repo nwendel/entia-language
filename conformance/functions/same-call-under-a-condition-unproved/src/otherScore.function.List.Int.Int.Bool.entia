@@ -1,0 +1,14 @@
+function otherScore(answers: List<Int>, skipped: Int, last: Int, closed: Bool): Int {
+    requires {
+        enough: closed implies score(answers |> append(score(answers, last)), skipped) > 3
+    }
+
+    ensures {
+        enough: closed implies result > 3
+    }
+
+    if closed {
+        return score(answers |> append(score(answers, skipped)), skipped)
+    }
+    return 0
+}

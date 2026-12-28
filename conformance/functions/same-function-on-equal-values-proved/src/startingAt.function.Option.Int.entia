@@ -1,0 +1,10 @@
+function startingAt(a: Option<Int>, n: Int): Int {
+    var t := a else 0
+    for each i in 1 to n {
+        t := t * 3 + i
+        if t > 20 {
+            return t - 25
+        }
+    }
+    return t
+}

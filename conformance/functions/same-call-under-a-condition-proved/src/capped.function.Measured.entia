@@ -1,0 +1,10 @@
+function capped(m: Measured): Int {
+    var total := 0
+    for each i in 1 to m.many {
+        total := total * 2 + i
+        if total > 40 {
+            return total
+        }
+    }
+    return total
+}

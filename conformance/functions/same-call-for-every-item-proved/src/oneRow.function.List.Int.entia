@@ -1,0 +1,12 @@
+function oneRow(rows: List<List<Int>>, i: Int): Int {
+    requires {
+        inside: i >= 0 and i < count(rows)
+        r: rows |> all(lambda row => g(row) > 3)
+    }
+
+    ensures {
+        a: result > 3
+    }
+
+    return g(rows |> at(i))
+}

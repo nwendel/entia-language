@@ -1,0 +1,50 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "Values that are alike in part only are not one value: as many items, one field, a larger number, or an equal Decimal written with other digits (SPEC.md §7.43.5).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Sheet.fill.action.entia",
+      "line": 7,
+      "column": 18,
+      "related": [
+        "Sheet.fill.action.entia:6:19"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "asMany.function.List.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "larger.function.List.Int.Int.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "onePart.function.Pair.Pair.entia",
+      "line": 10,
+      "column": 25,
+      "related": [
+        "onePart.function.Pair.Pair.entia:10:12",
+        "onePart.function.Pair.Pair.entia:7:9"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "otherDigits.function.Decimal.Decimal.Int.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    }
+  ]
+}

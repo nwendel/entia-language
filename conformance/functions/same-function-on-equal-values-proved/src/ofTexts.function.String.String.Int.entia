@@ -1,0 +1,11 @@
+function ofTexts(a: String, b: String, n: Int): Bool {
+    requires {
+        equal: a = b
+    }
+
+    ensures {
+        same: result
+    }
+
+    return repeated(a, n) = repeated(b, n)
+}

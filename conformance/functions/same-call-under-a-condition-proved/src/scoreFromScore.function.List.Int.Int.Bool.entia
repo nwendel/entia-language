@@ -1,0 +1,14 @@
+function scoreFromScore(answers: List<Int>, skipped: Int, last: Int, closed: Bool): Int {
+    requires {
+        enough: closed implies score(answers, score(kept(answers, skipped), last)) > 3
+    }
+
+    ensures {
+        enough: closed implies result > 3
+    }
+
+    if closed {
+        return score(answers, score(kept(answers, skipped), last))
+    }
+    return 0
+}

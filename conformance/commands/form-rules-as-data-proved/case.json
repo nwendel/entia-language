@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "Which questions of a form are asked depends on rules in the form and on the answers given. The command that asks them, the action that saves them and the function that counts points for what is saved each count on the same calls: in a loop, for every answer, on a form looked up by its key and on what a state holds.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A call on a field of what a call gave is the same call where the same call is made again and its field is taken again",
+  "verdict": "accepted",
+  "diagnostics": []
+}

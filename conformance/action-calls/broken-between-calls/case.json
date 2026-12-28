@@ -34,7 +34,8 @@
       "column": 19,
       "calls": [
         "Order.create",
-        "Order.returnsEarly",
+        "Line.create",
+        "Order.add",
         "Order.inRounds"
       ],
       "related": []

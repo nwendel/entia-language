@@ -1,0 +1,19 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "What two calls on different arguments gave is not one value, so a call on a field of each is not proved the same",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "f.function.List.Int.Bool.entia",
+      "line": 9,
+      "column": 16,
+      "related": [
+        "f.function.List.Int.Bool.entia:3:9"
+      ]
+    }
+  ]
+}

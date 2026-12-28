@@ -1,0 +1,12 @@
+function someOther(rows: List<List<Int>>, k: Int, i: Int): Int {
+    requires {
+        inside: i >= 0 and i < count(rows)
+        each: rows |> all(lambda row => g(row |> where(lambda x => x > k)) > 3)
+    }
+
+    ensures {
+        a: result > 3
+    }
+
+    return g((rows |> at(i)) |> where(lambda x => x < k))
+}

@@ -1,0 +1,11 @@
+function ofLists(xs: List<Int>, ys: List<Int>): Bool {
+    requires {
+        equal: xs = ys
+    }
+
+    ensures {
+        same: result
+    }
+
+    return score(xs) = score(ys)
+}

@@ -1,0 +1,7 @@
+value Forms {
+    all: List<Form>
+
+    invariants {
+        some: count(all) >= 1
+    }
+}

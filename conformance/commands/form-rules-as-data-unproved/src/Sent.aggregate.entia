@@ -1,0 +1,11 @@
+/// A form sent to somebody, with the answers once it is closed.
+aggregate Sent {
+    identity number: Int
+    form: FormKey
+    status: SentStatus
+
+    invariants {
+        followQuestions: status is Closed implies followQuestions(formOf(form), status.answers)
+        pickAnOption: status is Closed implies pickAnOption(formOf(form), status.answers)
+    }
+}

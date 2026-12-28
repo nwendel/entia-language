@@ -1,0 +1,9 @@
+aggregate Sheet {
+    identity key: String
+    items: List<Int>
+    copy: List<Int>
+
+    invariants {
+        sameScore: score(items) = score(copy)
+    }
+}

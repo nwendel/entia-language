@@ -1,0 +1,11 @@
+function decimals(xs: List<Decimal>, i: Int): Bool {
+    requires {
+        inside: i >= 0 and i < count(xs)
+    }
+
+    ensures {
+        a: result
+    }
+
+    return h(xs |> at(i)) < 10.0 or xs |> all(lambda x => h(x) > 3.0)
+}

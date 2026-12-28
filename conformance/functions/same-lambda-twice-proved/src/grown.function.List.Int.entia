@@ -1,0 +1,9 @@
+function grown(xs: List<Int>, k: Int): List<Int> {
+    var out := xs
+    for each i in 1 to 3 {
+        if k > i {
+            out := out |> append(k + i)
+        }
+    }
+    return out
+}

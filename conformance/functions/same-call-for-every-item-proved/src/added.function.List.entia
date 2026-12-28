@@ -1,0 +1,15 @@
+function added(xs: List<Int>): Int {
+    requires {
+        r: xs |> all(lambda x => h(x) >= 1)
+    }
+
+    ensures {
+        a: result >= count(xs)
+    }
+
+    var t := 0
+    for each x in xs {
+        t := t + h(x)
+    }
+    return t
+}

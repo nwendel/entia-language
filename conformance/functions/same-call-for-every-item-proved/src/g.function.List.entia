@@ -1,0 +1,10 @@
+function g(xs: List<Int>): Int {
+    var t := 0
+    for each x in xs {
+        t := t * 3 + x
+        if t > 40 {
+            return t
+        }
+    }
+    return t
+}

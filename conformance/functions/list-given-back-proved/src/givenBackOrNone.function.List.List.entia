@@ -1,0 +1,14 @@
+function givenBackOrNone(xs: List<Int>, rows: List<Int>): Bool {
+    ensures {
+        a: result
+    }
+
+    var out: List<Int> := []
+    for each x in xs {
+        if x > 2 {
+            out := out |> append(x)
+        }
+    }
+    let again := kept(kept(out))
+    return rows |> all(lambda r => g(again |> append(r)) = g(again |> append(r)))
+}
