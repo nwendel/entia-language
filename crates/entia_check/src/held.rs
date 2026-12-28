@@ -1120,9 +1120,8 @@ impl<'p> Body<'_, 'p> {
             // As the command would ask in this one's body: a store is given one
             // it was given before, by any name.
             let saved = done == Done::Saved;
-            if let Some(before) = given[k].done.take()
-                && !(saved && before.0.readable())
-            {
+            let old = |(done, _): &mut (Done, usize)| !(saved && done.readable());
+            if let Some(before) = given[k].done.take_if(old) {
                 self.not_the_one(at(k), before);
             }
             let twice = given[k].twice.then_some(k).or_else(|| {
@@ -1148,7 +1147,6 @@ impl<'p> Body<'_, 'p> {
             let other = |j: &usize| {
                 *j != k
                     && does.takes.get(*j) == Some(&Some(Done::Saved))
-                    && does.takes.get(k) == Some(&None)
                     && !given[*j].stored()
                     && known.overlap(&given[*j], &given[k], None)
             };
@@ -1160,11 +1158,12 @@ impl<'p> Body<'_, 'p> {
             let held = match self.all.holds(self.ty(*slot)) {
                 true => {
                     let mut held = self.given(known, place(statement), &does.gives, given);
-                    // The command gave a store what it gives back, by another
-                    // name of its own.
-                    if let Some((done, _)) = does.gives.done
-                        && !held.stored()
-                    {
+                    // A store was given it by another name, before the call or in
+                    // it. Where the command gave it by this one on every way, this
+                    // is the one to go on with.
+                    if held.stored() {
+                        held.done.take_if(|(done, _)| done.readable());
+                    } else if let Some((done, _)) = does.gives.done {
                         held.mark(done, *site);
                     }
                     held

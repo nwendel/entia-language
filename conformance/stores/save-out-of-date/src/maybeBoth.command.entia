@@ -1,0 +1,11 @@
+command maybeBoth(one: Order, other: Order, both: Bool): Order {
+    uses {
+        FileDb
+    }
+
+    FileDb.save(one)
+    if both {
+        FileDb.save(other)
+    }
+    return other
+}

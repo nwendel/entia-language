@@ -16,5 +16,8 @@ command made() {
     for each n in [1, 2] {
         keep(order)
     }
+    let back := keepBoth(order, order)
+    back.add(1)
+    keep(back)
     show(MemoryDb.all())
 }
