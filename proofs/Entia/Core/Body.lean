@@ -93,7 +93,11 @@ theorem check_ok {call : Nat → List Value → Except Failure Value} {params le
   · rename_i hv; exact ⟨hv, h⟩
   · cases h
   · cases h
-  · split at h <;> cases h
+  · split at h
+    · split at h
+      · split at h <;> cases h
+      · cases h
+    · cases h
 
 /-! ## Bodies run top to bottom (SPEC §7.12.11)
 

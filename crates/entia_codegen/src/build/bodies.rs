@@ -187,13 +187,22 @@ impl Gen<'_> {
                         _ => self.expr(f, function, lets, value),
                     }
                 }
-                for (d, (state, fields)) in start.iter().enumerate() {
-                    for value in fields {
-                        self.expr(f, function, lets, value);
-                    }
-                    f.op(I::StructNew(shape.dim_base[d] + 1 + *state as u32));
+                for state in start {
+                    self.expr(f, function, lets, state);
                 }
                 shape.made(f);
+            }
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => {
+                let base = self.shape_of(entity).dim_base[*dim];
+                for value in fields {
+                    self.expr(f, function, lets, value);
+                }
+                f.op(I::StructNew(base + 1 + *state as u32));
             }
             Expr::EntityWith { of, entity, fields } => {
                 let shape = self.shape_of(entity).clone();

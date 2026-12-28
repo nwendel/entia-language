@@ -105,7 +105,7 @@ impl<'p> Belongs<'p> {
             | Expr::Implies(..)
             | Expr::Remainder(..)
             | Expr::IsInt(_)
-            | Expr::ToInt(_)
+            | Expr::ToInt(..)
             | Expr::Join(_)
             | Expr::IsNone(_)
             | Expr::IsCase { .. }
@@ -159,7 +159,7 @@ impl<'p> Belongs<'p> {
             Expr::Call { function, .. } if self.program.functions[*function].makes().is_some() => {
                 false
             }
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 self.may(&self.program.functions[*function].result)
                     && self.making.hands_on(*function, args.iter().map(has))
             }
@@ -168,11 +168,8 @@ impl<'p> Belongs<'p> {
                 entity,
                 fields,
                 start,
-            } => {
-                self.is_aggregate(entity)
-                    || fields.iter().any(has)
-                    || start.iter().any(|(_, held)| held.iter().any(has))
-            }
+            } => self.is_aggregate(entity) || fields.iter().any(has) || start.iter().any(has),
+            Expr::State { fields, .. } => fields.iter().any(has),
             Expr::EntityWith { of, fields, .. } => has(of) || fields.iter().any(|(_, e)| has(e)),
             Expr::EntityMove { of, fields, .. } => has(of) || fields.iter().any(has),
             Expr::ListUpdate { of, item, .. } => {
@@ -246,18 +243,19 @@ impl<'p> Belongs<'p> {
             self.making.dims(entity)[dim].states[state].fields.iter()
         };
         match e {
-            Expr::Entity {
-                entity,
-                fields,
-                start,
-            } => {
+            Expr::Entity { entity, fields, .. } => {
                 for (field, e) in self.making.fields(entity).iter().zip(fields) {
                     put(&field.ty, e);
                 }
-                for (dim, (state, held)) in start.iter().enumerate() {
-                    for (field, e) in states(entity, dim, *state).zip(held) {
-                        put(&field.ty, e);
-                    }
+            }
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => {
+                for (field, e) in states(entity, *dim, *state).zip(fields) {
+                    put(&field.ty, e);
                 }
             }
             Expr::EntityWith { entity, fields, .. } => {
@@ -281,7 +279,7 @@ impl<'p> Belongs<'p> {
                     put(&field.ty, e);
                 }
             }
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 let params = &self.program.functions[*function].params;
                 for ((takes, param), arg) in self.takes[*function].iter().zip(params).zip(args) {
                     if *takes {
@@ -480,7 +478,7 @@ pub fn check(program: &mut Program) -> Vec<Diagnostic> {
     let (out, new) = checked(program);
     let making = Making::of(program);
     let starts: Vec<_> = (program.bodies.iter())
-        .map(|b| making.starts(&b.owner))
+        .map(|b| making.ways(&b.owner))
         .collect();
     for (function, new) in program.functions.iter_mut().zip(new.functions) {
         function.refined.new = new;

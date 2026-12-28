@@ -1,0 +1,5 @@
+action Order.setAll(to: Life) {
+    for each line in self.lines {
+        line.life := to
+    }
+}

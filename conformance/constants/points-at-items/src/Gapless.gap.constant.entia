@@ -1,0 +1,29 @@
+constant Gapless.gap := Gapless {
+    rows := [
+        Row {
+            name := "a"
+            low := 1
+            high := 2
+            parts := []
+        },
+        Row {
+            name := "b"
+            low := 3
+            high := 4
+            parts := []
+        },
+        Row {
+            name := "c"
+            low := 6
+            high := 7
+            parts := []
+        },
+        Row {
+            name := "d"
+            low := 8
+            high := 9
+            parts := []
+        }
+    ]
+    names := []
+}

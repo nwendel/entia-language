@@ -1,0 +1,4 @@
+constant Range.both := Range {
+    from := 7
+    to := 3
+}

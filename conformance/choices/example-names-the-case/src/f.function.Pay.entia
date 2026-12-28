@@ -1,0 +1,10 @@
+function f(pay: Pay): Int {
+    ensures {
+        ok: result < 5
+    }
+
+    if pay is Card and pay.size is Int {
+        return pay.size
+    }
+    return 0
+}

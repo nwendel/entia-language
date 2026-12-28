@@ -1,0 +1,4 @@
+constant Once.both := Once {
+    rows := []
+    names := ["b", "b"]
+}

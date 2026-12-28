@@ -82,7 +82,7 @@ aggregate Customer {
 
 - `value`: immutable, compared by content, embedded where it is used. No
   identity (`E0233`). A field whose type is a `state` holds a state as a
-  value; only an aggregate or an entity moves from state to state.
+  value; only an aggregate or an entity has `transitions` that say how it may change.
 - `aggregate`: the unit that is loaded, saved and checked as a whole. Has
   an identity (declare one field `identity`), its own actions and
   invariants. Its name as a type, `Order`, always means the whole order: a
@@ -169,6 +169,10 @@ state Payment {
   state is read as `place.field` in every body, where a test or a rule
   says which states it can be in (`order.by` in `if order.status is Held { ... }`); a
   field some of those states lack is an `Option`.
+- Any expression that gives a state may be set too: `let before := self.lifecycle`
+  and later `self.lifecycle := before`, a parameter, a function's result, also as
+  the start state in a constructor. Test the value where only some of its states
+  have a transition: `if to is Open or Paused { line.life := to }`.
 - Write the business rule in the `invariants` block, one
   `name: expression` per rule (the old `invariant name { }` is an error
   that `entia format` rewrites). The compiler proves

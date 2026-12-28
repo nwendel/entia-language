@@ -11,6 +11,7 @@ mod commands;
 pub mod core;
 mod counts;
 pub mod dates;
+pub mod decided;
 mod enumeration;
 mod expansion;
 mod functions;
@@ -86,6 +87,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         refinement_order: Vec::new(),
         sites: Vec::new(),
         refine_sites: Vec::new(),
+        start_sites: Vec::new(),
         invariants: Vec::new(),
         limits: HashMap::new(),
         held_in_values: HashSet::new(),
@@ -524,6 +526,9 @@ struct Checker<'a> {
     /// The sites among `sites` where a refinement is proved, with the
     /// refinement (SPEC.md §7.23.3).
     refine_sites: Vec<(usize, usize)>,
+    /// The sites in the body read where a new aggregate or entity is given a
+    /// state that may be no `start` state, with the name of the dimension.
+    start_sites: Vec<(usize, String)>,
     /// The typed invariants of the values (SPEC.md §7.19.1).
     invariants: Vec<run::Invariant>,
     /// The files of actions that are not where or what they should be.
@@ -2251,14 +2256,27 @@ mod tests {
         number: String
         note: Option<String>
         lines: List<Int>
-        lifecycle: state { start Draft {}, start Placed { at: Date }, Confirmed { at: Date, by: String } }
-        payment: state { start Unpaid {}, start Paid {} }
+        lifecycle: Life
+        payment: Pay
+    }";
+    const LIFE: &str = "state Life {
+        start Draft {}, start Placed { at: Date }, Confirmed { at: Date, by: String }
+        transitions { Draft to Placed, Draft or Placed or Confirmed to Confirmed }
+    }";
+    const PAY: &str = "state Pay {
+        start Unpaid {}, start Paid {}
+        transitions { Unpaid or Paid to Paid }
     }";
 
     fn with_order(path: &str, text: &str) -> Vec<(&'static str, String, u32, u32)> {
         let path: &'static str = Box::leak(path.to_string().into_boxed_str());
         let text: &'static str = Box::leak(text.to_string().into_boxed_str());
-        check_files(&[("sales/Order.aggregate.entia", ORDER), (path, text)])
+        check_files(&[
+            ("sales/Order.aggregate.entia", ORDER),
+            ("sales/Life.state.entia", LIFE),
+            ("sales/Pay.state.entia", PAY),
+            (path, text),
+        ])
     }
 
     fn order_codes(path: &str, text: &str) -> Vec<&'static str> {
@@ -2348,7 +2366,7 @@ mod tests {
         );
         assert_eq!(
             c("{ self.lifecycle := Placed { at := d }, self.lifecycle := Draft }"),
-            Vec::<&str>::new()
+            ["E0294"]
         );
         assert_eq!(
             c("{ self.lifecycle := Placed { at := d }, self.payment := Paid }"),
@@ -2379,7 +2397,9 @@ mod tests {
         );
         assert_eq!(c("{ self.number := i }"), ["E0226"]);
         assert_eq!(c("{ self.numbr := s }"), ["E0224"]);
-        assert_eq!(c("{ self.lifecycle := s }"), ["E0900"]);
+        assert_eq!(c("{ self.lifecycle := s }"), ["E0226"]);
+        assert_eq!(c("{ self.lifecycle := self.payment }"), ["E0226"]);
+        assert_eq!(c("{ self.payment := self.payment }"), ["E0294"; 0]);
         assert_eq!(c("{ self.lines.push(i) }"), ["E0227"]);
         assert_eq!(c("{ self.number.append(s) }"), ["E0226"]);
         assert_eq!(c("{ self.lines.append(s) }"), ["E0226"]);
@@ -2442,11 +2462,11 @@ mod tests {
         );
         assert_eq!(
             c("{ number := s, note := o, lines := l, lifecycle := s, payment := Paid }"),
-            ["E0900"]
+            ["E0226"]
         );
         assert_eq!(
             c("{ number := Draft, note := o, lines := l, lifecycle := Draft, payment := Paid }"),
-            ["E0201"]
+            ["E0249"]
         );
         assert_eq!(
             c("{ number := d, note := o, lines := l, lifecycle := Draft, payment := Paid }"),

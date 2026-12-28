@@ -1,0 +1,8 @@
+value Right {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        right: allRight(rows)
+    }
+}

@@ -1,0 +1,9 @@
+action Order.reopen(days: Int) {
+    requires {
+        closed: self.life is Closed
+    }
+
+    self.life := next(self.life)
+    self.title := self.life.by else "gone"
+    self.life := opened(days)
+}

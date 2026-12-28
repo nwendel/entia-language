@@ -1,0 +1,4 @@
+constant Money.copy := Money.good with {
+    currency := "SEK"
+    cents := -1
+}

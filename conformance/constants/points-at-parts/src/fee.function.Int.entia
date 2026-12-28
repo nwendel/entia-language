@@ -1,0 +1,3 @@
+function fee(n: Int): Int {
+    return n + 100
+}

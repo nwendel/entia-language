@@ -1,0 +1,4 @@
+constant Straight.made := Straight {
+    rows := swappedRows()
+    names := []
+}

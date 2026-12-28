@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const USAGE: &str = "usage: entia-conformance --impl \"<command> [args]\" [--through <milestone>] [--certify] [--jobs <n>] [--verbose] [<cases-dir>]";
-const MILESTONES: [&str; 111] = [
+const MILESTONES: [&str; 112] = [
     "E0", "E1", "E2", "E3", "E4", "E5", "W1", "E6", "X1", "X2", "X3", "X4", "X5", "X6", "X7", "X8",
     "X10", "X12", "X13", "X14", "D1", "X15", "X16", "X17", "U1", "U2", "S1", "C1", "U3", "A1",
     "S2", "X18", "K1", "I1", "I2", "I3", "I4", "I5", "I6", "I8", "A2", "I9", "R1", "E7", "P1",
@@ -18,7 +18,7 @@ const MILESTONES: [&str; 111] = [
     "V3", "V4", "V5", "E8", "V4b", "N2", "N3", "N4", "N5", "X19", "N6", "N7", "Y2a", "L5", "L6",
     "N6b", "Y2b", "L7", "Y3", "Y4", "Y2c", "M1", "M2", "Y2d", "Y5", "L8", "N8", "L9", "X1b", "T1",
     "G1", "G2", "G3", "G4", "V6", "V7", "G5", "G6", "G7", "G8", "G9", "G10", "G11", "G12", "G13",
-    "G14", "G15", "G16", "G17", "G18", "G19",
+    "G14", "G15", "G16", "G17", "G18", "G19", "G20",
 ];
 
 #[derive(Deserialize)]
@@ -118,6 +118,10 @@ struct Expected {
     /// The invariants an `E0311` names (SPEC.md §7.47.2).
     #[serde(default)]
     suggested: Option<Vec<String>>,
+    /// The other places that belong to it, each as `file:line:column`
+    /// (SPEC.md §10.4); `[]` for none.
+    #[serde(default)]
+    related: Option<Vec<String>>,
 }
 
 /// One counterexample step: an action and its moves (SPEC.md §7.8.1).
@@ -640,6 +644,11 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
             .iter()
             .any(|e| e.code == code && e.suggested.is_some())
     };
+    let pins_related = |code: &str| {
+        expected
+            .iter()
+            .any(|e| e.code == code && e.related.is_some())
+    };
     let mut out: Vec<Expected> = report["diagnostics"]
         .as_array()
         .map(Vec::as_slice)
@@ -675,6 +684,16 @@ fn actual_diagnostics(report: &Value, expected: &[Expected]) -> Vec<Expected> {
                         .map(|c| c.as_str().unwrap_or("?").to_string())
                         .collect()
                 }),
+                related: pins_related(&code).then(|| {
+                    let places = d["related"].as_array().map(Vec::as_slice);
+                    let start = |r: &Value| r["span"]["start"].clone();
+                    (places.unwrap_or_default().iter())
+                        .map(|r| {
+                            let file = r["file"].as_str().unwrap_or("?");
+                            format!("{file}:{}:{}", start(r)["line"], start(r)["column"])
+                        })
+                        .collect()
+                }),
                 code,
             }
         })
@@ -690,7 +709,11 @@ fn render(list: &[Expected]) -> String {
     list.iter()
         .map(|e| {
             let column = e.column.map(|c| format!(":{c}")).unwrap_or_default();
-            format!("{} {}:{}{}", e.code, e.file, e.line, column)
+            let related = match &e.related {
+                Some(places) => format!(" with {}", places.join(" and ")),
+                None => String::new(),
+            };
+            format!("{} {}:{}{}{related}", e.code, e.file, e.line, column)
         })
         .collect::<Vec<_>>()
         .join(", ")

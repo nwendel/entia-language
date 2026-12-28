@@ -6017,7 +6017,29 @@ and was not happy with. Shown `self.lifecycle := Confirmed { ... }`: "yes this i
   can be in has a transition to the new one, it is `E0294` in the action itself.
 - **The state before is read as it is anywhere**, `self.by`, and `self.lifecycle.by` where the aggregate or another dimension has a field `by` (Claude). Nothing new was needed: the
   braces are worked out before the state is set.
+- **Any expression that gives a state may be set** (`self.lifecycle := before`), as after `:=` anywhere (rule 11): a state is a value, so nothing is said about how it was
+  come by. `transitions` still decide, from what is known of the state now and of the value; also for the start state in a constructor.
+  Inside, it is one change with the state picked by the value, not an `if` per state: a row of `if`s made the proofs of twelve states take a minute (Claude, 2026-12-28).
+  A new aggregate is made once in the same way, with the state of each dimension picked on its own, so the ways to start do not multiply.
+- **The Lean reference follows a run past a rule it cannot work out** when the run then ends with `Overflow` or `TooDeep` itself, as where a value too large
+  is set (Claude, SPEC.md §12.3): only where the run would go on does it say nothing.
 - **The name after `:=` is a state of the dimension first** (Claude), also where a value or an entity has that name: the place says what is expected.
+
+## An error points at the part that breaks the rule (decided and built from 2026-12-28)
+
+A mistake in the definition of the SDQ questionnaire was reported at the whole constant, a file of hundreds of lines. Now the error is at the wrong item, and
+at both where a rule compares two. SPEC §10.4.
+
+- **The rule is run again, and each value remembers what decided it** (Claude), so what `all`, `allPaired`, `countBy` or one's own function means is read from its body. A
+  list of known functions in the compiler was never an option (no compiler magic).
+- **Not chosen: taking items away until the rule holds.** It says the wrong thing where positions matter (`allPaired`: without the item between them two others are neighbours).
+- **Tests that came out true come before those that came out false.** What a search passed by is all the items; what it stopped at is the one. Only a search that finds nothing
+  is explained by what it passed, and then what it looked for is the common part.
+- **All the items is the list.** "At least three" or a sum that is too large is not the fault of any one of them.
+- **Two items that are alike are both shown**, the later one as the error, since the earlier was right when it was written.
+- **A reader of its own beside the compiled run and the prover's `Runs`** (Claude): the compiled run gives a yes or a no, and `Runs` works on terms of the solver. It only places
+  an error that is already found, so a fault in it can show the wrong line but never accept or refuse a program.
+- **`related` is printed as text too**, for every error that has it: the first of two declarations with one name was only in the JSON.
 
 ## The same call gives the same (built from 2026-12-28)
 

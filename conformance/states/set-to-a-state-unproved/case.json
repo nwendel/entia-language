@@ -1,0 +1,72 @@
+{
+  "milestone": "G18",
+  "spec": [
+    "7.12.3",
+    "7.12.4",
+    "7.15.1"
+  ],
+  "description": "An action and a constructor that ask nothing of the state they are given ask it of every call: that the state it is in has a transition to it (`set`, `setAll`, in a loop over the lines), and that it is a `start` state (`create`). The example says which state it is by its name (`c`, `e`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 2,
+      "column": 11
+    },
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 9,
+      "column": 5
+    },
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 13,
+      "column": 5
+    },
+    {
+      "code": "E0310",
+      "file": "a.command.entia",
+      "line": 2,
+      "column": 24,
+      "found": ""
+    },
+    {
+      "code": "E0310",
+      "file": "a.command.entia",
+      "line": 6,
+      "column": 11,
+      "found": ""
+    },
+    {
+      "code": "E0310",
+      "file": "b.command.entia",
+      "line": 5,
+      "column": 11,
+      "found": ""
+    },
+    {
+      "code": "E0310",
+      "file": "c.command.entia",
+      "line": 5,
+      "column": 24,
+      "found": "to = Closed"
+    },
+    {
+      "code": "E0310",
+      "file": "d.command.entia",
+      "line": 20,
+      "column": 11,
+      "found": ""
+    },
+    {
+      "code": "E0310",
+      "file": "e.command.entia",
+      "line": 5,
+      "column": 11,
+      "found": "to = Gone"
+    }
+  ]
+}

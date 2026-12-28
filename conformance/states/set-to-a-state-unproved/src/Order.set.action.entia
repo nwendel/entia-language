@@ -1,0 +1,3 @@
+action Order.set(to: Life) {
+    self.life := to
+}

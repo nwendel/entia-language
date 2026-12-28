@@ -1,0 +1,18 @@
+constant Straight.called := Straight {
+    rows := [
+        Row {
+            name := "a"
+            low := 1
+            high := 2
+            parts := []
+        },
+        swapped("b"),
+        Row {
+            name := "c"
+            low := 5
+            high := 6
+            parts := []
+        }
+    ]
+    names := []
+}

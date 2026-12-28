@@ -98,7 +98,7 @@ Running:
      and got "does not hold" with a third); and refusals that took over 10 seconds take less (of 170 random programs that compare what two loops made 15 did, of 210 now none).
      Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
-- "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G19, SPEC §7.43.5). The rule for the whole build:
+- "Prove that the same call gives the same" (Niklas 2026-12-28: gaps the AUDIT app finds go "high up in the queue"; G20, SPEC §7.43.5). The rule for the whole build:
   the same function called on the same values gives the same result, however its body and its loops are read, and a proof that needs only that is not lost, or slower,
   because the body can be read or because more is known. No name of a function or a type in the prover. In three pull requests:
   1. Done: a list made in the same way from the same parts is one list wherever it is read (the list a state holds, an item appended, what an option holds else
@@ -114,16 +114,30 @@ Running:
      every item (`rows |> all(lambda row => total(row |> append(k)) > 3)`, then the same call on `rows |> at(i)`): both are the same call and not yet seen as it.
   3. Open: a call is one value of its arguments also where a command's loop is compared with a function's, for any test (`answers |> any(...)`), so skip rules can be
      data; and the same `lambda` written twice is one function, so `where` with it gives one list.
-- "Change states with an assignment", beside it (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
+- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
+  rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
+  function or a type in the compiler. In three pull requests:
+  1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
+     under it, as text too (`file:line:column: together with this`; so is the first of two declarations with one name). Time: a list of 1,000 keys whose last two are alike is reported in
+     about two seconds; from about 2,000 the error is at the whole value, as before.
+  2. Open: functions, commands and constructors, where the rule is false for an example: the same run, with the example's values from `Runs`
+     (`crates/entia_prove/src/example.rs`) as what the body is given.
+  3. Open: an invariant that an action breaks.
+  What decides the place is a reader of its own, `crates/entia_check/src/decided.rs`: the compiled run and `Runs` tell that a rule is false, but not what of; it decides nothing but the place.
+  Limits there will always be: "cannot be proved" (`E0311`) has no values to point at, and one rule reports its first wrong item, not all.
+- Last done: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
   build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
-  expression that gives a state; `transitions` say which changes are allowed, and the build proves that. In two pull requests:
+  expression that gives a state; `transitions` say which changes are allowed, and the build proves that. Done, in two pull requests:
   1. Done: `self.lifecycle := Confirmed { ... }` for a state that is written out, of the aggregate, of an entity by its identity or in a loop, several at once, and as
      the start state in what a constructor makes. Every field is written; a field of the state before is no longer taken along by itself ("lets go with write
      them out"). A loop no longer skips the entities that are in another state: it asks. `self.lifecycle: Draft to Confirmed` and `lifecycle: Draft` are gone. A change
      that is never allowed where it stands, also in a loop because of what stands before it, is `E0294`.
-  2. Open: any other expression that gives a state: one that was kept (`self.lifecycle := before`), a parameter, what a function or an `if` gives,
-     also as a start state. Until then it is `E0900`, which says to write the state.
-- Last done: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
+  2. Done: any other expression that gives a state: one that was kept (`self.lifecycle := before`), a parameter, a field of a value, what a function gives, another
+     dimension of the same `state` (two trade places in one line), also as a start state. What a test or an `ensures` says of the value counts; what is not known is asked of
+     the call (SPEC §7.15.1). With it: an example names the case a value is (`to = Closed`; it was `to case = 2`), of every choice. Time: a state of 8, set
+     from a value 8 times in one action, is checked in under a second, and so is a constructor that is given one of 8 states in each of eight dimensions (a budget test).
+  Left: a parameter's state that the action asks nothing of is an error at the call, not in the action (a rule, not a gap: SPEC §7.15.1).
+- Before that: "Make an order loaded twice the same" (Niklas 2026-12-28: "loading the same order twice in one command should resolve to the same instance?"; G17,
   SPEC §7.28.2). The rule for the whole build: within one command, and those it calls, an order of a store is one, however it was reached (`get` twice, `all()` and
   then `get`, `insert(order)` and then `get(order.number)`, in a loop, in a called command), and after a change by one name every other name that may hold it
   is out of date (`E0303`; Niklas: "ok, keep the build error"), unless the program shows that the two are different orders. One path for every way that two names come
@@ -212,6 +226,7 @@ intrinsic.
     what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
     `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
     `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
+    Also here: a list that some rounds make empty (`if d { lines := [] }`) never gets longer than it was, `count(result) <= count(items)`.
     Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
     deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
 4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
@@ -220,7 +235,7 @@ intrinsic.
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
 5. (Done, see above: "Make an order loaded twice the same".)
-6. (Running, see above: "Change states with an assignment".)
+6. (Done, see above: "Change states with an assignment".)
 7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
    be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
 8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
@@ -571,7 +586,6 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
-  - (Second pull request of "Change states with an assignment": a kept state given to the dimension, `self.status := before`.)
   - A value that holds itself through an `Option`, a case or a state (`value Tree {
     left: Option<Tree> }`) is `E0900`; before, it was accepted and the build
     crashed where it was used. The prover has to learn it (SPEC §5.3); a `List`

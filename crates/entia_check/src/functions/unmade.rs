@@ -4,7 +4,7 @@
 //! gets one that stands for it, which nothing runs.
 
 use super::known::is_place;
-use super::{Checker, Cx, Expr, Scope, Typed, names_read};
+use super::{Checker, Cx, Expr, Places, Scope, Typed, names_read};
 use crate::generics::type_text;
 use entia_diagnostics::Span;
 use entia_syntax::ast::{Pattern, ValueExpr, ValueExprKind};
@@ -122,6 +122,7 @@ impl<'a> Checker<'a> {
         let call = Expr::Call {
             function: usize::MAX - at,
             args,
+            written: Places::default(),
         };
         Typed {
             expr: Some(call),

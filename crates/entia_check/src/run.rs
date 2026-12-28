@@ -79,6 +79,27 @@ impl PartialEq for Written {
 
 impl Eq for Written {}
 
+/// Where the parts of a value, or the arguments of a call, are written, each
+/// by its place among the sites of the body it is in, in the order the
+/// expression has them; nothing for what the compiler adds. An error points at
+/// the part that breaks a rule (SPEC.md §10.4). As [`Written`] it says nothing
+/// of what is computed.
+#[derive(Debug, Clone, Default)]
+pub struct Places(pub Vec<usize>);
+
+impl PartialEq for Places {
+    fn eq(&self, _: &Places) -> bool {
+        true
+    }
+}
+
+impl Eq for Places {}
+
+/// An expression as the only thing its variant has: not where it is written.
+fn alone<S: serde::Serializer>(of: &Expr, _: &Places, to: S) -> Result<S::Ok, S::Error> {
+    of.serialize(to)
+}
+
 /// An expression as the checker typed it (SPEC.md §7.17.5, §11.3): every
 /// literal has its type, a value given for an option is wrapped in `Some`,
 /// and names are indices.
@@ -99,11 +120,17 @@ pub enum Expr {
     List {
         element: Ty,
         items: Vec<Expr>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// A new value: its fields in declaration order.
     Record {
         value: usize,
         fields: Vec<Expr>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// A copy of the value `base` (of the value type `value`) with fields
     /// replaced.
@@ -111,6 +138,9 @@ pub enum Expr {
         base: Box<Expr>,
         value: usize,
         fields: Vec<(usize, Expr)>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     /// The fields `fields` of `of`, in this order, as the shape `shape`
     /// (an index into the values, where the shapes follow the values):
@@ -138,6 +168,9 @@ pub enum Expr {
     Call {
         function: usize,
         args: Vec<Expr>,
+        /// Where each is written.
+        #[serde(skip)]
+        written: Places,
     },
     Neg {
         dec: bool,
@@ -181,19 +214,26 @@ pub enum Expr {
         element: Ty,
         of: Box<Expr>,
         position: Box<Expr>,
+        /// Where the list and the position are written.
+        #[serde(skip)]
+        written: Places,
     },
     /// The list `of` with `item` after its items (SPEC.md §7.40.3).
     ListAppend {
         element: Ty,
         of: Box<Expr>,
         item: Box<Expr>,
+        /// Where the item is written.
+        #[serde(skip)]
+        written: Places,
     },
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     Implies(Box<Expr>, Box<Expr>),
     /// `remainder(a, b)` (SPEC.md §7.26.7): the `r` with `0 <= r < b` such
-    /// that `a - r` is a multiple of `b`. Called only with `b > 0`.
-    Remainder(Box<Expr>, Box<Expr>),
+    /// that `a - r` is a multiple of `b`. Called only with `b > 0`. With where
+    /// the two are written.
+    Remainder(Box<Expr>, Box<Expr>, #[serde(skip)] Places),
     /// `a < b` on two texts, dates or instants, the type `of` (SPEC.md
     /// §7.17.7).
     TextBefore {
@@ -205,8 +245,10 @@ pub enum Expr {
     /// number.
     IsInt(Box<Expr>),
     /// `toInt(text)` (SPEC.md §7.27.2): the whole number the text says.
-    /// Called only where `isInt(text)` is proved.
-    ToInt(Box<Expr>),
+    /// Called only where `isInt(text)` is proved. With where the text is
+    /// written.
+    #[serde(serialize_with = "alone")]
+    ToInt(Box<Expr>, Places),
     /// A text with expressions inside (SPEC.md §7.30.3): the parts, each a
     /// `String`, an `Int` or a `Bool`, as text one after the other.
     Join(Vec<Expr>),
@@ -299,12 +341,20 @@ pub enum Expr {
         index: usize,
     },
     /// A new aggregate or entity: its fields in declaration order, and per
-    /// dimension the state it starts in with that state's fields (SPEC.md
-    /// §7.25.1).
+    /// dimension the state it starts in (SPEC.md §7.25.1): a [`Expr::State`],
+    /// or a choice between some.
     Entity {
         entity: String,
         fields: Vec<Expr>,
-        start: Vec<(usize, Vec<Expr>)>,
+        start: Vec<Expr>,
+    },
+    /// The state `state` of the dimension `dim` of `entity` with its fields.
+    /// Only the `start` of an [`Expr::Entity`] has it.
+    State {
+        entity: String,
+        dim: usize,
+        state: usize,
+        fields: Vec<Expr>,
     },
     /// The list `of` without its item at `position` (from 0) (SPEC.md
     /// §7.45.9). Only proof steps have it.
@@ -401,7 +451,7 @@ macro_rules! children {
             | Expr::Trim(of)
             | Expr::ListCount(of)
             | Expr::IsInt(of)
-            | Expr::ToInt(of)
+            | Expr::ToInt(of, _)
             | Expr::IsNone(of)
             | Expr::IsCase { of, .. }
             | Expr::Distinct { of, .. }
@@ -423,10 +473,8 @@ macro_rules! children {
             Expr::EntityMove { of, fields, .. } => {
                 std::iter::once(of.$unbox()).chain(fields.$iter()).collect()
             }
-            Expr::Entity { fields, start, .. } => fields
-                .$iter()
-                .chain(start.$iter().flat_map(|(_, held)| held))
-                .collect(),
+            Expr::Entity { fields, start, .. } => fields.$iter().chain(start.$iter()).collect(),
+            Expr::State { fields, .. } => fields.$iter().collect(),
             Expr::EntityWith { of, fields, .. } => std::iter::once(of.$unbox())
                 .chain(fields.$iter().map(|(_, e)| e))
                 .collect(),
@@ -437,7 +485,7 @@ macro_rules! children {
             | Expr::And(left, right)
             | Expr::Or(left, right)
             | Expr::Implies(left, right)
-            | Expr::Remainder(left, right) => vec![left.$unbox(), right.$unbox()],
+            | Expr::Remainder(left, right, _) => vec![left.$unbox(), right.$unbox()],
             Expr::ListAt { of, position, .. } | Expr::ListRemoveAt { of, position } => {
                 vec![of.$unbox(), position.$unbox()]
             }
@@ -460,6 +508,26 @@ macro_rules! children {
 }
 
 impl Expr {
+    /// The states that one of the `start` of an [`Expr::Entity`] may be.
+    pub(crate) fn states(&self) -> Vec<usize> {
+        match self {
+            Expr::State { state, .. } => vec![*state],
+            Expr::At { of, .. } => of.states(),
+            Expr::Choose {
+                then, otherwise, ..
+            } => {
+                let mut all = then.states();
+                for state in otherwise.states() {
+                    if !all.contains(&state) {
+                        all.push(state);
+                    }
+                }
+                all
+            }
+            other => unreachable!("a start state: {other:?}"),
+        }
+    }
+
     /// The expressions directly inside this one.
     pub fn children(&self) -> Vec<&Expr> {
         children!(self, iter, as_ref)
@@ -495,12 +563,19 @@ impl Expr {
         parts: Vec<(K, Ty, Expr)>,
         made: impl FnOnce(Vec<Expr>) -> Expr,
     ) -> Expr {
-        // Those that do something, as they are written.
-        let mut turns: Vec<usize> = (0..parts.len()).filter(|k| !parts[*k].2.still()).collect();
-        turns.sort_by(|a, b| parts[*a].0.cmp(&parts[*b].0));
-        if turns.is_sorted() {
+        if turns(&parts).is_sorted() {
             return made(parts.into_iter().map(|(.., e)| e).collect());
         }
+        Expr::each_once(parts, made)
+    }
+
+    /// The same where `made` may read a part as often as it likes, and in any
+    /// order.
+    pub fn each_once<K: Ord>(
+        parts: Vec<(K, Ty, Expr)>,
+        made: impl FnOnce(Vec<Expr>) -> Expr,
+    ) -> Expr {
+        let turns = turns(&parts);
         let count = turns.len();
         let read = (parts.iter().enumerate()).map(|(k, (.., e))| {
             match turns.iter().position(|turn| *turn == k) {
@@ -632,22 +707,34 @@ impl Expr {
             }
             Expr::Let(k) => l(*k),
             Expr::Some(e) => Expr::Some(m(e)),
-            Expr::List { element, items } => Expr::List {
+            Expr::List {
+                element,
+                items,
+                written,
+            } => Expr::List {
                 element: element.clone(),
                 items: all(items),
+                written: written.clone(),
             },
-            Expr::Record { value, fields } => Expr::Record {
+            Expr::Record {
+                value,
+                fields,
+                written,
+            } => Expr::Record {
                 value: *value,
                 fields: all(fields),
+                written: written.clone(),
             },
             Expr::With {
                 base,
                 value,
                 fields,
+                written,
             } => Expr::With {
                 base: m(base),
                 value: *value,
                 fields: pairs(fields),
+                written: written.clone(),
             },
             Expr::Shape { of, shape, fields } => Expr::Shape {
                 of: m(of),
@@ -660,9 +747,14 @@ impl Expr {
                 value: *value,
                 field: *field,
             },
-            Expr::Call { function, args } => Expr::Call {
+            Expr::Call {
+                function,
+                args,
+                written,
+            } => Expr::Call {
                 function: *function,
                 args: all(args),
+                written: written.clone(),
             },
             Expr::Neg { dec, of, written } => Expr::Neg {
                 dec: *dec,
@@ -713,22 +805,30 @@ impl Expr {
                 element,
                 of,
                 position,
+                written,
             } => Expr::ListAt {
                 element: element.clone(),
                 of: m(of),
                 position: m(position),
+                written: written.clone(),
             },
-            Expr::ListAppend { element, of, item } => Expr::ListAppend {
+            Expr::ListAppend {
+                element,
+                of,
+                item,
+                written,
+            } => Expr::ListAppend {
                 element: element.clone(),
                 of: m(of),
                 item: m(item),
+                written: written.clone(),
             },
             Expr::And(a, b) => Expr::And(m(a), m(b)),
             Expr::Or(a, b) => Expr::Or(m(a), m(b)),
             Expr::Implies(a, b) => Expr::Implies(m(a), m(b)),
-            Expr::Remainder(a, b) => Expr::Remainder(m(a), m(b)),
+            Expr::Remainder(a, b, at) => Expr::Remainder(m(a), m(b), at.clone()),
             Expr::IsInt(e) => Expr::IsInt(m(e)),
-            Expr::ToInt(e) => Expr::ToInt(m(e)),
+            Expr::ToInt(e, at) => Expr::ToInt(m(e), at.clone()),
             Expr::Join(es) => Expr::Join(all(es)),
             Expr::IsNone(e) => Expr::IsNone(m(e)),
             Expr::IsCase { choice, case, of } => Expr::IsCase {
@@ -827,7 +927,18 @@ impl Expr {
             } => Expr::Entity {
                 entity: entity.clone(),
                 fields: all(fields),
-                start: start.iter().map(|(s, held)| (*s, all(held))).collect(),
+                start: all(start),
+            },
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => Expr::State {
+                entity: entity.clone(),
+                dim: *dim,
+                state: *state,
+                fields: all(fields),
             },
             Expr::ListRemoveAt { of, position } => Expr::ListRemoveAt {
                 of: m(of),
@@ -1538,6 +1649,12 @@ pub enum Needed {
         from: String,
         to: String,
     },
+    /// The dimension that is set to a state some value is, is in one with a
+    /// transition to it.
+    Set { dimension: String },
+    /// The state that a new aggregate or entity is given for this dimension
+    /// is a `start` state (SPEC.md §7.12.4).
+    Starts(String),
     /// An entity has the identity a list is asked for.
     Found,
     /// What is appended has an identity that is new.
@@ -1569,6 +1686,13 @@ pub enum Needed {
     },
 }
 
+/// Those of `parts` that do something, as they are written.
+fn turns<K: Ord>(parts: &[(K, Ty, Expr)]) -> Vec<usize> {
+    let mut turns: Vec<usize> = (0..parts.len()).filter(|k| !parts[*k].2.still()).collect();
+    turns.sort_by(|a, b| parts[*a].0.cmp(&parts[*b].0));
+    turns
+}
+
 /// The constructors, actions and deletions of an aggregate or an entity as
 /// bodies (SPEC.md §7.12.11).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1585,10 +1709,10 @@ pub struct Bodies {
     pub actions: Vec<Function>,
     pub deletions: Vec<Function>,
     pub invariants: Vec<OwnRule>,
-    /// The states its constructors make it in, one per dimension, each
-    /// once.
+    /// The states its constructors make it in: for each way they do, those of
+    /// every dimension, each way once.
     #[serde(skip)]
-    pub starts: Vec<Vec<usize>>,
+    pub starts: Vec<Vec<Vec<usize>>>,
     /// Where each constructor, action and deletion is declared, by name.
     #[serde(skip)]
     pub places: Vec<(String, Span)>,
@@ -2147,6 +2271,20 @@ fn command_runs(files: &[File<'_>], program: &Program) -> Vec<CommandRun> {
 #[cfg(test)]
 mod tests {
     use super::to_int;
+
+    /// Lean reads the run form: it has nothing of where things are written.
+    #[test]
+    fn places_are_not_in_the_run_form() {
+        use super::{Expr, Places};
+        let one = || Box::new(Expr::Int(1));
+        let places = || Places(vec![0, 1]);
+        let said = |e: Expr| serde_json::to_string(&e).unwrap();
+        assert_eq!(said(Expr::ToInt(one(), places())), r#"{"toInt":{"int":1}}"#);
+        assert_eq!(
+            said(Expr::Remainder(one(), one(), places())),
+            r#"{"remainder":[{"int":1},{"int":1}]}"#
+        );
+    }
 
     #[test]
     fn what_a_program_declares_is_run_by_its_name() {

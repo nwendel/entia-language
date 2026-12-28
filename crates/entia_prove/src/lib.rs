@@ -297,6 +297,34 @@ fn appended_to(e: &Expr) -> Option<(&Expr, &Expr, usize)> {
     Some((of, item, inside))
 }
 
+/// How a report says that a value is this one of its cases: a state by its
+/// name, anything else by its type.
+fn case_name(case: &Ty) -> String {
+    match entia_check::run::state_of_case(case) {
+        Some(state) => state.to_string(),
+        None => case.text(),
+    }
+}
+
+/// `name`, a part of what `cases` say the cases of, without them:
+/// `to as Closed.by` is `to.by` where `to` is `Closed`, and `None` where it is
+/// another one.
+fn in_its_case(name: &str, cases: &[(String, String)]) -> Option<String> {
+    let mut name = name.to_string();
+    loop {
+        let within = cases.iter().find_map(|(of, case)| {
+            let part = name.strip_prefix(of.as_str())?.strip_prefix(" as ")?;
+            let part = part.strip_prefix(case.as_str());
+            let part = part.filter(|p| !p.starts_with(|c: char| c.is_alphanumeric() || c == '<'));
+            Some(part.map(|part| format!("{of}{part}")))
+        });
+        match within {
+            Some(inner) => name = inner?,
+            None => return Some(name),
+        }
+    }
+}
+
 /// A call of the function being proved to itself (SPEC.md §7.17.4).
 #[derive(Clone)]
 struct SelfCall {
@@ -333,6 +361,9 @@ struct Unit<'p> {
     /// The constants among `shown` that are the state of a dimension, with
     /// the names of its states: an example names the state.
     state_tags: Vec<(String, Vec<String>)>,
+    /// The shown constants that say which case something is, with the names of
+    /// its cases (`case_name`).
+    case_tags: Vec<(String, Vec<String>)>,
     /// The constants that stand for a text.
     text_names: Vec<String>,
     /// Text literals and the integers that stand for them.
@@ -1542,6 +1573,7 @@ impl<'p> Unit<'p> {
             shown: Vec::new(),
             kept_tags: Vec::new(),
             state_tags: Vec::new(),
+            case_tags: Vec::new(),
             text_names: Vec::new(),
             texts: BTreeMap::new(),
             approximate: false,
@@ -1805,6 +1837,7 @@ impl<'p> Unit<'p> {
             sums_added: after.sums_added,
             kept_tags: after.kept_tags,
             state_tags: after.state_tags,
+            case_tags: after.case_tags,
             shown: after.shown,
             text_names: after.text_names,
             texts: after.texts,
@@ -2306,30 +2339,22 @@ impl<'p> Unit<'p> {
                         cases: Vec::new(),
                     };
                 }
-                let shown = match kept {
-                    true => name.to_string(),
-                    false => tag.clone(),
-                };
-                let tag = self.constant(&tag, "Int", show.then_some(shown.as_str()));
+                let tag = self.constant(&tag, "Int", show.then_some(name));
                 if kept {
                     self.kept_tag_terms.insert(tag.clone());
                 }
-                if kept && show {
-                    let names = cases
-                        .iter()
-                        .map(|case| match case {
-                            Ty::ValueRef(name) => name.clone(),
-                            other => format!("{other:?}"),
-                        })
-                        .collect();
-                    self.kept_tags.push((tag.clone(), names));
+                let names: Vec<String> = cases.iter().map(case_name).collect();
+                if show {
+                    let tags = match kept {
+                        true => &mut self.kept_tags,
+                        false => &mut self.case_tags,
+                    };
+                    tags.push((tag.clone(), names.clone()));
                 }
                 let outer = self.inside_function;
                 self.inside_function |= kept;
-                let cases = cases
-                    .iter()
-                    .enumerate()
-                    .map(|(k, case)| self.any(case, &format!("{name} as case {k}"), show))
+                let cases = (cases.iter().zip(&names))
+                    .map(|(case, of)| self.any(case, &format!("{name} as {of}"), show))
                     .collect();
                 self.inside_function = outer;
                 Sym::Choice { tag, cases }
@@ -2849,6 +2874,7 @@ impl<'p> Unit<'p> {
                 element,
                 of,
                 position,
+                ..
             } => {
                 let list = self.eval(env, of, path);
                 let Sym::Int(position) = self.eval(env, position, path) else {
@@ -2995,22 +3021,50 @@ impl<'p> Unit<'p> {
                         _ => self.eval(env, value, path),
                     })
                     .collect();
-                let mut held = Vec::new();
-                for (d, (state, given)) in start.iter().enumerate() {
-                    for (s, inner) in owner.dims[d].states.iter().enumerate() {
-                        for (k, field) in inner.fields.iter().enumerate() {
-                            held.push(match s == *state {
-                                true => self.eval(env, &given[k], path),
-                                false => self.unread(&field.ty),
-                            });
+                let (mut tags, mut held) = (Vec::new(), Vec::new());
+                for state in start {
+                    match self.eval(env, state, path) {
+                        Sym::Choice { tag, cases } => {
+                            tags.push(tag);
+                            for of_state in cases {
+                                match of_state {
+                                    Sym::List(fields) => held.extend(Rc::unwrap_or_clone(fields)),
+                                    other => unreachable!("the fields of a state: {other:?}"),
+                                }
+                            }
                         }
+                        other => unreachable!("a state: {other:?}"),
                     }
                 }
                 Sym::Entity {
                     entity: index,
                     fields,
-                    tags: start.iter().map(|(s, _)| s.to_string()).collect(),
+                    tags,
                     held,
+                }
+            }
+            // As a choice with the fields of every state, of which the entity
+            // around it takes its part.
+            Expr::State {
+                entity,
+                dim,
+                state,
+                fields,
+            } => {
+                let owner = self.owner(self.owner_index(entity));
+                let mut cases = Vec::new();
+                for (s, inner) in owner.dims[*dim].states.iter().enumerate() {
+                    let of_state = (inner.fields.iter().enumerate())
+                        .map(|(k, field)| match s == *state {
+                            true => self.eval(env, &fields[k], path),
+                            false => self.unread(&field.ty),
+                        })
+                        .collect();
+                    cases.push(Sym::List(Rc::new(of_state)));
+                }
+                Sym::Choice {
+                    tag: state.to_string(),
+                    cases,
                 }
             }
             Expr::Choose {
@@ -3063,7 +3117,12 @@ impl<'p> Unit<'p> {
                         Sym::List(Rc::new(out))
                     }
                     Sym::Items(count, Some(of)) => {
-                        let element = match item.as_ref() {
+                        let mut item = item.as_ref();
+                        // Every way gives the entity.
+                        while let Expr::Choose { then, .. } = item {
+                            item = then;
+                        }
+                        let element = match item {
                             Expr::EntityWith { entity, .. } | Expr::EntityMove { entity, .. } => {
                                 Ty::EntityRef(entity.clone())
                             }
@@ -3247,7 +3306,7 @@ impl<'p> Unit<'p> {
                 valid.extend(stated);
                 Sym::Bool(format!("(=> (and {}) {term})", valid.join(" ")))
             }
-            Expr::Record { value, fields } => Sym::Record(
+            Expr::Record { value, fields, .. } => Sym::Record(
                 *value,
                 fields.iter().map(|f| self.eval(env, f, path)).collect(),
             ),
@@ -3286,7 +3345,7 @@ impl<'p> Unit<'p> {
                     self.any(&ty, &name, false)
                 }
             },
-            Expr::Call { function, args } => {
+            Expr::Call { function, args, .. } => {
                 let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
                 let place = changes::site_of(e);
                 let name = self.function(*function).name.clone();
@@ -3430,7 +3489,7 @@ impl<'p> Unit<'p> {
             Expr::Implies(left, right) => self.short(env, left, right, path, "=>", false),
             // SMT-LIB's `mod` is the remainder of SPEC.md §7.26.7 when the
             // divisor is above zero, which every call proves.
-            Expr::Remainder(a, b) => match (self.eval(env, a, path), self.eval(env, b, path)) {
+            Expr::Remainder(a, b, _) => match (self.eval(env, a, path), self.eval(env, b, path)) {
                 (Sym::Int(a), Sym::Int(b)) => Sym::Int(format!("(mod {a} {b})")),
                 other => unreachable!("the remainder of {other:?}"),
             },
@@ -3453,7 +3512,7 @@ impl<'p> Unit<'p> {
                     other => unreachable!("isInt of {other:?}"),
                 }
             }
-            Expr::ToInt(of) => {
+            Expr::ToInt(of, _) => {
                 if let Expr::Text(text) = of.as_ref()
                     && let Some(number) = entia_check::run::to_int(text)
                 {
@@ -3861,6 +3920,22 @@ impl<'p> Unit<'p> {
                 in_one.insert(format!("is `{from}`")).as_str(),
                 in_none.insert(format!("is not `{from}`")).as_str(),
                 in_none_ever.insert(format!("is never `{from}`")).as_str(),
+                "state",
+                dimension.as_str(),
+            ),
+            Needed::Set { dimension } => (
+                format!("the state that `{of}` gives `{dimension}`"),
+                "has a transition from the one it is in",
+                "has no transition from the one it is in",
+                "never has a transition from the one it is in",
+                "state",
+                dimension.as_str(),
+            ),
+            Needed::Starts(dimension) => (
+                format!("the state that `{of}` gives `{dimension}`"),
+                "is a `start` state",
+                "is not a `start` state",
+                "is never a `start` state",
                 "state",
                 dimension.as_str(),
             ),
@@ -8318,7 +8393,7 @@ impl<'p> Unit<'p> {
     fn at(&mut self, env: &Env, site: usize, of: &Expr, path: Option<&[String]>) -> Sym {
         let Some(facts) = path else {
             // A call is reported where it is written (SPEC.md §7.62).
-            if let (Expr::Call { function, args }, true) = (of, self.failing.is_some()) {
+            if let (Expr::Call { function, args, .. }, true) = (of, self.failing.is_some()) {
                 let args = args.iter().map(|a| self.eval(env, a, None)).collect();
                 let place = changes::site_of(of);
                 let name = self.function(*function).name.clone();
@@ -8350,7 +8425,7 @@ impl<'p> Unit<'p> {
         }
         // The rule of `toInt` (SPEC.md §7.27.2): `isInt` is true of its
         // text.
-        if let Expr::ToInt(text) = of {
+        if let Expr::ToInt(text, _) = of {
             let value = self.eval(env, of, path);
             let term = self.boolean(env, &Expr::IsInt(text.clone()), None);
             self.obligations.push(Obligation {
@@ -8398,7 +8473,7 @@ impl<'p> Unit<'p> {
             return value;
         }
         // The rule of `remainder` (SPEC.md §7.26.7).
-        if let Expr::Remainder(_, divisor) = of {
+        if let Expr::Remainder(_, divisor, _) = of {
             let value = self.eval(env, of, path);
             let Sym::Int(divisor) = self.eval(env, divisor, None) else {
                 unreachable!("an Int divisor");
@@ -8415,7 +8490,7 @@ impl<'p> Unit<'p> {
             });
             return value;
         }
-        if let Expr::Call { function, args } = of {
+        if let Expr::Call { function, args, .. } = of {
             let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
             let callee = self.function(*function);
             // What a constructor needs is proved here; in the body of an
@@ -9569,10 +9644,25 @@ impl Unit<'_> {
     /// The parameters of a model, as `name = value`, at most `limit`.
     fn example_up_to(&self, model: &str, limit: usize) -> Vec<ExampleValue> {
         let mut parts = Vec::new();
+        let named = |tags: &[(String, Vec<String>)], constant: &str, value: &str| {
+            let (_, names) = tags.iter().find(|(tag, _)| tag == constant)?;
+            names.get(value.trim().parse::<usize>().ok()?).cloned()
+        };
+        // Which case each that is one of a few is: what is known of it as
+        // another case is not shown.
+        let mut cases: Vec<(String, String)> = Vec::new();
         for (constant, name) in &self.shown {
             let Some(value) = model_value(model, constant) else {
                 continue;
             };
+            let Some(name) = in_its_case(name, &cases) else {
+                continue;
+            };
+            let name = &name;
+            let case = named(&self.case_tags, constant, value);
+            if let Some(case) = &case {
+                cases.push((name.clone(), case.clone()));
+            }
             let sort = self
                 .consts
                 .list
@@ -9581,20 +9671,12 @@ impl Unit<'_> {
                 .map_or("Int", |(_, _, s)| s);
             let text = self.texts.iter().find(|(_, id)| id.to_string() == value);
             // A function kept in a field is named (SPEC.md §7.50.6).
-            let kept = self
-                .kept_tags
-                .iter()
-                .find(|(tag, _)| tag == constant)
-                .and_then(|(_, names)| names.get(value.trim().parse::<usize>().ok()?));
-            let state = self
-                .state_tags
-                .iter()
-                .find(|(tag, _)| tag == constant)
-                .and_then(|(_, names)| names.get(value.trim().parse::<usize>().ok()?));
+            let kept = named(&self.kept_tags, constant, value);
+            let state = named(&self.state_tags, constant, value).or(case);
             if let Some(state) = state {
                 parts.push(ExampleValue {
                     name: name.clone(),
-                    value: state.clone(),
+                    value: state,
                 });
                 if parts.len() == limit {
                     break;
@@ -9619,6 +9701,10 @@ impl Unit<'_> {
                 },
                 _ => shown_value(value),
             };
+            // What it is says which case it is.
+            if cases.iter().any(|(of, _)| of == name) {
+                parts.retain(|p: &ExampleValue| p.name != *name);
+            }
             // The same argument of a function may be asked about twice.
             if parts.iter().any(|p| p.name == *name && p.value == value) {
                 continue;

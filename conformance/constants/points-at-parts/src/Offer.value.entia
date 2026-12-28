@@ -1,0 +1,10 @@
+value Offer {
+    price: Money
+    limit: Option<Money>
+    valid: Range
+
+    invariants {
+        belowLimit: limit is none or price.cents < limit.cents
+        sameCurrency: limit is none or price.currency = limit.currency
+    }
+}

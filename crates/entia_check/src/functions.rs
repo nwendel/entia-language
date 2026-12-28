@@ -5,7 +5,7 @@
 use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
-    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Near,
+    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Near, Places,
     Requires as RunRequires, Role, Written, is_one_word,
 };
 use crate::standard::Intrinsic;
@@ -596,8 +596,13 @@ impl Scope<'_> {
 
     /// Without what places were set to; `None` when that is the same.
     fn asked(&self) -> Option<Self> {
-        Some(Scope {
-            known: self.known.asked()?,
+        Some(self.with(self.known.asked()?))
+    }
+
+    /// Here, with this known.
+    fn with(&self, known: Known) -> Self {
+        Scope {
+            known,
             path: self.path,
             names: self.names,
             params: self.params.clone(),
@@ -607,7 +612,7 @@ impl Scope<'_> {
             fields: self.fields,
             acting: self.acting.clone(),
             functions: self.functions.clone(),
-        })
+        }
     }
 
     fn here(&self) -> Here {
@@ -1634,6 +1639,7 @@ impl<'a> Checker<'a> {
             placeholders.push(Expr::Record {
                 value: self.value_index(PLACEHOLDER),
                 fields,
+                written: Places::default(),
             });
         }
         let mut given = vec![
@@ -1644,6 +1650,7 @@ impl<'a> Checker<'a> {
                 Expr::List {
                     element: placeholder,
                     items: placeholders,
+                    written: Places::default(),
                 },
             ),
         ];
@@ -1659,6 +1666,7 @@ impl<'a> Checker<'a> {
             Some(Expr::Record {
                 value: self.value_index(STRUCTURED_STRING),
                 fields,
+                written: Places::default(),
             }),
         )
     }
@@ -2804,10 +2812,20 @@ impl<'a> Checker<'a> {
             given.push(function);
         }
         let function = self.instance(key, types, given);
+        let takes_function = |p: &Option<Ty>| matches!(p, Some(Ty::Function { .. }));
+        let written = (args.iter().zip(&signature.params))
+            .filter(|(_, p)| !takes_function(p))
+            .map(|(arg, _)| arg.span);
+        let written = self.places(written);
         Typed {
             ty: result,
             expr: Some(Expr::in_turn(exprs, |args| {
-                self.at(name.span, Expr::Call { function, args })
+                let call = Expr::Call {
+                    function,
+                    args,
+                    written,
+                };
+                self.at(name.span, call)
             })),
         }
     }
@@ -5198,6 +5216,7 @@ impl<'a> Checker<'a> {
                                 element: element.clone()?.erased(),
                                 of: Box::new(items.clone()?),
                                 position: Box::new(Expr::Let(position)),
+                                written: Places::default(),
                             },
                         );
                         Some(Stmt::Let { slot, value: item })
@@ -5703,6 +5722,13 @@ impl<'a> Checker<'a> {
     fn written(&mut self, span: Span) -> Written {
         self.sites.push(span);
         Written(Some(self.sites.len() - 1))
+    }
+
+    /// The places of parts written at `spans`.
+    fn places(&mut self, spans: impl IntoIterator<Item = Span>) -> Places {
+        let first = self.sites.len();
+        self.sites.extend(spans);
+        Places((first..self.sites.len()).collect())
     }
 
     fn at(&mut self, span: Span, of: Expr) -> Expr {
@@ -6315,16 +6341,19 @@ impl<'a> Checker<'a> {
                 }
             }
             (ValueExprKind::List(items), Ty::List(element)) => {
+                let spans = items.iter().map(|item| item.span);
                 let items: Vec<Typed> = items
                     .iter()
                     .map(|item| self.check(cx, scope, item, element))
                     .collect();
+                let written = self.places(spans);
                 let exprs: Option<Vec<Expr>> = items.into_iter().map(|t| t.expr).collect();
                 Typed::of(
                     expected.clone(),
                     exprs.map(|items| Expr::List {
                         element: element.erased(),
                         items,
+                        written,
                     }),
                 )
             }
@@ -7403,12 +7432,17 @@ impl<'a> Checker<'a> {
         let exprs: Option<Vec<_>> = (args.iter().zip(typed))
             .map(|(arg, typed)| Some((arg.span.start, typed.ty?, typed.expr?)))
             .collect();
+        let written = self.places(args.iter().map(|arg| arg.span));
         Typed {
             ty: signature.result.clone(),
             expr: exprs.map(|args| {
                 Expr::in_turn(args, |args| {
-                    let function = signature.index;
-                    self.at(name.span, Expr::Call { function, args })
+                    let call = Expr::Call {
+                        function: signature.index,
+                        args,
+                        written,
+                    };
+                    self.at(name.span, call)
                 })
             }),
         }
@@ -7620,11 +7654,13 @@ impl<'a> Checker<'a> {
                 };
                 let exprs: Option<Vec<Expr>> =
                     std::iter::once(first).chain(rest).map(|t| t.expr).collect();
+                let written = self.places(items.iter().map(|item| item.span));
                 Typed::of(
                     Ty::List(Box::new(element.clone())),
                     exprs.map(|items| Expr::List {
                         element: element.erased(),
                         items,
+                        written,
                     }),
                 )
             }
@@ -7821,6 +7857,7 @@ impl<'a> Checker<'a> {
                     .map(|(arg, param)| self.expr(cx, scope, arg, Expect::Type(param)))
                     .collect();
                 let exprs: Option<Vec<Expr>> = typed.into_iter().map(|t| t.expr).collect();
+                let written = self.places(args.iter().map(|arg| arg.span));
                 let expr = exprs
                     .zip(parameter.given)
                     .map(|(mut args, (given, places))| {
@@ -7830,6 +7867,7 @@ impl<'a> Checker<'a> {
                             Expr::Call {
                                 function: given.function,
                                 args,
+                                written,
                             },
                         )
                     });
@@ -7877,9 +7915,11 @@ impl<'a> Checker<'a> {
                 };
                 let a = self.check(cx, scope, a, &Ty::Int).expr;
                 let b = self.check(cx, scope, b, &Ty::Int).expr;
-                let expr = a
-                    .zip(b)
-                    .map(|(a, b)| self.at(name.span, Expr::Remainder(Box::new(a), Box::new(b))));
+                let written = self.places(args.iter().map(|arg| arg.span));
+                let expr = a.zip(b).map(|(a, b)| {
+                    let of = Expr::Remainder(Box::new(a), Box::new(b), written);
+                    self.at(name.span, of)
+                });
                 Typed::of(Ty::Int, expr)
             }
             // `count`, `at` and `append` of the standard library (SPEC.md
@@ -7954,6 +7994,7 @@ impl<'a> Checker<'a> {
                         let Some(element) = element else {
                             return Typed::failed();
                         };
+                        let written = self.places(args.iter().map(|arg| arg.span));
                         let expr = list.expr.zip(position).map(|(of, position)| {
                             self.at(
                                 name.span,
@@ -7961,6 +8002,7 @@ impl<'a> Checker<'a> {
                                     element: element.erased(),
                                     of: Box::new(of),
                                     position: Box::new(position),
+                                    written,
                                 },
                             )
                         });
@@ -7972,10 +8014,12 @@ impl<'a> Checker<'a> {
                             return Typed::failed();
                         };
                         let item = self.check(cx, scope, &args[1], &element).expr;
+                        let written = self.places([args[1].span]);
                         let expr = list.expr.zip(item).map(|(of, item)| Expr::ListAppend {
                             element: element.erased(),
                             of: Box::new(of),
                             item: Box::new(item),
+                            written,
                         });
                         Typed::of(Ty::List(Box::new(element)), expr)
                     }
@@ -8020,7 +8064,10 @@ impl<'a> Checker<'a> {
                     "isInt" => Expr::IsInt(Box::new(e)),
                     // Its rule, `isNumber`, is proved at the call (SPEC.md
                     // §7.27.2).
-                    _ => self.at(name.span, Expr::ToInt(Box::new(e))),
+                    _ => {
+                        let written = self.places([text.span]);
+                        self.at(name.span, Expr::ToInt(Box::new(e), written))
+                    }
                 });
                 Typed::of(result, expr)
             }
@@ -8275,6 +8322,7 @@ impl<'a> Checker<'a> {
                     return Typed::failed();
                 };
                 let given = self.field_values(cx, scope, &name, decl, fields);
+                let written = self.fields_written(decl, fields);
                 // In the order of the value, each with its place in the
                 // braces; the base is written before them.
                 let fields: Option<Vec<_>> = (given.into_iter().enumerate())
@@ -8296,6 +8344,7 @@ impl<'a> Checker<'a> {
                                 base: Box::new(parts.next().expect("the base")),
                                 value,
                                 fields: indices.into_iter().zip(parts).collect(),
+                                written,
                             };
                             self.at(e.span, with)
                         }))
@@ -8895,11 +8944,31 @@ impl<'a> Checker<'a> {
         }
         let exprs: Option<Vec<(usize, Ty, Expr)>> = ordered.into_iter().collect();
         let value = self.value_index(value);
-        let record = |c: &mut Self, fields| c.at(span, Expr::Record { value, fields });
+        let written = self.fields_written(decl, fields);
+        let record = |c: &mut Self, fields| {
+            let record = Expr::Record {
+                value,
+                fields,
+                written,
+            };
+            c.at(span, record)
+        };
         Typed::of(
             ty,
             exprs.map(|fields| Expr::in_turn(fields, |fields| record(self, fields))),
         )
+    }
+
+    /// Where the values of the fields given are written, in the order `decl`
+    /// has its fields.
+    fn fields_written(
+        &mut self,
+        decl: &entia_syntax::ast::Decl,
+        given: &[(Name, ValueExpr)],
+    ) -> Places {
+        let of = |name: &Name| given.iter().find(|(n, _)| n.text == name.text);
+        let spans = decl.fields.iter().filter_map(|f| of(&f.name));
+        self.places(spans.map(|(_, value)| value.span))
     }
 
     /// The fields of a `Name { }` or a `with { }`: each a field of the
@@ -9004,6 +9073,7 @@ fn by_identity(entity: &str, identity: usize, of: Expr, key: Expr) -> Expr {
         element,
         of: Box::new(of),
         position: Box::new(position),
+        written: Places::default(),
     }
 }
 

@@ -1,0 +1,9 @@
+value Order {
+    pay: Pay
+    parts: List<Pay>
+
+    invariants {
+        paysMoney: not (pay is Range)
+        partsAreMoney: parts |> all(lambda part => part is Money)
+    }
+}

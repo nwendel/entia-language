@@ -1,0 +1,8 @@
+action Order.swap() {
+    requires {
+        mine: self.life is Open or Paused
+        other: self.other is Open or Paused
+    }
+
+    self.life, self.other := self.other, self.life
+}

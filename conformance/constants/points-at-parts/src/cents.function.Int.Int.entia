@@ -1,0 +1,10 @@
+function cents(whole: Int, rest: Int): Money {
+    requires {
+        restIsPart: rest < 100
+    }
+
+    return Money {
+        cents := whole * 100 + rest
+        currency := "EUR"
+    }
+}

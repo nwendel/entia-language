@@ -27,10 +27,10 @@ impl Fact {
     }
 
     /// It was set to number `one`.
-    pub(super) fn set(of: Expr, one: usize) -> Fact {
+    pub(super) fn set(of: Expr, left: Vec<usize>) -> Fact {
         Fact {
             of,
-            left: vec![one],
+            left,
             asked: None,
         }
     }
@@ -65,6 +65,8 @@ pub(crate) struct Known {
     around: Vec<Here>,
     /// No run comes here: a test says that a place is not what it was set to.
     never: bool,
+    /// Where this is only what was asked ([`Known::asked`]): all that is known.
+    all: Option<Box<Known>>,
 }
 
 /// A step from an aggregate or entity to a part of it.
@@ -398,7 +400,13 @@ impl Known {
             },
             around: self.around.clone(),
             never: self.never,
+            all: Some(Box::new(self.clone())),
         })
+    }
+
+    /// All that is known, also what places were set to.
+    pub(super) fn all(&self) -> &Known {
+        self.all.as_deref().unwrap_or(self)
     }
 
     /// The condition kept in `place` says `said`.
@@ -479,6 +487,7 @@ impl Known {
             around: around.map(|(sure, more)| sure.and_set(more)).collect(),
             here: self.here.and_set(more.here),
             never: more.never,
+            all: None,
         }
     }
 
@@ -520,6 +529,7 @@ impl Known {
             },
             around: Vec::new(),
             never: false,
+            all: self.all.as_ref().map(|all| Box::new(all.carried(f))),
         }
     }
 

@@ -1,0 +1,15 @@
+constructor Order.kept(id: Identity<Order>) {
+    let life: Life := Closed {
+        by := "k"
+        day := none
+    }
+    return Order {
+        id := id
+        title := "t"
+        life := life
+        other := life
+        last := none
+        seen := []
+        lines := []
+    }
+}

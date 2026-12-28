@@ -60,6 +60,16 @@ fn entia_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
     )
 }
 
+/// What `run` gives and how long it took, with no other timed run beside it:
+/// a budget is of the work, not of how many tests share the machine.
+fn timed<T>(run: impl FnOnce() -> T) -> (T, std::time::Duration) {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|failed| failed.into_inner());
+    let started = std::time::Instant::now();
+    let given = run();
+    (given, started.elapsed())
+}
+
 /// SPEC.md §1.2, §12.1: the folder defaults to the current one.
 #[test]
 fn the_current_folder_is_the_default() {
@@ -787,14 +797,13 @@ fn constants_too_long_to_run_are_proved() {
     for (name, text) in files {
         std::fs::write(dir.join(name), text).unwrap();
     }
-    let started = std::time::Instant::now();
-    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    let ((code, out), took) = timed(|| entia(&["check", dir.to_str().unwrap()]));
     assert_eq!(code, 1, "{out}");
     assert!(
         out.contains("Box.five.constant.entia:1:27: error[E0310]"),
         "{out}"
     );
-    assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    assert!(took < std::time::Duration::from_secs(60));
 }
 
 /// The search for a run names what each call leaves (SPEC.md §7.47.5): an
@@ -812,14 +821,9 @@ fn runs_of_an_action_with_many_ifs_are_searched_quickly() {
             std::fs::copy(file.path(), dir.join(file.file_name())).unwrap();
         }
     }
-    let started = std::time::Instant::now();
-    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    let ((code, out), took) = timed(|| entia(&["check", dir.to_str().unwrap()]));
     assert_eq!(code, 1, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(30),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(30), "{:?}", took);
 }
 
 /// A place that no run comes to never fails (SPEC.md §7.62.1): items are
@@ -998,14 +1002,9 @@ fn lists_built_round_by_round_stay_small() {
     for (name, text) in files {
         std::fs::write(dir.join(name), text).unwrap();
     }
-    let started = std::time::Instant::now();
-    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    let ((code, out), took) = timed(|| entia(&["check", dir.to_str().unwrap()]));
     assert_eq!(code, 0, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(30),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(30), "{:?}", took);
 }
 
 /// `entia` in `dir` with the environment variable `ENTIA_PROGRESS` set to
@@ -1161,14 +1160,9 @@ fn many_branches_stay_within_budget() {
         "returns.function.Int.entia",
         format!("function returns(n: Int): Int {{\n{returns}    return 1\n}}\n"),
     );
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&dir, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 0, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(10),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(10), "{:?}", took);
 }
 
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.28.2): that two orders of a
@@ -1237,19 +1231,14 @@ fn many_orders_apart_stay_within_budget() {
     };
     for (k, accepted) in [(9, true), (12, false)] {
         write("calls.command.entia", calls(k));
-        let started = std::time::Instant::now();
-        let (code, out, _) = entia_in(&dir, &["check"]);
+        let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
         assert_eq!(code == 0, accepted, "{out}");
         assert_eq!(
             out.matches("error[").count(),
             1 - usize::from(accepted),
             "{out}"
         );
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(20),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
     }
 }
 
@@ -1289,14 +1278,81 @@ fn many_set_places_stay_within_budget() {
         "f.function.entia",
         format!("function f(): Int {{\n    var s := 0\n{places}    return s\n}}\n"),
     );
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&dir, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 0, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
+    assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
+}
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.12.3): a state is set to one of
+/// very many, which only the run knows, line after line, and it takes little
+/// more than one that is written there.
+#[test]
+fn states_from_values_stay_within_budget() {
+    let dir = scratch("states-from-values");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    let states: Vec<String> = (0..8).map(|k| format!("S{k}")).collect();
+    let each = |line: &dyn Fn(&String) -> String| states.iter().map(line).collect::<String>();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    value String\n}\nimport standard.collections {\n    \
+         type List\n}\nimport standard.entities {\n    type Identity\n}\n"
+            .to_string(),
     );
+    write(
+        "Life.state.entia",
+        format!(
+            "state Life {{\n{}\n    transitions {{\n{}    }}\n}}\n",
+            each(&|s| format!("    start {s} {{\n        a: Int\n    }}\n")),
+            each(&|s| format!("        {} to {s}\n", states.join(" or "))),
+        ),
+    );
+    write(
+        "Line.entity.entia",
+        "entity Line {\n    identity id: String\n    life: Life\n}\n".to_string(),
+    );
+    write(
+        "Order.aggregate.entia",
+        "aggregate Order {\n    identity id: String\n    life: Life\n    other: Life\n    \
+         lines: List<Line>\n}\n"
+            .to_string(),
+    );
+    write(
+        "Order.create.constructor.entia",
+        "constructor Order.create(id: Identity<Order>, life: Life, other: Life) {\n    return \
+         Order {\n        id := id\n        life := life\n        other := other\n        \
+         lines := []\n    }\n}\n"
+            .to_string(),
+    );
+    // One of eight in each of eight dimensions: 16,777,216 ways to start.
+    let every = |line: &dyn Fn(usize) -> String| (0..8).map(line).collect::<String>();
+    write(
+        "Wide.aggregate.entia",
+        format!(
+            "aggregate Wide {{\n    identity id: String\n{}}}\n",
+            every(&|k| format!("    d{k}: Life\n")),
+        ),
+    );
+    write(
+        "Wide.create.constructor.entia",
+        format!(
+            "constructor Wide.create(id: Identity<Wide>{}) {{\n    return Wide {{\n        id := \
+             id\n{}    }}\n}}\n",
+            every(&|k| format!(", d{k}: Life")),
+            every(&|k| format!("        d{k} := d{k}\n")),
+        ),
+    );
+    write(
+        "Order.set.action.entia",
+        format!(
+            "action Order.set(to: Life) {{\n    var kept := self.life\n{}}}\n",
+            "    kept := self.life\n    self.life := to\n    self.life, self.other := kept, \
+             self.life\n    for each line in self.lines {\n        line.life := kept\n    }\n"
+                .repeat(2),
+        ),
+    );
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 0, "{out}");
+    assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 }
 
 /// Performance budget (PLAN.md rule 5): what the rounds of a loop leave known
@@ -1343,15 +1399,10 @@ fn loops_that_forget_stay_within_budget() {
             names(40)
         ),
     );
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&dir, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 1, "{out}");
     assert_eq!(out.matches("E0226").count(), 2, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 }
 
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
@@ -1403,14 +1454,9 @@ fn long_bodies_stay_within_budget() {
             "    counter.grow(size)\n".repeat(20)
         ),
     );
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&dir, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 0, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(20),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
 }
 
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.19.8): a row of `if`s takes
@@ -1492,11 +1538,10 @@ fn rows_of_ifs_stay_within_budget() {
                 "fields" => own_fields(&dir, n),
                 _ => one_total(&dir, n),
             }
-            let started = std::time::Instant::now();
-            let (code, out, _) = entia_in(&dir, &["check"]);
+            let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
             assert_eq!(code, 0, "{out}");
             assert!(!out.contains("W0310"), "{out}");
-            started.elapsed()
+            took
         };
         let (short, long) = (took(8), took(24));
         let allowed = short * 6 + std::time::Duration::from_secs(5);
@@ -1576,10 +1621,9 @@ fn rows_of_removals_stay_within_budget() {
             })
             .collect();
         order_with_total(&dir, &params.join(", "), &body);
-        let started = std::time::Instant::now();
-        let (code, out, _) = entia_in(&dir, &["check"]);
+        let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
         assert_eq!(code, 0, "{out}");
-        started.elapsed()
+        took
     };
     let (short, long) = (took(5), took(15));
     let allowed = short * 6 + std::time::Duration::from_secs(5);
@@ -1618,11 +1662,9 @@ fn wrong_rows_of_ifs_stay_within_budget() {
         "b: Line, k: Identity<Line>, m: Identity<Line>, n: Identity<Line>",
         &body.concat(),
     );
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&dir, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("the invariant `right` of `Order`"), "{out}");
-    let took = started.elapsed();
     assert!(took < std::time::Duration::from_secs(75), "{took:?}");
 }
 
@@ -1635,14 +1677,9 @@ fn loops_with_many_ways_stay_within_budget() {
     let cases = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/entities");
     let at_limit = scratch("each-classes-eight");
     copy_tree(&cases.join("nested-condition-eight/src"), &at_limit);
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&at_limit, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&at_limit, &["check"]));
     assert_eq!(code, 0, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 
     let past = scratch("each-classes-past");
     copy_tree(&cases.join("nested-condition-eight/src"), &past);
@@ -1672,14 +1709,9 @@ fn loops_with_many_ways_stay_within_budget() {
             "    function all(List, function)\n    function any(List, function)\n",
         );
     std::fs::write(past.join("imports.entia"), imports).unwrap();
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&past, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&past, &["check"]));
     assert_eq!(code, 0, "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 }
 
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.14): a promise that two
@@ -1691,15 +1723,10 @@ fn unproved_equal_lists_stay_within_budget() {
         .join("../../conformance/list-items/equal-lists-not-proved/src");
     let dir = scratch("unproved-equal-lists");
     copy_tree(&case, &dir);
-    let started = std::time::Instant::now();
-    let (code, out, _) = entia_in(&dir, &["check"]);
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("E0311"), "{out}");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(30),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(took < std::time::Duration::from_secs(30), "{:?}", took);
 }
 
 /// Loops over one list inside each other, each changing what the others go
@@ -1901,4 +1928,109 @@ fn fixes_put_self_in_front() {
         }
     }
     assert!(missing().is_empty(), "{:?}", missing());
+}
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §10.4): finding which part of
+/// a constant breaks a rule takes about as long as finding that it does. As
+/// text, an error lists the other places that belong to it (§10.1).
+#[test]
+fn a_wrong_item_of_many_is_found_within_budget() {
+    let dir = scratch("wrong-item");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value String\n    operator \"=\"(Item, \
+         Item)\n}\nimport standard.collections {\n    type List\n    function all(List, \
+         function)\n    function count(List, function)\n}\n"
+            .to_string(),
+    );
+    write(
+        "Keys.value.entia",
+        "value Keys {\n    names: List<String>\n\n    invariants {\n        once: names |> \
+         all(lambda name => (names |> count(lambda other => other = name)) = 1)\n    }\n}\n"
+            .to_string(),
+    );
+    let names: String = (0..1000)
+        .map(|k| format!("        \"q{}\",\n", if k == 999 { 998 } else { k }))
+        .collect();
+    let names = names.trim_end_matches(",\n");
+    write(
+        "Keys.all.constant.entia",
+        format!("constant Keys.all := Keys {{\n    names := [\n{names}\n    ]\n}}\n"),
+    );
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    let wrong = "Keys.all.constant.entia:1002:9: error[E0310] the invariant `once` of `Keys` does \
+                 not hold here\n    Keys.all.constant.entia:1001:9: together with this\n";
+    assert!(out.contains(wrong), "{out}");
+    assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
+}
+
+/// SPEC.md §10.4: a rule that calls itself about as deep as a run may go
+/// (§12.8) is followed too, also in a build of the compiler that uses much of
+/// the stack.
+#[test]
+fn a_deep_rule_points_at_its_part() {
+    let dir = scratch("deep-rule");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"+\"(Int, Int)\n    \
+         operator \"-\"(Int, Int)\n    operator \"<=\"(Int, Int)\n    operator \"=\"(Item, \
+         Item)\n}\n"
+            .to_string(),
+    );
+    write(
+        "steps.function.Int.entia",
+        "function steps(n: Int): Int {\n    if n <= 0 {\n        return 0\n    }\n    return 1 + \
+         steps(n - 1)\n}\n"
+            .to_string(),
+    );
+    write(
+        "Deep.value.entia",
+        "value Deep {\n    from: Int\n    size: Int\n\n    invariants {\n        same: \
+         steps(from) = size\n    }\n}\n"
+            .to_string(),
+    );
+    write(
+        "Deep.wrong.constant.entia",
+        "constant Deep.wrong := Deep {\n    from := 990\n    size := 7\n}\n".to_string(),
+    );
+    let (code, out, err) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 1, "{out}{err}");
+    let wrong = "Deep.wrong.constant.entia:3:13: error[E0310]";
+    assert!(out.contains(wrong), "{out}");
+}
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §10.4): a rule that makes a
+/// long list item by item is followed without a copy of the list each round.
+#[test]
+fn a_rule_that_makes_a_long_list_points_within_budget() {
+    let dir = scratch("long-list-rule");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"<\"(Int, Int)\n}\nimport \
+         standard.collections {\n    type List\n    function append(List, Item)\n    function \
+         count(List)\n}\n",
+    );
+    write(
+        "Size.value.entia",
+        "value Size {\n    n: Int\n    of: Int\n\n    invariants {\n        low: made(n) < of\n    \
+         }\n}\n",
+    );
+    write(
+        "made.function.Int.entia",
+        "function made(n: Int): Int {\n    var items: List<Int> := []\n    for each k in 1 to n \
+         {\n        items := items |> append(k)\n    }\n    return count(items)\n}\n",
+    );
+    write(
+        "Size.big.constant.entia",
+        "constant Size.big := Size {\n    n := 30000\n    of := 5\n}\n",
+    );
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    let wrong = "Size.big.constant.entia:3:11: error[E0310]";
+    assert!(out.contains(wrong), "{out}");
+    assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 }

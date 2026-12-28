@@ -1,0 +1,146 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.42.6.2"
+  ],
+  "description": "A rule on a constant that is false because of an item of a list points at that item: written, made by a function or another constant, appended, after `where` and `select`, in a list in a list. Two items that clash (doubles, an overlap, a gap) are both named, the second as the error and the first in `related`. A rule that hangs on every item (a sum, a count) points at the list. No function has a rule of its own: `noGap` and `allRight` are the program's.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Apart.overlapping.constant.entia",
+      "line": 21,
+      "column": 9,
+      "related": [
+        "Apart.overlapping.constant.entia:9:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Enough.tooFew.constant.entia",
+      "line": 2,
+      "column": 13,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Few.two.constant.entia",
+      "line": 18,
+      "column": 21,
+      "related": [
+        "Few.two.constant.entia:6:21"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Gapless.gap.constant.entia",
+      "line": 17,
+      "column": 20,
+      "related": [
+        "Gapless.gap.constant.entia:12:21"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Inner.large.constant.entia",
+      "line": 13,
+      "column": 26,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Kept.filtered.constant.entia",
+      "line": 15,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Known.missing.constant.entia",
+      "line": 22,
+      "column": 20,
+      "related": [
+        "Known.missing.constant.entia:2:13"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Once.both.constant.entia",
+      "line": 3,
+      "column": 20,
+      "related": [
+        "Once.both.constant.entia:3:15"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Once.twice.constant.entia",
+      "line": 3,
+      "column": 30,
+      "related": [
+        "Once.twice.constant.entia:3:20"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Paired.fewer.constant.entia",
+      "line": 22,
+      "column": 14,
+      "related": [
+        "Paired.fewer.constant.entia:2:13"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Paired.other.constant.entia",
+      "line": 22,
+      "column": 20,
+      "related": [
+        "Paired.other.constant.entia:10:21"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Right.wrong.constant.entia",
+      "line": 9,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Straight.appended.constant.entia",
+      "line": 9,
+      "column": 17,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Straight.called.constant.entia",
+      "line": 9,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Straight.made.constant.entia",
+      "line": 2,
+      "column": 13,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Straight.written.constant.entia",
+      "line": 15,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Total.tooMuch.constant.entia",
+      "line": 2,
+      "column": 13,
+      "related": []
+    }
+  ]
+}

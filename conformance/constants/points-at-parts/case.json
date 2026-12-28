@@ -1,0 +1,161 @@
+{
+  "milestone": "G19",
+  "spec": [
+    "10.4",
+    "7.42.6.2"
+  ],
+  "description": "A rule on a constant points at the field, option, case, argument or copied field that makes it false, for an invariant, a refinement, `requires`, `at`, `remainder` and `toInt`; two fields of one value are both named; a text or a call that is wrong with what is in it, not only because of that, is named itself.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Cheap.called.constant.entia",
+      "line": 2,
+      "column": 17,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Int.divided.constant.entia",
+      "line": 3,
+      "column": 5,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Int.half.constant.entia",
+      "line": 1,
+      "column": 31,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Int.number.constant.entia",
+      "line": 1,
+      "column": 30,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Int.outside.constant.entia",
+      "line": 2,
+      "column": 11,
+      "related": [
+        "Int.outside.constant.entia:1:25"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Int.read.constant.entia",
+      "line": 2,
+      "column": 5,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Int.rest.constant.entia",
+      "line": 1,
+      "column": 35,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Int.third.constant.entia",
+      "line": 1,
+      "column": 39,
+      "related": [
+        "Int.third.constant.entia:1:23"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Money.copy.constant.entia",
+      "line": 3,
+      "column": 14,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Money.field.constant.entia",
+      "line": 3,
+      "column": 14,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Money.piped.constant.entia",
+      "line": 1,
+      "column": 36,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Money.second.constant.entia",
+      "line": 1,
+      "column": 35,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Offer.currency.constant.entia",
+      "line": 5,
+      "column": 21,
+      "related": [
+        "Offer.currency.constant.entia:2:14"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Offer.limit.constant.entia",
+      "line": 7,
+      "column": 18,
+      "related": [
+        "Offer.limit.constant.entia:3:18"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Order.case.constant.entia",
+      "line": 2,
+      "column": 12,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Order.cases.constant.entia",
+      "line": 5,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Positive.difference.constant.entia",
+      "line": 1,
+      "column": 43,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Range.both.constant.entia",
+      "line": 3,
+      "column": 11,
+      "related": [
+        "Range.both.constant.entia:2:13"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Texts.long.constant.entia",
+      "line": 2,
+      "column": 20,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Texts.said.constant.entia",
+      "line": 2,
+      "column": 20,
+      "related": []
+    }
+  ]
+}

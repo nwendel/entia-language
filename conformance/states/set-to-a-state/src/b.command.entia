@@ -1,0 +1,9 @@
+command b() {
+    let order := Order.create("O", opened(2), Open {
+        by := "you"
+    }, [])
+    order.swap()
+    order.pause(3)
+    order.back()
+    order.again()
+}

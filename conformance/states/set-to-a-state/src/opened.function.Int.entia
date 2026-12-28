@@ -1,0 +1,15 @@
+function opened(days: Int): Life {
+    ensures {
+        starts: result is Open or Paused
+    }
+
+    if days > 0 {
+        return Paused {
+            by := "o"
+            days := days
+        }
+    }
+    return Open {
+        by := "o"
+    }
+}

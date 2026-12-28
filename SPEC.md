@@ -868,8 +868,8 @@ value Seen {
   `E0249`.
   Any state may be written, also one that is no `start`: `transitions` say what a
   dimension may be set to, not what a value may be.
-- **Setting a dimension** to a state that is not written out there
-  (`self.status := before`, §7.12.3) is `E0900` so far (construct `a kept state`).
+- **A dimension is set to it** (`self.status := before`, §7.12.3), where the
+  `transitions` allow that, and an aggregate or entity starts in it (§7.12.4).
 - `=` and `/=` compare two states of one declaration: the same state with equal
   fields.
 - A field of an aggregate or an entity whose type is the state declaration
@@ -1253,9 +1253,32 @@ action Order.cancel(reason: String) {
 - A dimension may be set more than once, each time from the state the line
   before left it in (2026-12-23). A `requires` rule may test a dimension the
   action sets: it is read when the action is called.
-- The state is written out, for now: setting a dimension to a state that some other
-  expression gives is `E0900`. The name after `:=` is always a state of the dimension, also
+- **Any expression that gives a state** may stand after `:=` (2026-12-28), as
+  after that of a field: one that was kept (`self.lifecycle := before`), a parameter,
+  a field of a value, what a function gives, another dimension of the same
+  `state`, a copy (`before with { by := 4 }`). Its type is the `state` of the
+  dimension (`E0226`). The same rule holds: from the state the dimension is in there is a transition to
+  the one the value is. What is known of both counts, so
+  `if to is Open or Paused { self.life := to }` asks only for those two; where no
+  state it can be in has a transition to one that the value can be, it is `E0294`, at the
+  value. Its fields come with it, and which state the dimension is in
+  after that is known as far as it was of the value.
+- A name after `:=` that a state of the dimension has is that state, also
   where a value has the same name (§7.12.11).
+
+```entia
+action Order.tryOut() {
+    requires {
+        paused: self.life is Paused
+    }
+
+    let before := self.life
+    self.life := Open {
+        by := "x"
+    }
+    self.life := before
+}
+```
 
 7.12.3.1 Retired 2026-12-28: a field of the state before was taken along
 by itself, and as an option where only some had it. Every field is written now (§7.12.3).
@@ -1278,7 +1301,10 @@ dimension left out is `E0223` at the constructor's name, A1 2026-12-11:
 nothing is filled in, not even the first state). Each named state must be a
 `start` state of its dimension (`E0291 not-a-start-state`, at the state's
 name, with the start states in `expected`; A2, §7.1). A start state's fields
-are all written (`E0223` at the state's name). A constructor's rules read its parameters only
+are all written (`E0223` at the state's name). Any other expression that gives a state may
+stand there too (`life := life`, 2026-12-28), as in §7.12.3: one that can never be a `start`
+state is `E0291` at the expression, and where it may be another one, a
+`requires` or an `if` tests it, or it is proved at the call (§7.15.1). A constructor's rules read its parameters only
 (there is no prior state, §7.25.1). The **start state** of a constructor is the
 abstract state it creates.
 
@@ -2331,13 +2357,15 @@ pick.command.entia:7:11: error[E0310] the identity `Order.pickLine` looks up is 
 
 and a second error of its own for the state that is set.
 
-7.15.1 **What is needed.** There are five needs, each its own obligation
+7.15.1 **What is needed.** There are six needs, each its own obligation
 with its own message:
 
 | need | where | message |
 |---|---|---|
 | a rule of `requires` holds | each rule of an action, a deletion or a constructor, also one of an action or of a deletion that a body calls | the rule `isPaid` of `Order.ship` |
 | a state is set from one with a transition to it | `self.d := T`, on every place that has a state (§7.12.3) | `lifecycle` in `Order.confirm`, which goes to `Confirmed` only from `Draft`, is `Draft` |
+| the same, where the state is not written there | `self.d := before` | the state that `Order.undo` gives `lifecycle` has a transition from the one it is in |
+| what is made starts in a `start` state | a constructor's `d := life`, where the state is not written there (§7.12.4) | the state that `Order.create` gives `life` is a `start` state |
 | an entity that is looked up is there | `self.lines[line]`, read or changed, at each level | the identity `Order.pickLine` looks up is in the list |
 | an identity that is appended is new | `self.lines.append(line)`, at any depth, in the whole aggregate | the identity of what `Order.addLine` appends is new |
 | the entities in what is made each have an identity of their own | a constructor's `return`, when what it makes owns lists | the entities in what `Order.create` makes each have an identity of their own |
@@ -4543,7 +4571,7 @@ host. `entia --executor ...` runs a command as §12.7 says. One kind of run the
 reference does not say the end of: it works out the rules a program is
 proved to keep, and a rule whose numbers grow past the largest `Int` on the
 way (`n + 1 > n`) ends no run of the compiled module (§12.3); the reference
-stops there with exit code 2.
+stops there with exit code 2, unless the run itself ends with `Overflow` or `TooDeep` after it.
 
 7.26.9 **Not yet.** Other effects (`Db`, `Time`, `Random`, `Http`, `Log`);
 effects in jobs, endpoints and queries; supplying a stand-in effect in a
@@ -6753,9 +6781,9 @@ prove there (§7.19.3) is worked out on the value the run has. These are
 exactly the places and rules the proofs read in a function's body, met in
 the order the run meets them, and only where the run gets to (a branch
 not taken checks nothing, as a proof under its condition proves
-nothing). The first rule that is false ends the run and is `E0310` at its
-place, worded as a proof would word it, without an example (a constant
-has no inputs):
+nothing). The first rule that is false ends the run and is `E0310`, at the
+part of the value that makes it false (§10.4: the second `key` here, together with the
+first), worded as a proof would word it, without an example (a constant has no inputs):
 
 ```
 /// Translation.broken.constant.entia (with `keysOnce` of §7.42.6.1)
@@ -6771,7 +6799,8 @@ constant Translation.broken := Translation {
 ```
 
 ```
-error[E0310] the invariant `keysOnce` of `Translation` does not hold here
+Translation.broken.constant.entia:6:16: error[E0310] the invariant `keysOnce` of `Translation` does not hold here
+    Translation.broken.constant.entia:3:16: together with this
 ```
 
 A run that fails otherwise (an `Int` that overflows) is `E0296`, as
@@ -7048,7 +7077,7 @@ by its name.
   them as the same terms (the same parameter, field or `let`), a `Decimal` with
   the same digits (§7.30.5).
   A list made in the same way from the same parts is one list wherever it
-  is read (G19): the list a state or a case of a choice holds
+  is read (G20): the list a state or a case of a choice holds
   (`sheet.life.answers`), an item appended, set or taken out, the list one
   `if` or `else` picks. Two lists with a different number of items are never one,
   also where they are made from the same list. So with an aggregate's invariant `life is Closed implies
@@ -10839,7 +10868,9 @@ declared by reserved concepts are not reported as unknown when used.
   `E0310` whose rule fails only for some inputs: a list of `{ "name",
   "value" }`, the inputs that break the rule in the order of `found`,
   each `value` a string in Entia notation (`"0.0"`, `"\"SEK\""`,
-  `"true"`). `found` and the message keep the same example as text.
+  `"true"`). A state and any other choice has the name of its case (`to = Closed`,
+  `pay = Card`), and only what that case holds is shown (`pay.size = 5`; 2026-12-28, before it
+  was a number, `pay case = 1`). `found` and the message keep the same example as text.
   `calls` is present on an `E0300` (§7.8.1), and on an `E0310` of an action when a run gets to its
   example (§7.47.1, §7.47.4; of an invariant of an entity, §7.47.5): a list of `{ "action", "arguments", "text" }`, the
   aggregate's constructor first and the action last (an entity's
@@ -10853,7 +10884,8 @@ declared by reserved concepts are not reported as unknown when used.
   suggestions for editors and readers; the `entia` tool applies none
   (`entia fix` was removed on 2026-12-09).
 - `related` is a list of `{ "file", "span", "message" }`, for example the
-  first occurrence of a duplicate name.
+  first occurrence of a duplicate name, or what breaks a rule together with the
+  place of the error (§10.4). As text each is a line of its own under the error, `file:line:column: message`.
 - Files are processed in path order: byte order of the relative,
   `/`-separated path.
 - Diagnostics are ordered by file, then line, then column. Cascades are
@@ -11016,6 +11048,68 @@ and was renamed when actions replaced transitions. `E0207` (a rule could
 not test what the step moves) and `E0234` (one identity per list) were
 retired on 2026-12-23, when a body started to run from top to bottom
 (§7.12.11): they guarded changes made all at once.
+
+10.4 **An error points at the part that breaks the rule (G19, 2026-12-28).** A rule on a value is often false because of
+one part of it: one question of a questionnaire, or two that do not go together. The error is there:
+
+```
+constant Scores.levels := Scores {
+    ranges := [
+        Range {
+            from := 0
+            to := 7
+        },
+        Range {
+            from := 7
+            to := 15
+        }
+    ]
+}
+```
+
+```
+value Scores {
+    ranges: List<Range>
+
+    invariants {
+        apart: ranges |> all(lambda one =>
+            ranges |> all(lambda other =>
+                one = other or one.to < other.from or other.to < one.from))
+    }
+}
+```
+
+```
+Scores.levels.constant.entia:7:9: error[E0310] the invariant `apart` of `Scores` does not hold here
+    Scores.levels.constant.entia:3:9: together with this
+```
+
+This holds for every rule, whatever it is written with, for every type and at every depth. Nothing
+in the compiler knows what `all` or any other function does: their bodies are read.
+
+1. *What decided it.* Once a rule is found false, the body it is checked in is run on its values again. Every value remembers
+   which written parts it was made from, and which tests that came out true led to it; and, apart from those, which tests came
+   out false where the other answer could have led to another result. The first are what the false answer was decided by; only where there are none
+   the second. So where `any` finds nothing it is the value looked for, and where `all` finds one that is wrong it is that one, not
+   those before it that were right.
+2. *Written here.* A part is something written in this body: a value, a field's value, an item, an argument. What a function or another constant
+   made has its place at the call or the name in this body, since that is what is written here.
+3. *Which part.* From the whole value (or call) down, as long as one part alone decided it. Where several items of a list did, each is
+   pointed at, but where all the items did it is the list (too few of them, or a sum that is too large), unless they are two that the rule
+   compares. Where several fields of one value did, it is that value; if one of them lies further in, or it is
+   the value whose own rule it is, each of the fields. Below one of several items it stops at the first value where more than one part decided.
+   A text or a call that is wrong by itself, and not only by the one name or argument in it, is where the error is:
+   in `"far too long a text {Int.n}"` the text is too long, not `Int.n`. Only where a field or an item of that argument decided is it there.
+4. *Several places.* The error is at the one deepest in lists, and of those at the last one written; the others are in `related`
+   (§10.1), with the message `together with this`.
+5. *Not known.* Where the run cannot tell (it takes more than 50 million steps, nests more than 10,000 deep, or reads something it does not follow, as an aggregate), the error is where the rule
+   is checked: the value that is made, or the call. This only places an error: whether there is one, and what
+   it says, never depends on it.
+
+So far this is done for the rules on constants (§7.42.6.2). *Not yet:* an error with an example in a function, a command or a constructor, and an
+invariant that an action breaks, are still where the rule is checked. Limits there will always be: an `E0311` has no
+values that break the rule, so it stays where the rule is checked; and a run ends at the first rule that is false, so of several mistakes that one rule
+finds one after another the first is reported.
 
 ## 11. The run form and the state checker
 
@@ -11314,8 +11408,9 @@ that a state is set from one with a transition to it, that `list[k]` names an en
 and that what is appended is new is proved (§7.15.1): nothing of it is
 tested here, nor worked out, so a rule whose numbers grow past the
 largest `Int` on the way (`requires { more: n + 1 > n }`) ends no run. The
-Lean reference does work it out, to show a wrong proof; where a limit of
-the machine keeps it from that, it does not say how the run ends:
+Lean reference does work it out, to show a wrong proof. Where a limit of
+the machine keeps it from that and the statements after it end with a limit too, as
+where they work out the same number, the run ends so. Otherwise it does not say how the run ends:
 `entia-ref run` stops with exit code 2 (the error `unchecked`). Only `Overflow` and `TooDeep` can end it, and `a` is then what
 the caller still has:
 

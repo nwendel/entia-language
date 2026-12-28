@@ -1,0 +1,11 @@
+value Kept {
+    rows: List<Row>
+    names: List<String>
+
+    invariants {
+        smallFit: rows
+            |> where(lambda row => row.low < 5)
+            |> select(lambda row => row.high)
+            |> all(lambda high => high <= 4)
+    }
+}

@@ -1,0 +1,12 @@
+action Order.tryOut() {
+    requires {
+        open: self.life is Paused
+    }
+
+    let before := self.life
+    self.life := Open {
+        by := "x"
+    }
+    self.life := before
+    self.title := before.by
+}
