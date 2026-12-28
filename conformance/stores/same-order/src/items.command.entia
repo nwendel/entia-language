@@ -1,0 +1,24 @@
+/// Two items of what a store gives, and of a list made of others.
+command items() {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let all: List<Order> := MemoryDb.all()
+    if count(all) >= 2 {
+        let first := all |> at(0)
+        let second := all |> at(1)
+        first.add(1)
+        second.add(2)
+    }
+    let more := [Order.create(oid(4), 40), Order.create(oid(5), 50)]
+    let fourth := more |> at(0)
+    let fifth := more |> at(1)
+    fourth.add(1)
+    fifth.add(2)
+    let now: List<Order> := MemoryDb.all()
+    show(now)
+    show([fourth, fifth])
+}

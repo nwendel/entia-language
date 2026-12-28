@@ -5990,3 +5990,11 @@ order twice in one command should resolve to the same instance?" SPEC §7.28.2.
 - **Each store has its own orders** (Claude, after the review of PR 109). An order is of the store that gave it, or the first one a new order was given to. Given to
   a second store it stays where it was, and that store gets a copy as it is at that line. An order that is of both stores was tried first: then what a change reached
   hung on the name and on whether a called command had done the `save`. Whether a store has an order is asked of that store alone.
+- **That two names are two orders is proved, not worked out from the text of the program** (Claude; "making the prover smarter wins"). `held.rs` follows where each
+  name's order came from. Where two are surely one it reports; where they may be one it asks the prover, at the statement that makes the change, that the
+  identities are different (`Near`, `apart.rs`). So any test, promise or invariant that shows it will do, and lists need no rules of their own.
+- **At the change, not at the use** (Claude): there the two names hold what they held, in every round of a loop. A test after the change therefore does not count.
+- **What a called command changes is read from its body**, with those it calls; nothing is written for it, as for its parameters. A call with the same
+  arguments is read once, and after 1000 calls read for one call the build takes it that anything may have changed.
+- **The proofs use that a store has each identity once.** The compiled program keeps it so, but a file written by hand need not: `all` and `get` therefore
+  refuse a type with one identity twice (`BrokenDatabase`), and Lean states it (`all_apart`).

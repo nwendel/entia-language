@@ -1,0 +1,15 @@
+/// Another was deleted and one made with its number.
+command replacedOther(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(oid(1))
+    if id /= oid(1) {
+        replace(id)
+        let again := MemoryDb.get(oid(1))
+        Console.write("{same(again.total, order.total)}")
+    }
+}

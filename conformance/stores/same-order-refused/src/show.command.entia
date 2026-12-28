@@ -1,0 +1,9 @@
+command show(orders: List<Order>) {
+    uses {
+        Console
+    }
+
+    for each order in orders {
+        Console.write("{order.number.value}: {order.total}")
+    }
+}

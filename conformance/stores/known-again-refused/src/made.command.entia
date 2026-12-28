@@ -1,0 +1,12 @@
+/// No store has what the called command gives.
+command made(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(id)
+    let other := make(id)
+    Console.write("{same(other.total, order.total)}")
+}

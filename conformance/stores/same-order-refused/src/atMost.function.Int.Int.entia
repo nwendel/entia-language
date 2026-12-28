@@ -1,0 +1,7 @@
+function atMost(n: Int, limit: Int): Int {
+    requires {
+        within: n <= limit
+    }
+
+    return n
+}

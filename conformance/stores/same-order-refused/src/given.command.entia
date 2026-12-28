@@ -1,0 +1,10 @@
+command given(order: Order, id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let got := MemoryDb.get(id)
+    got.add(1)
+    Console.write("{order.total}")
+}

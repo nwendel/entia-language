@@ -1,0 +1,24 @@
+/// The same where the call may fail.
+command tried(id: Identity<Order>, other: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(id)
+    if id = other {
+        return
+    }
+    when try touch(other, 1) {
+        is Done {
+        }
+        is NotFound<Identity<Order>> {
+            Console.write("none")
+        }
+        is BrokenInvariant {
+            Console.write("broken")
+        }
+    }
+    Console.write("{order.total}")
+}

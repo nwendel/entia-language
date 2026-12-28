@@ -1,0 +1,11 @@
+command listThenOne(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let all: List<Order> := MemoryDb.all()
+    let one := MemoryDb.get(id)
+    one.add(1)
+    show(all)
+}

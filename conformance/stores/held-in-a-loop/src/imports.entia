@@ -3,25 +3,13 @@ import standard {
     value String
 }
 
-import standard.collections {
-    function count(List)
-}
-
-import standard.console {
-}
-
 import standard.entities {
     type Identity
     type Unidentified
     function withIdentity(Unidentified, Identity)
 }
 
-import standard.failures {
-}
-
 import standard.storage {
     effect MemoryDb
 }
 
-import standard.text {
-}

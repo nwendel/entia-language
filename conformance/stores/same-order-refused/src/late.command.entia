@@ -1,0 +1,13 @@
+/// The test comes after the change.
+command late(from: Identity<Order>, to: Identity<Order>) {
+    uses {
+        MemoryDb
+    }
+
+    let giver := MemoryDb.get(from)
+    let taker := MemoryDb.get(to)
+    giver.add(1)
+    if from /= to {
+        taker.add(1)
+    }
+}

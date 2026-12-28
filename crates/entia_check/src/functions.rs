@@ -5,8 +5,8 @@
 use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
-    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Requires as RunRequires,
-    Role, Written, is_one_word,
+    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Near,
+    Requires as RunRequires, Role, Written, is_one_word,
 };
 use crate::standard::Intrinsic;
 use crate::steps;
@@ -4902,6 +4902,7 @@ impl<'a> Checker<'a> {
                     command,
                     args,
                     at: self.site(e.ungrouped().span),
+                    near: Near::default(),
                 },
                 ty?,
             ));
@@ -5101,6 +5102,7 @@ impl<'a> Checker<'a> {
                             command,
                             args,
                             at,
+                            near: Near::default(),
                         }),
                     );
                 }

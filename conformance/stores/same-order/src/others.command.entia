@@ -1,0 +1,20 @@
+/// An order, and all but that one.
+command others(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let kept := MemoryDb.get(id)
+    let all: List<Order> := MemoryDb.all()
+    for each order in all {
+        if order.number /= id {
+            MemoryDb.delete(order.purge())
+        }
+    }
+    kept.add(1)
+    MemoryDb.save(kept)
+    let left: List<Order> := MemoryDb.all()
+    show(left)
+}

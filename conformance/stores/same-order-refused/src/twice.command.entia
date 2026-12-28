@@ -1,0 +1,11 @@
+command twice(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    let one := MemoryDb.get(id)
+    let again := MemoryDb.get(id)
+    one.add(1)
+    Console.write("{again.total}")
+}

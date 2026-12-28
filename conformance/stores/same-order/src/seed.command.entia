@@ -1,0 +1,10 @@
+/// Three orders in `MemoryDb`.
+command seed() {
+    uses {
+        MemoryDb
+    }
+
+    MemoryDb.insert(Order.create(oid(1), 10))
+    MemoryDb.insert(Order.create(oid(2), 20))
+    MemoryDb.insert(Order.create(oid(3), 30))
+}

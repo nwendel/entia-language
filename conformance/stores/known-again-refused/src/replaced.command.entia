@@ -1,0 +1,14 @@
+/// It may have been deleted, and another made with its number.
+command replaced(id: Identity<Order>) {
+    uses {
+        Console
+        MemoryDb
+    }
+
+    seed()
+    let order := MemoryDb.get(oid(1))
+    let before := order.total
+    replace(id)
+    let again := MemoryDb.get(oid(1))
+    Console.write("{same(again.total, before)}")
+}

@@ -1,0 +1,13 @@
+/// The one that the other store has.
+command stores(id: Identity<Order>) {
+    uses {
+        Console
+        FileDb
+        MemoryDb
+    }
+
+    seed()
+    let order := FileDb.get(id)
+    let other := load(id)
+    Console.write("{same(other.total, order.total)}")
+}

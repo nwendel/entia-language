@@ -1,0 +1,9 @@
+command orders() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let all: List<Order> := FileDb.all()
+    Console.write("{count(all)}")
+}

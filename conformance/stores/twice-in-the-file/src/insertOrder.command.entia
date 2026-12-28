@@ -1,0 +1,7 @@
+command insertOrder(serial: Int) {
+    uses {
+        FileDb
+    }
+
+    FileDb.insert(Order.create(number(2026, serial), 1))
+}
