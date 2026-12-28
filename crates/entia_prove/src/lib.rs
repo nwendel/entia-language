@@ -9316,14 +9316,18 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
         let tried = (sums.unproved.lock().ok()).and_then(|tried| tried.get(script).copied());
         if tried.is_none_or(|tried| tried < budget) {
             // Without looking for a model it says soon that it has no proof: most are found
-            // so, some only with a few. Where that ran out of time it is not done again.
+            // so, some only with a few. Where that ran out of time it is not done again, nor
+            // where a quick try used up its steps without one.
             let endless = known == Some(true);
-            if (want == Want::Quick || endless)
-                && let Direct::Proved(used) = solved_directly(&full, budget, Models::None)
-            {
-                return Answer::Proved(used, None);
+            let mut used_up = false;
+            if want == Want::Quick || endless {
+                match solved_directly(&full, budget, Models::None) {
+                    Direct::Proved(used) => return Answer::Proved(used, None),
+                    Direct::OutOfSteps => used_up = true,
+                    Direct::OutOfTime | Direct::Unknown => {}
+                }
             }
-            if !endless {
+            if !endless && !used_up {
                 match solved_directly(&full, budget, Models::Few) {
                     Direct::Proved(used) => return Answer::Proved(used, None),
                     Direct::OutOfTime => {
@@ -9331,7 +9335,7 @@ fn solve_within(script: &str, sums: &sums::Sums, want: Want, budget: u32) -> Ans
                             goals.insert(goal.to_string(), true);
                         }
                     }
-                    Direct::Unknown => {}
+                    Direct::OutOfSteps | Direct::Unknown => {}
                 }
             }
         }
@@ -9475,6 +9479,7 @@ fn solved_directly(script: &str, budget: u32, models: Models) -> Direct {
         match result {
             z3::SatResult::Unsat => Direct::Proved(used),
             _ if models != Models::Any && stopped(&solver) && used < budget => Direct::OutOfTime,
+            _ if stopped(&solver) => Direct::OutOfSteps,
             _ => Direct::Unknown,
         }
     })
@@ -9494,6 +9499,8 @@ enum Direct {
     /// A proof, that took so many steps.
     Proved(u32),
     Unknown,
+    /// None with all its steps.
+    OutOfSteps,
     /// None before its time was up, with steps left.
     OutOfTime,
 }
