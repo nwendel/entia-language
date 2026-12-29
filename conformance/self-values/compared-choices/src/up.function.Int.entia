@@ -1,0 +1,14 @@
+function up(k: Int): Sum {
+    var s: Sum := Num {
+        n := 1
+    }
+    for each i in 1 to k {
+        s := Add {
+            l := s
+            r := Num {
+                n := i
+            }
+        }
+    }
+    return s
+}

@@ -297,7 +297,7 @@ impl AllFound {
 
 /// Never a term alone: one that says that a call ended well may be left out
 /// of the script (`ended_before`).
-fn all_of(terms: &[String]) -> String {
+pub(super) fn all_of(terms: &[String]) -> String {
     match terms {
         [] => "true".to_string(),
         _ => format!("(and true {})", terms.join(" ")),

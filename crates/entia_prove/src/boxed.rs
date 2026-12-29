@@ -9,16 +9,47 @@
 
 use super::*;
 use entia_check::run::Boxed;
+use std::cmp::Ordering;
 
-/// What is known of a part of a value that is valid, for where it is read:
-/// its type, and when the value has it.
+/// What is known of the items of a list that is not written out: that of one
+/// that holds values of a type around it, which would have no end. It is said of
+/// each item where that is read ([`Unit::tell`]). Its texts may name the
+/// positions the list is at, which then stand for any.
 #[derive(Debug, Clone)]
 pub(super) struct Told {
+    places: Vec<String>,
+    list: usize,
+    /// The type of the items.
     ty: Ty,
+    /// How many there are.
+    count: String,
+    /// When it is so.
     when: Vec<String>,
-    /// What was stated of it, and its place among all that is stated.
-    said: Option<(usize, String)>,
+    of: Of,
+    /// What was stated of the items at some positions, and its place among all
+    /// that is stated.
+    said: HashMap<Vec<String>, (usize, String)>,
 }
+
+/// What is known of each item.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Of {
+    /// It is valid.
+    Valid,
+    /// It is equal to the one of the list `with`; by digits, as in `equal`.
+    Equal { with: usize, digits: bool },
+}
+
+/// An item that a reading "for every position", or a rule, read: the list, the
+/// positions around it, its own, how many obligations there were, and how far it is from what the body reads.
+pub(super) type Wanted = (String, Vec<String>, String, usize, usize);
+
+/// How far what is known of an item is stated: of one that the body reads, and of one
+/// that a rule of such a one reads. A rule reads on without an end.
+const RULES_READ: usize = 1;
+
+/// Through how many fields a value is looked for that ends.
+const END_FIELDS: usize = 3;
 
 /// The values and choices named in `ty` that a value of it has in it right
 /// away: not the items of a list, nor what a function holds.
@@ -199,15 +230,7 @@ impl Unit<'_> {
                 return;
             }
         };
-        if let (Some(when), 0, ListDef::Named(name, places)) =
-            (&self.valid_when, self.bound, &self.lists[list])
-        {
-            let told = Told {
-                ty: ty.clone(),
-                when: when.clone(),
-                said: None,
-            };
-            self.to_tell.insert((name.clone(), places.clone()), told);
+        if self.tell_later(list, ty, "1", Of::Valid) {
             return;
         }
         if self.in_one {
@@ -222,36 +245,359 @@ impl Unit<'_> {
         self.in_one = false;
     }
 
-    /// States what is so of the one item of the list `name` in the items at
-    /// `places`, which is being read, where it is in a value that is valid.
-    pub(super) fn tell(&mut self, name: &str, places: &[String], item: &Sym) {
-        if self.to_tell.is_empty() || self.bound > 0 || self.valid_when.is_some() {
+    /// Notes `of` for the items of `list`, `count` of the type `ty`, to be stated
+    /// where they are read, when what is being said holds. `false` where that cannot be.
+    pub(super) fn tell_later(&mut self, list: usize, ty: &Ty, count: &str, of: Of) -> bool {
+        let (Some(when), ListDef::Named(name, places)) = (&self.valid_when, &self.lists[list])
+        else {
+            return false;
+        };
+        // For any positions, so all it reads are to be found in the list's.
+        let read = sums::outer(&format!("{} {count}", when.join(" ")));
+        if !read.iter().all(|name| places.contains(name)) {
+            return false;
+        }
+        let known = |told: &Told| {
+            told.places == *places && told.when == *when && told.count == count && told.of == of
+        };
+        if self.told_of(name).any(|k| known(&self.to_tell[k])) {
+            return true;
+        }
+        let told = Told {
+            places: places.clone(),
+            list,
+            ty: ty.clone(),
+            count: count.to_string(),
+            when: when.clone(),
+            of,
+            said: HashMap::new(),
+        };
+        let at = self.to_tell.len();
+        self.told_by.entry(name.clone()).or_default().push(at);
+        self.to_tell.push(told);
+        true
+    }
+
+    /// Where in `to_tell` something is noted of the list `name`.
+    fn told_of(&self, name: &str) -> impl Iterator<Item = usize> {
+        (self.told_by.get(name).into_iter().flatten().copied()).filter(|k| *k < self.to_tell.len())
+    }
+
+    /// Forgets what was noted since there were `noted`.
+    pub(super) fn untell(&mut self, noted: usize) {
+        if self.to_tell.len() > noted {
+            self.to_tell.truncate(noted);
+            (self.told_by.values_mut()).for_each(|at| at.retain(|k| *k < noted));
+        }
+    }
+
+    /// States what is known of the item at `position` of the list `name` in the
+    /// items at `places`, which is being read: now, or once the reading "for every
+    /// position" or the rule it is in is read.
+    pub(super) fn tell(&mut self, name: &str, places: &[String], position: &str) {
+        if self.unnoted || (self.to_tell.is_empty() && self.valid_when.is_none()) {
             return;
         }
-        let key = (name.to_string(), places.to_vec());
-        let Some(told) = self.to_tell.get(&key).cloned() else {
-            return;
-        };
-        let stated = |(at, said): &(usize, String)| {
-            (self.extra.get(*at)).is_some_and(|fact| fact.said == *said)
-        };
-        if told.said.as_ref().is_some_and(stated) {
+        // No proof names such a position: what is read for it is read again for others.
+        if (places.iter().map(String::as_str).chain([position])).any(|p| p.contains(changes::MARK))
+        {
             return;
         }
+        let far = self.far + usize::from(self.valid_when.is_some());
+        let from = self.obligations.len();
+        let place = places.to_vec();
+        let wanted = (name.to_string(), place, position.to_string(), from, far);
+        match far.cmp(&(RULES_READ + 1)) {
+            Ordering::Less => self.wanted.push(wanted),
+            Ordering::Equal => self.further.push(wanted),
+            Ordering::Greater => {}
+        }
+        self.tell_wanted();
+    }
+
+    /// States what is known of the items read since ([`Self::tell`]).
+    pub(super) fn tell_wanted(&mut self) {
+        if self.stating || self.bound > 0 || self.valid_when.is_some() {
+            return;
+        }
+        // What stating it reads is stated after it.
+        self.stating = true;
+        while !self.wanted.is_empty() {
+            for wanted in std::mem::take(&mut self.wanted) {
+                self.tell_now(&wanted);
+            }
+        }
+        self.stating = false;
+    }
+
+    fn tell_now(&mut self, (name, places, position, from, far): &Wanted) {
+        let mut at = places.clone();
+        at.push(position.clone());
+        // The positions it was read for, each of which stands for any.
+        let free = sums::outer(&at.join(" "));
+        let alike: Vec<String> = (0..free.len()).map(|k| format!("|any {k}|")).collect();
+        let key: Vec<String> = at
+            .iter()
+            .map(|p| sums::in_rounds(p, &free, &alike))
+            .collect();
+        for k in self.told_of(name).collect::<Vec<_>>() {
+            let told = &self.to_tell[k];
+            let stated = |(at, said): &(usize, String)| {
+                (self.extra.get(*at)).is_some_and(|fact| fact.said == *said)
+            };
+            if told.said.get(&key).is_some_and(stated) {
+                continue;
+            }
+            let told = told.clone();
+            // Positions of its own: those it was read for may be bound in what it says.
+            let own: Vec<String> = free.iter().map(|_| self.each_name()).collect();
+            let places: Vec<String> = (places.iter())
+                .map(|p| sums::in_rounds(p, &free, &own))
+                .collect();
+            let position = sums::in_rounds(position, &free, &own);
+            let Some((from_any, to)) = told.fits(&places) else {
+                continue;
+            };
+            // It is so wherever it is read: in any round and behind any test.
+            let around = (
+                std::mem::take(&mut self.rounds),
+                std::mem::take(&mut self.position),
+                std::mem::take(&mut self.guards),
+            );
+            self.far = *far;
+            let said = self.said_of(&told, &position, &own, (&from_any, &to));
+            self.far = 0;
+            (self.rounds, self.position, self.guards) = around;
+            // All positions it reads are to be those it was read for.
+            let Some(said) = said.filter(|said| sums::outer(said).is_empty()) else {
+                self.no_end = true;
+                continue;
+            };
+            if *far > RULES_READ {
+                self.ends.push(said);
+                continue;
+            }
+            let before = self.stated_at.get(&said).copied();
+            let still = |at: &usize| (self.extra.get(*at)).is_some_and(|fact| fact.said == said);
+            let at = before.filter(still).unwrap_or(self.extra.len());
+            if at == self.extra.len() {
+                self.learn(said.clone());
+                self.extra[at].from = *from;
+                self.stated_at.insert(said.clone(), at);
+            }
+            if let Some(told) = self.to_tell.get_mut(k) {
+                told.said.insert(key.clone(), (at, said));
+            }
+        }
+    }
+
+    /// What `told` says of the item at `position` of the list at `places`, for every
+    /// value of `free`. `None` where that takes a value that nothing is known of.
+    fn said_of(
+        &mut self,
+        told: &Told,
+        position: &str,
+        free: &[String],
+        (from, to): (&[String], &[String]),
+    ) -> Option<String> {
+        let here = |text: &str| sums::in_rounds(text, from, to);
+        let mut when: Vec<String> = told.when.iter().map(|w| here(w)).collect();
+        if told.count != "1" || position != "0" {
+            when.push(format!("(<= 0 {position})"));
+            when.push(format!("(<= {position} (- {} 1))", here(&told.count)));
+        }
+        // Each level down has all of those above it, so they get one name.
+        if free.is_empty() && when.iter().map(String::len).sum::<usize>() > LONG_TERM {
+            self.fresh += 1;
+            let name = self.constant(&format!("there {}", self.fresh), "Bool", None);
+            self.state(format!("(= {name} (and true {}))", when.join(" ")));
+            when = vec![name];
+        }
+        let mark = (!free.is_empty()).then(|| self.mark());
+        let list = self.moved(told.list, (from, to));
+        let item = self.read_only(|unit| unit.item_at(list, &told.ty, position));
         let mut facts = vec!["true".to_string()];
-        self.when_valid(told.when.clone(), |unit| {
-            unit.valid(&told.ty, item, &mut facts)
-        });
+        match &told.of {
+            Of::Valid => {
+                let around = std::mem::take(&mut self.validating);
+                self.when_valid(when.clone(), |unit| unit.valid(&told.ty, &item, &mut facts));
+                self.validating = around;
+            }
+            Of::Equal { with, digits } => {
+                let list = self.moved(*with, (from, to));
+                let other = self.read_only(|unit| unit.item_at(list, &told.ty, position));
+                // Of the parts of these it is said where those are read, and it is
+                // written the same from either side.
+                let around = std::mem::replace(&mut self.items_compared, vec![told.ty.clone()]);
+                let (a, b) = match *with < told.list {
+                    true => (&other, &item),
+                    false => (&item, &other),
+                };
+                let same = self.read_only(|unit| unit.equal(&told.ty, a, b, *digits));
+                facts.push(same);
+                self.items_compared = around;
+            }
+        }
+        if self.far > RULES_READ {
+            match self.ends_here(&told.ty, &item, END_FIELDS) {
+                Some(ends) => facts.push(ends),
+                None => self.no_end = true,
+            }
+        }
+        if mark.is_some_and(|mark| !self.kept(&mark)) {
+            return None;
+        }
         let said = format!(
             "(=> (and true {}) (and {}))",
-            told.when.join(" "),
+            when.join(" "),
             facts.join(" ")
         );
-        let at = self.extra.len();
-        self.learn(said.clone());
-        if let Some(told) = self.to_tell.get_mut(&key) {
-            told.said = Some((at, said));
+        if free.is_empty() {
+            return Some(said);
         }
+        let binders: Vec<String> = free.iter().map(|name| format!("({name} Int)")).collect();
+        Some(format!("(forall ({}) {said})", binders.join(" ")))
+    }
+
+    /// What the items of the list `name` are named by: its name, or a short one, as
+    /// that of a list in the items of a list has all of those around it.
+    pub(super) fn items_name(&mut self, name: &str) -> String {
+        if name.len() < LONG_TERM {
+            return format!("{name}[]");
+        }
+        let next = self.short_names.len();
+        let short =
+            (self.short_names.entry(name.to_string())).or_insert_with(|| format!("items {next}[]"));
+        short.clone()
+    }
+
+    /// What makes an example of the solver one that can be made, as far as nothing is
+    /// stated of the parts of parts that rules read on to: that they end there.
+    pub(super) fn say_ends(&mut self) {
+        // Then no example is taken from it (`reads_all`).
+        if self.kept_called || self.lists_compared {
+            return;
+        }
+        for wanted in std::mem::take(&mut self.further) {
+            self.tell_now(&wanted);
+        }
+    }
+
+    /// `broken`, what the solver gave for `obligation`, where the values in it can be made:
+    /// those of an example that ends, if there is one.
+    pub(super) fn that_ends(
+        &self,
+        index: usize,
+        assumed: &[String],
+        obligation: &Obligation,
+        broken: String,
+    ) -> Answer {
+        if self.ends.is_empty() && !self.no_end {
+            return Answer::Broken(broken);
+        }
+        let mut script = self.script(index, assumed, obligation);
+        for ends in &self.ends {
+            let _ = writeln!(script, "(assert {ends})");
+        }
+        match solve_sums(&script, &self.sums) {
+            Answer::Broken(model) if !self.no_end => Answer::Broken(model),
+            _ => Answer::Unknown,
+        }
+    }
+
+    /// That `value`, of type `ty`, holds no part that holds one of its own type again;
+    /// `None` where it always does, through `fields` fields.
+    fn ends_here(&mut self, ty: &Ty, value: &Sym, fields: usize) -> Option<String> {
+        if !self.goes_on(ty, &mut Vec::new(), &mut HashSet::new()) {
+            return Some("true".to_string());
+        }
+        match (ty, value) {
+            (Ty::Refined { base, .. } | Ty::Identity { base, .. }, _) => {
+                self.ends_here(base, value, fields)
+            }
+            (Ty::Option(_), Sym::Option { some, .. }) => Some(format!("(not {some})")),
+            (Ty::List(_), Sym::Items(count, _)) => Some(format!("(= {count} 0)")),
+            (Ty::List(of), Sym::List(items)) => {
+                let ends: Option<Vec<String>> = (items.iter())
+                    .map(|item| self.ends_here(of, item, fields))
+                    .collect();
+                Some(failing::all_of(&ends?))
+            }
+            (Ty::Choice(choice), Sym::Choice { tag, .. }) => {
+                let cases = self.choice(choice).typed.clone();
+                let ends: Vec<String> = (cases.iter().enumerate())
+                    .filter(|(_, case)| !self.goes_on(case, &mut Vec::new(), &mut HashSet::new()))
+                    .map(|(k, _)| format!("(= {tag} {k})"))
+                    .collect();
+                (!ends.is_empty()).then(|| format!("(or false {})", ends.join(" ")))
+            }
+            (Ty::ValueRef(_), Sym::Record(index, held)) if fields > 0 => {
+                let types = self.program.value_fields[*index].clone();
+                let mut ends = Vec::new();
+                for (k, (ty, held)) in types.iter().zip(held).enumerate() {
+                    let boxed = self.program.boxed.field(*index, k);
+                    let part = self.read_only(|unit| unit.read_field(*index, k, held));
+                    let ty = if boxed { item_type(ty) } else { ty };
+                    ends.push(self.ends_here(ty, &part, fields - 1)?);
+                }
+                Some(failing::all_of(&ends))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether a value of type `ty` may hold one that holds one of its own type.
+    fn goes_on<'t>(
+        &'t self,
+        ty: &'t Ty,
+        inside: &mut Vec<&'t str>,
+        ends: &mut HashSet<&'t str>,
+    ) -> bool {
+        let (name, parts): (Option<&str>, Vec<&Ty>) = match ty {
+            Ty::Refined { base, .. } | Ty::Identity { base, .. } => (None, vec![&**base]),
+            Ty::Option(of) | Ty::List(of) => (None, vec![&**of]),
+            Ty::Choice(name) if name.starts_with("function(") => return false,
+            Ty::ValueRef(name) | Ty::Choice(name) if ends.contains(&**name) => return false,
+            Ty::ValueRef(name) => {
+                let fields = &self.program.value_fields[self.value_index(name)];
+                (Some(name), fields.iter().collect())
+            }
+            Ty::Choice(name) => (Some(name), self.choice(name).typed.iter().collect()),
+            _ => return false,
+        };
+        let Some(name) = name else {
+            return parts
+                .into_iter()
+                .any(|part| self.goes_on(part, inside, ends));
+        };
+        if inside.contains(&name) {
+            return true;
+        }
+        inside.push(name);
+        let on = parts
+            .into_iter()
+            .any(|part| self.goes_on(part, inside, ends));
+        inside.pop();
+        if !on {
+            ends.insert(name);
+        }
+        on
+    }
+
+    /// `read`, for which nothing is to be stated of the items it reads.
+    pub(super) fn read_only<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        let around = std::mem::replace(&mut self.unnoted, true);
+        let out = read(self);
+        self.unnoted = around;
+        out
+    }
+
+    /// The list that `list` is where the positions `from` are `to`.
+    fn moved(&mut self, list: usize, (from, to): (&[String], &[String])) -> usize {
+        let moves = from.iter().zip(to).filter(|(from, to)| from != to);
+        moves.fold(list, |list, (from, to)| {
+            self.renamed_list(list, from, to, 0)
+        })
     }
 
     /// Reads with `valid` what is taken to be so `when` all of these are: also
@@ -264,6 +610,7 @@ impl Unit<'_> {
         let around = self.valid_when.replace(when);
         let out = read(self);
         self.valid_when = around;
+        self.tell_wanted();
         out
     }
 
@@ -276,5 +623,28 @@ impl Unit<'_> {
         let out = read(self);
         (self.valid_when.as_mut().expect("still read")).pop();
         out
+    }
+}
+
+impl Told {
+    /// What the positions that stand for any are, where the list is at `places`.
+    fn fits(&self, places: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+        let (mut from, mut to): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        if self.places.len() != places.len() {
+            return None;
+        }
+        for (any, place) in self.places.iter().zip(places) {
+            match from.iter().position(|name| name == any) {
+                Some(k) if to[k] != *place => return None,
+                Some(_) => {}
+                None if any.starts_with("|each ") => {
+                    from.push(any.clone());
+                    to.push(place.clone());
+                }
+                None if any != place => return None,
+                None => {}
+            }
+        }
+        Some((from, to))
     }
 }

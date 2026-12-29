@@ -1,0 +1,9 @@
+value T {
+    n: Int
+    l: Option<T>
+
+    invariants {
+        smaller: l is none or l.n < n
+        last: l is none implies n > 5
+    }
+}

@@ -694,6 +694,7 @@ impl<'p> Unit<'p> {
         self.bound += 1;
         let item = item(self, &round);
         self.bound -= 1;
+        self.tell_wanted();
         self.derived(Self::count(list), ListDef::Walked { round, item, since })
     }
 

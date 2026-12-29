@@ -1,0 +1,16 @@
+function h(ts: List<T>): Bool {
+    ensures {
+        k: result
+    }
+
+    for each t in ts {
+        for each q in t.k {
+            for each p in q.k {
+                if p.n < 1 or p.n >= q.n or p.n + 2 > t.n {
+                    return false
+                }
+            }
+        }
+    }
+    return true
+}

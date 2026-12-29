@@ -1,0 +1,3 @@
+function c0(t: T, u: T, r: Int): Bool {
+    return (r = (num(u) + 2))
+}

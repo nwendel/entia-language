@@ -1,0 +1,10 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.65.4"
+  ],
+  "description": "The invariants of the cases of a choice are known of the choices in a list that one of its cases holds.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

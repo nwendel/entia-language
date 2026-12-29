@@ -269,6 +269,8 @@ intrinsic.
     Also here: a list that some rounds make empty (`if d { lines := [] }`) never gets longer than it was, `count(result) <= count(items)`.
     Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
     deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
+    Also here (found by "Let values contain themselves", on main before it too): calls in calls, each given a list of what the one in it gives, take twice as long
+    to check for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
 4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used

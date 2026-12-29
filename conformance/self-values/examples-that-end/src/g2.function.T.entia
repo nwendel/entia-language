@@ -1,0 +1,9 @@
+function g2(t: T): Int {
+    ensures {
+        k: result > 6
+    }
+
+    return t.n
+}
+
+

@@ -389,8 +389,28 @@ struct Unit<'p> {
     in_one: bool,
     /// While `valid` says what is taken to be so: when it is.
     valid_when: Option<Vec<String>>,
-    /// What is known of the parts not written out, by the list each is held as.
-    to_tell: HashMap<(String, Vec<String>), Told>,
+    /// Whether what it states of a value goes on into one of a type around it.
+    cut: bool,
+    /// What is known of the items of lists that are not written out, and where that
+    /// is by the name of the list.
+    to_tell: Vec<Told>,
+    told_by: HashMap<String, Vec<usize>>,
+    /// The short names of lists in lists in lists ([`Self::items_name`]).
+    short_names: HashMap<String, String>,
+    /// Where that was stated.
+    stated_at: HashMap<String, usize>,
+    /// The items to state that of, once the reading they are in is over.
+    wanted: Vec<boxed::Wanted>,
+    /// Whether that is being stated, and how far from the body's reading.
+    stating: bool,
+    far: usize,
+    /// The items that rules read on to, of which it is not stated, and what makes them
+    /// the last ones ([`Self::say_ends`]); whether that is not known of one.
+    further: Vec<boxed::Wanted>,
+    ends: Vec<String>,
+    no_end: bool,
+    /// Whether what is read now is not to be stated.
+    unnoted: bool,
     /// The lists that hold nothing long ([`Unit::joined`]).
     short: Checked,
     /// Those of names and literals only ([`settled`]).
@@ -1950,6 +1970,7 @@ struct Mark {
     calls: usize,
     long_lists: usize,
     same_lists: usize,
+    to_tell: usize,
 }
 
 struct Env<'p> {
@@ -2039,7 +2060,18 @@ impl<'p> Unit<'p> {
             validating: Vec::new(),
             in_one: false,
             valid_when: None,
-            to_tell: HashMap::new(),
+            cut: false,
+            to_tell: Vec::new(),
+            told_by: HashMap::new(),
+            short_names: HashMap::new(),
+            stated_at: HashMap::new(),
+            wanted: Vec::new(),
+            stating: false,
+            far: 0,
+            further: Vec::new(),
+            ends: Vec::new(),
+            no_end: false,
+            unnoted: false,
             short: Checked::default(),
             plain: Checked::default(),
             consts: Declared::default(),
@@ -2244,6 +2276,7 @@ impl<'p> Unit<'p> {
             calls: self.calls.len(),
             long_lists: self.long_lists.len(),
             same_lists: self.same_lists.len(),
+            to_tell: self.to_tell.len(),
         }
     }
 
@@ -2283,6 +2316,7 @@ impl<'p> Unit<'p> {
         if !kept {
             self.take_back(mark);
         }
+        self.tell_wanted();
         kept
     }
 
@@ -2305,6 +2339,7 @@ impl<'p> Unit<'p> {
         }
         // When two lists are equal may be said by such a name, or a constant.
         self.same_lists.truncate(mark.same_lists);
+        self.untell(mark.to_tell);
         self.calls.truncate(mark.calls);
         (self.calls_by.values_mut()).for_each(|calls| calls.retain(|k| *k < mark.calls));
         self.read_calls.truncate(mark.read_calls);
@@ -2391,6 +2426,10 @@ impl<'p> Unit<'p> {
             compares_calls: after.compares_calls,
             compared_calls: after.compared_calls,
             lists_compared: after.lists_compared,
+            further: after.further,
+            ends: after.ends,
+            no_end: after.no_end,
+            short_names: after.short_names,
             unsaid: after.unsaid,
             ..before
         };
@@ -2487,9 +2526,10 @@ impl<'p> Unit<'p> {
                 let mut positions = outer.clone();
                 positions.push(position.to_string());
                 let around = std::mem::replace(&mut self.position, positions);
-                let item = self.any(element, &format!("{name}[]"), false);
+                let items = self.items_name(&name);
+                let item = self.any(element, &items, false);
                 self.position = around;
-                self.tell(&name, &outer, &item);
+                self.tell(&name, &outer, position);
                 item
             }
             ListDef::Known(items) => {
@@ -3018,7 +3058,7 @@ impl<'p> Unit<'p> {
                 // what is known of the inner ones is left out, which only
                 // knows less (SPEC.md §7.43.5).
                 if self.validating.contains(value) {
-                    self.unsaid = true;
+                    self.cut = true;
                     return;
                 }
                 self.validating.push(*value);
@@ -3058,7 +3098,7 @@ impl<'p> Unit<'p> {
                 let decl = self.choice_index(choice);
                 let own = self.program.values.len() + decl;
                 if self.validating.contains(&own) {
-                    self.unsaid = true;
+                    self.cut = true;
                     return;
                 }
                 self.validating.push(own);
@@ -3084,10 +3124,15 @@ impl<'p> Unit<'p> {
                 }
                 let position = self.each_name();
                 let mark = self.mark();
-                let item = self.item_at(*list, element, &position);
+                let item = self.read_only(|unit| unit.item_at(*list, element, &position));
                 let mut inner = Vec::new();
-                self.valid(element, &item, &mut inner);
+                let cut = std::mem::take(&mut self.cut);
+                let there = format!("(and (<= 0 {position}) (<= {position} (- {count} 1)))");
+                self.valid_where(there, |unit| unit.valid(element, &item, &mut inner));
+                let cut = std::mem::replace(&mut self.cut, cut);
                 let kept = self.kept(&mark);
+                // One that holds values of a type around it goes on where it is read.
+                self.unsaid |= cut && !self.tell_later(*list, element, count, boxed::Of::Valid);
                 // A run must not go on from what may break a rule
                 // unnoticed (SPEC.md §7.47.1).
                 self.approximate |= !kept && self.named.is_some();
@@ -3105,9 +3150,12 @@ impl<'p> Unit<'p> {
                 out.push(format!("(>= {count} 0)"));
             }
             (Ty::List(element), Sym::List(items)) => {
+                // Written out, so it has an end.
+                let around = std::mem::take(&mut self.validating);
                 for item in items.iter() {
                     self.valid(element, item, out);
                 }
+                self.validating = around;
             }
             // Nothing else is known of the items of a list.
             _ => self.unsaid |= self.has_entity(ty, &mut Vec::new()),
@@ -3247,6 +3295,7 @@ impl<'p> Unit<'p> {
                 // give the same results and a value equals itself
                 // (§7.50.8). A choice of the program has no such tag.
                 let mut same = match parts.len() {
+                    _ if !kept => "true".to_string(),
                     0 => "true".to_string(),
                     _ => format!("(and true {})", parts.join(" ")),
                 };
@@ -3278,8 +3327,24 @@ impl<'p> Unit<'p> {
                 let empty = format!("(= {} 0)", x[0].1);
                 // Two lists that are each told by one term: equal when the
                 // terms are, as a kept function's calls read them.
-                if let (Sym::Items(..), Sym::Items(..)) = (a, b) {
-                    return format!("(and {counts} (= {} {}))", x[1].1, y[1].1);
+                if let (Sym::Items(count, a), Sym::Items(_, b)) = (a, b) {
+                    let same = format!("(= {} {})", x[1].1, y[1].1);
+                    if let (Some(a), Some(b)) = (a, b)
+                        && self.compares(&types[0])
+                    {
+                        // What that says of their items is said where they are read.
+                        let around = self.valid_when.replace(vec![counts.clone(), same.clone()]);
+                        for (of, with) in [(*a, *b), (*b, *a)] {
+                            self.tell_later(
+                                of,
+                                &types[0],
+                                count,
+                                boxed::Of::Equal { with, digits },
+                            );
+                        }
+                        self.valid_when = around;
+                    }
+                    return format!("(and {counts} {same})");
                 }
                 x.extend(y);
                 let sorts: Vec<&str> = x.iter().map(|(s, _)| *s).collect();
@@ -3296,12 +3361,24 @@ impl<'p> Unit<'p> {
         }
     }
 
+    /// Whether items of type `element` are being compared already: or what those hold
+    /// where there is one, as a tree has both trees and perhaps a tree in it.
+    fn compares(&self, element: &Ty) -> bool {
+        fn held(ty: &Ty) -> &Ty {
+            match ty {
+                Ty::Option(of) => held(of),
+                ty => ty,
+            }
+        }
+        (self.items_compared.iter()).any(|ty| held(ty) == held(element))
+    }
+
     /// That two lists are equal, item by item (SPEC.md §7.46.14): as many, and
     /// equal at every position. `None` where an item is not known by its position,
     /// or holds a list of its own type: those are equal where what stands for them
     /// is.
     fn equal_items(&mut self, element: &Ty, a: &Sym, b: &Sym, digits: bool) -> Option<String> {
-        if self.items_compared.contains(element) {
+        if self.compares(element) {
             return None;
         }
         let counts = format!("(= {} {})", Self::count(a), Self::count(b));
@@ -3352,6 +3429,8 @@ impl<'p> Unit<'p> {
         // Of a list whose items are known, one after another.
         if let Some(n) = [a, b].iter().find_map(|list| match list {
             Sym::List(items) => Some(items.len()),
+            // A part held as a list of one item.
+            Sym::Items(count, _) if count == "1" => Some(1),
             _ => None,
         }) {
             let mut parts = vec!["true".to_string()];
@@ -5977,8 +6056,17 @@ impl<'p> Unit<'p> {
                 // Items that hold lists of their own type have no end: what
                 // is said of those is that there are as many (as in
                 // `equal_items`).
-                if x == y || self.items_compared.contains(element) {
+                if x == y || self.compares(element) {
                     return counts;
+                }
+                // Parts held as lists of one item.
+                if (m.as_str(), n.as_str()) == ("1", "1") {
+                    let p = self.item_at(x, element, "0");
+                    let q = self.item_at(y, element, "0");
+                    self.items_compared.push((**element).clone());
+                    let items = self.same(element, &p, &q);
+                    self.items_compared.pop();
+                    return items;
                 }
                 // The items, read for every position at once; where that
                 // needs a value about which nothing is known, the counts.
@@ -11610,6 +11698,7 @@ fn prove_subject(
     let mut steps = decided::STEPS;
     // The first obligation that is reported.
     let mut reported = usize::MAX;
+    unit.say_ends();
     for (index, obligation) in unit.obligations.iter().enumerate() {
         if let Body::Action(function) = subject.body
             && follows_from_call(&unit, function, obligation, &keep)
@@ -11875,7 +11964,10 @@ fn prove_subject(
                         Answer::Proved(used, None)
                     }
                 },
-                answer => answer,
+                Answer::Broken(model) => match tried {
+                    Some(_) => Answer::Broken(model),
+                    None => unit.that_ends(index, assumed, obligation, model),
+                },
             },
         };
         // The same function on equal values gives the same (SPEC.md §7.43.5).
@@ -12206,7 +12298,7 @@ const MOST_PROVERS: usize = 8;
 /// The proofs of one declaration (a function, an invariant, a step...).
 type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 
-/// `prove_part`, on every processor, telling `progress` after each
+/// `prove_part`, on every processor, unnoted `progress` after each
 /// declaration, with every obligation the solver proved.
 /// Each proof has its own solver and a budget that does not depend on the
 /// machine, so what is proved is the same however many run at once; the

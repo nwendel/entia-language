@@ -1,0 +1,13 @@
+function g2(t: T): Int {
+    ensures {
+        k: result > 0
+    }
+
+    if count(t.k) > 0 {
+        let a := t.k |> at(0)
+        if count(a.k) > 0 {
+            return a.n - (a.k |> at(0)).n
+        }
+    }
+    return 1
+}

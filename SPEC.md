@@ -10695,9 +10695,10 @@ again, in as many ways as one likes. With an `Option`, a `List` or a value in be
 
 7.65.4 **Proofs.** The invariants of a value hold for every value of the type, so they hold for each part that is one, at any depth. The proofs
 know them of a part from where the body reads it: after `if tree.left is none { return 0 }`, that `tree.left.number < tree.number`, and
-of `tree.left.left` what the invariants say of `tree.left`. What is written out is known part by part. Two equal values have equal parts,
+of `tree.left.left` what the invariants say of `tree.left`. The same holds of the values in its own list (`for each child in tree.children`), and in a reading of all of them (`all`). What is written out is known part by part. Two equal values have equal parts, as far down as the body reads,
 and a function gives the same for both. An example of a rule that is false shows the parts that the rule reads
-(`tree.number = 5, tree.left is set = true, tree.left.number = 0`).
+(`tree.number = 5, tree.left is set = true, tree.left.number = 0`). Such an example (`E0310`) can be made, to its last part. Where only a value
+without an end would break the rule, as `t.n > 5` for `last: left is none implies n > 5` and `smaller: left is none or left.n < n`, it is `E0311`: the rule is true, and it takes a proof over all depths.
 
 What is said of **all** parts of a tree takes a function that calls itself for each, and such a function is refused for now, since
 it is not known to end (`E0312`; "Let functions walk through trees" in PLAN.md). So a sum of a whole tree cannot be written yet; a way down one side

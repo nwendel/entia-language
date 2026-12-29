@@ -705,7 +705,9 @@ impl<'r, 'p> Runs<'r, 'p> {
     }
 
     fn on(&self, given: Values) -> Rc<Run<'p>> {
-        Rc::new((self.read)(Inputs::Given(Rc::new(given))))
+        let mut run = (self.read)(Inputs::Given(Rc::new(given)));
+        run.unit.say_ends();
+        Rc::new(run)
     }
 
     /// An example of short lists that breaks `obligation`.
@@ -770,7 +772,13 @@ impl<'p> Run<'p> {
             if joins::goal_key(one) != key {
                 return None;
             }
-            let script = run.unit.script(*index, run.assumed.at(*index), one);
+            let mut script = run.unit.script(*index, run.assumed.at(*index), one);
+            if run.unit.no_end {
+                return None;
+            }
+            for ends in &run.unit.ends {
+                let _ = writeln!(script, "(assert {ends})");
+            }
             // A loop that is not read round by round here either says nothing.
             if !run.unit.reads_all(one, &script) {
                 return None;

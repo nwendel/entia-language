@@ -589,6 +589,7 @@ fn prove_step_as<'p>(
         let what = format!("the invariant `{name}` of `{}`", owner.name);
         // What the lists that the rule compares have in common (SPEC.md §7.46.14).
         unit.settle_merges(&|_| &assumed[..], path, site);
+        unit.say_ends();
         let script = unit.script(usize::MAX, &assumed, &obligation);
         // What is read of the body may be less than what a run makes: an example is
         // shown when a run breaks the rule too (SPEC.md §7.46.15).
@@ -611,6 +612,7 @@ fn prove_step_as<'p>(
                     None => Answer::Unknown,
                 }
             }
+            Answer::Broken(model) => unit.that_ends(usize::MAX, &assumed, &obligation, model),
             answer => answer,
         };
         // The same function on equal values gives the same (SPEC.md §7.43.5).

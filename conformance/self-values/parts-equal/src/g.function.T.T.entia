@@ -1,0 +1,19 @@
+function g(a: T, b: T): Bool {
+    ensures {
+        k: result
+    }
+
+    if a = b {
+        if a.l is none or b.l is none {
+            return true
+        }
+        if a.l.l is none or b.l.l is none {
+            return a.l.k = b.l.k
+        }
+        if a.l.l.l is none or b.l.l.l is none {
+            return true
+        }
+        return a.l.l.l = b.l.l.l and a.l.l.l.n = b.l.l.l.n
+    }
+    return true
+}

@@ -1,0 +1,15 @@
+function f6(t: T, u: T): Int {
+    ensures {
+        c: c6(t, u, result)
+    }
+
+    if (lf(u) = (u with {
+        r := t
+    })) {
+    }
+    return num(T {
+        n := num(u)
+        l := none
+        r := none
+    })
+}

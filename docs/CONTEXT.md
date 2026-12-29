@@ -6085,8 +6085,11 @@ A menu with submenus could be written through a `List`, but a tree with `left: O
 - **The prover holds a part that leads back as a list of one item** (Claude). A list was the one thing that it did not write out to the end, and everything it knows of lists then holds
   of such parts too: one way in place of a second one for trees. What the invariants say of a part is stated where the part is read. Invariants of a type are proved once for each value that
   is made, so they are known at every depth without a proof by induction.
+- **What is known of a part is stated where it is read, for every list whose items hold values of the type around them** (Claude, after the review): of a part, an item of the value's
+  own list, and an item for every position (`all`), then once also for what the rules of those read. What `=` knows of the parts of two equal values goes the same way. Where a rule reads on
+  past that, an example is asked for that ends there, so that it is one that can be made; with none, the rule is not proved (`E0311`) and not called false.
 - **Whatever goes through two values side by side stops where a list holds lists of its own type**: comparing them (`=`) did, and saying that the same call gave the same did not, which used
-  all memory for two trees; found by random functions over trees. And what is known of two equal lists is taken back with the reading it came from.
+  all memory for two trees; found by random functions over trees. Each level gets short names, as the names and conditions of all those above it made a walk 1,000 levels down take 6 GB. And what is known of two equal lists is taken back with the reading it came from.
 - **A value too deep for a run ends it with `TooDeep`** (Claude), an ordinary failed run that saves nothing, since the memory of a run ends somewhere. No depth is promised by a type, but
   10,000 levels work everywhere. The result is written before anything is saved, so a result that is too deep saves nothing either.
 - **`db.json` holds 2,000 levels, not 128** (Claude): a fixed number, so that what one run saves every other can read. A program that saves more fails with `TooDeep` when it saves.

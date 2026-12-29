@@ -1,0 +1,3 @@
+function same(): Bool {
+    return up(20) = up(20)
+}

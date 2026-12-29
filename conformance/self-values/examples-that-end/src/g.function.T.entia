@@ -1,0 +1,7 @@
+function g(t: T): Int {
+    ensures {
+        k: result > 5
+    }
+
+    return t.n
+}
