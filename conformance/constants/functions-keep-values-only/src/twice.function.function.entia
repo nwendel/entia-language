@@ -1,0 +1,3 @@
+function twice(f: function(Int): Int): function(Int): Int {
+    return lambda n => f(f(n))
+}

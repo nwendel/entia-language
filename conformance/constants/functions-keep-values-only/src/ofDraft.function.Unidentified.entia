@@ -1,0 +1,3 @@
+function ofDraft(order: Unidentified<Order>): function(Int): Int {
+    return lambda n => n + order.total
+}

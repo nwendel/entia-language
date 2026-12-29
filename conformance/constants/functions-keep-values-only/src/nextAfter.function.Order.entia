@@ -1,0 +1,3 @@
+function nextAfter(order: Order): function(Int): Int {
+    return lambda n => n + order.total
+}

@@ -91,9 +91,8 @@ pub enum Outcome {
 /// The JSON the reference reads: the program as the run form has it
 /// before its constants are worked out (`program`), and per constant
 /// that the compiled run checked, its function, the places of its
-/// expression that view a value as a refinement, and the value it gave
-/// (`None`: a value the run form cannot write as a literal).
-pub fn input(program: &Program, constants: &[(usize, Option<Expr>)]) -> Value {
+/// expression that view a value as a refinement, and the value it gave.
+pub fn input(program: &Program, constants: &[(usize, Expr)]) -> Value {
     json!({
         "values": program.values,
         "choices": program.choices,
@@ -151,7 +150,7 @@ pub fn file(input: &str) -> String {
 pub fn recheck(
     lean: &[String],
     program: &Program,
-    constants: &[(usize, Option<Expr>)],
+    constants: &[(usize, Expr)],
 ) -> Result<Vec<Outcome>, String> {
     run(
         lean,

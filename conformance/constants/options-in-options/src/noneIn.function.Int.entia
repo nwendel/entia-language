@@ -1,0 +1,6 @@
+function noneIn(n: Int): Option<Option<Int>> {
+    if n = 5 {
+        return some(none)
+    }
+    return none
+}

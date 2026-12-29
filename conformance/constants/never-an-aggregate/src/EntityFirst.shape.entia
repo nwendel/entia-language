@@ -1,0 +1,3 @@
+shape EntityFirst<Item: Entity> {
+    constant Item.first: Item
+}

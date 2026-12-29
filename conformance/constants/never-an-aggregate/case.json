@@ -1,0 +1,108 @@
+{
+  "milestone": "G28",
+  "spec": [
+    "7.42.2",
+    "7.42.5",
+    "7.42.9"
+  ],
+  "description": "A constant is no aggregate and no entity and holds none, whatever its type is written as or not at all, on its own, of a type or asked for by a shape (`E0298`, `E0232`), and `constantsOf()` gives none of them (`E0226`). What uses such a constant is not reported because of it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0298",
+      "file": "AggregateList.shape.entia",
+      "line": 2,
+      "column": 29
+    },
+    {
+      "code": "E0232",
+      "file": "EntityFirst.shape.entia",
+      "line": 2,
+      "column": 26
+    },
+    {
+      "code": "E0232",
+      "file": "Int.lines.constant.entia",
+      "line": 1,
+      "column": 33
+    },
+    {
+      "code": "E0298",
+      "file": "Mixed.shape.entia",
+      "line": 2,
+      "column": 26
+    },
+    {
+      "code": "E0232",
+      "file": "Mixed.shape.entia",
+      "line": 3,
+      "column": 32
+    },
+    {
+      "code": "E0298",
+      "file": "Order.written.constant.entia",
+      "line": 1,
+      "column": 25
+    },
+    {
+      "code": "E0298",
+      "file": "aDraft.constant.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0298",
+      "file": "aList.constant.entia",
+      "line": 1,
+      "column": 22
+    },
+    {
+      "code": "E0298",
+      "file": "aOrder.constant.entia",
+      "line": 1,
+      "column": 20
+    },
+    {
+      "code": "E0298",
+      "file": "drafts.constant.entia",
+      "line": 1,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "go.command.entia",
+      "line": 4,
+      "column": 29
+    },
+    {
+      "code": "E0232",
+      "file": "line.constant.entia",
+      "line": 1,
+      "column": 18
+    },
+    {
+      "code": "E0226",
+      "file": "lineCount.function.entia",
+      "line": 2,
+      "column": 28
+    },
+    {
+      "code": "E0298",
+      "file": "listMade.constant.entia",
+      "line": 1,
+      "column": 22
+    },
+    {
+      "code": "E0298",
+      "file": "noOrder.constant.entia",
+      "line": 1,
+      "column": 26
+    },
+    {
+      "code": "E0298",
+      "file": "ofOther.constant.entia",
+      "line": 1,
+      "column": 21
+    }
+  ]
+}

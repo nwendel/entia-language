@@ -6,7 +6,7 @@
 mod build;
 mod runtime;
 
-pub use build::{Check, CheckedRule, compile, compile_checked, compile_to_run};
+pub use build::{Check, CheckedRule, compile, compile_checked, compile_constants, compile_to_run};
 
 /// The name a module exports its memory by: one that no command can have
 /// (SPEC.md §12.5).

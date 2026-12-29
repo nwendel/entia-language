@@ -1,0 +1,6 @@
+shape Mixed<Item: Type> {
+    constant Item.order: Order
+    constant Item.line: Option<Line>
+    constant Item.id: Identity<Order>
+    constant Item.make: function(Int): Order
+}

@@ -1,0 +1,19 @@
+{
+  "milestone": "G28",
+  "spec": [
+    "7.42.6"
+  ],
+  "description": "An option in a constant that holds `none` is not `none`, at any depth, whether the run checks the constant's rules or they are proved.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "missing",
+      "stdout": "{\"function\":\"missing\",\"result\":\"ok\",\"value\":1}\n"
+    },
+    {
+      "command": "there",
+      "stdout": "{\"function\":\"there\",\"result\":\"ok\",\"value\":true}\n"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+entity Line {
+    identity no: Int
+    qty: Int
+}

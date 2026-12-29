@@ -1,0 +1,1 @@
+constant totalOf := lambda order: Order => order.total

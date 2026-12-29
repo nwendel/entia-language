@@ -12,8 +12,7 @@ constants as JSON, and evaluates `report` on it. The JSON has the program's
 values, choices, refinements, invariants and functions as the run form has
 them before the constants are worked out (SPEC.md §11.3), and per constant
 its function, the places of its expression that view a value as a
-refinement, and the value the compiled run gave (`null` when it is not a
-literal, an entity).
+refinement, and the value the compiled run gave.
 
 Here the places of each constant's own expression become calls of the
 guards of `Entia.Core.ConstantRules`, as the code generator tests them
@@ -89,7 +88,7 @@ def hook (r : Rules) (n : Nat) (views : List (Nat × Nat)) : AtHook := fun read 
 structure Constant where
   function : Nat
   views : List (Nat × Nat)
-  value : Option Expr
+  value : Expr
 
 /-- The functions, with the constants' places calling guards, the rules
 and the constants. -/
@@ -103,9 +102,7 @@ def input (j : Json) : Except String (List RFunction × Rules × List Constant) 
       match ← nats v with
       | [site, k] => return (site, k)
       | _ => throw "a view is [place, refinement]"
-    let value ← match c.getObjVal? "value" with
-      | .ok .null | .error _ => pure none
-      | .ok e => some <$> exprIn ns noHook e
+    let value ← exprIn ns noHook (← field c "value")
     return { function := ← nat (← field c "function"), views, value : Constant }
   let fns ← raw.zipIdx.mapM fun (f, i) =>
     match constants.find? (·.function == i) with
@@ -133,14 +130,11 @@ def outcome (fns : List RFunction) (r : Rules) (c : Constant) (place : Nat) : St
     line ([("constant", (place : Json)), ("result", Json.str result)] ++ more)
   match r.runConstant fns c.function with
   | .ok v =>
-    match c.value with
-    | none => said "ok"
-    | some e =>
-      match (eval (fun _ _ => .error stuck) [] [] e : Except Failure Value) with
-      | .ok given =>
-        if Value.eq v given then said "ok"
-        else said "differs" [("value", valueJson v), ("given", valueJson given)]
-      | .error f => said "fails" [("failure", Json.str s!"the value given: {f.name}")]
+    match (eval (fun _ _ => .error stuck) [] [] c.value : Except Failure Value) with
+    | .ok given =>
+      if Value.eq v given then said "ok"
+      else said "differs" [("value", valueJson v), ("given", valueJson given)]
+    | .error f => said "fails" [("failure", Json.str s!"the value given: {f.name}")]
   | .error f =>
     if f.name == "BrokenRule" then said "broken" (f.fields.map fun (k, v) => (k, valueJson v))
     else said "fails" [("failure", Json.str f.name)]

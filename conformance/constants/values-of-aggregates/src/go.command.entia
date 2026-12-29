@@ -1,0 +1,15 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let one := make(1)
+    one.up()
+    let other := make(2)
+    let t := totalOf(one)
+    let n := after(1)
+    let w := withNone(1)
+    let s := totals |> count()
+    let k := Order.known |> count()
+    Console.write("{t} {n} {w} {s} {k} {five}")
+}

@@ -2025,7 +2025,14 @@ impl<'a> Checker<'a> {
                 if !entered {
                     continue;
                 }
+                let before = self.out.len();
                 self.type_ref(path, ty);
+                if is_constant(function) {
+                    if self.out.len() == before {
+                        self.constant_type_written(path, ty);
+                    }
+                    continue;
+                }
                 // A function reads a whole entity or aggregate given to it
                 // (SPEC.md §7.55, §7.58), inside any nesting of `List` and
                 // `Option`. One rule for both concepts.
@@ -2134,6 +2141,16 @@ impl<'a> Checker<'a> {
             broken: &broken,
         };
         self.left_without_type(&cx);
+        for &index in &order {
+            let (path, function) = declared[index];
+            if let Some(signature) = signatures.get(function.name.text.as_str())
+                && signature.index == index
+                && let Some(ty) = &signature.result
+                && let [Statement::Return(value)] = function.body.as_slice()
+            {
+                self.constant_type(path, value.span, ty);
+            }
+        }
 
         // A generic function is checked once for every type
         // they can stand for (SPEC.md §7.22.3).

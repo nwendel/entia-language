@@ -1,0 +1,4 @@
+function lineCount(): Int {
+    let all: List<Line> := constantsOf()
+    return count(all)
+}

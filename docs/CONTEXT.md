@@ -6182,3 +6182,15 @@ SPEC §7.19.9; decided by Niklas ("i think order should not matter", then "Yes" 
 - **What is inside a value comes before its own rules** (found in review; on main it crashed): in data from outside a rule is worked out only when all that its value has inside is sound, since what the rule needs is proved for such
   values. One rule for refinements, values, entities and aggregates, in place of asking which rules lean on what. The price: a rule of an order shows as broken only after what is broken inside the order is mended.
 - **The message says what to write**, with the place as it is written (`self.life is Sent implies ...`); in a body the same message shows an `if`.
+
+## A constant holds values and functions only (G28, 2026-12-29)
+
+SPEC §7.42.2; decided by Niklas ("not sure if we should allow non-value constants tbh", then "yes").
+
+- **Why**: `constant firstOrder := Order.create(1)` was not one order but a new one at each use, and no action could be called on it. An aggregate has an identity and changes; a constant has and does neither.
+- **By type, and by value for functions**: the type of a constant says what is in it, but for a function: `nextAfter(Order.create(1))` is a `function(Int): Int` that keeps an order. That is seen when the
+  constant is worked out, whose value then has an order in it. A type for each function that says what it keeps would be a new thing to read for a case that hardly comes up.
+- **`none` and `[]` of such a type are refused too**, by the type alone: nothing useful is lost, and one rule is enough.
+- **The codes that were there**: `E0298` for an aggregate and `E0232` for an entity where none may stand; no `fix` to `Identity<Order>`, which would not fit the value.
+- **Every constant is a literal now**, so the way for one that stayed a body, run at each use, is gone from the compiler and from what `--certify` gives Lean. The prover never knew of it.
+- **Found on the way**: an option that holds `none` became `none` in a constant (`Option<Option<Int>>`), as the JSON that a run gives writes both as `null`. A run whose value is read back writes the inner one in a list.

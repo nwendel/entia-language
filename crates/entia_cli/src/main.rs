@@ -1337,7 +1337,7 @@ fn work_out_constants(
         return Ok(Vec::new());
     }
     let run: Vec<&str> = run.iter().map(String::as_str).collect();
-    let module = entia_codegen::compile_to_run(program, &run);
+    let module = entia_codegen::compile_constants(program, &run);
     let runner =
         Runner::new(&module).map_err(|e| format!("cannot work out the constants: {e:?}"))?;
     let spans = constant_spans(front);
@@ -1483,7 +1483,7 @@ fn recheck(proved: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
 #[cfg(feature = "prover")]
 fn recheck_constants(
     program: &entia_check::run::Program,
-    constants: &[(usize, Option<entia_check::run::Expr>)],
+    constants: &[(usize, entia_check::run::Expr)],
     spans: &[(String, entia_diagnostics::Span)],
 ) -> Result<Vec<Diagnostic>, String> {
     use entia_prove::{certify, constants as reference};
@@ -1509,7 +1509,7 @@ fn recheck_constants(
 #[cfg(not(feature = "prover"))]
 fn recheck_constants(
     _: &entia_check::run::Program,
-    _: &[(usize, Option<entia_check::run::Expr>)],
+    _: &[(usize, entia_check::run::Expr)],
     _: &[(String, entia_diagnostics::Span)],
 ) -> Result<Vec<Diagnostic>, String> {
     Err("--certify needs the prover, and this `entia` was built without it".into())
