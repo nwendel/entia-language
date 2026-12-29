@@ -1,0 +1,3 @@
+function best(): Bool {
+    return 2 |> Check.best.passes() and Check.best.passes(2) and 2 |> Int.small()
+}

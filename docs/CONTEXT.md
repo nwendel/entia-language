@@ -2576,7 +2576,8 @@ zero(): Item` wrong: "looks more like a constant".
 - Mechanics of one on its own (mine): it shares its name with no function or
   command (`E0200`), so a name says what it is; a parameter, a `let` or a field in a
   rule of that name goes first and nothing is refused, by the rule there was for a
-  function given by its name (SPEC §7.39.3); `constantsOf()` gives only those of
+  function given by its name (SPEC §7.39.3); a constant and a constructor do not
+  share a name, since `Order.create(1)` could be either; `constantsOf()` gives only those of
   the type. Several constants in one file is a question of its own (parked).
 - **Values are expressions, but only constant ones, proved at build**
   (Niklas: "Constants should support expressions but only constant

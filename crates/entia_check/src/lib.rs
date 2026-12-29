@@ -1378,7 +1378,6 @@ impl<'a> Checker<'a> {
         self.keys(path, decl);
         if decl.kind == DeclKind::Shape {
             self.shape_signatures(path, decl);
-            self.shape_constants(path, decl);
         }
 
         // A combination has the fields of its sides, which are checked

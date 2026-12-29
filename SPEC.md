@@ -483,7 +483,8 @@ names_set     = binding ":=" expression
 places_set    = place ":=" expression
               | place "," places_set "," expression ;
 binding       = lowerName [ ":" type ] ;
-place         = ( lowerName | "self" ) { "." lowerName | index } ;   (* self: §7.12.11 *)
+place         = ( lowerName | "self" | UpperName "." lowerName )
+                { "." lowerName | index } ;                        (* self: §7.12.11; a constant is E0252 *)
 if            = "if" expression "{" block "}" [ "else" ( if | "{" block "}" ) ] ;
 patterns      = pattern { "or" pattern } ;                         (* §7.61.1 *)
 pattern       = type                                               (* a state, a case of a choice,
@@ -511,7 +512,7 @@ postfix_step  = "." lowerName [ args ]                             (* a field, o
               | args                                               (* a call of what this gives, §7.50.3 *)
               | index
               | "|>" lowerName args                                (* §7.38 *)
-              | "|>" ( lowerName | "self" ) "." lowerName { "." lowerName } args
+              | "|>" ( lowerName | "self" | UpperName ) "." lowerName { "." lowerName } args
               | "|>" "(" expression ")" { "." lowerName } args   (* §7.50.3 *)
               | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
 primary       = Integer | Decimal | String | text | "true" | "false" | "none"
@@ -6196,16 +6197,16 @@ function shout(name: String): Int {
 
 7.38.1 **Form.** `|>` is one token (§2.6). It follows an expression and is
 followed by a call: `name(arguments)` of a function (§7.17.4), or of what
-gives one, a field or anything between parentheses (`rule.score(arguments)`,
-`(steps |> at(1))(arguments)`, §7.50.3); anything
+gives one, a constant, a field or anything between parentheses (`Int.small(arguments)`,
+`rule.score(arguments)`, `(steps |> at(1))(arguments)`, §7.50.3); anything
 else after it is `E0100`. The left side goes into the first arguments
 written after it: `3 |> adder(4)()` calls `adder(3, 4)`, and then what that
 gives; to give 3 to what `adder(4)` gives, write `3 |> (adder(4))()`. It binds as `.field` and `with` do, tighter
 than every operator, and to the left: `a |> f() |> g()` is `g(f(a))`,
 `lines |> count() > 0` compares the count, and `a + b |> f()` is `a +
 f(b)`; a left side with an operator is written in parentheses, `(a + b)
-|> f()`. An operation of an effect (§7.26.4) and an action (§7.28.2) are
-not called this way.
+|> f()`. An operation of an effect (§7.26.4), a constructor (§7.25.1) and an action (§7.28.2) are
+not called this way: `Type.name(arguments)` after `|>` is a constant (`E0295` where there is none).
 
 7.38.2 **Meaning.** The expression on the left is the first argument of the
 call, before the arguments written. Everything about a call holds for it
@@ -6635,7 +6636,8 @@ name, `Int.zero` in two files of the program, are `E0200`; a program's
 (§1.5.4). In `Int.zero` the `Int` is the one that the file sees, and where it
 sees none, the one of the `Int.zero` that it sees. A constant and a field of
 its type may share a name: a field is read through a value, a constant through
-the type. The name of a constant on its own is among those of functions and commands: a
+the type. A constant and a constructor may not (`E0200`): `Order.create(1)` is a call of the one or of
+the other. The name of a constant on its own is among those of functions and commands: a
 program has one declaration of it (`E0200`), as of a function without
 parameters (§7.24.5), and it may have the name of a function of the standard
 library in the files that do not see that one (§1.5.3.1).
@@ -6674,11 +6676,13 @@ is a function that adds 1 to what it is given. In an action, where what is of
 the aggregate is written `self.total`, `total` is the constant; where the file sees no such
 constant, it is `E0225` with that as the `fix` (§7.12.11).
 
-A constant never changes: a line that gives it, or a field of it, a new value is `E0252`.
+A constant never changes: a line that gives it, or a field or an item of it, a new value, or that calls
+`append`, `remove` or an action on it, is `E0252`.
 One that is a function (`constant small := lambda n: Int => n < 3`,
 `constant Int.small := ...`) is called as any value that is one (§7.50.3), `small(2)` and
 `Int.small(2)`, and given where a function is expected; one that is none is `E0226`
-before `(`, so `workingDays()` is an error. In a call `name(...)` a function that the file sees
+before `(`, so `workingDays()` is an error. `Type.name(...)` that is no constructor, and no operation of an
+effect, is the call of a constant, `E0295` where the type has none of that name. In a call `name(...)` a function that the file sees
 goes before a constant that it does not see.
 
 7.42.4 **Imports.** A constant of another folder or of the standard
@@ -6696,7 +6700,8 @@ import standard {
 
 7.42.5 **Shapes ask for constants.** A shape with a type parameter may
 ask for a constant of it: `constant Item.zero: Item`, without a value
-(`E0100` with one). Any other type before the dot is `E0226`; a name
+(`E0100` with one). Its type is any type, `Item` in it or not: `constant Item.all: List<Item>`,
+`constant Item.next: function(Item): Item`, which is called as `Item.next(item)`. Any other type before the dot is `E0226`; a name
 asked for twice is `E0200`. A type fits the shape only when it has every
 constant the shape asks for, of the type asked for with the type in
 place of `Item` (§7.24.3, `E0226` naming what is missing). In a function

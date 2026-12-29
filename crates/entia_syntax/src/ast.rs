@@ -4,7 +4,7 @@
 //! collapse cascades (SPEC.md §10.1).
 
 use crate::syntax_kind::{SyntaxKind, SyntaxNode, SyntaxToken};
-use entia_diagnostics::{OTHER, Position, Span, written};
+use entia_diagnostics::{OTHER, Position, Span, unmarked, written};
 use rowan::TextSize;
 use std::collections::HashMap;
 
@@ -800,6 +800,18 @@ impl ValueExpr {
 
     pub fn parts_mut(&mut self) -> Vec<&mut ValueExpr> {
         parts!(&mut self.kind, iter_mut, as_mut)
+    }
+
+    /// The constant that a place starts with, as it is written.
+    pub fn constant(&self) -> Option<String> {
+        match &self.ungrouped().kind {
+            ValueExprKind::Constant { owner, name } => {
+                let function = constant_function_name(owner.as_ref(), name);
+                Some(unmarked(constant_text(&function)).into_owned())
+            }
+            ValueExprKind::Field { of, .. } | ValueExprKind::Index { of, .. } => of.constant(),
+            _ => None,
+        }
     }
 
     /// `name` or `name.field.field` as written.

@@ -1,0 +1,14 @@
+import standard {
+    value Bool
+    value Int
+    shape Type
+    operator "<"(Int, Int)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}

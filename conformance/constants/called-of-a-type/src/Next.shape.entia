@@ -1,0 +1,5 @@
+shape Next<Item: Type> {
+    constant Item.next: function(Item): Item
+    constant Item.all: List<Item>
+    constant Item.size: function(Int): Int
+}

@@ -1,0 +1,12 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.3", "7.42.5", "7.38.1", "7.50.3"],
+  "description": "A constant of a type that is a function is called by its name, also after `|>`, with the name of one of the library, through a field, and as what a shape asks for, whose type may have the type parameter in it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {"command": "main", "output": {"function": "main", "result": "ok", "value": [14, 12, 11]}},
+    {"command": "piped", "output": {"function": "piped", "result": "ok", "value": [4, 9, 13]}},
+    {"command": "best", "output": {"function": "best", "result": "ok", "value": true}}
+  ]
+}

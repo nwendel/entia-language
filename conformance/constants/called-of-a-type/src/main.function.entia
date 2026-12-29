@@ -1,0 +1,3 @@
+function main(): List<Int> {
+    return after([Int.zero(3), Int.adder(1, 1)])
+}

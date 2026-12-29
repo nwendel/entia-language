@@ -150,7 +150,8 @@ fn asked_text(signature: &ShapeSignature) -> String {
 }
 
 impl<'a> Checker<'a> {
-    /// What §7.24.1 asks of the operators and functions of a shape.
+    /// What §7.24.1 asks of the operators and functions of a shape, and §7.42.5 of
+    /// its constants.
     pub(crate) fn shape_signatures(&mut self, path: &'a str, decl: &'a Decl) {
         let entered = self.shape_type_parameters(path, decl);
         let stand_in = stand_in(decl);
@@ -231,6 +232,7 @@ impl<'a> Checker<'a> {
                 self.aggregate_type_use(path, ty, false);
             }
         }
+        self.shape_constants(path, decl, entered);
         if entered {
             self.leave_value_type_parameters(decl);
         }
@@ -323,7 +325,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A type of what `shape` asks for, with `this` for its type parameter.
-    fn with_stand_in(&self, shape: &Decl, ty: &TypeRef, this: &Ty) -> Option<Ty> {
+    pub(super) fn with_stand_in(&self, shape: &Decl, ty: &TypeRef, this: &Ty) -> Option<Ty> {
         let Some(of) = stand_in(shape).filter(|of| mentions(ty, of)) else {
             return self.resolve(ty);
         };

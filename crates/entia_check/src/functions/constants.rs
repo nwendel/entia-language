@@ -6,12 +6,14 @@
 //! for, and in each use of the function the constant of the type that
 //! stands for `Item`.
 
+use super::shapes::mentions;
 use super::{Cx, Scope, Typed, is_constant, ty_text};
-use crate::Checker;
 use crate::core::Ty;
+use crate::{Checker, suggestion};
 use entia_diagnostics::{Code, Diagnostic, Span};
 use entia_syntax::ast::{
     Decl, Function, Name, TypeRef, ValueExpr, ValueExprKind, constant_function_name,
+    is_constant_name,
 };
 
 /// The owner of a constant's name, `Int` of `Int.zero`, with its span.
@@ -83,8 +85,9 @@ impl<'a> Checker<'a> {
     }
 
     /// What §7.42.5 asks of the constants a shape asks for: each belongs
-    /// to the shape's type parameter, once per name.
-    pub(crate) fn shape_constants(&mut self, path: &str, decl: &Decl) {
+    /// to the shape's type parameter, once per name. Its type may be written with that
+    /// one, which is known here where it is right, `entered`.
+    pub(super) fn shape_constants(&mut self, path: &str, decl: &Decl, entered: bool) {
         let stand_in = decl.type_parameters.first().map(|t| t.name.text.as_str());
         let mut seen: Vec<&str> = Vec::new();
         for constant in &decl.constants {
@@ -126,7 +129,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             seen.push(&constant.name.text);
-            if constant.ty.name.text != constant.owner.text || constant.ty.args.is_some() {
+            if entered || !mentions(&constant.ty, &constant.owner.text) {
                 self.type_ref(path, &constant.ty);
             }
         }
@@ -160,16 +163,8 @@ impl<'a> Checker<'a> {
                 let owner = owner?;
                 let shape = self.shape_limits.get(&owner.text)?;
                 let asked = shape.constants.iter().find(|c| c.name.text == name.text)?;
-                self.constant_of_stand_in(shape, &asked.ty, &owner.text)
+                self.with_stand_in(shape, &asked.ty, &Ty::ValueRef(owner.text.clone()))
             }
-        }
-    }
-
-    fn constant_of_stand_in(&self, shape: &Decl, ty: &TypeRef, type_parameter: &str) -> Option<Ty> {
-        let stand_in = shape.type_parameters.first().map(|t| t.name.text.as_str());
-        match ty.args.is_none() && stand_in == Some(ty.name.text.as_str()) {
-            true => Some(Ty::ValueRef(type_parameter.to_string())),
-            false => self.resolve(ty),
         }
     }
 
@@ -193,7 +188,7 @@ impl<'a> Checker<'a> {
             // A type parameter: the shape that limits it says.
             let found = self.shape_limits.get(&owner.text).and_then(|shape| {
                 let asked = shape.constants.iter().find(|c| c.name.text == name.text)?;
-                Some(self.constant_of_stand_in(shape, &asked.ty, &owner.text))
+                Some(self.with_stand_in(shape, &asked.ty, &Ty::ValueRef(owner.text.clone())))
             });
             return match found {
                 Some(Some(ty)) => {
@@ -241,6 +236,32 @@ impl<'a> Checker<'a> {
             };
         };
         if !cx.signatures.contains_key(full.as_str()) {
+            // One that did not parse has its report (SPEC.md §3.4).
+            if cx.broken.contains(format!("{full}.constant").as_str()) {
+                return Typed::failed();
+            }
+            let of_type = format!("{}.", owner.text);
+            // `a |> Console.print()`.
+            if self.library.is_effect(&owner.text)
+                && !self.declared.contains_key(owner.text.as_str())
+            {
+                self.report(
+                    Diagnostic::new(
+                        Code::UnknownConstant,
+                        scope.path,
+                        e.span,
+                        format!(
+                            "`{}` is an effect, which has no constants; an operation of one is \
+                             called `{full}(...)`, not after `|>`",
+                            owner.text
+                        ),
+                    )
+                    .with_expected("a constant, as in `Int.zero`")
+                    .with_found(full),
+                );
+                self.mark_used(owner);
+                return Typed::failed();
+            }
             if self.type_parameters.is_empty() || !quiet {
                 // The type must be one the file sees.
                 if !self.type_parameters.contains_key(&owner.text) {
@@ -264,7 +285,15 @@ impl<'a> Checker<'a> {
                         format!("`{full}` is not a constant"),
                     )
                     .with_expected("a constant, as in `Int.zero`")
-                    .with_found(full.clone()),
+                    .with_found(full.clone())
+                    .with_fix(suggestion(
+                        &Name {
+                            text: full.clone(),
+                            span: e.span,
+                        },
+                        (cx.signatures.keys().copied())
+                            .filter(|k| is_constant_name(k) && k.starts_with(&of_type)),
+                    )),
                 );
             }
             return Typed::failed();

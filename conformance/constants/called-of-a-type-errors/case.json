@@ -1,0 +1,14 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.3", "7.38.1", "3.4"],
+  "description": "A call `Type.name(...)` of what is no constant is `E0295`, as without the call; of one that did not parse nothing is reported; and after `|>` a constructor and an operation of an effect are not called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0100", "file": "Int.sm.constant.entia", "line": 1, "column": 17},
+    {"code": "E0295", "file": "misspelled.function.entia", "line": 2, "column": 12},
+    {"code": "E0247", "file": "misspelledAlone.function.entia", "line": 2, "column": 12},
+    {"code": "E0295", "file": "pipedConstructor.command.entia", "line": 2, "column": 23},
+    {"code": "E0295", "file": "pipedOperation.command.entia", "line": 6, "column": 27},
+    {"code": "E0295", "file": "unknown.function.Item.entia", "line": 2, "column": 12}
+  ]
+}

@@ -275,11 +275,13 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
                         end: span_of(&index, &name).end,
                     };
                     let named = &source.file.syntax.constants_named;
-                    if named.iter().any(|n| n.span == span)
-                        && let Some(found) = names.constant(path, owner.text(), name.text())
-                    {
-                        let target = found.target.clone();
-                        out.push(Reference { span, target });
+                    if named.iter().any(|n| n.span == span) {
+                        if !own.contains(owner.text())
+                            && let Some(found) = names.constant(path, owner.text(), name.text())
+                        {
+                            let target = found.target.clone();
+                            out.push(Reference { span, target });
+                        }
                         continue;
                     }
                 }

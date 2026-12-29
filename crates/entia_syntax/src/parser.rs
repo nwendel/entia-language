@@ -999,15 +999,7 @@ impl Parser<'_> {
             }
             // `constant` is a word with this meaning only here, before
             // `Type.name` or `name` (SPEC.md §7.42).
-            Some(TokenKind::LowerName)
-                if self.at_marker("constant")
-                    && matches!(
-                        self.nth_kind(1),
-                        Some(TokenKind::UpperName | TokenKind::LowerName)
-                    ) =>
-            {
-                self.constant_decl()
-            }
+            Some(TokenKind::LowerName) if self.at_marker("constant") => self.constant_decl(),
             // `operator` is a word with this meaning only here, before the
             // quoted operator (SPEC.md §7.20).
             Some(TokenKind::LowerName)
@@ -1524,7 +1516,7 @@ impl Parser<'_> {
         self.start_node(SyntaxKind::Marker);
         self.bump(); // constant
         self.finish_node();
-        if !self.at(TokenKind::LowerName) {
+        if self.at(TokenKind::UpperName) {
             self.expect_name(NameClass::Upper);
             self.expect(
                 TokenKind::Dot,
@@ -2102,11 +2094,7 @@ fn pattern(p: &mut Parser<'_>) {
     match (p.peek_kind(), p.nth_kind(1), p.nth_kind(2)) {
         // A case of an enumeration (SPEC.md §7.53.5).
         (Some(TokenKind::UpperName), Some(TokenKind::Dot), Some(TokenKind::LowerName)) => {
-            p.start_node(SyntaxKind::ConstantExpr);
-            p.bump();
-            p.bump();
-            p.bump();
-            p.finish_node();
+            constant(p);
         }
         // `is none`; and `is never {`: the checker says how a case is
         // written.
@@ -2226,7 +2214,8 @@ fn at_operation_call(p: &Parser<'_>) -> bool {
 fn at_call(p: &Parser<'_>) -> bool {
     let place = after_place(p);
     p.at(TokenKind::LowerName) && matches!(place, Some((TokenKind::LeftParen, _)))
-        || p.at_keyword(Keyword::Own) && matches!(place, Some((TokenKind::LeftParen, true)))
+        || (p.at_keyword(Keyword::Own) || at_constant(p))
+            && matches!(place, Some((TokenKind::LeftParen, true)))
         || at_operation_call(p)
 }
 
@@ -2408,15 +2397,32 @@ fn values(p: &mut Parser<'_>, names: usize) {
     }
 }
 
-/// Which token follows the place that starts here, `name` or `self`,
-/// `.name` and `[expression]` one after another, and whether it is more
+/// Whether `Type.name` stands here.
+fn at_constant(p: &Parser<'_>) -> bool {
+    p.peek_kind() == Some(TokenKind::UpperName)
+        && p.nth_kind(1) == Some(TokenKind::Dot)
+        && p.nth_kind(2) == Some(TokenKind::LowerName)
+}
+
+/// `Type.name`, a constant (SPEC.md §7.42.3).
+fn constant(p: &mut Parser<'_>) {
+    p.start_node(SyntaxKind::ConstantExpr);
+    p.bump();
+    p.bump();
+    p.bump();
+    p.finish_node();
+}
+
+/// Which token follows the place that starts here, `name`, `self` or
+/// `Type.name`, `.name` and `[expression]` one after another, and whether it is more
 /// than a name.
 fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
     let starts = |kind| is_name(kind) || kind == TokenKind::Keyword(Keyword::Own);
-    if p.failed() || !p.peek_kind().is_some_and(starts) {
+    let of_type = at_constant(p);
+    if p.failed() || !(of_type || p.peek_kind().is_some_and(starts)) {
         return None;
     }
-    let mut n = 1;
+    let mut n = if of_type { 3 } else { 1 };
     loop {
         match p.nth_kind(n)? {
             TokenKind::Dot if p.nth_kind(n + 1).is_some_and(is_name) => n += 2,
@@ -2453,7 +2459,10 @@ fn after_place(p: &Parser<'_>) -> Option<(TokenKind, bool)> {
 /// `self.lines[line].parcels[parcel].weight` (SPEC.md §7.12.11).
 fn place(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
-    if p.at_keyword(Keyword::Own) {
+    if at_constant(p) {
+        // Never one that changes, which the checker says.
+        constant(p);
+    } else if p.at_keyword(Keyword::Own) {
         p.bump();
         p.wrap(checkpoint, SyntaxKind::NameExpr);
     } else if p.expect_name(NameClass::Lower) {
@@ -3072,6 +3081,7 @@ fn postfix(p: &mut Parser<'_>) {
             } else if p.at(TokenKind::LeftParen)
                 || (p.at(TokenKind::LowerName) || p.at_keyword(Keyword::Own))
                     && p.nth_kind(1) == Some(TokenKind::Dot)
+                || at_constant(p)
             {
                 piped_value(p);
             } else {
@@ -3084,12 +3094,15 @@ fn postfix(p: &mut Parser<'_>) {
     }
 }
 
-/// `rule.score(args)` or `(steps |> at(1))(args)` after `|>`: the call of
+/// `rule.score(args)`, `Int.small(args)` or `(steps |> at(1))(args)` after `|>`: the call of
 /// what is before the arguments, with the value as its first (SPEC.md
 /// §7.50.3).
 fn piped_value(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
-    primary(p);
+    match at_constant(p) {
+        true => constant(p),
+        false => primary(p),
+    }
     if !p.failed() && p.goes_on(0, TokenKind::LeftParen) {
         p.bump(); // (
         expressions(p, TokenKind::RightParen, "`,` or `)`");
@@ -3193,16 +3206,8 @@ fn primary(p: &mut Parser<'_>) {
             p.finish_node();
         }
         // `Type.name`, a constant (SPEC.md §7.42.3).
-        Some(TokenKind::UpperName)
-            if p.nth_kind(1) == Some(TokenKind::Dot)
-                && p.nth_kind(2) == Some(TokenKind::LowerName)
-                && !p.goes_on(3, TokenKind::LeftParen) =>
-        {
-            p.start_node(SyntaxKind::ConstantExpr);
-            p.bump();
-            p.bump();
-            p.bump();
-            p.finish_node();
+        Some(TokenKind::UpperName) if at_constant(p) && !p.goes_on(3, TokenKind::LeftParen) => {
+            constant(p)
         }
         // `Effect.name(args)` (SPEC.md §7.26.4).
         Some(TokenKind::UpperName) if p.nth_kind(1) == Some(TokenKind::Dot) => operation_call(p),
@@ -3413,7 +3418,10 @@ mod tests {
         // Only a call follows `|>` (SPEC.md §7.38.1).
         assert_eq!(codes(&body("a |> g")), [("E0100", 2, 17)]);
         assert_eq!(codes(&body("a |> 4")), [("E0100", 2, 17)]);
-        assert_eq!(codes(&body("a |> Console.write()")), [("E0100", 2, 17)]);
+        assert_eq!(codes(&body("a |> Console")), [("E0100", 2, 17)]);
+        // A constant that is a function; that `Console.write` is none, the
+        // checker says (`E0295`).
+        assert_eq!(codes(&body("a |> Int.small()")), []);
         // It is the call with the left side first.
         let text = body("a |> g(1) |> h()");
         let (root, _) = parse_text(&text);

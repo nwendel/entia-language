@@ -7440,7 +7440,8 @@ impl<'a> Checker<'a> {
                     .with_fix(suggestion(
                         name,
                         // An operator is not called by name.
-                        cx.signatures.keys().copied().filter(|k| !k.contains('.')),
+                        (cx.signatures.keys().copied().filter(|k| !k.contains('.')))
+                            .chain(self.names().constants_alone(scope.path)),
                     )),
                 );
             }

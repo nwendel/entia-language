@@ -21,6 +21,9 @@ use std::sync::OnceLock;
 /// Where the files of the libraries are in a program.
 pub(crate) const LIBRARIES: &str = ".entia/libraries/";
 
+/// What `Name.name(...)` may be a constructor or an operation of.
+const OPERATED: [&str; 3] = ["effect", "aggregate", "entity"];
+
 /// The folder of a file, `/`-separated; empty for the root folder.
 pub(crate) fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
@@ -425,7 +428,7 @@ impl Names {
                 return self.owner(path, name, constant.text());
             }
             SyntaxKind::UsesEntry => &["effect"],
-            SyntaxKind::OperationCallExpr => &["effect", "aggregate", "entity"],
+            SyntaxKind::OperationCallExpr => &OPERATED,
             SyntaxKind::TypeParameter => &["shape"],
             _ => return Some(means),
         };
@@ -447,6 +450,16 @@ impl Names {
             .find(|d| self.sees(path, &d.target))
             .and_then(|d| self.upper(&self.home(d), owner));
         seen.or(Some(means))
+    }
+
+    /// Whether the type that `owner` is in `owner.name` has no operations or
+    /// constructors: a value, a type of the library.
+    pub(crate) fn has_only_constants(&self, path: &str, owner: &str, name: &str) -> bool {
+        let operated = |d: &Declaration| OPERATED.contains(&&*d.target.concept);
+        (self.owner(path, owner, name)).is_some_and(|means| {
+            !operated(means)
+                && (self.sees(path, &means.target) || !self.of(Space::Upper, owner).any(operated))
+        })
     }
 
     /// What `owner.name` means in a file: a constant, or the enumeration that
@@ -776,7 +789,7 @@ fn others(file: &ParsedFile, names: &Names) -> HashMap<usize, usize> {
         }
         if !matches!(
             node.kind(),
-            SyntaxKind::ConstantExpr | SyntaxKind::ConstantDecl
+            SyntaxKind::ConstantExpr | SyntaxKind::OperationCallExpr | SyntaxKind::ConstantDecl
         ) {
             continue;
         }

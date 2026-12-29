@@ -8,7 +8,7 @@
 //! and `Int.small(3)`, which the syntax reads as the call of an operation.
 
 use crate::File;
-use crate::names::{LIBRARIES, Names};
+use crate::names::Names;
 use entia_diagnostics::{Span, written};
 use entia_syntax::ParsedFile;
 use entia_syntax::ast::{
@@ -20,13 +20,6 @@ use std::collections::{HashMap, HashSet};
 /// Makes the names in `files` that mean a constant on its own, and the calls
 /// of a constant, uses of it. `parsed` are the same files.
 pub(crate) fn resolve(parsed: &[&ParsedFile], files: &mut [SourceFile]) {
-    let any = (parsed.iter().zip(&*files)).any(|(f, syntax)| {
-        (syntax.constant.is_some() || syntax.broken_constant) && !f.file.starts_with(LIBRARIES)
-            || (syntax.constant.as_ref()).is_some_and(|c| c.owner.is_none())
-    });
-    if !any {
-        return;
-    }
     let names = Names::new((parsed.iter().zip(&*files)).map(|(f, syntax)| File {
         path: &f.file,
         syntax,
@@ -43,7 +36,7 @@ pub(crate) fn resolve(parsed: &[&ParsedFile], files: &mut [SourceFile]) {
             declared.entry(&name.text).or_insert(at);
         }
     }
-    // `Order.create`, which goes before a constant of that name in a call.
+    // `Order.create`: a constant of that name is reported (SPEC.md §7.42.1).
     let constructors: HashSet<String> = (files.iter())
         .filter_map(|syntax| syntax.action.as_ref())
         .filter(|a| a.kind == ActionKind::New)
@@ -61,6 +54,7 @@ pub(crate) fn resolve(parsed: &[&ParsedFile], files: &mut [SourceFile]) {
             broken: &broken,
             constructors: &constructors,
             own: &hidden.of_self,
+            type_parameters: Vec::new(),
             scope: hidden.asked.clone(),
             found: Vec::new(),
         };
@@ -168,6 +162,7 @@ struct Uses<'n> {
     broken: &'n HashSet<&'n str>,
     constructors: &'n HashSet<String>,
     own: &'n [String],
+    type_parameters: Vec<String>,
     /// The names that mean something else here.
     scope: Vec<String>,
     found: Vec<Name>,
@@ -175,6 +170,10 @@ struct Uses<'n> {
 
 impl Uses<'_> {
     fn file(&mut self, file: &mut SourceFile, of_rules: &[String]) {
+        self.type_parameters = (file.decl.iter().flat_map(|d| &d.type_parameters))
+            .chain(file.function.iter().flat_map(|f| &f.type_parameters))
+            .map(|t| t.name.text.clone())
+            .collect();
         if let Some(decl) = &mut file.decl {
             self.within(|uses| {
                 uses.scope.extend_from_slice(of_rules);
@@ -352,12 +351,7 @@ impl Uses<'_> {
             } => {
                 args.iter_mut().for_each(|arg| self.expr(arg));
                 let of = written(&owner.text);
-                if self
-                    .names
-                    .constant(self.path, of, written(&name.text))
-                    .is_some()
-                    && !(self.constructors).contains(&format!("{}.{}", owner.text, name.text))
-                {
+                if self.calls_constant(owner, name) {
                     let span = Span {
                         start: owner.span.start,
                         end: name.span.end,
@@ -375,6 +369,21 @@ impl Uses<'_> {
             }
             _ => e.parts_mut().into_iter().for_each(|part| self.expr(part)),
         }
+    }
+
+    /// Whether `owner.name(...)` is the call of a constant: also of one that
+    /// there is not, where nothing but a constant could be meant.
+    fn calls_constant(&self, owner: &Name, name: &Name) -> bool {
+        let (of, called) = (written(&owner.text), written(&name.text));
+        if self.type_parameters.contains(&owner.text) {
+            return true;
+        }
+        if (self.constructors).contains(&format!("{}.{}", owner.text, name.text)) {
+            return false;
+        }
+        (self.names.constant(self.path, of, called)).is_some()
+            || self.broken.contains(format!("{of}.{called}").as_str())
+            || self.names.has_only_constants(self.path, of, called)
     }
 
     /// The constant that `name` means here, if it does.

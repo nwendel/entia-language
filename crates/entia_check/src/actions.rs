@@ -4,6 +4,7 @@
 use crate::{Checker, File, Seen, suggestion};
 use entia_diagnostics::{Code, Diagnostic, unmarked};
 use entia_syntax::ast::{Action, ActionKind, DeclKind, action_concept};
+use std::collections::HashMap;
 
 /// The directory part of a `/`-separated path ("" at the top level).
 pub(crate) fn directory(path: &str) -> &str {
@@ -79,6 +80,30 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 self.siblings.insert(stem.to_string(), action);
+            }
+        }
+        // `Order.create(...)` is a call of the one or of the other (SPEC.md
+        // §7.42.1).
+        let constructors: HashMap<String, (&str, &Action)> = (files.iter())
+            .filter_map(|file| Some((file.path, file.syntax.action.as_ref()?)))
+            .filter(|(_, action)| action.kind == ActionKind::New)
+            .map(|(path, action)| (action.dotted_name(), (path, action)))
+            .collect();
+        for file in files {
+            if let Some(constant) = &file.syntax.constant
+                && let Some((path, first)) = constructors.get(&constant.full_name())
+            {
+                let name = unmarked(&constant.full_name()).into_owned();
+                self.report(
+                    Diagnostic::new(
+                        Code::DuplicateDeclaration,
+                        file.path,
+                        constant.span(),
+                        format!("the constructor `{name}` is already declared in {path}"),
+                    )
+                    .with_found(name)
+                    .with_related(*path, first.dotted, "first declared here"),
+                );
             }
         }
         for file in files {

@@ -14,10 +14,10 @@ use crate::run::{
     Bodies, LoopInvariant, Need, Needed, OrderOp, OwnRule, Pasted, Places, Refined, Role, Written,
 };
 use crate::{steps, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span, unmarked, written};
+use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span, written};
 use entia_syntax::ast::{
     Action, ActionKind, Decl, DeclKind, Dimension, Field as Declared, Name, OWN, StateCase,
-    Statement, TypeRef, ValueExpr, ValueExprKind, constant_function_name, constant_text,
+    Statement, TypeRef, ValueExpr, ValueExprKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -127,18 +127,6 @@ pub(super) fn root(place: &ValueExpr) -> Option<Name> {
             span: place.ungrouped().span,
         }),
         ValueExprKind::Field { of, .. } | ValueExprKind::Index { of, .. } => root(of),
-        _ => None,
-    }
-}
-
-/// The constant a place starts with, as it is written.
-fn constant_in(place: &ValueExpr) -> Option<String> {
-    match &place.ungrouped().kind {
-        ValueExprKind::Constant { owner, name } => {
-            let function = constant_function_name(owner.as_ref(), name);
-            Some(unmarked(constant_text(&function)).into_owned())
-        }
-        ValueExprKind::Field { of, .. } | ValueExprKind::Index { of, .. } => constant_in(of),
         _ => None,
     }
 }
@@ -1261,8 +1249,8 @@ impl<'a> Checker<'a> {
 
     /// A change of a place that this body does not own: `E0252`, or in an
     /// action `E0225` for a name that should be a loop's.
-    fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
-        if let Some(constant) = constant_in(place) {
+    pub(super) fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
+        if let Some(constant) = place.constant() {
             self.report(
                 Diagnostic::new(
                     Code::NotAVar,

@@ -108,7 +108,8 @@ Done before it, the newest first:
   just to hold some of them", 2026-12-29: "yes go with this"; G23, SPEC §7.42). The rule for the whole build: a constant is declared, imported, used, checked and run in one
   way, and the type before its name is optional. Done, in one pull request: `constant workingDays := [1, 2, 3, 4, 5]` in `workingDays.constant.entia`, used as `workingDays` in every
   body and rule, imported as `constant workingDays`. It shares its name with no function or command. What is nearer goes first (a parameter, a `let`, a field in a rule),
-  by the rule there was for a function given by its name. With it: a constant of a type that is a function can be called, `Int.small(2)`, as every other value that is one.
+  by the rule there was for a function given by its name. With it: a constant of a type that is a function can be called, `Int.small(2)` and `2 |> Int.small()`, as every other value that is one, also one that a shape
+  asks for, whose type may have the type parameter in it (`constant Item.next: function(Item): Item`). A constant and a constructor of one name (`Order.create`) are `E0200`.
   Found on the way and fixed: a constant of a type with the name `constant` (`Cup.constant`) was not seen as one, so its rules were not checked.
   `constantsOf()` still gives the constants that belong to the type. The AUDIT and SDQ app has four empty values that only hold constants; they go in "Rework the AUDIT console app".
   Limit there will always be: like functions, two folders cannot each have one of the same name (SPEC §1.5.6).

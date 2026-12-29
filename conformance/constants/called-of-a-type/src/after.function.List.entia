@@ -1,0 +1,8 @@
+function after<Item: Next>(items: List<Item>): List<Item> {
+    if Item.size(4) = 8 {
+        return items
+            |> select(lambda item => item |> Item.next())
+            |> append(Item.next(Item.all |> at(0)))
+    }
+    return items
+}
