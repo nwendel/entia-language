@@ -1,0 +1,17 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.63.1",
+    "7.63.3"
+  ],
+  "description": "Five choices that hold lists of each other, given where five of the same form are expected and one case fits nowhere: each pair of types is asked of once, also when it does not fit, so the check does not take longer for each way from one to another.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "given.function.Wide0.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

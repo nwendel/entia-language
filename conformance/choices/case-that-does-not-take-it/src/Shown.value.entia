@@ -1,0 +1,5 @@
+value Shown refines Counted {
+    invariants {
+        same: value = value
+    }
+}

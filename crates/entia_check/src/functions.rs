@@ -32,8 +32,8 @@ mod kept;
 mod known;
 mod limits;
 mod meant;
-use fitting::Way;
 pub(crate) use fitting::{CalledAs, Fitted};
+use fitting::{Search, Way};
 pub(crate) use holding::Holds;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
 pub(crate) use written::NamedFunction;
@@ -1243,7 +1243,9 @@ impl<'a> Checker<'a> {
         let cases = self.choice_cases(&choice);
         // A case that takes it only as this choice again, which the case
         // holds, is none that says which it is.
-        let takes = |case: &Ty| self.takes_in(cx, scope, e, case, &mut vec![choice.clone()]);
+        let mut found = Search::default();
+        let mut takes =
+            |case: &Ty| self.takes_in(cx, scope, e, case, &mut vec![choice.clone()], &mut found);
         let own = self.alone(cx, scope, e);
         let written = matches!(e.ungrouped().kind, ValueExprKind::List(_));
         // One that is of the choice is what it is, whatever a case holds.
@@ -1251,7 +1253,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         if let Some(own) = own.as_ref().and_then(|own| self.case_of(own, &choice))
-            && (!written || cases[own].as_ref().is_some_and(takes))
+            && (!written || cases[own].as_ref().is_some_and(&mut takes))
         {
             return None;
         }
@@ -1259,7 +1261,9 @@ impl<'a> Checker<'a> {
         // What says its own type becomes the choice as any value of that does
         // (SPEC.md §7.63) where a case leads back to the choice: read as that
         // case, it would be asked of the choice again.
-        if takes.iter().any(|case| self.leads_back(case, &choice))
+        if takes
+            .iter()
+            .any(|case| self.leads_to(case).contains(&choice))
             && let Some(own) = self.peek(cx, scope, e).filter(|_| !flexible(e))
             && (takes.len() == 1 || self.becomes(&own, expected))
         {
@@ -1277,11 +1281,12 @@ impl<'a> Checker<'a> {
     /// Whether `e` can be read as a value of type `ty`, as far as what is
     /// written says.
     fn takes(&self, cx: &Cx<'_, 'a>, scope: &Scope<'_>, e: &ValueExpr, ty: &Ty) -> bool {
-        self.takes_in(cx, scope, e, ty, &mut Vec::new())
+        self.takes_in(cx, scope, e, ty, &mut Vec::new(), &mut Search::default())
     }
 
     /// [`Self::takes`], where `looked` are the choices it was asked of on the
     /// way: one that is reached again, as a case of its own, takes nothing more.
+    /// `found` is what was found of the types on the way.
     fn takes_in(
         &self,
         cx: &Cx<'_, 'a>,
@@ -1289,10 +1294,11 @@ impl<'a> Checker<'a> {
         e: &ValueExpr,
         ty: &Ty,
         looked: &mut Vec<String>,
+        found: &mut Search,
     ) -> bool {
         match (&e.kind, ty) {
             (ValueExprKind::Group(inner), _) => {
-                return self.takes_in(cx, scope, inner, ty, looked);
+                return self.takes_in(cx, scope, inner, ty, looked, found);
             }
             (ValueExprKind::None, Ty::Option(_)) => return true,
             (ValueExprKind::Else { of, otherwise }, _)
@@ -1303,7 +1309,9 @@ impl<'a> Checker<'a> {
             _ if self.function_for(cx, scope, e, ty) => {
                 return self.function_fits(cx, scope, e, ty.plain(), &|_| false, true);
             }
-            (_, Ty::Option(inner)) if self.takes_in(cx, scope, e, inner, looked) => return true,
+            (_, Ty::Option(inner)) if self.takes_in(cx, scope, e, inner, looked, found) => {
+                return true;
+            }
             (_, Ty::Choice(choice)) if self.is_state(choice) => {
                 if self.written_state(scope, e, ty).is_some() {
                     return true;
@@ -1315,7 +1323,9 @@ impl<'a> Checker<'a> {
                 }
                 looked.push(choice.clone());
                 let cases = self.choice_cases(choice);
-                if (cases.iter().flatten()).any(|case| self.takes_in(cx, scope, e, case, looked)) {
+                if (cases.iter().flatten())
+                    .any(|case| self.takes_in(cx, scope, e, case, looked, found))
+                {
                     return true;
                 }
             }
@@ -1360,7 +1370,7 @@ impl<'a> Checker<'a> {
                 .filter(|choice| !matches!(ty.plain(), Ty::Choice(own) if own == *choice))
                 .cloned()
                 .collect();
-            self.becomes_beside(&own, ty, &beside)
+            self.becomes_beside(&own, ty, &beside, found)
                 || flexible(e) && own == Ty::Int && *ty.plain() == Ty::Decimal
         }) || self.given_as(cx, scope, e, ty) == Some(true)
     }
