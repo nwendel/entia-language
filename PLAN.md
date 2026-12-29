@@ -434,8 +434,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
        brackets, any expression as an argument of `append`, `remove` and a
        private action's call, a type for each of several names (`let a, b:
        Int := x, y`), a rule that reads what the rules above it say is
-       there (no more since G27, SPEC §7.19.9), `let made := Line { ... }` and `return made`. `none` is a
-       reserved word like `true`.
+       there (no more since G27, SPEC §7.19.9), `let made := Line { ... }`
+       and `return made`. `none` is a reserved word like `true`.
      - 2b (done, merged 2026-12-24, pull request 69; the order of 2b and 2c was
        swapped, told to Niklas): failures are values, SPEC §7.60. `fail
        value` ends a command; `try` before a call, with a `when` over what
