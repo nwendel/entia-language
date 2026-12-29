@@ -8585,6 +8585,7 @@ trusted, as for every proof (§7.19.4).]**
 - **A guess is read without the guesses of what it calls.** What is guessed about a loop (§7.46.16) may call a function with a loop. That loop is read there as it stands, and what was guessed about it is not
   known in the guess. It is known everywhere else. Read there too, each guess would read all of those again, and each of them those of the calls in it.
 - **What was asked before and is not proved is not asked again**, where the same body is read for the next guesses.
+- **An example is run only so far**: where a run on it (§7.46.15) comes to over 1000 loops that have too many rounds to run them all, it is given up and says nothing.
 - The same holds of calls in each other, each given a list of what the one in it gives: `highest([highest([highest([mark])])])`.
 
 What is asked of loops deep in each other may still take a proof more than it may use (`E0311`), as anywhere.

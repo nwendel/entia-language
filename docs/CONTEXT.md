@@ -6230,5 +6230,7 @@ SPEC §7.46.21; the fifth piece of step 2 of the list work.
   one reading answers for all names (`written`, `added`), and a name whose new value is not made from the old one is not asked for a sum (`may_add`).
 - **Guesses in guesses**: a guess was read without the guesses of its own function, but with those of the functions it calls, and of those they call. A random program with six loops took over a minute to refuse for it.
   Now a guess is read without any. No saved program was lost by it.
+- **Lists the same**: those that a round does not append to are left out together (`picked`), where each list was read by itself as soon as one was no such list.
+- **Knowing more made an example cost more**: with numbers known of loops in loops, a run on an example that is too long for its rounds read each of the loops left over again and again. It is given up now (`NOT_RUN`).
 - **A question that found no proof is remembered** (`Lemmas::asked`), and only that: a found proof says its facts by names that may mean something else the next time a body is read.
 - **Left for a build of its own**: a list that a function of one's own builds in a loop in a loop. It needs a guess about the first `i` lists of the outer loop together with the first `j` items of the inner, which is not a matter of time.

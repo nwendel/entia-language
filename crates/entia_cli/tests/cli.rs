@@ -1519,8 +1519,8 @@ fn loops_in_each_other_stay_within_budget() {
     let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
     write(
         "imports.entia",
-        "import standard {\n    value Bool\n    value Int\n    operator \">\"(Int, Int)\n    operator \"=\"(Item, \
-         Item)\n}\nimport standard.collections {\n    type List\n}\n"
+        "import standard {\n    value Bool\n    value Int\n    operator \"+\"(Int, Int)\n    operator \">\"(Int, Int)\n    operator \">=\"(Int, Int)\n    operator \"=\"(Item, \
+         Item)\n}\nimport standard.collections {\n    type List\n    function append(List, Item)\n    function count(List)\n}\n"
             .to_string(),
     );
     let names: String = (0..17).map(|k| format!("    var v{k} := {k}\n")).collect();
@@ -1548,6 +1548,36 @@ fn loops_in_each_other_stay_within_budget() {
         format!(
             "function same(): Bool {{\n    ensures {{\n        so: result\n    }}\n\n    return {calls} = \
              {calls}\n}}\n"
+        ),
+    );
+    // Seven lists, each the next one with one item more; and five numbers, each with the
+    // next one added, whose examples are not run for long.
+    let nested = |depth: usize, line: &dyn Fn(usize) -> String| {
+        let rounds: String = (0..depth)
+            .map(|k| format!("for each i{k} in 1 to n {{\n"))
+            .collect();
+        let ends: String = (0..depth).map(|k| format!("{}\n}}\n", line(k))).collect();
+        rounds + &ends
+    };
+    let names = |depth: usize, is: &str| -> String {
+        (0..=depth).map(|k| format!("    var v{k}{is}\n")).collect()
+    };
+    write(
+        "lists.function.Int.entia",
+        format!(
+            "function lists(n: Int): Int {{\n    ensures {{\n        so: result >= 0\n    }}\n\n{}{}    \
+             return count(v0)\n}}\n",
+            names(7, ": List<Int> := []"),
+            nested(7, &|k| format!("v{k} := v{} |> append(n)", k + 1))
+        ),
+    );
+    write(
+        "added.function.Int.entia",
+        format!(
+            "function added(n: Int): Int {{\n    ensures {{\n        so: result >= 0\n    }}\n\n{}{}    \
+             return v0\n}}\n",
+            names(5, " := 0"),
+            nested(5, &|k| format!("v{} := v{} + v{} + 1", 4 - k, 4 - k, 5 - k))
         ),
     );
     let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));

@@ -765,6 +765,9 @@ struct Unit<'p> {
     /// The rounds of loops read one by one so far (SPEC.md §7.42.6), at
     /// most `UNROLLED`.
     unrolled: usize,
+    /// In a run on an example, how many loops were read for any number of rounds, as too
+    /// many were run before them.
+    not_run: usize,
     /// The items of lists read again after those rounds, at most `UNROLLED_ITEMS`.
     unrolled_items: usize,
     /// In how many loops that are read this way it is.
@@ -1062,6 +1065,9 @@ const UNROLLED: usize = 100_000;
 /// The most items of lists that are read again after those rounds: a list that grows with
 /// every round makes each of them longer than the one before.
 const UNROLLED_ITEMS: usize = 2_000_000;
+
+/// How many loops may be read for any number of rounds in a run on an example.
+const NOT_RUN: usize = 1000;
 
 /// How many items are copied, where a list keeps what another was, in the time that one
 /// is read again.
@@ -2323,6 +2329,7 @@ impl<'p> Unit<'p> {
             definitions: Vec::new(),
             sums: sums::Sums::of(program),
             unrolled: 0,
+            not_run: 0,
             unrolled_items: 0,
             unrolling: 0,
             rounded: HashMap::new(),
@@ -6674,6 +6681,7 @@ impl<'p> Unit<'p> {
         (from, to): (&str, &str),
         changes: &Changes<'_>,
         group: &[usize],
+        other: &mut Vec<usize>,
     ) -> Option<Vec<(usize, Sym)>> {
         // This reading of the loop (one body may be read for many calls).
         let reading = self.fresh;
@@ -6772,11 +6780,15 @@ impl<'p> Unit<'p> {
         // One that no round appends to is what it was before the loop.
         let mut out: Vec<(usize, Sym)> = Vec::new();
         for (l, after) in lists.into_iter().zip(after) {
-            let Sym::Items(_, Some(list)) = after else {
-                return None;
-            };
             let spot = l.name.replace("picked ", "|each of round ") + "|";
-            let part = self.appended(list, l.since, &spot)?;
+            let part = match after {
+                Sym::Items(_, Some(list)) => self.appended(list, l.since, &spot),
+                _ => None,
+            };
+            let Some(part) = part else {
+                other.push(l.k);
+                continue;
+            };
             match part.item {
                 Some(item) => {
                     made.push((part.size, item, spot, part.at));
@@ -6788,6 +6800,9 @@ impl<'p> Unit<'p> {
                     same.push(l);
                 }
             }
+        }
+        if !other.is_empty() {
+            return None;
         }
         let lists = appended;
         if same.iter().any(|l| {
@@ -9252,6 +9267,9 @@ impl<'p> Unit<'p> {
         {
             return ret;
         }
+        if self.inputs.are_given() {
+            self.not_run += 1;
+        }
         if path.is_none() && !any_round {
             let known = literal(&from).is_some() && literal(&to).is_some();
             if known && self.reads_through() && self.reads_any_round(env) {
@@ -9285,6 +9303,11 @@ impl<'p> Unit<'p> {
             self.first_round(&before, Some((slot, &from, &to)), body);
         }
         ret
+    }
+
+    /// Whether a run on an example is too long: it is read no further, and says nothing.
+    fn too_long(&self) -> bool {
+        self.not_run > NOT_RUN
     }
 
     /// Reads a loop from `from` to `to` for rounds of any number.
@@ -9695,7 +9718,7 @@ impl<'p> Unit<'p> {
         let mut facts = path.map(<[String]>::to_vec);
         self.kept_in_run(env, parts, from.checked_sub(1), facts.as_deref());
         for number in from..=to {
-            if !self.reads_through() || self.is_over() {
+            if !self.reads_through() || self.is_over() || self.too_long() {
                 break;
             }
             if self.unrolled_items > UNROLLED_ITEMS {
@@ -10642,7 +10665,6 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
         return near;
     }
     if sums.lemmas.failed(goal_of(script)) {
-        sums.lemmas.not_again(script);
         return Answer::Unknown;
     }
     let all = [sums.with_firsts_only(script), sums.with_firsts(script)];

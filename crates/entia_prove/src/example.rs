@@ -784,6 +784,9 @@ impl<'p> Run<'p> {
     /// The values with which `obligation`, or one of the same place and rule, fails
     /// in `run`.
     fn breaks(run: &Rc<Run<'p>>, obligation: &Obligation) -> Option<Found<'p>> {
+        if run.unit.too_long() {
+            return None;
+        }
         let key = joins::goal_key(obligation);
         run.goals.iter().find_map(|(index, one)| {
             if joins::goal_key(one) != key {

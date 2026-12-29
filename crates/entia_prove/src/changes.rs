@@ -1348,20 +1348,33 @@ impl<'p> Unit<'p> {
                 continue;
             }
             let read = |unit: &mut Self, group: &[usize]| {
-                unit.attempt(|unit| match added {
+                let mut other = Vec::new();
+                let known = unit.attempt(|unit| match added {
                     true => unit.added(env, parts, range, changes, group),
-                    false => unit.picked(env, parts, range, changes, group),
-                })
+                    false => unit.picked(env, parts, range, changes, group, &mut other),
+                });
+                (known, other)
             };
-            // Together, since one may read the others; else each list alone.
-            let known = read(self, &group).or_else(|| {
-                (group.len() > 1 && !added).then(|| {
-                    (group.iter())
-                        .filter_map(|k| read(self, &[*k]))
+            // Together, since one may read the others; the lists that rounds do not append
+            // to are left out, and only where no such one is in the way each is read alone.
+            let mut left = group.clone();
+            let known = loop {
+                let (known, other) = read(self, &left);
+                let many = left.len();
+                left.retain(|k| !other.contains(k));
+                if known.is_some() || left.is_empty() {
+                    break known;
+                }
+                if left.len() < many {
+                    continue;
+                }
+                break (many > 1 && !added).then(|| {
+                    (left.iter())
+                        .filter_map(|k| read(self, &[*k]).0)
                         .flatten()
                         .collect()
-                })
-            });
+                });
+            };
             for (k, value) in known.into_iter().flatten() {
                 out[k] = Some(value);
             }
