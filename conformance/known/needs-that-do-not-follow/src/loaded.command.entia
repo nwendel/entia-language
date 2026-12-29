@@ -1,0 +1,10 @@
+command loaded(number: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    if order.total < 5 {
+        order.empty()
+    }
+}

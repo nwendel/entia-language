@@ -1,0 +1,14 @@
+/// Several of its rules say something of its state, none that it is `Open`.
+aggregate Order {
+    identity number: Int
+    total: Int
+    lines: List<Int>
+    life: Life
+
+    invariants {
+        closedIsBig: life is Closed implies total > 10
+        closedHasLines: life is Closed implies count(lines) > 0
+        canceledIsEmpty: life is Canceled implies count(lines) = 0
+        sorted: life is Closed implies (lines |> all(lambda line => line > 3))
+    }
+}

@@ -1,0 +1,11 @@
+/// Its rules contradict each other only where the texts are long.
+value Pair {
+    name: String
+    names: List<String>
+
+    invariants {
+        inThem: names |> any(lambda one => one = name)
+        long: length(name) > 100
+        shorter: names |> all(lambda one => length(one) < 100)
+    }
+}

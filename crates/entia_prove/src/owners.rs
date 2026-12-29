@@ -254,7 +254,7 @@ impl<'p> Unit<'p> {
             function: None,
             runs: false,
         };
-        self.boolean(&env, &rule.expr, None)
+        self.rule(&env, &rule.expr, None)
     }
 
     /// The invariants of every entity and aggregate in `sym` (SPEC.md

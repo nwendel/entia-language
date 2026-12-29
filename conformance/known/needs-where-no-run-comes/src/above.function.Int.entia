@@ -1,0 +1,11 @@
+function above(n: Int): Int {
+    ensures {
+        above: result > n
+    }
+
+    var more := n
+    for each i in 1 to 3 {
+        more := more + i
+    }
+    return more
+}

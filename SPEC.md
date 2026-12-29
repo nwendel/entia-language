@@ -8416,6 +8416,32 @@ is accepted now, as for every loop that builds such a list, whatever it is calle
 **[Lean: `same_items` (two lists that count for as much whatever each item counts for have the same items in some order), `same_items_placed` (then each item of the one is at a place of its own in the
 other) and `same_items_sum` (and what is added up over them is the same). That each script asks these is trusted, as for every proof (§7.19.4).]**
 
+7.46.18 **What plainly has no proof is not looked for (G25, 2026-12-29).** Niklas, 2026-12-29: "it took a really long time to prove some things, also the state check took forever even in this tiny
+application". Nothing new is written, and what is accepted and refused is the same. A proof that exists is mostly found in few steps; what took the time was looking, with everything there is to
+try, for proofs that do not exist. So the prover first asks the opposite question, whether there is an example, wherever that is cheap to know:
+
+- **What an action needs and does not ask for itself** (§7.13.6) is tried in its own body, in case it follows there, and is asked of the callers where it does not:
+
+  ```entia
+  action Questionnaire.cancel() {
+      self.status := Canceled
+  }
+  ```
+
+  needs that `status` is `Open`, and nothing says so. That is seen from `status` alone: some value of it breaks what is asked and keeps all that is known of it, whatever the rest is. A fact is known
+  to hold whatever the rest is where it holds with each test in it that reads something else taken for the worst; what a rule reads is what is written in it, as a function gives the same for the same.
+  The tests that lead there have to hold for the same values, as everything follows where no run comes. Then no proof is looked for. Where that cannot be seen, it is looked for as before. Of anything else that is asked, the first look, with the constants as any values they may have, is left out
+  in the same way.
+- **That rules contradict each other** (§7.64) is looked for only where no small example keeps them: one where every list has 1, 0, 2 or 3 items.
+  Each of them gets a fiftieth of the budget of steps, a fifth of what one try for the proof gets, and rules that read no list are asked once.
+- **What two loops have in common** (§7.46.9) is proved in the order of how much it takes: first all that take few steps, as one may be what another needs.
+- **An example of short lists** is asked for with what is said of every item written for each item, as far as that stays short: a model of that is found, or there is none, in few steps. It is
+  the one way short lists are looked at, also for what always fails (§7.62) and for the examples of errors.
+
+An example found this way is never a reason to accept anything: it only says that no proof is there to be found. So none of it is trusted, and the one thing it can cost is a proof that rests on
+rules of the program that contradict each other, which are errors of their own (§7.64). There is no theorem to state in Lean. The check says `Checking that the rules can be kept` while it does the second of
+these, which was part of `Checking the states` (§12.1).
+
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
 assumes the invariants before it and proves them after it. An example
@@ -11687,9 +11713,9 @@ as §13.3 says.
 12.1.1 **What the tool is doing** (2026-12-21). While `entia check`,
 `entia build` and `entia run` work, they show on stderr one line saying
 what they do and how long they have worked so far, written over as the
-work goes on: `Checking`, `Checking the states`, `Working out the
-constants`, `Proving 12 of 40` (the declarations whose proofs are done,
-of all), `Re-checking the proofs with Lean` (`--certify`), `Compiling`,
+work goes on: `Checking`, `Checking the states`,
+`Checking that the rules can be kept`, `Working out the constants`,
+`Proving 12 of 40` (the declarations whose proofs are done, of all), `Re-checking the proofs with Lean` (`--certify`), `Compiling`,
 each followed by `... 2.4 s`. The time keeps counting while one long step
 works. The line is taken away before anything else is printed: the
 diagnostics, the report, the result, `wrote <file>`, or the first thing a

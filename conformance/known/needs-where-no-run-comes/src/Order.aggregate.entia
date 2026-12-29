@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: Int
+    total: Int
+    lines: List<Int>
+    life: Life
+
+    invariants {
+        big: total > 10
+        positive: lines |> all(lambda line => line > 3)
+    }
+}

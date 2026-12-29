@@ -1,0 +1,9 @@
+/// Kept only by lists longer than those looked at first.
+function five(items: List<Int>): Int {
+    requires {
+        many: count(items) >= 5
+        up: items |> all(lambda item => item > count(items))
+    }
+
+    return items |> at(4)
+}
