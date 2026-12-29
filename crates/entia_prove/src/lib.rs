@@ -20,6 +20,7 @@ use entia_check::run::{
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Severity, Span};
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -401,6 +402,10 @@ struct Unit<'p> {
     /// is by the name of the list.
     to_tell: Vec<Told>,
     told_by: HashMap<String, Vec<usize>>,
+    /// The same by what is known too: of a list equal to another, by the name of that.
+    same_told: HashMap<boxed::SameTold, Vec<usize>>,
+    /// What the names of long conditions stand for ([`Self::among`]).
+    there: HashMap<String, Vec<String>>,
     /// The short names of lists in lists in lists ([`Self::items_name`]).
     short_names: HashMap<String, String>,
     /// Where that was stated.
@@ -414,6 +419,8 @@ struct Unit<'p> {
     /// the last ones ([`Self::say_ends`]), each with whether that is not known of one:
     /// where lists are short, and where those in one another are not deep.
     further: Vec<boxed::Wanted>,
+    /// The items of which it is stated: at which positions, or `None` for any.
+    said_at: HashMap<String, BTreeSet<Vec<Option<String>>>>,
     short_ends: BTreeSet<String>,
     no_short_end: bool,
     flat_ends: [BTreeSet<String>; 2],
@@ -2072,12 +2079,15 @@ impl<'p> Unit<'p> {
             cut: false,
             to_tell: Vec::new(),
             told_by: HashMap::new(),
+            same_told: HashMap::new(),
+            there: HashMap::new(),
             short_names: HashMap::new(),
             stated_at: HashMap::new(),
             wanted: Vec::new(),
             stating: false,
             far: 0,
             further: Vec::new(),
+            said_at: HashMap::new(),
             short_ends: BTreeSet::new(),
             no_short_end: false,
             flat_ends: Default::default(),
@@ -2438,7 +2448,9 @@ impl<'p> Unit<'p> {
             compared_calls: after.compared_calls,
             lists_compared: after.lists_compared,
             further: after.further,
+            said_at: after.said_at,
             no_end: after.no_end,
+            there: after.there,
             short_names: after.short_names,
             unsaid: after.unsaid,
             ..before
@@ -11716,7 +11728,7 @@ fn prove_subject(
     let mut steps = decided::STEPS;
     // The first obligation that is reported.
     let mut reported = usize::MAX;
-    unit.say_ends();
+    let ended = OnceCell::new();
     for (index, obligation) in unit.obligations.iter().enumerate() {
         if let Body::Action(function) = subject.body
             && follows_from_call(&unit, function, obligation, &keep)
@@ -11925,11 +11937,15 @@ fn prove_subject(
         // One of short lists is found in a moment, where the solver may look for a
         // proof as long as it may.
         let short = match quick {
-            None if run_on || tried.is_some() => {
+            None if run_on || tried.is_some() || unit.goes_on_reading() => {
                 let runs = &mut runs;
                 let runs =
                     runs.get_or_insert_with(|| example::Runs::of(program, subject, settled, &unit));
-                runs.short(obligation)
+                let sizes = match run_on || tried.is_some() {
+                    true => example::SHORT.len(),
+                    false => example::SHORTEST,
+                };
+                runs.short(obligation, sizes)
             }
             _ => None,
         };
@@ -11984,7 +12000,9 @@ fn prove_subject(
                 },
                 Answer::Broken(model) => match tried {
                     Some(_) => Answer::Broken(model),
-                    None => unit.that_ends(index, assumed, obligation, model),
+                    None => {
+                        unit.that_ends(&ended, (index, assumed, obligation), Answer::Broken(model))
+                    }
                 },
             },
         };

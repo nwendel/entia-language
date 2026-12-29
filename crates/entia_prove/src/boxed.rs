@@ -9,6 +9,7 @@
 
 use super::*;
 use entia_check::run::Boxed;
+use std::cell::OnceCell;
 use std::cmp::Ordering;
 
 /// What is known of the items of a list that is not written out: that of one
@@ -40,6 +41,10 @@ pub(super) enum Of {
     Equal { with: usize, digits: bool },
 }
 
+/// The name of a list and, where it is equal to another, that of the other and whether
+/// by digits.
+pub(super) type SameTold = (String, Option<(String, bool)>);
+
 /// An item that a reading "for every position", or a rule, read: the list, the
 /// positions around it, its own, how many obligations there were, and how far it is from what the body reads.
 pub(super) type Wanted = (String, Vec<String>, String, usize, usize);
@@ -47,6 +52,10 @@ pub(super) type Wanted = (String, Vec<String>, String, usize, usize);
 /// How far what is known of an item is stated: of one that the body reads, and of one
 /// that a rule of such a one reads. A rule reads on without an end.
 const RULES_READ: usize = 1;
+
+/// How much is noted before lists that would be equal are no longer: where all lists
+/// of loops in loops are compared, each pair of rounds is one.
+const MOST_TOLD: usize = 1000;
 
 /// Through how many fields a value is looked for that ends.
 const END_FIELDS: usize = 3;
@@ -266,10 +275,39 @@ impl Unit<'_> {
         if !read.iter().all(|name| places.contains(name)) {
             return false;
         }
-        let known = |told: &Told| {
-            told.places == *places && told.when == *when && told.count == count && told.of == of
+        // Or it is known of items at more places, or in more cases.
+        // Two lists are compared at as many places as there are pairs of rounds.
+        let (with, theirs) = match &of {
+            Of::Valid => (None, &[][..]),
+            Of::Equal { with, digits } => match &self.lists[*with] {
+                ListDef::Named(with, places) => (Some((with.clone(), *digits)), &places[..]),
+                _ => return false,
+            },
         };
-        if self.told_of(name).any(|k| known(&self.to_tell[k])) {
+        let same = (name.clone(), with);
+        let known = |told: &Told| {
+            let Some((from, to)) = told.fits(places) else {
+                return false;
+            };
+            let here = |text: &str| sums::in_rounds(text, &from, &to);
+            let at: &[String] = match &told.of {
+                Of::Equal { with, .. } => match &self.lists[*with] {
+                    ListDef::Named(_, places) => places,
+                    _ => &[],
+                },
+                Of::Valid => &[],
+            };
+            at.len() == theirs.len()
+                && at.iter().zip(theirs).all(|(a, b)| here(a) == *b)
+                && here(&told.count) == count
+                && told.when.iter().all(|w| self.among(&here(w), when))
+        };
+        if same.1.is_some() && self.to_tell.len() >= MOST_TOLD {
+            return false;
+        }
+        let noted = self.same_told.get(&same).into_iter().flatten();
+        let mut noted = noted.filter(|k| **k < self.to_tell.len());
+        if noted.any(|k| known(&self.to_tell[*k])) {
             return true;
         }
         let told = Told {
@@ -283,8 +321,15 @@ impl Unit<'_> {
         };
         let at = self.to_tell.len();
         self.told_by.entry(name.clone()).or_default().push(at);
+        self.same_told.entry(same).or_default().push(at);
         self.to_tell.push(told);
         true
+    }
+
+    /// Whether `cond` is one of `when`, also of those that got one name.
+    fn among(&self, cond: &str, when: &[String]) -> bool {
+        when.iter()
+            .any(|w| w == cond || (self.there.get(w)).is_some_and(|when| self.among(cond, when)))
     }
 
     /// Where in `to_tell` something is noted of the list `name`.
@@ -296,7 +341,9 @@ impl Unit<'_> {
     pub(super) fn untell(&mut self, noted: usize) {
         if self.to_tell.len() > noted {
             self.to_tell.truncate(noted);
-            (self.told_by.values_mut()).for_each(|at| at.retain(|k| *k < noted));
+            (self.told_by.values_mut())
+                .chain(self.same_told.values_mut())
+                .for_each(|at| at.retain(|k| *k < noted));
         }
     }
 
@@ -359,7 +406,15 @@ impl Unit<'_> {
             }
             let told = told.clone();
             if *far > RULES_READ {
-                self.short_ends(&told, (places, position), &free);
+                self.short_ends(&told, name, (places, position), &free);
+            } else {
+                let pattern = (at.iter())
+                    .map(|p| sums::outer(p).is_empty().then(|| p.clone()))
+                    .collect();
+                self.said_at
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(pattern);
             }
             // Positions of its own: those it was read for may be bound in what it says.
             let own: Vec<String> = free.iter().map(|_| self.each_name()).collect();
@@ -377,7 +432,9 @@ impl Unit<'_> {
                 std::mem::take(&mut self.guards),
             );
             self.far = *far;
-            let said = self.said_of(&told, &position, &own, (&from_any, &to));
+            let item: Vec<String> = places.iter().chain([&position]).cloned().collect();
+            let known = self.known_at(name, &item);
+            let said = self.said_of(&told, &position, &own, (&from_any, &to), known.clone());
             self.far = 0;
             (self.rounds, self.position, self.guards) = around;
             // All positions it reads are to be those it was read for.
@@ -386,7 +443,7 @@ impl Unit<'_> {
                 continue;
             };
             if *far > RULES_READ {
-                self.flat_ends(&told, (&places, &position), &own, &said);
+                self.flat_ends(&told, &item, &own, &said);
                 continue;
             }
             let before = self.stated_at.get(&said).copied();
@@ -406,7 +463,13 @@ impl Unit<'_> {
     /// What makes the item at `position` of the list of `told` at `places` end, where
     /// each list that is read "for every position" of `free` has one item at most: that
     /// says no more of any position, and an example of it is easily found.
-    fn short_ends(&mut self, told: &Told, (places, position): (&[String], &str), free: &[String]) {
+    fn short_ends(
+        &mut self,
+        told: &Told,
+        name: &str,
+        (places, position): (&[String], &str),
+        free: &[String],
+    ) {
         let Some((from, to)) = told.fits(places) else {
             return;
         };
@@ -432,9 +495,12 @@ impl Unit<'_> {
             self.no_short_end = true;
             return;
         };
+        let position = first(position);
+        let item: Vec<String> = places.iter().chain([&position]).cloned().collect();
+        let known = self.known_at(name, &item);
         let around = std::mem::take(&mut self.no_end);
         self.far = RULES_READ + 1;
-        let said = self.said_of(told, &first(position), &[], (&from, &to));
+        let said = self.said_of(told, &position, &[], (&from, &to), known);
         self.far = 0;
         self.no_short_end |= std::mem::replace(&mut self.no_end, around);
         match said.filter(|said| sums::outer(said).is_empty()) {
@@ -443,15 +509,24 @@ impl Unit<'_> {
         }
     }
 
+    /// Where the item at `item` of the list `name` is one of which it is stated already, and
+    /// so what is so of its parts too: those need not end. `None` where it never is.
+    fn known_at(&self, name: &str, item: &[String]) -> Option<String> {
+        let same: Vec<String> = (self.said_at.get(name)?.iter())
+            .map(|known| {
+                let at = known.iter().zip(item);
+                let at = at.filter_map(|(known, at)| Some((known.as_ref()?, at)));
+                let at: Vec<String> = at.map(|(known, at)| format!("(= {at} {known})")).collect();
+                failing::all_of(&at)
+            })
+            .collect();
+        Some(format!("(or false {})", same.join(" ")))
+    }
+
     /// The same where lists are read "for every position" in one another only `deep` deep:
     /// further in they are empty. `said` is what makes it end in any other way.
-    fn flat_ends(
-        &mut self,
-        told: &Told,
-        (places, position): (&[String], &str),
-        free: &[String],
-        said: &str,
-    ) {
+    fn flat_ends(&mut self, told: &Told, item: &[String], free: &[String], said: &str) {
+        let (position, places) = item.split_last().expect("its own position");
         let last = |name: &str| {
             let (from, to) = told.fits(places)?;
             let start = format!("(<= {name} (- ");
@@ -485,6 +560,7 @@ impl Unit<'_> {
         position: &str,
         free: &[String],
         (from, to): (&[String], &[String]),
+        known: Option<String>,
     ) -> Option<String> {
         let here = |text: &str| sums::in_rounds(text, from, to);
         let mut when: Vec<String> = told.when.iter().map(|w| here(w)).collect();
@@ -497,7 +573,8 @@ impl Unit<'_> {
             self.fresh += 1;
             let name = self.constant(&format!("there {}", self.fresh), "Bool", None);
             self.state(format!("(= {name} (and true {}))", when.join(" ")));
-            when = vec![name];
+            self.there
+                .insert(name.clone(), std::mem::replace(&mut when, vec![name]));
         }
         let mark = (!free.is_empty()).then(|| self.mark());
         let list = self.moved(told.list, (from, to));
@@ -526,7 +603,10 @@ impl Unit<'_> {
         }
         if self.far > RULES_READ {
             match self.ends_here(&told.ty, &item, END_FIELDS) {
-                Some(ends) => facts.push(ends),
+                Some(ends) => facts.push(match known {
+                    Some(known) => format!("(or {known} {ends})"),
+                    None => ends,
+                }),
                 None => self.no_end = true,
             }
         }
@@ -559,37 +639,44 @@ impl Unit<'_> {
 
     /// What makes an example of the solver one that can be made, as far as nothing is
     /// stated of the parts of parts that rules read on to: that they end there.
-    pub(super) fn say_ends(&mut self) {
-        // Then no example is taken from it (`reads_all`).
-        if self.kept_called || self.lists_compared {
-            return;
-        }
+    fn say_ends(&mut self) {
         for wanted in std::mem::take(&mut self.further) {
             self.tell_now(&wanted);
         }
     }
 
-    /// `broken`, what the solver gave for `obligation`, where the values in it can be made:
-    /// those of an example that ends, if there is one.
+    /// Whether rules read on to items of which nothing is stated.
+    pub(super) fn goes_on_reading(&self) -> bool {
+        !self.further.is_empty()
+    }
+
+    /// `answer`, what the solver gave for `obligation`, where it has no proof: an example of
+    /// values that can be made, those of one that ends, if there is one. `ended` is this
+    /// unit with what that takes, once an answer asked for it.
     pub(super) fn that_ends(
         &self,
-        index: usize,
-        assumed: &[String],
-        obligation: &Obligation,
-        broken: String,
+        ended: &OnceCell<Self>,
+        (index, assumed, obligation): (usize, &[String], &Obligation),
+        answer: Answer,
     ) -> Answer {
-        if self.flat_ends[0].is_empty() && !self.no_end {
-            return Answer::Broken(broken);
+        let on = !self.further.is_empty() && !self.kept_called && !self.lists_compared;
+        if !on || !matches!(answer, Answer::Broken(_)) {
+            return answer;
         }
-        self.solve_ended(&self.script(index, assumed, obligation))
+        let ended = ended.get_or_init(|| {
+            let mut unit = self.clone();
+            unit.say_ends();
+            unit
+        });
+        match ended.flat_ends[0].is_empty() && !ended.no_end {
+            true => answer,
+            false => ended.solve_ended(&ended.script(index, assumed, obligation)),
+        }
     }
 
     /// An example that breaks `script` and ends: with short lists, or else with
     /// lists in lists that are not deep.
-    pub(super) fn solve_ended(&self, script: &str) -> Answer {
-        if self.flat_ends[0].is_empty() && !self.no_end {
-            return solve_sums(script, &self.sums);
-        }
+    fn solve_ended(&self, script: &str) -> Answer {
         let with = |ends: &BTreeSet<String>| {
             let mut script = script.to_string();
             ends.iter().for_each(|ends| {

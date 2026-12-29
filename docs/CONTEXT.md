@@ -6088,6 +6088,8 @@ A menu with submenus could be written through a `List`, but a tree with `left: O
 - **What is known of a part is stated where it is read, for every list whose items hold values of the type around them** (Claude, after the review): of a part, an item of the value's
   own list, and an item for every position (`all`), then once also for what the rules of those read. What `=` knows of the parts of two equal values goes the same way. Where a rule reads on
   past that, an example is asked for that ends there, so that it is one that can be made; with none, the rule is not proved (`E0311`) and not called false.
+  Runs with one item in each list, and with none, are tried first: where loops go down a tree many deep, that is quick and the solver is not.
+  Of lists in a tree that would be equal, at most 1,000 pairs are noted: loops in loops have as many as pairs of rounds.
 - **Whatever goes through two values side by side stops where a list holds lists of its own type**: comparing them (`=`) did, and saying that the same call gave the same did not, which used
   all memory for two trees; found by random functions over trees. Each level gets short names, as the names and conditions of all those above it made a walk 1,000 levels down take 6 GB. And what is known of two equal lists is taken back with the reading it came from.
 - **A value too deep for a run ends it with `TooDeep`** (Claude), an ordinary failed run that saves nothing, since the memory of a run ends somewhere. No depth is promised by a type, but

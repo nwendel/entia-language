@@ -424,7 +424,11 @@ impl Unit<'_> {
 }
 
 /// How many items every list has where the solver finds no example itself.
-const SHORT: [usize; 4] = [1, 2, 3, 0];
+pub(super) const SHORT: [usize; 4] = [1, 0, 2, 3];
+
+/// How many of those are tried where lists are in one another: the longer ones take
+/// long there in many rounds.
+pub(super) const SHORTEST: usize = 2;
 
 /// Whether what is read in `script` may be less than what a run makes: it names
 /// what a loop appended, or a sum, by its number.
@@ -637,12 +641,14 @@ pub(super) struct Runs<'r, 'p> {
     /// Reads the body with these inputs.
     read: Box<dyn Fn(Inputs) -> Run<'p> + 'r>,
     /// Those where every list has as many items as [`SHORT`] says, once made.
-    short: Option<Vec<Rc<Run<'p>>>>,
+    short: Vec<Option<Rc<Run<'p>>>>,
 }
 
 /// A body run on an example.
 pub(super) struct Run<'p> {
     pub(super) unit: Unit<'p>,
+    /// The unit for an example that ends ([`Unit::that_ends`]).
+    pub(super) ended: OnceCell<Unit<'p>>,
     pub(super) assumed: Assumed,
     /// What is to hold in it, and up to which obligation of the unit facts are
     /// assumed for it.
@@ -667,7 +673,7 @@ impl<'r, 'p> Runs<'r, 'p> {
         Runs {
             inputs,
             read: Box::new(read),
-            short: None,
+            short: Vec::new(),
         }
     }
 
@@ -696,6 +702,7 @@ impl<'r, 'p> Runs<'r, 'p> {
             let assumed = unit.requires(&env, subject, assumed);
             unit.whole(&mut env, subject, assumed.in_requires);
             Run {
+                ended: OnceCell::new(),
                 goals: unit.obligations.iter().cloned().enumerate().collect(),
                 unit,
                 assumed,
@@ -705,26 +712,25 @@ impl<'r, 'p> Runs<'r, 'p> {
     }
 
     fn on(&self, given: Values) -> Rc<Run<'p>> {
-        let mut run = (self.read)(Inputs::Given(Rc::new(given)));
-        run.unit.say_ends();
-        Rc::new(run)
+        Rc::new((self.read)(Inputs::Given(Rc::new(given))))
     }
 
-    /// An example of short lists that breaks `obligation`.
-    pub(super) fn short(&mut self, obligation: &Obligation) -> Option<Found<'p>> {
-        if self.short.is_none() {
-            let runs = (SHORT.into_iter())
-                .map(|n| {
-                    let mut counts = Values::new();
-                    (self.inputs.iter()).for_each(|input| input.counted(n, &mut counts));
-                    counts
-                })
-                .filter(|counts| !counts.is_empty())
-                .map(|counts| self.on(counts))
-                .collect();
-            self.short = Some(runs);
+    /// An example of short lists that breaks `obligation`: with one of the first
+    /// `sizes` of [`SHORT`].
+    pub(super) fn short(&mut self, obligation: &Obligation, sizes: usize) -> Option<Found<'p>> {
+        for (k, n) in SHORT.into_iter().enumerate().take(sizes) {
+            if self.short.len() == k {
+                let mut counts = Values::new();
+                (self.inputs.iter()).for_each(|input| input.counted(n, &mut counts));
+                let run = (!counts.is_empty()).then(|| self.on(counts));
+                self.short.push(run);
+            }
+            let found = self.short[k].as_ref();
+            if let Some(found) = found.and_then(|run| Run::breaks(run, obligation)) {
+                return Some(found);
+            }
         }
-        (self.short.iter().flatten()).find_map(|run| Run::breaks(run, obligation))
+        None
     }
 
     /// One that the solver finds for `script`, which has the sums `sums` and says
@@ -777,7 +783,9 @@ impl<'p> Run<'p> {
             if !run.unit.reads_all(one, &script) {
                 return None;
             }
-            match run.unit.solve_ended(&script) {
+            let goal = (*index, run.assumed.at(*index), one);
+            let answer = solve_sums(&script, &run.unit.sums);
+            match run.unit.that_ends(&run.ended, goal, answer) {
                 Answer::Broken(model) => Some(Found {
                     model: run.unit.inputs.told(&model),
                     run: run.clone(),
