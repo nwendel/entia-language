@@ -1,0 +1,8 @@
+command c(n: Int): Option<Int> {
+    ensures {
+        given: result is not none
+        same: result > n
+    }
+
+    return n + 1
+}

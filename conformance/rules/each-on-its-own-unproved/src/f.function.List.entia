@@ -1,0 +1,13 @@
+function f(sizes: List<Int>): Int {
+    requires {
+        some: count(sizes) > 0
+        first: at(sizes, 0) > 0
+    }
+
+    ensures {
+        less: result < 3
+        fits: remainder(10, result) = 0
+    }
+
+    return at(sizes, 0)
+}

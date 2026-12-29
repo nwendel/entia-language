@@ -28,11 +28,13 @@ What is proved:
 - `check_nil`: the list is empty, and the command goes on, exactly when every
   rule holds at every place;
 - `spots_order`: what is inside a value is listed before its own rules, in the
-  order the type gives them (a refinement's base before its own rules).
+  order the type gives them (a refinement's base before its own rules);
+- `check_order`: with the rules of every type in another order, the same are
+  listed, so none counts on another one (SPEC §7.19.9).
 
 TRUSTED DEFINITIONS: `Rule`, `CTy`, `Guard`, `Guards`, `Where`, `Step`,
 `parts`, `enter`, `own`, `ownedIn`, `repeats`, `spots`, `Entry`, `Spot.holds`,
-`broken`, `check`, `Place`. They are §7.37.1 and §7.37.2; review them like
+`broken`, `check`, `Place`, `Reordered`. They are §7.37.1 and §7.37.2; review them like
 spec text. That `crates/entia_codegen` builds the same check is tested by the
 conformance cases, which run on both.
 -/
@@ -381,5 +383,82 @@ theorem check_nil {G : Guards} {K : Kinds} {call : Nat → List Value → Except
     | cons s ss ih =>
       simp only [broken, all s List.mem_cons_self, ih fun s hs => all s (List.mem_cons_of_mem _ hs),
         bind, Except.bind, pure, Except.pure, ↓reduceIte]
+
+/-- The same types, with the rules of each in some other order. -/
+def Reordered (G G' : Guards) : Prop :=
+  ∀ n, (G'.get n).fields = (G.get n).fields ∧ (G'.get n).states = (G.get n).states ∧
+    (G.get n).rules.Perm (G'.get n).rules
+
+theorem parts_order {G G' : Guards} (h : Reordered G G') (K : Kinds) (t : CTy) (v : Value) :
+    parts G' K t v = parts G K t v := by
+  unfold parts
+  split <;> simp only [(h _).1, (h _).2.1]
+
+theorem own_order {G G' : Guards} (h : Reordered G G') (K : Kinds) (t : CTy) (v : Value)
+    (w : Where) : (own G K t v w).Perm (own G' K t v w) := by
+  unfold own
+  split
+  · exact (h _).2.2.map _
+  · exact (h _).2.2.map _
+  · exact ((h _).2.2.map _).append_left _
+  · exact .refl _
+
+theorem flatMap_order {α β : Type} {f g : α → List β} :
+    ∀ {l : List α}, (∀ a ∈ l, (f a).Perm (g a)) → (l.flatMap f).Perm (l.flatMap g)
+  | [], _ => .refl _
+  | a :: l, h => by
+    simp only [List.flatMap_cons]
+    exact (h a List.mem_cons_self).append (flatMap_order fun b hb => h b (List.mem_cons_of_mem _ hb))
+
+theorem spots_reordered {G G' : Guards} (h : Reordered G G') (K : Kinds) (t : CTy) (v : Value)
+    (w : Where) : (spots G K t v w).Perm (spots G' K t v w) := by
+  rw [spots_order, spots_order, parts_order h]
+  exact (flatMap_order fun p hp => spots_reordered h K p.2.1 p.2.2 _).append (own_order h K t v _)
+termination_by (sizeOf v, sizeOf t)
+decreasing_by
+  rcases parts_size (s := p.1) (t' := p.2.1) (v' := p.2.2) hp with h | ⟨h1, h2⟩
+  · exact Prod.Lex.left _ _ h
+  · rw [h1]; exact Prod.Lex.right _ h2
+
+theorem broken_order {call : Nat → List Value → Except Failure Value} {ss ss' : List Spot}
+    (h : ss.Perm ss') :
+    ∀ {es : List Entry}, broken call ss = .ok es → ∃ es', broken call ss' = .ok es' ∧ es.Perm es' := by
+  have two : ∀ {s : Spot} {ss : List Spot} {es : List Entry}, broken call (s :: ss) = .ok es ↔
+      ∃ b later, s.holds call = .ok b ∧ broken call ss = .ok later ∧
+        es = if b then later else s.entry :: later := by
+    intro s ss es
+    simp only [broken, bind, Except.bind, pure, Except.pure]
+    cases s.holds call <;> cases broken call ss <;> simp [eq_comm]
+  induction h with
+  | nil => intro es h; exact ⟨es, h, .refl _⟩
+  | cons s _ ih =>
+    intro es h
+    obtain ⟨b, later, hs, hl, rfl⟩ := two.1 h
+    obtain ⟨later', hl', hp⟩ := ih hl
+    refine ⟨_, two.2 ⟨b, later', hs, hl', rfl⟩, ?_⟩
+    cases b
+    · exact hp.cons _
+    · exact hp
+  | swap s s' _ =>
+    intro es h
+    obtain ⟨b, _, hs, hl, rfl⟩ := two.1 h
+    obtain ⟨b', later, hs', hl', rfl⟩ := two.1 hl
+    refine ⟨_, two.2 ⟨b', _, hs', two.2 ⟨b, later, hs, hl', rfl⟩, rfl⟩, ?_⟩
+    cases b <;> cases b'
+    · exact .swap ..
+    all_goals exact .refl _
+  | trans _ _ ih ih' =>
+    intro es h
+    obtain ⟨_, h', hp⟩ := ih h
+    obtain ⟨es', h'', hp'⟩ := ih' h'
+    exact ⟨es', h'', hp.trans hp'⟩
+
+/-- **The order of the rules never matters** (SPEC §7.19.9): with the rules of
+every type in another order, the same are broken, and where one could not be
+worked out, one cannot. -/
+theorem check_order {G G' : Guards} (h : Reordered G G') {K : Kinds}
+    {call : Nat → List Value → Except Failure Value} {t : CTy} {v : Value} {es : List Entry}
+    (hc : check G K call t v = .ok es) : ∃ es', check G' K call t v = .ok es' ∧ es.Perm es' :=
+  broken_order (spots_reordered h K t v {}) hc
 
 end Entia.Results

@@ -1,0 +1,40 @@
+import standard {
+    type Option
+    value Int
+    operator "*"(Decimal, Decimal)
+    operator "*"(Int, Int)
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator "-"(Decimal)
+    operator "-"(Decimal, Decimal)
+    operator "-"(Int)
+    operator "-"(Int, Int)
+    operator "/="(Item, Item)
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator "<"(String, String)
+    operator "<="(Decimal, Decimal)
+    operator "<="(Int, Int)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
+    operator ">="(Decimal, Decimal)
+    operator ">="(Int, Int)
+    operator ">="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+    constant Int.zero
+}
+
+import standard.collections {
+    type List
+    function first(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

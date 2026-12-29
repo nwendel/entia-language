@@ -1,0 +1,8 @@
+function next(n: Int): Option<Int> {
+    ensures {
+        larger: result is not none implies result > n
+        given: result is not none
+    }
+
+    return n + 1
+}

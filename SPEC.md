@@ -1193,7 +1193,7 @@ action Order.ship() {
 ```
 
 Each rule is `name: expression` of type `Bool` (§3, §7.12.11), with names
-unique within the block, and reads what the rules above it say is there; the conjunction of the rules is the action's **guard** (§7.3).
+unique within the block, and is read on its own (§7.19.9); the conjunction of the rules is the action's **guard** (§7.3).
 A `requires` block after a change is `E0100`. That the rules hold is proved
 where a command calls the action (§7.15.1), so an action never refuses when
 it runs. An action has no `fail` (only a command fails, §7.60.2).
@@ -1458,9 +1458,9 @@ action Account.close() {
   for a dimension, §7.12.3), `place.append(e)`, `place.remove(e)` and
   a deletion (`self.lines[line].drop()`). Each may stand anywhere in the body,
   and the same place may be changed more than once.
-- **Rules.** A rule of `requires` may read what the rules above it say is
-  there: `known: self.lines |> any(lambda line => line.code = key)`, then
-  `few: self.lines[key].quantity < 100`.
+- **Rules.** Each rule of `requires` is read on its own, in any order (§7.19.9). One that looks an
+  entity up (`few: self.lines[key].quantity < 100`) needs it to be there as a line of the body does, so
+  what calls the action has that to prove too (§7.15.1).
 - **Names.** An expression reads the parameters, the `let`s and `var`s
   before it, and what is of the aggregate through `self`. A `let` may not
   have the name of a parameter or an earlier `let` (`E0241`). A name that is
@@ -3067,8 +3067,8 @@ the loop (`E0216`); an `invariants` block elsewhere in a function is
 round**, with the loop's name being `first - 1`; and it is true **after a
 round** that did not return, given that it was true after the round
 before (with the loop's name one lower). What a call in a rule needs itself (its
-`requires`) is proved in both places too, with the rules above it known
-(2026-12-27; before, it was not asked). After the loop, when `first <=
+`requires`) is proved in both places too, without the other rules of the block
+(§7.19.9). After the loop, when `first <=
 last` and no round returned, every invariant is known with the loop's name being `last`: a round that
 returns need not keep them, so of a run that returned nothing is known by them, also in what called
 the function. And
@@ -3173,6 +3173,41 @@ what the invariants say of the round before; after the loop they hold of what is
 to the list it counts. Inside a round of a loop that is read exactly (§7.46.1, §7.46.10) there is no
 place to stop at, as such a round stands for all of them. What the `if`s of one round leave is said once
 there (§7.46.11), and a test that reads what an `if` before it left has a name.
+
+7.19.9 **Each rule on its own (2026-12-29, G27).** Niklas, 2026-12-29: "i think order should not
+matter". No rule of a block is read with what another rule of that block says, so the rules may be
+written in any order: whether a program is accepted, and what it does, never hangs on it. A rule says
+itself when it applies, with `implies` (or `and`, or `or`):
+
+```entia
+function above(n: Option<Int>): Int {
+    requires {
+        big: n is not none implies n > 3
+        there: n is not none
+    }
+
+    return n - 3
+}
+```
+
+`big: n > 3` alone is `E0226`, above `there` and below it, and the message says what to write.
+
+- **Which blocks**: `requires`, `ensures` and `invariants`, of everything that has one: a function, an
+  operator, a command, a constructor, an action, a deletion, a value, a refinement, an entity, an
+  aggregate, a loop. The rules that a combination takes from its sides (§7.31.3) are one block.
+- **What is not known in a rule** is all that another one says: that an option holds something, which case or state something is
+  (§7.61.3), so also which fields it has; and what a call or a value in the rule needs is proved without it
+  (`first: at(self.sizes, 0) > 0` needs `count(self.sizes) > 0 implies` in front, or it is `E0310`).
+- **What a rule does know** is what holds around its block: that the parameters are valid; in an `ensures`, the
+  `requires` of the same body; in the `invariants` of a loop, what is known before the loop and, after a
+  round, what all of them said of the round before.
+- **After the block** all the rules are known together: the body knows everything that its `requires` says.
+- **What a caller is told**: where several rules of one call do not hold, those that follow from one that is
+  reported need not be reported too, so which are named may hang on the order; that something is, does not.
+
+Since every rule has a meaning whatever the others say, each can be worked out where data is read
+(§7.37.2) and all that are broken are listed. `check_order` in `proofs/Entia/Core/Results.lean` is that in Lean: with the rules of
+every type in another order, the same are broken.
 
 7.20 **Operators of the program (decided 2026-12-09, X6).** A program can
 say what an operator of §7.17.3 means for its own values. An **operator**
@@ -10386,12 +10421,14 @@ it was told, until something the expression reads is changed.
   whose block returns or fails; on the right of `and` where the left is true, of
   `or` where it is false, of `implies` where it is true, in any expression;
   through `not`, `and`, `or` and `implies` around it; in a block of a `when`;
-  after a rule of `requires`, in the rules after it and in the body, and after a
-  rule of an `invariants` or `ensures` in the later ones; through a `let` of
+  in a body by all the rules of its `requires`, but by no rule in another one
+  (§7.19.9); through a `let` of
   the test, or a `var` until it gets another value (`let open := order.status is
   Open`, then `if open { ... }`). So by setting a state (§7.12.3): in its braces the dimension is in
   a state with a transition to it, after it in that state. What both sides of an `if` tell is
-  known after it.
+  known after it. Where a side of `and`, `or` or `implies` is known already not to be so, the test tells
+  what the other says: with `pay is Card` known, `pay is Card implies n is not none` tells that `n` holds
+  something. The rules of a `requires` tell all that follows so from all of them, in whatever order they are.
 - **Told by setting it (2026-12-27, G12).** What a place is set to tells as much as a test
   would: after `note := 3`, `note` holds something, and after `pay := Card { ... }` it is a `Card`.
   - *What sets*: a `let` or a `var`, and an assignment to a name or a field, one or

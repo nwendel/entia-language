@@ -1,0 +1,16 @@
+function f(n: Option<Int>, pay: Pay): Option<Int> {
+    requires {
+        big: n > 3
+        there: n is not none
+        card: pay is Card
+        digits: pay.digits > 3
+    }
+
+    ensures {
+        given: result is not none
+        same: result > 3
+        known: n > 3
+    }
+
+    return n
+}

@@ -1,0 +1,11 @@
+state Life {
+    start Open {
+    }
+    Sent {
+        on: Int
+    }
+
+    transitions {
+        Open to Sent
+    }
+}

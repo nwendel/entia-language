@@ -1,0 +1,13 @@
+/// Of what `db.json` holds every rule is worked out, also where another one is
+/// broken.
+command show(number: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let order := FileDb.get(Identity<Order> {
+        value := number
+    })
+    Console.write("{count(order.lines)}")
+}

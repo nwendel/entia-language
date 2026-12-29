@@ -1,0 +1,56 @@
+{
+  "milestone": "G27",
+  "spec": [
+    "7.19.9",
+    "7.61.3",
+    "7.37.2"
+  ],
+  "description": "Rules that say themselves when they apply, each above the one that says that it does, in every kind of block: `invariants` of a value (`Range`), a refinement (`Tenth`), an entity, an aggregate and a loop (`lastOf`), `requires` of a constructor, an action and a function, `ensures` of a function (`next`) and a command (`go`). The body knows what all the rules of its `requires` say together, though each hangs on the one below it (`sumOf`). `there` needs nothing of `few`, which asks its line of the caller. Of an order in `db.json` every rule is worked out, also where the one that says that a value is there is broken (`show`; the run ended without a result there).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "show",
+      "arguments": [
+        "2"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "2",
+                "field": "lines[1]",
+                "type": "Line",
+                "invariant": "given"
+              },
+              {
+                "operation": "FileDb.get",
+                "identity": "2",
+                "field": null,
+                "type": "Order",
+                "invariant": "noted"
+              },
+              {
+                "operation": "FileDb.get",
+                "identity": "2",
+                "field": null,
+                "type": "Order",
+                "invariant": "some"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "go",
+      "stdout": "15\n9\n1 5\n"
+    }
+  ]
+}

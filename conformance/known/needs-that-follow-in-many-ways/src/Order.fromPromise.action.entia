@@ -2,7 +2,7 @@
 action Order.fromPromise() {
     requires {
         some: count(self.lines) > 0
-        small: smallest(self.lines) < 3
+        small: count(self.lines) > 0 implies smallest(self.lines) < 3
     }
 
     self.lines := []

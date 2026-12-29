@@ -1,0 +1,11 @@
+constructor Line.create(code: Identity<Line>, quantity: Option<Int>) {
+    requires {
+        given: quantity is not none
+        large: quantity > 0
+    }
+
+    return Line {
+        code := code
+        quantity := quantity
+    }
+}

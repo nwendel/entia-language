@@ -1,0 +1,14 @@
+aggregate Order {
+    identity number: Int
+    note: Option<Int>
+    sizes: List<Int>
+    lines: List<Line>
+    life: Life
+
+    invariants {
+        large: note is not none implies note > 3
+        noted: note is not none
+        firstIsLarge: count(sizes) > 0 implies at(sizes, 0) > 0
+        some: count(sizes) > 0
+    }
+}

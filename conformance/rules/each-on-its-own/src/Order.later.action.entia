@@ -1,0 +1,8 @@
+action Order.later() {
+    requires {
+        late: self.life is Sent implies self.on > 6
+        sent: self.life is Sent
+    }
+
+    self.note := self.on + 1
+}

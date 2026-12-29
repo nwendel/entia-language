@@ -345,9 +345,15 @@ impl Said {
         }
     }
 
-    fn and(self, other: Said) -> Said {
+    /// Of both. A way for them to be false that is not `possible` is none.
+    fn and(self, other: Said, possible: &dyn Fn(&Facts) -> bool) -> Said {
+        let first = both(self.yes.clone(), &other.no);
         Said {
-            no: either(&self.no, &both(self.yes.clone(), &other.no)),
+            no: match (possible(&self.no), possible(&first)) {
+                (true, false) => self.no,
+                (false, true) => first,
+                _ => either(&self.no, &first),
+            },
             yes: both(self.yes, &other.yes),
         }
     }
@@ -713,6 +719,16 @@ impl Known {
         nearest(facts.collect())
     }
 
+    /// Whether what was asked leaves room for `facts`.
+    fn may_be_so(&self, facts: &Facts) -> bool {
+        let ruled_out = |fact: &Fact| {
+            let known = self.here.facts.iter().find(|f| f.of == fact.of);
+            let asked = known.and_then(|f| f.asked.as_ref());
+            asked.is_some_and(|asked| asked.iter().all(|k| !fact.left.contains(k)))
+        };
+        !facts.iter().any(ruled_out)
+    }
+
     /// What `cond` says; `count` gives how many a place can be, where it is
     /// one of a few, and `place` which place an expression is.
     pub(super) fn says(
@@ -731,19 +747,22 @@ impl Known {
                 no: fact((0..all).filter(|other| *other != k).collect()),
             }
         };
+        let possible = |facts: &Facts| self.may_be_so(facts);
         match cond {
             Expr::At { of, .. } => self.says(of, count, place),
             Expr::Once { .. } => self.says(&cond.unfolded(), count, place),
             Expr::Not(of) => self.says(of, count, place).not(),
-            Expr::And(a, b) => self.says(a, count, place).and(self.says(b, count, place)),
+            Expr::And(a, b) => {
+                (self.says(a, count, place)).and(self.says(b, count, place), &possible)
+            }
             // `a or b` is `not (not a and not b)`.
             Expr::Or(a, b) => {
                 let (a, b) = (self.says(a, count, place), self.says(b, count, place));
-                a.not().and(b.not()).not()
+                a.not().and(b.not(), &possible).not()
             }
             Expr::Implies(a, b) => {
                 let (a, b) = (self.says(a, count, place), self.says(b, count, place));
-                a.and(b.not()).not()
+                a.and(b.not(), &possible).not()
             }
             Expr::IsNone(of) => one(of, 0, 2),
             Expr::IsCase { of, case, .. } => match count(cond) {

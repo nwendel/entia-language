@@ -435,7 +435,7 @@ fn required<'p>(program: &'p Proving<'p>, of: Of<'p>) -> Vec<(&'p Expr, Named<'p
 
 /// The rule of the `requires` of a body itself that `s` is: the first things
 /// it asks (SPEC.md §7.15.1).
-fn own_rule(s: &FnStmt) -> Option<(&Expr, &Need)> {
+pub(super) fn own_rule(s: &FnStmt) -> Option<(&Expr, &Need)> {
     match s {
         FnStmt::Check { cond, need }
             if matches!(need.what, Needed::Rule(_))
