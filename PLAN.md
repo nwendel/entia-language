@@ -94,7 +94,10 @@ Running:
      the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
   5. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.
-- "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22), all but its last piece. The rule for the whole build: a value may hold itself, directly or through others,
+
+Done before it, the newest first:
+
+- "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
   One rule for a `List`, an `Option`, a choice and a state. In three pull requests:
   1. Done: whether a choice takes a value is asked of each choice once, in every place that asks. Before it, a choice that reaches itself
@@ -105,15 +108,15 @@ Running:
   2. Done: the rule itself, in the checker, the run, the prover and Lean (SPEC §5.3, §7.65). Such a value works everywhere a value does: made, read, compared, in a
      constant, kept in an aggregate and in `db.json`. Values may be thousands of levels deep; one too deep for the memory of a run ends it with `TooDeep`, in place of a crash,
      and `db.json` takes 2,000 levels (it was 128).
-  3. Open: an entity that owns itself (`inner: List<Task>` in `Task`), which is refused (`E0900`), makes `entia check` end with a stack overflow
-     where a body needs its rules, as an action with a loop over them does.
+  3. Done: an entity that owns itself (`inner: List<Task>` in `Task`), which is refused (`E0900`), made `entia check` end with a stack overflow
+     where a body needed its rules, as an action with a loop over them does. The rules of the entities in an entity are gone into once for each type.
+     And a value that holds the same one twice, and that one another twice (`let b := Tree { left := a, right := a }`), took three times as long to check for each level,
+     ten levels 20 seconds; now ten take 1, sixteen 6.
+     Found on the way: which state a state in a field of a state is, was not known from what it was set to (`a2.inner.inner` after three `let`s), nor what a value in an optional field of a state holds; both are now.
   Left, each for good reason:
   - A type that is itself by what it *is*, not by what it holds, stays refused (`E0208`; `value Ping is Pong or Int` with `value Pong is Ping or String`): a limit there will
     always be, as `3` would be a `Ping` in as many ways as one likes.
   - What is so of every part of a tree, and any function that calls itself for each part: a big piece of its own, queued as "Let functions walk through trees" (13 below).
-
-Done before it, the newest first:
-
 - "Let constants stand on their own" (Niklas 2026-12-28: "the idea that constants always hang off a type is probably a mistake since i am forced to have empty types
   just to hold some of them", 2026-12-29: "yes go with this"; G23, SPEC §7.42). The rule for the whole build: a constant is declared, imported, used, checked and run in one
   way, and the type before its name is optional. Done, in one pull request: `constant workingDays := [1, 2, 3, 4, 5]` in `workingDays.constant.entia`, used as `workingDays` in every
@@ -304,7 +307,7 @@ intrinsic.
     so "`pay.exp` is a number" on its own would accept wrong programs.
 5. (Done, see above: "Make an order loaded twice the same".)
 6. (Done, see above: "Change states with an assignment".)
-7. (Running, see above: "Let values contain themselves".)
+7. (Done, see above: "Let values contain themselves".)
 8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
 9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
@@ -1378,6 +1381,11 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- Should a constant on a type always be of that type (`Language.english` a `Language`), now that one can stand on its own (`maxOrderLines` in place of `Order.maxLines`)? Open
+  (Niklas 2026-12-29: "not right now, just something to think about"). It would take away `Order.maxLines := 50`, and a shape could only ask for a constant of the type itself.
+- Decided, not to be built: a rule in `invariants` or `requires` does not count on the rules above it being true (Niklas 2026-12-29: "i think order should not matter"). A rule says itself
+  when it applies, with `implies`. In one way the order does matter today: a rule may read what the rules above it say is there (SPEC §7.12.11), so with `n: Option<Int>` the rule `big: n > 3` is
+  right after `there: not (n is none)` and `E0226` before it. Whether that changes is not decided.
 - A constant whose rule makes a list of 40,000 to 60,000 items one by one takes `entia check` over 50 seconds, while 30,000 and 200,000 are quick (found in the review of PR 116,
   2026-12-28; it was so before). The cause is not known.
 - Queries of a database and what a command has changed (Niklas 2026-12-28: "some of the loading stuff might get tricky when we start to do queries"). A query

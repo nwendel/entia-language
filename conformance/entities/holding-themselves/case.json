@@ -1,0 +1,34 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.14.10"
+  ],
+  "description": "Entities that lead back to each other in more than one way, used in every kind of body: each owned list that leads back is reported, and nothing else (the checker went into them without an end).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Step.entity.entia",
+      "line": 4,
+      "column": 17
+    },
+    {
+      "code": "E0900",
+      "file": "Sub.entity.entia",
+      "line": 4,
+      "column": 18
+    },
+    {
+      "code": "E0900",
+      "file": "Sub.entity.entia",
+      "line": 5,
+      "column": 18
+    },
+    {
+      "code": "E0900",
+      "file": "Task.entity.entia",
+      "line": 4,
+      "column": 18
+    }
+  ]
+}

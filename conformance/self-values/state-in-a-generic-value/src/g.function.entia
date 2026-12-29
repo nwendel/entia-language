@@ -1,0 +1,7 @@
+function g(): Int {
+    let z: Life := On { a := none, n := 4 }
+    let y: Life := Off { a := Box { v := z }, w := 5 }
+    let x: Life := On { a := Box { v := y }, n := 6 }
+    return x.a.v.a.v.n
+}
+

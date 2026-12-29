@@ -4,6 +4,9 @@
 //! through it.
 
 use super::Expr;
+use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash as _, Hasher as _};
 
 /// A place, as the run form reads it, and which of its few it can still be,
 /// by their numbers: of an option 0 is `none` and 1 what it holds, of a
@@ -81,10 +84,153 @@ pub(super) enum Step {
     Part,
 }
 
+/// How much is known at most of a copy of a value, but for what is up to
+/// [`STEPS_COPIED`] steps deep in it. Where nothing is shared, each is written
+/// somewhere; but a value with another in it twice, and that one with a third in it
+/// twice, has twice as many for each.
+const MOST_COPIED: usize = 1000;
+
+/// How many steps into a copy ([`is_step`]) all is known of it.
+const STEPS_COPIED: usize = 3;
+
+/// The part that `e` is read of, where it is a part.
+fn part_of(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Field { of, .. }
+        | Expr::AggregateField { of, .. }
+        | Expr::EntityField { of, .. }
+        | Expr::StateField { of, .. }
+        | Expr::EntityState { of, .. }
+        | Expr::Held(of)
+        | Expr::CaseOf { of, .. } => Some(of),
+        _ => None,
+    }
+}
+
+/// What `e` is read of, where it is a part or an item of a list.
+fn inside(e: &Expr) -> Option<&Expr> {
+    match e {
+        // A field of a state is read as an option where not each state has it.
+        Expr::ListAt { of, .. } | Expr::Some(of) => Some(of),
+        e => part_of(e),
+    }
+}
+
+/// `place`, what it is inside, and so on.
+fn around(place: &Expr) -> impl Iterator<Item = &Expr> {
+    std::iter::successors(Some(place), |e| inside(e))
+}
+
+/// Whether `e` goes a step into a value: a field, whatever has it, or an item.
+fn is_step(e: &Expr) -> bool {
+    matches!(
+        e,
+        Expr::Field { .. }
+            | Expr::AggregateField { .. }
+            | Expr::EntityField { .. }
+            | Expr::StateField { .. }
+            | Expr::ListAt { .. }
+    )
+}
+
+/// `of`, which reads a part of `from`, as it is read of `to`; `Err` where that is not
+/// to be seen from the parts alone.
+fn moved(of: &Expr, from: &Expr, to: &Expr) -> Result<Option<Expr>, ()> {
+    let mut steps = 0;
+    for e in around(of) {
+        match e {
+            e if e == from => {
+                let mut out = of.clone();
+                let mut place = &mut out;
+                for _ in 0..steps {
+                    place = place.children_mut().swap_remove(0);
+                }
+                place.clone_from(to);
+                return Ok(Some(out));
+            }
+            // The position may read it too.
+            Expr::ListAt { position, .. } if !matches!(**position, Expr::Int(_)) => break,
+            Expr::Param(_) | Expr::Let(_) => return Ok(None),
+            _ => steps += 1,
+        }
+    }
+    Err(())
+}
+
+/// Of `facts` those of the parts that are least deep.
+fn nearest(mut facts: Facts) -> Facts {
+    if facts.len() > MOST_COPIED {
+        let depth = |f: &Fact| {
+            let steps = around(&f.of).filter(|e| is_step(e)).count();
+            (steps, around(&f.of).count())
+        };
+        facts.sort_by_cached_key(depth);
+        let near = facts.partition_point(|f| depth(f).0 <= STEPS_COPIED);
+        facts.truncate(near.max(MOST_COPIED));
+    }
+    facts
+}
+
+/// Facts by their places: there may be hundreds, whose places are long and alike.
+struct ByPlace(HashMap<u64, Vec<usize>>);
+
+impl ByPlace {
+    fn of(facts: &[Fact]) -> Self {
+        let mut found = ByPlace(HashMap::new());
+        for (k, fact) in facts.iter().enumerate() {
+            found.put(&fact.of, k);
+        }
+        found
+    }
+
+    /// A number that is the same for the same place.
+    fn key(place: &Expr) -> u64 {
+        fn put(place: &Expr, hasher: &mut DefaultHasher) {
+            for e in around(place) {
+                std::mem::discriminant(e).hash(hasher);
+                match e {
+                    Expr::Param(k) | Expr::Let(k) => k.hash(hasher),
+                    Expr::Int(k) => k.hash(hasher),
+                    Expr::Field { field, .. }
+                    | Expr::AggregateField { field, .. }
+                    | Expr::EntityField { field, .. } => field.hash(hasher),
+                    Expr::EntityState { dim, .. } => dim.hash(hasher),
+                    Expr::StateField {
+                        dim, state, index, ..
+                    } => (dim, state, index).hash(hasher),
+                    Expr::CaseOf { case, .. } => case.hash(hasher),
+                    Expr::ListAt { position, .. } => put(position, hasher),
+                    e if inside(e).is_none() => {
+                        e.children().into_iter().for_each(|e| put(e, hasher));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut hasher = DefaultHasher::new();
+        put(place, &mut hasher);
+        hasher.finish()
+    }
+
+    fn put(&mut self, place: &Expr, k: usize) {
+        self.0.entry(Self::key(place)).or_default().push(k);
+    }
+
+    /// Where the one of `place` is in `facts`.
+    fn find(&self, facts: &[Fact], place: &Expr) -> Option<usize> {
+        let alike = self.0.get(&Self::key(place))?;
+        alike.iter().copied().find(|k| facts[*k].of == *place)
+    }
+}
+
 /// What is true where both are.
 fn both(mut a: Facts, b: &[Fact]) -> Facts {
+    if b.is_empty() {
+        return a;
+    }
+    let mut places = ByPlace::of(&a);
     for fact in b {
-        match a.iter_mut().find(|f| f.of == fact.of) {
+        match places.find(&a, &fact.of).map(|k| &mut a[k]) {
             Some(known) => {
                 known.left.retain(|k| fact.left.contains(k));
                 match (&mut known.asked, &fact.asked) {
@@ -100,7 +246,10 @@ fn both(mut a: Facts, b: &[Fact]) -> Facts {
                     known.left.clone_from(asked);
                 }
             }
-            None => a.push(fact.clone()),
+            None => {
+                places.put(&fact.of, a.len());
+                a.push(fact.clone());
+            }
         }
     }
     a
@@ -108,9 +257,10 @@ fn both(mut a: Facts, b: &[Fact]) -> Facts {
 
 /// What is true where either is.
 pub(super) fn either(a: &[Fact], b: &[Fact]) -> Facts {
+    let places = ByPlace::of(b);
     a.iter()
         .filter_map(|fact| {
-            let other = b.iter().find(|f| f.of == fact.of)?;
+            let other = &b[places.find(b, &fact.of)?];
             let or = |a: &[usize], b: &[usize]| {
                 let mut left = a.to_vec();
                 left.extend(b.iter().filter(|k| !a.contains(k)));
@@ -129,8 +279,9 @@ pub(super) fn either(a: &[Fact], b: &[Fact]) -> Facts {
 /// `facts`, which are true where a run comes, beside `never`, where none does:
 /// what was asked is what was asked in both.
 fn beside(facts: &mut Facts, never: &[Fact]) {
+    let places = ByPlace::of(never);
     for fact in facts {
-        let other = never.iter().find(|f| f.of == fact.of);
+        let other = places.find(never, &fact.of).map(|k| &never[k]);
         let other = other.and_then(|f| f.asked.as_ref());
         fact.asked = (fact.asked.take().zip(other)).map(|(mut a, b)| {
             a.extend(
@@ -149,8 +300,9 @@ fn beside(facts: &mut Facts, never: &[Fact]) {
 /// set to.
 fn and_set(sure: &Facts, more: Facts) -> Facts {
     let mut out = sure.clone();
+    let places = ByPlace::of(sure);
     for mut fact in more {
-        if !sure.iter().any(|f| f.of == fact.of) {
+        if places.find(sure, &fact.of).is_none() {
             fact.set_only();
             out.push(fact);
         }
@@ -225,14 +377,7 @@ pub(super) fn has(e: &Expr, part: &Expr) -> bool {
 pub(super) fn is_read(e: &Expr) -> bool {
     match e {
         Expr::Param(_) | Expr::Let(_) => true,
-        Expr::Field { of, .. }
-        | Expr::AggregateField { of, .. }
-        | Expr::EntityField { of, .. }
-        | Expr::StateField { of, .. }
-        | Expr::EntityState { of, .. }
-        | Expr::Held(of)
-        | Expr::CaseOf { of, .. } => is_read(of),
-        _ => false,
+        e => part_of(e).is_some_and(is_read),
     }
 }
 
@@ -371,8 +516,13 @@ impl Known {
     }
 
     pub(super) fn tell(&mut self, facts: &[Fact]) {
+        if facts.is_empty() {
+            return;
+        }
+        let places = ByPlace::of(&self.here.facts);
         self.never |= facts.iter().any(|fact| {
-            let known = self.here.facts.iter().find(|f| f.of == fact.of);
+            let known = places.find(&self.here.facts, &fact.of);
+            let known = known.map(|k| &self.here.facts[k]);
             known.is_some_and(|f| f.left.iter().all(|k| !fact.left.contains(k)))
         });
         self.here.facts = both(std::mem::take(&mut self.here.facts), facts);
@@ -547,15 +697,20 @@ impl Known {
                 _ => None,
             })
         };
-        (self.here.facts.iter())
-            .filter(|fact| has(&fact.of, from))
-            .filter_map(|fact| {
-                let rest = within(&fact.of, &Expr::Bool(true))?;
-                (rest != fact.of && !changed(&rest)).then_some(())?;
-                let of = within(&fact.of, to)?;
-                Some(Fact { of, ..fact.clone() })
-            })
-            .collect()
+        let facts = (self.here.facts.iter()).filter_map(|fact| {
+            match moved(&fact.of, from, to) {
+                Ok(of) => {
+                    let (left, asked) = (fact.left.clone(), fact.asked.clone());
+                    return of.map(|of| Fact { of, left, asked });
+                }
+                Err(()) => has(&fact.of, from).then_some(())?,
+            }
+            let rest = within(&fact.of, &Expr::Bool(true))?;
+            (rest != fact.of && !changed(&rest)).then_some(())?;
+            let of = within(&fact.of, to)?;
+            Some(Fact { of, ..fact.clone() })
+        });
+        nearest(facts.collect())
     }
 
     /// What `cond` says; `count` gives how many a place can be, where it is

@@ -1,0 +1,11 @@
+state Life {
+    start Open {
+    }
+    Shut {
+    }
+
+    transitions {
+        Open to Shut
+        Shut to Shut
+    }
+}

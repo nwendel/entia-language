@@ -1,0 +1,43 @@
+import standard {
+    value Int
+    constant Int.zero
+    type Option
+    operator "and"(Bool, Bool)
+    operator ">="(Decimal, Decimal)
+    operator ">="(Int, Int)
+    operator ">="(Item, Item)
+    operator "<="(Decimal, Decimal)
+    operator "<="(Int, Int)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
+    operator "implies"(Bool, Bool)
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator "<"(String, String)
+    operator "-"(Decimal, Decimal)
+    operator "-"(Int, Int)
+    operator "-"(Decimal)
+    operator "-"(Int)
+    operator "not"(Bool)
+    operator "/="(Item, Item)
+    operator "or"(Bool, Bool)
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator "*"(Decimal, Decimal)
+    operator "*"(Int, Int)
+}
+import standard.collections {
+}
+import standard.entities {
+}
+import standard.text {
+}
+import standard.failures {
+}
+import standard.storage {
+}
+import standard.console {
+}

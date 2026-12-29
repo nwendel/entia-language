@@ -2984,8 +2984,14 @@ impl<'a> Checker<'a> {
 
     /// The invariants of `owner` and of the entities in it, at any depth:
     /// the name of each, whose it is, and that it holds of `owner`,
-    /// parameter 0.
+    /// parameter 0. An entity that would hold its own type is refused
+    /// (SPEC.md §7.14.10), and is gone into once.
     fn rules_kept(&self, owner: &str) -> Vec<(String, String, Expr)> {
+        self.rules_within(owner, &mut Vec::new())
+    }
+
+    /// `rules_kept`, inside the entities `around`, from the outermost.
+    fn rules_within(&self, owner: &str, around: &mut Vec<String>) -> Vec<(String, String, Expr)> {
         let mut out: Vec<(String, String, Expr)> = (self.own_rules.get(owner).into_iter())
             .flatten()
             .map(|rule| {
@@ -2996,15 +3002,18 @@ impl<'a> Checker<'a> {
         let Some(decl) = self.decl_of(owner) else {
             return out;
         };
+        around.push(owner.to_string());
         for (field, declared) in decl.fields.iter().enumerate() {
-            let Some(entity) = self.field_entity(owner, &declared.name.text) else {
+            let entity = self.field_entity(owner, &declared.name.text);
+            let Some(entity) = entity.filter(|entity| !around.contains(entity)) else {
                 continue;
             };
-            for (rule, of, holds) in self.rules_kept(&entity) {
+            for (rule, of, holds) in self.rules_within(&entity, around) {
                 let list = self.field_of(Expr::Param(0), owner, field);
                 out.push((rule, of, Expr::of_every_entity(list, &entity, holds)));
             }
         }
+        around.pop();
         out
     }
 

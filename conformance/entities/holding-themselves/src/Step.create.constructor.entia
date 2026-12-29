@@ -1,0 +1,8 @@
+constructor Step.create(n: Identity<Step>, xs: List<Int>) {
+    return Step {
+        number := n
+        size := 1
+        inSub := []
+        life := Open
+    }
+}

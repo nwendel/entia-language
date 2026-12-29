@@ -1,0 +1,9 @@
+entity Task {
+    identity number: Int
+    size: Int
+    inner: List<Task>
+
+    invariants {
+        p: size >= 0
+    }
+}

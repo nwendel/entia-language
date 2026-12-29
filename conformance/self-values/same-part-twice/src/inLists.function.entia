@@ -1,0 +1,14 @@
+function inLists(): Int {
+    let a0 := Both { n := 0, k := [], a := none }
+    let a1 := Both { n := 1, k := [a0, a0], a := a0 }
+    let a2 := Both { n := 2, k := [a1, a1], a := a1 }
+    let a3 := Both { n := 3, k := [a2, a2], a := a2 }
+    let a4 := Both { n := 4, k := [a3, a3], a := a3 }
+    let a5 := Both { n := 5, k := [a4, a4], a := a4 }
+    let a6 := Both { n := 6, k := [a5, a5], a := a5 }
+    let a7 := Both { n := 7, k := [a6, a6], a := a6 }
+    let a8 := Both { n := 8, k := [a7, a7], a := a7 }
+    return a8.a.a.n + count(a8.k)
+}
+
+

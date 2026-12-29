@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.14.10"
+  ],
+  "description": "An entity may not own itself yet: with a rule and an action that loops over it, that is all that is reported (the checker went into it without an end).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Task.entity.entia",
+      "line": 4,
+      "column": 17
+    }
+  ]
+}

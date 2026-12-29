@@ -1,0 +1,28 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4",
+    "7.61.3"
+  ],
+  "description": "Trees of eight to fourteen levels, each with the one under it more than once, so with thousands of parts: in options, in a state and in lists. They are read, and given to a function, without taking three times as long for each level.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "near",
+      "stdout": "{\"function\":\"near\",\"result\":\"ok\",\"value\":10}\n"
+    },
+    {
+      "command": "deep",
+      "stdout": "{\"function\":\"deep\",\"result\":\"ok\",\"value\":0}\n"
+    },
+    {
+      "command": "inStates",
+      "stdout": "{\"function\":\"inStates\",\"result\":\"ok\",\"value\":8}\n"
+    },
+    {
+      "command": "inLists",
+      "stdout": "{\"function\":\"inLists\",\"result\":\"ok\",\"value\":8}\n"
+    }
+  ]
+}

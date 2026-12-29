@@ -1,0 +1,12 @@
+entity Step {
+    identity number: Int
+    size: Int
+    inSub: List<Sub>
+
+    life: Life
+
+    invariants {
+        p: size >= 0
+        qSub: inSub |> all(lambda x => x.size <= size)
+    }
+}

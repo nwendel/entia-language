@@ -1,0 +1,14 @@
+function inStates(): Int {
+    let a0: Life := On { a := none, b := none, n := 0 }
+    let a1: Life := On { a := a0, b := a0, n := 1 }
+    let a2: Life := On { a := a1, b := a1, n := 2 }
+    let a3: Life := On { a := a2, b := a2, n := 3 }
+    let a4: Life := On { a := a3, b := a3, n := 4 }
+    let a5: Life := On { a := a4, b := a4, n := 5 }
+    let a6: Life := On { a := a5, b := a5, n := 6 }
+    let a7: Life := On { a := a6, b := a6, n := 7 }
+    let a8: Life := On { a := a7, b := a7, n := 8 }
+    let a9: Life := On { a := a8, b := a8, n := 9 }
+    let a10: Life := On { a := a9, b := a9, n := 10 }
+    return a10.b.a.n
+}

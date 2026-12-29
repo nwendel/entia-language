@@ -1,0 +1,9 @@
+function deepest(t: T): Int {
+    var at := t
+    for each step in 1 to 20 {
+        if not (at.l is none) {
+            at := at.l
+        }
+    }
+    return at.n
+}

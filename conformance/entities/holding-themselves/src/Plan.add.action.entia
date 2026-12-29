@@ -1,0 +1,9 @@
+action Plan.add(n: Identity<Task>) {
+    requires {
+        a: self.tasks |> all(lambda t => not (t.number = n))
+        b: self.top > 0
+        c: count(self.tasks) < 5
+    }
+
+    self.tasks.append(Task.create(n, [1]))
+}
