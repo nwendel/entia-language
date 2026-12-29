@@ -1,0 +1,13 @@
+command go() {
+    uses {
+        FileDb
+    }
+
+    let p := Plan.create(1)
+    p.add(3)
+    FileDb.save(p)
+    let plans: List<Plan> := FileDb.all()
+    for each q in plans {
+        q.gone(3)
+    }
+}

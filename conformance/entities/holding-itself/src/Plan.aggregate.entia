@@ -1,0 +1,9 @@
+aggregate Plan {
+    identity key: Int
+    tasks: List<Task>
+    top: Int
+
+    invariants {
+        t: tasks |> all(lambda task => task.size <= top)
+    }
+}

@@ -1,0 +1,11 @@
+action Plan.refresh() {
+    var best := 0
+    for each task in self.tasks {
+        if task.size > best {
+            best := task.size
+        }
+    }
+    self.top := best
+}
+
+

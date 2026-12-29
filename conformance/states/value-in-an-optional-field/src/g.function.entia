@@ -1,0 +1,5 @@
+function g(): Int {
+    let y: Life := On { a := Box { v := 3 }, n := 5 }
+    return y.a.v
+}
+

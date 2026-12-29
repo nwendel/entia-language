@@ -1,0 +1,14 @@
+state Life {
+    start On {
+        a: Option<Box<Life>>
+        n: Int
+    }
+    Off {
+        a: Option<Box<Life>>
+        w: Int
+    }
+
+    transitions {
+        On to Off
+    }
+}

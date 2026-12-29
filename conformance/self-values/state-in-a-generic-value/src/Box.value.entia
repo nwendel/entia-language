@@ -1,0 +1,3 @@
+value Box<T: Value> {
+    v: Option<T>
+}

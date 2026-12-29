@@ -1,0 +1,18 @@
+function deep(): Int {
+    let a0 := T { n := 0, l := none, r := none }
+    let a1 := T { n := 1, l := a0, r := a0 }
+    let a2 := T { n := 2, l := a1, r := a1 }
+    let a3 := T { n := 3, l := a2, r := a2 }
+    let a4 := T { n := 4, l := a3, r := a3 }
+    let a5 := T { n := 5, l := a4, r := a4 }
+    let a6 := T { n := 6, l := a5, r := a5 }
+    let a7 := T { n := 7, l := a6, r := a6 }
+    let a8 := T { n := 8, l := a7, r := a7 }
+    let a9 := T { n := 9, l := a8, r := a8 }
+    let a10 := T { n := 10, l := a9, r := a9 }
+    let a11 := T { n := 11, l := a10, r := a10 }
+    let a12 := T { n := 12, l := a11, r := a11 }
+    let a13 := T { n := 13, l := a12, r := a12 }
+    let a14 := T { n := 14, l := a13, r := a13 }
+    return deepest(a14)
+}

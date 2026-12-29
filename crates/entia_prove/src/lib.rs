@@ -1565,9 +1565,13 @@ struct ReadCall {
 /// A number for a call of `function` on `args`: the same for two that are the
 /// same (`Unit::identical`), and mostly another for two that are not. Of a list
 /// written out it reads the first and the last item, so that a call costs no
-/// more for a longer one.
+/// more for a longer one, and of a value only its first [`PARTS`] parts.
 fn glance(function: usize, args: &[Sym]) -> u64 {
-    fn of(sym: &Sym, to: &mut DefaultHasher) {
+    fn of(sym: &Sym, to: &mut DefaultHasher, left: &mut usize) {
+        let Some(after) = left.checked_sub(1) else {
+            return;
+        };
+        *left = after;
         let text = |t: &str, to: &mut DefaultHasher| {
             t.len().hash(to);
             let bytes = t.as_bytes();
@@ -1579,35 +1583,37 @@ fn glance(function: usize, args: &[Sym]) -> u64 {
             Sym::Dec(_) => {}
             Sym::Option { some, value } => {
                 text(some, to);
-                of(value, to);
+                of(value, to, left);
             }
             Sym::Choice { tag, cases } => {
                 text(tag, to);
-                cases.iter().for_each(|c| of(c, to));
+                cases.iter().for_each(|c| of(c, to, left));
             }
             Sym::Record(value, parts) => {
                 value.hash(to);
-                parts.iter().for_each(|p| of(p, to));
+                parts.iter().for_each(|p| of(p, to, left));
             }
             Sym::Entity { tags, fields, .. } => {
                 tags.iter().for_each(|t| text(t, to));
-                fields.iter().for_each(|f| of(f, to));
+                fields.iter().for_each(|f| of(f, to, left));
             }
             Sym::List(items) => {
                 items.len().hash(to);
-                items
-                    .first()
-                    .into_iter()
-                    .chain(items.last())
-                    .for_each(|i| of(i, to));
+                (items.first().into_iter())
+                    .chain(items[..].get(1..).and_then(<[Sym]>::last))
+                    .for_each(|i| of(i, to, left));
             }
         }
     }
     let mut to = DefaultHasher::new();
     function.hash(&mut to);
-    args.iter().for_each(|a| of(a, &mut to));
+    args.iter().for_each(|a| of(a, &mut to, &mut PARTS.clone()));
     to.finish()
 }
+
+/// How many parts of a value `glance` reads: one that holds the same part twice, and
+/// that the same, has twice as many for each.
+const PARTS: usize = 500;
 
 /// How much of the start and the end of a term `glance` reads.
 const GLANCE: usize = 64;

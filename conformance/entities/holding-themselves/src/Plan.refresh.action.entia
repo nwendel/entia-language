@@ -1,0 +1,13 @@
+action Plan.refresh() {
+    var best := 0
+    for each task in self.tasks {
+        if task.size > best {
+            best := task.size
+        }
+        for each inner in task.inStep {
+            inner.size := 0
+            inner.life := Shut
+        }
+    }
+    self.top := best
+}

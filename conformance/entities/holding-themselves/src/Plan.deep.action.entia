@@ -1,0 +1,5 @@
+action Plan.deep(n: Identity<Task>, m: Identity<Step>) {
+    self.tasks[n].inStep[m].size := 0
+    self.tasks[n].inStep[m].life := Shut
+    self.tasks[n].inStep.append(Step.create(m, []))
+}

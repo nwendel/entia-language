@@ -1,0 +1,15 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "Of a copy all its own fields are known, however many there are.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "g",
+      "stdout": "{\"function\":\"g\",\"result\":\"ok\",\"value\":253}\n"
+    }
+  ]
+}

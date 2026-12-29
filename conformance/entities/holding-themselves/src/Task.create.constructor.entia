@@ -1,0 +1,8 @@
+constructor Task.create(n: Identity<Task>, xs: List<Int>) {
+    return Task {
+        number := n
+        size := 1
+        inStep := []
+        life := Open
+    }
+}

@@ -1,0 +1,3 @@
+function same(a: Task, b: Plan): Bool {
+    return b.tasks |> any(lambda t => t.number = a.number) and b.key = b.key
+}

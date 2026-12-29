@@ -1,0 +1,9 @@
+constructor Sub.create(n: Identity<Sub>, xs: List<Int>) {
+    return Sub {
+        number := n
+        size := 1
+        inStep := []
+        inTask := []
+        life := Open
+    }
+}

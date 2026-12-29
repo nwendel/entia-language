@@ -1,0 +1,12 @@
+entity Task {
+    identity number: Int
+    size: Int
+    inStep: List<Step>
+
+    life: Life
+
+    invariants {
+        p: size >= 0
+        qStep: inStep |> all(lambda x => x.size <= size)
+    }
+}

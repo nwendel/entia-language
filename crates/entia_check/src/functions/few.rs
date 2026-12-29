@@ -184,14 +184,16 @@ impl<'a> Checker<'a> {
                 state,
                 index,
             } => self.field_of_states(of, entity, *dim, (*state, *index)),
+            // Not one that is an option itself: what holds that is read as this.
             Expr::Held(of) => match &**of {
-                Expr::Some(held) => match &**held {
-                    Expr::StateField { .. } => Some((**held).clone()),
-                    Expr::Field { of, .. } if matches!(**of, Expr::CaseOf { .. }) => {
-                        Some((**held).clone())
-                    }
-                    _ => None,
-                },
+                Expr::Some(held) if self.is_option_of_state(held) == Some(false) => {
+                    Some((**held).clone())
+                }
+                _ => None,
+            },
+            // It is read in one way already: no option holds an option.
+            Expr::Some(of) => match &**of {
+                Expr::Some(held) if self.is_option_of_state(held).is_some() => Some((**of).clone()),
                 _ => None,
             },
             Expr::Field { of, value, field } => match &**of {
@@ -241,6 +243,25 @@ impl<'a> Checker<'a> {
         if let Some(one) = one {
             *e = one;
         }
+    }
+
+    /// Whether `e`, a field of a state, is an option; `None` where it is none.
+    fn is_option_of_state(&self, e: &Expr) -> Option<bool> {
+        let read = match e {
+            Expr::StateField {
+                of,
+                entity,
+                dim,
+                state,
+                index,
+            } => self.field_of_states(of, entity, *dim, (*state, *index)),
+            Expr::Field { of, value, field } => match &**of {
+                Expr::CaseOf { of, choice, .. } => self.field_of_cases(of, *choice, *value, *field),
+                _ => None,
+            },
+            _ => None,
+        };
+        read.map(|read| matches!(read, Expr::Some(_)))
     }
 
     /// The field `field` of the value `value`, which is the case that `of`,

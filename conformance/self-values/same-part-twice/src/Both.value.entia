@@ -1,0 +1,5 @@
+value Both {
+    n: Int
+    k: List<Both>
+    a: Option<Both>
+}

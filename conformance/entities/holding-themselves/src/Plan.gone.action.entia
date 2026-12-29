@@ -1,0 +1,3 @@
+action Plan.gone(n: Identity<Task>) {
+    self.tasks[n].drop()
+}
