@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: Int
+    note: Option<Int>
+    lines: List<Line>
+    life: Life
+
+    invariants {
+        sent: life is Sent
+        late: on > 3
+    }
+}

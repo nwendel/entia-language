@@ -1,0 +1,59 @@
+{
+  "milestone": "G27",
+  "spec": [
+    "7.19.9",
+    "7.19.3"
+  ],
+  "description": "What a call in a rule needs is proved without the other rules of the block, above it (`above`) or below it (`below`): in the `requires` of an action, a deletion and a function, in the `invariants` of an aggregate and a refinement. The rules of `requires` are known where a promise is proved, but not the other promises.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.above.action.entia",
+      "line": 3,
+      "column": 17
+    },
+    {
+      "code": "E0310",
+      "file": "Order.aggregate.entia",
+      "line": 7,
+      "column": 26
+    },
+    {
+      "code": "E0310",
+      "file": "Order.below.action.entia",
+      "line": 4,
+      "column": 17
+    },
+    {
+      "code": "E0310",
+      "file": "Order.drop.deletion.entia",
+      "line": 4,
+      "column": 17
+    },
+    {
+      "code": "E0310",
+      "file": "Tenth.value.entia",
+      "line": 4,
+      "column": 29
+    },
+    {
+      "code": "E0310",
+      "file": "f.function.List.entia",
+      "line": 4,
+      "column": 16
+    },
+    {
+      "code": "E0310",
+      "file": "f.function.List.entia",
+      "line": 12,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "f.function.List.entia",
+      "line": 12,
+      "column": 22
+    }
+  ]
+}

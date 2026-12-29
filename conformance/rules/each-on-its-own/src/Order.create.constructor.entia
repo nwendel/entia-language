@@ -1,0 +1,14 @@
+constructor Order.create(number: Identity<Order>, note: Option<Int>, lines: List<Line>) {
+    requires {
+        large: note is not none implies note > 3
+        noted: note is not none
+    }
+
+    return Order {
+        number := number
+        note := note
+        sizes := [note]
+        lines := lines
+        life := Open
+    }
+}

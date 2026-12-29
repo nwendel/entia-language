@@ -1,0 +1,18 @@
+/// In a loop too, whatever its rounds leave.
+function lastOf(notes: List<Int>): Int {
+    var found: Option<Int> := none
+    var seen: List<Int> := [1]
+    for each note in notes {
+        invariants {
+            small: count(seen) > 0 implies at(seen, 0) = 1
+            large: found is not none implies found > 0
+            some: count(seen) > 0
+        }
+
+        seen := seen |> append(note)
+        if note > 0 {
+            found := note
+        }
+    }
+    return found else at(seen, 0)
+}

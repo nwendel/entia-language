@@ -1,0 +1,14 @@
+/// The rule that looks a line up asks that of who calls this, whatever the
+/// others say.
+action Order.send(code: Identity<Line>) {
+    requires {
+        few: self.lines[code].quantity is not none implies self.lines[code].quantity < 100
+        there: self.lines |> any(lambda line => line.code = code)
+        big: count(self.sizes) > 0 implies at(self.sizes, 0) > 4
+        open: self.life is Open
+    }
+
+    self.life := Sent {
+        on := 7
+    }
+}

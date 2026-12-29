@@ -1,0 +1,8 @@
+operator "+"(a: Pay, b: Pay): Int {
+    requires {
+        cards: a is Card and b is Card
+        large: a.digits > b.digits
+    }
+
+    return a.digits + b.digits
+}

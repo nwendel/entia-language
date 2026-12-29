@@ -1,0 +1,8 @@
+action Order.below() {
+    requires {
+        some: count(self.sizes) > 1
+        second: at(self.sizes, 1) > 0
+    }
+
+    self.sizes := [1]
+}

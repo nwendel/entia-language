@@ -6,7 +6,7 @@
     "7.61.3",
     "7.12.12"
   ],
-  "description": "A state is asked for in every body, and a field of it is read wherever the state is known: in a function by `when` (`who`) and after an `if` that returned (`early`), in a lambda after a test beside it (`picked`), in a rule after the rule that tells the state (`take`), in an action after a `when` or a move, of `self`, of a loop's entity and of an entity by its identity (`advance`, `take`), in a command through a `let` of the test (`go`). A field that only some of the states left have is an `Option` (`by` where the order is `Held or Open`).",
+  "description": "A state is asked for in every body, and a field of it is read wherever the state is known: in a function by `when` (`who`) and after an `if` that returned (`early`), in a lambda after a test beside it (`picked`), in a rule after the test that tells the state (`take`), in an action after a `when` or a move, of `self`, of a loop's entity and of an entity by its identity (`advance`, `take`), in a command through a `let` of the test (`go`). A field that only some of the states left have is an `Option` (`by` where the order is `Held or Open`).",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

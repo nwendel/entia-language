@@ -1,0 +1,10 @@
+value Range {
+    first: Option<Int>
+    last: Option<Int>
+
+    invariants {
+        inOrder: first is not none and last is not none implies first < last
+        hasFirst: first is not none
+        hasLast: last is not none
+    }
+}

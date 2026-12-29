@@ -8,7 +8,7 @@
     "7.29.5",
     "7.53.5"
   ],
-  "description": "What an option holds and which case a choice is of is known of a field (`noted`, `digits`), a `var` (`counted`), a `let` of the test (`digits`), an option of a choice (`paid`), a loop's name and a lambda's (`large`), in a block of a `when` that names one or two cases (`paid`), on the right of `and` and `implies`, and in the rules of `requires` and `ensures` after the one that tells it (`first`). `when` and `is` ask an option for what it holds (`plus`) and an enumeration for its cases (`size`). `is` asks a call (`go`).",
+  "description": "What an option holds and which case a choice is of is known of a field (`noted`, `digits`), a `var` (`counted`), a `let` of the test (`digits`), an option of a choice (`paid`), a loop's name and a lambda's (`large`), in a block of a `when` that names one or two cases (`paid`), on the right of `and` and `implies`, and in the body after the rules of `requires` that tell it (`first`). `when` and `is` ask an option for what it holds (`plus`) and an enumeration for its cases (`size`). `is` asks a call (`go`).",
   "verdict": "accepted",
   "diagnostics": [
     {

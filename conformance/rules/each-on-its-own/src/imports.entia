@@ -1,0 +1,32 @@
+import standard {
+    type Option
+    value Int
+    function remainder(Int, Int)
+    operator "+"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function any(List, function)
+    function append(List, Item)
+    function at(List, Int)
+    function count(List)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+}

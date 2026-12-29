@@ -1,0 +1,25 @@
+command go(): Int {
+    uses {
+        Console
+        FileDb
+    }
+
+    ensures {
+        exact: result > 2 implies result = 3
+        above: result > 2
+    }
+
+    let order := Order.create(1, 5, [Line.create(1, 2)])
+    order.send(1)
+    order.later()
+    FileDb.insert(order)
+    Console.write("{sumOf(1, 2, 3, Card { digits := 4, expires := 5 })}")
+    Console.write("{lastOf([3, 9, 0])}")
+    let range := Range {
+        first := 1
+        last := 2
+    }
+    let tenth: Tenth := 5
+    Console.write("{range.first} {tenth}")
+    return 3
+}

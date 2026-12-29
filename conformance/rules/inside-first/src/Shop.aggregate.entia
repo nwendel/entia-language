@@ -1,0 +1,14 @@
+aggregate Shop {
+    identity number: Int
+    t: Option<Ten>
+    pack: Pack
+    lines: List<Line>
+
+    invariants {
+        x: t is not none implies remainder(15, t) = 0
+        once: lines |> all(lambda l =>
+            remainder(10, 2 - (lines |> where(lambda m => m.code = l.code) |> count())) = 0)
+        packed: pack is Box implies remainder(20, pack.p) = 0
+        few: count(lines) < 2
+    }
+}

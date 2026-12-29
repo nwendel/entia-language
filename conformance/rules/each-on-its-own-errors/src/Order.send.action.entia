@@ -1,0 +1,9 @@
+action Order.send(pay: Pay) {
+    requires {
+        card: pay is Card
+        long: pay.digits > 3
+        noted: self.note is not none
+    }
+
+    self.note := self.note + pay.digits
+}

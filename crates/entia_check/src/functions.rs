@@ -3876,10 +3876,9 @@ impl<'a> Checker<'a> {
             } else {
                 named.insert(&name.text, name.span);
             }
-            let typed = self.expr(cx, &scope, e, Expect::Type(&Ty::Bool));
-            self.told(&mut scope, typed.expr.as_ref());
-            requires.push((name, typed.expr));
+            requires.push((name, self.rule(cx, &scope, e)));
         }
+        self.told(&mut scope, requires.iter().filter_map(|(_, e)| e.as_ref()));
         // `ensures` reads the parameters and the result, which it calls
         // `result`: the parameter after the last (SPEC.md §7.43.2).
         let mut ensures = Vec::new();
@@ -3897,7 +3896,6 @@ impl<'a> Checker<'a> {
                 );
             }
             scope.params.push((RESULT, result.clone()));
-            let mut there = scope.clone();
             let mut named: HashMap<&str, Span> = HashMap::new();
             for (name, e) in &function.ensures {
                 if let Some(span) = named.get(name.text.as_str()) {
@@ -3905,11 +3903,10 @@ impl<'a> Checker<'a> {
                 } else {
                     named.insert(&name.text, name.span);
                 }
-                let typed = self.expr(cx, &there, e, Expect::Type(&Ty::Bool));
-                self.told(&mut there, typed.expr.as_ref());
+                let expr = self.rule(cx, &scope, e);
                 self.sites.push(name.span);
                 let site = self.sites.len() - 1;
-                ensures.push(typed.expr.map(|expr| crate::run::Ensures {
+                ensures.push(expr.map(|expr| crate::run::Ensures {
                     name: name.text.clone(),
                     expr,
                     site,
@@ -4232,7 +4229,6 @@ impl<'a> Checker<'a> {
                 );
             }
             scope.params.push((RESULT, result.clone()));
-            let mut there = scope.clone();
             let mut named: HashMap<&str, Span> = HashMap::new();
             for (name, e) in &body.ensures {
                 if let Some(span) = named.get(name.text.as_str()) {
@@ -4240,11 +4236,10 @@ impl<'a> Checker<'a> {
                 } else {
                     named.insert(&name.text, name.span);
                 }
-                let typed = self.expr(cx, &there, e, Expect::Type(&Ty::Bool));
-                self.told(&mut there, typed.expr.as_ref());
+                let expr = self.rule(cx, &scope, e);
                 self.sites.push(name.span);
                 let site = self.sites.len() - 1;
-                ensures.push(typed.expr.map(|expr| crate::run::Ensures {
+                ensures.push(expr.map(|expr| crate::run::Ensures {
                     name: name.text.clone(),
                     expr,
                     site,
@@ -5680,13 +5675,11 @@ impl<'a> Checker<'a> {
     fn loop_invariants(
         &mut self,
         cx: &Cx<'_, 'a>,
-        scope: &mut Scope<'a>,
+        scope: &Scope<'a>,
         invariants: &'a [(Name, ValueExpr)],
     ) -> Option<Vec<LoopInvariant>> {
         let mut named: HashMap<&str, Span> = HashMap::new();
         let mut kept = Some(Vec::new());
-        // Each rule is read where those before it hold.
-        let mut there = scope.clone();
         for (invariant, e) in invariants {
             if let Some(span) = named.get(invariant.text.as_str()) {
                 self.duplicate(
@@ -5699,11 +5692,10 @@ impl<'a> Checker<'a> {
             } else {
                 named.insert(&invariant.text, invariant.span);
             }
-            let typed = self.expr(cx, &there, e, Expect::Type(&Ty::Bool));
-            self.told(&mut there, typed.expr.as_ref());
+            let expr = self.rule(cx, scope, e);
             self.sites.push(invariant.span);
             let site = self.sites.len() - 1;
-            match (kept.as_mut(), typed.expr) {
+            match (kept.as_mut(), expr) {
                 (Some(list), Some(expr)) => list.push(LoopInvariant {
                     name: invariant.text.clone(),
                     expr,
@@ -5820,7 +5812,7 @@ impl<'a> Checker<'a> {
         // The rules of a refinement read the value itself, as `value`
         // (SPEC.md §7.23.2).
         let refinement = decl.refines.is_some();
-        let mut scope = match refinement {
+        let scope = match refinement {
             true => Scope {
                 path,
                 names: "`value`, the value itself (a refinement has no fields of its own)",
@@ -5856,15 +5848,14 @@ impl<'a> Checker<'a> {
         // problem in them is the side's, in its file.
         if decl.expanded && !decl.has_broken_members {
             let mut seen = Vec::new();
-            let mut known = Known::default();
             for (side_path, side, invariant) in self.side_rules(decl, &mut seen) {
-                let mut side_scope = Scope {
+                let side_scope = Scope {
                     path: side_path,
                     names: scope.names,
                     params: scope.params.clone(),
                     lets: Vec::new(),
                     vars: HashSet::new(),
-                    known,
+                    known: Known::default(),
                     tried: HashMap::new(),
                     fields: None,
                     acting: None,
@@ -5873,13 +5864,11 @@ impl<'a> Checker<'a> {
                 self.sites.clear();
                 self.refine_sites.clear();
                 let before = self.out.len();
-                let typed = self.expr(cx, &side_scope, &invariant.expr, Expect::Type(&Ty::Bool));
-                self.told(&mut side_scope, typed.expr.as_ref());
-                known = side_scope.known;
-                if typed.expr.is_none() {
+                let expr = self.rule(cx, &side_scope, &invariant.expr);
+                if expr.is_none() {
                     self.unread(before, side_path, &invariant.name);
                 }
-                if let (Some(expr), true) = (typed.expr, self.out.len() == before) {
+                if let (Some(expr), true) = (expr, self.out.len() == before) {
                     self.invariants.push(crate::run::Invariant {
                         value: self.value_index(&name.text),
                         refinement: false,
@@ -5913,13 +5902,12 @@ impl<'a> Checker<'a> {
             self.sites.clear();
             self.refine_sites.clear();
             let before = self.out.len();
-            let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
-            self.told(&mut scope, typed.expr.as_ref());
-            if typed.expr.is_none() {
+            let expr = self.rule(cx, &scope, &invariant.expr);
+            if expr.is_none() {
                 self.unread(before, path, &invariant.name);
             }
             if let (Some(expr), true, false, true) = (
-                typed.expr,
+                expr,
                 self.out.len() == before,
                 decl.has_broken_members,
                 decl.type_parameters.is_empty(),
@@ -5982,12 +5970,13 @@ impl<'a> Checker<'a> {
     }
 
     fn type_mismatch(&mut self, scope: &Scope<'_>, e: &ValueExpr, expected: &str, found: &str) {
+        let ask = self.ask_whether_there(e, expected, found);
         self.report(
             Diagnostic::new(
                 Code::TypeMismatch,
                 scope.path,
                 e.span,
-                format!("expected {expected}, found {found}"),
+                format!("expected {expected}, found {found}{ask}"),
             )
             .with_expected(expected.trim_matches('`'))
             .with_found(found.trim_matches('`')),
@@ -7836,9 +7825,9 @@ impl<'a> Checker<'a> {
                     let now = Typed::of(self.whole(aggregate), own);
                     return match now.ty {
                         Some(Ty::EntityRef(_)) => {
-                            self.entity_field(scope, now, aggregate, &as_name)
+                            self.entity_field(scope, now, aggregate, (None, &as_name))
                         }
-                        _ => self.aggregate_field(scope, now, aggregate, &as_name),
+                        _ => self.aggregate_field(scope, now, aggregate, (None, &as_name)),
                     };
                 }
                 if self.writes_function(cx, scope, e) {
@@ -8478,22 +8467,22 @@ impl<'a> Checker<'a> {
                 if let Some(Ty::Aggregate(aggregate) | Ty::Unidentified(aggregate)) =
                     typed.ty.clone()
                 {
-                    return self.aggregate_field(scope, typed, &aggregate, field);
+                    return self.aggregate_field(scope, typed, &aggregate, (Some(of), field));
                 }
                 // A field of an entity (SPEC.md §7.45.8).
                 if let Some(Ty::EntityRef(entity)) = typed.ty.clone() {
-                    return self.entity_field(scope, typed, &entity, field);
+                    return self.entity_field(scope, typed, &entity, (Some(of), field));
                 }
                 // A field of the cases a choice can be of (SPEC.md §7.61.3).
-                if let (Some(Ty::Choice(choice)), Some(of)) =
+                if let (Some(Ty::Choice(choice)), Some(read)) =
                     (typed.ty.as_ref().map(Ty::plain), &typed.expr)
                 {
-                    if let Some((ty, read)) =
-                        self.case_field(scope, choice, of.clone(), &field.text)
+                    if let Some((ty, field)) =
+                        self.case_field(scope, choice, read.clone(), &field.text)
                     {
-                        return Typed::of(ty, Some(read));
+                        return Typed::of(ty, Some(field));
                     }
-                    self.no_case_field(scope, of, choice, field);
+                    self.no_case_field(scope, (of, read), choice, field);
                     return Typed::failed();
                 }
                 let Some((name, decl)) = self.value_of(scope, of, &typed) else {
@@ -8956,8 +8945,11 @@ impl<'a> Checker<'a> {
                         e.span,
                         format!(
                             "which state of `{state}` this is, is not known here, so neither are \
-                             its fields; test it first, as in `if ... is {}`",
-                            self.state_names(state).first().unwrap_or(&"Open")
+                             its fields; test it first, {}",
+                            self.ask_first(&format!(
+                                "... is {}",
+                                self.state_names(state).first().unwrap_or(&"Open")
+                            ))
                         ),
                     )
                     .with_expected("a known state")
