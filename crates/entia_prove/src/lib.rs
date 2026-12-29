@@ -8667,6 +8667,9 @@ impl<'p> Unit<'p> {
                     }
                     self.passed.push(known_where(&self.guards, &term));
                     facts = with(&facts, &[&term]);
+                    if let Some(facts) = &facts {
+                        self.given.needs(facts);
+                    }
                     if let Needed::Kept { whole, .. } = &need.what {
                         let whole = self.eval(env, whole, None);
                         if !self.known.contains(&whole) {

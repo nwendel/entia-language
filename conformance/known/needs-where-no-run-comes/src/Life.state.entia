@@ -1,0 +1,14 @@
+state Life {
+    start Open {
+    }
+    Closed {
+        total: Int
+    }
+    Canceled {
+    }
+
+    transitions {
+        Open to Closed
+        Open to Canceled
+    }
+}

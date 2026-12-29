@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use entia_check::run::Expr;
@@ -16,6 +17,10 @@ use super::{
 
 /// The most steps that one question takes: it is about few names.
 const FEW: u32 = BUDGET / 250;
+
+/// The most steps to see that rules can be kept, a fifth of what one try to prove that
+/// nothing keeps them takes: an example of short lists takes few, where there is one.
+const KEPT: u32 = BUDGET / 50;
 
 /// How many models are tried where something is said of every position: that takes
 /// time and no steps.
@@ -81,6 +86,9 @@ pub(super) struct Given {
     /// What each rule reads of what is given, by what it says. What it calls works
     /// out its results from that and from constants alone.
     rules: HashMap<String, Rc<Names>>,
+    /// The paths that end with what the body needed there. That it can be, together with
+    /// what else is known, is asked apart (SPEC.md §7.64.6).
+    needed: HashSet<u64>,
 }
 
 impl Given {
@@ -88,9 +96,31 @@ impl Given {
         self.promised.insert(fact.to_string());
     }
 
+    /// Notes that the last of `path` is what the body needed there.
+    pub(super) fn needs(&mut self, path: &[String]) {
+        self.needed.extend(each_path(path).last());
+    }
+
+    /// What of `path` the body tests.
+    fn tested<'p>(&self, path: &'p [String]) -> HashSet<&'p str> {
+        (path.iter().zip(each_path(path)))
+            .filter(|(_, path)| !self.needed.contains(path))
+            .map(|(fact, _)| fact.as_str())
+            .collect()
+    }
+
     fn has(&self, name: &str) -> bool {
         self.names.has(name) || self.of_constants.has(name)
     }
+}
+
+/// A number for each path that `path` begins with, the whole one last.
+fn each_path(path: &[String]) -> impl Iterator<Item = u64> {
+    let mut hasher = DefaultHasher::new();
+    path.iter().map(move |fact| {
+        fact.hash(&mut hasher);
+        hasher.finish()
+    })
 }
 
 impl Unit<'_> {
@@ -163,7 +193,8 @@ impl Unit<'_> {
     /// body is given for which it is false and all that is known of them holds,
     /// whatever the rest is. A run with other values that comes there does so with
     /// these too. Such contradictions are errors of their own (SPEC.md §7.64), so it
-    /// is not proved, and no proof needs to be looked for.
+    /// is not proved, and no proof needs to be looked for. What leads there, the tests
+    /// around it, is among what has to hold for them: where no run comes, all is proved.
     ///
     /// A fact holds whatever the rest is where it does with each test in it that
     /// reads something else taken for the worst. What only defines what the body
@@ -226,6 +257,8 @@ struct Script<'s> {
     facts: Vec<(&'s str, HashSet<usize>)>,
     /// Which of that only defines what the body works out.
     defines: Vec<bool>,
+    /// Which of that leads there, of what the body tests.
+    path: Vec<bool>,
     /// The functions of the language that it declares (`length`), which are read
     /// everywhere, and what is so of them.
     of_language: Vec<(&'s str, &'s str)>,
@@ -243,6 +276,7 @@ impl<'s> Script<'s> {
             equations: BTreeMap::new(),
             facts: Vec::new(),
             defines: Vec::new(),
+            path: Vec::new(),
             of_language: Vec::new(),
             language_facts: Vec::new(),
         };
@@ -269,10 +303,10 @@ impl<'s> Script<'s> {
             }
         }
         facts.retain(|fact| !(defined.contains(*fact) && script.stands_for(fact)));
-        let given = (0..script.declared.len())
+        let free = (0..script.declared.len())
             .filter(|at| script.free[*at])
             .collect();
-        for at in script.with_defined(&given) {
+        for at in script.with_defined(&free) {
             script.free[at] = true;
         }
         let facts = facts.into_iter().map(|fact| (fact, script.read(fact)));
@@ -286,6 +320,10 @@ impl<'s> Script<'s> {
             }
             !of_text
         });
+        let tested = given.tested(path);
+        script.path = (script.facts.iter())
+            .map(|(fact, _)| tested.contains(fact))
+            .collect();
         // What leads there is asked for, whatever else says the same.
         script.defines = (script.facts.iter())
             .map(|(fact, reads)| {
@@ -361,6 +399,12 @@ impl<'s> Script<'s> {
         if known.is_empty() || !known.iter().all(|at| self.free[*at]) {
             return false;
         }
+        // Where no run comes everything is proved: what leads there has to be possible.
+        for ((_, reads), leads) in facts.iter().zip(&self.path) {
+            if *leads {
+                known.extend(reads.iter().filter(|at| self.free[**at]));
+            }
+        }
         for _ in 0..WIDER {
             if known.len() > MOST_NAMES {
                 return false;
@@ -376,7 +420,7 @@ impl<'s> Script<'s> {
                         Some(rule) if !constant => known_names().any(|name| rule.has(name)),
                         _ => !reads.is_disjoint(&hangs_on),
                     };
-                    !self.defines[*k] && (reads.is_empty() || touches())
+                    self.path[*k] || (!self.defines[*k] && (reads.is_empty() || touches()))
                 })
                 .collect();
             if let (Some(mut said), Some(goal)) = (self.at_worst(&about, &known), parse(goal)) {
@@ -405,7 +449,7 @@ impl<'s> Script<'s> {
             .filter(|k| !self.defines[*k])
             .collect();
         self.at_worst(&all, &known)
-            .is_some_and(|said| self.has_model(&known, &said, BUDGET / 10))
+            .is_some_and(|said| self.has_model(&known, &said, KEPT))
     }
 
     /// The `known` names, and those that are worked out from them.
@@ -649,6 +693,22 @@ mod tests {
         assert!(!is_open(&[&first[..], &[each]].concat(), &[], &[]));
         // Where a test that nobody knows may tell.
         assert!(!is_open(&["(=> (= |unknown| 1) (= |status| 0))"], &[], &[]));
+    }
+
+    #[test]
+    fn where_no_run_comes_nothing_is_open() {
+        // What leads there reads nothing that the goal does.
+        assert!(!is_open(&["(< |n| 5)"], &["(< 10 |n|)"], &[]));
+        assert!(!is_open(&["(< |n| 5)", "(< 10 |n|)"], &[], &[]));
+        assert!(is_open(&["(< |n| 5)"], &["(< 3 |n|)"], &[]));
+        // Whether a test of what is worked out may hold is not told.
+        assert!(!is_open(&["(< |made| 5)"], &[], &[]));
+        // What the body needed there is no test, only where it was needed.
+        let path = ["(< |n| 5)", "(< |n| 9)"].map(str::to_string);
+        let mut given = Given::default();
+        given.needs(&path);
+        assert_eq!(given.tested(&path), HashSet::from(["(< |n| 5)"]));
+        assert_eq!(given.tested(&path[1..]), HashSet::from(["(< |n| 9)"]));
     }
 
     #[test]

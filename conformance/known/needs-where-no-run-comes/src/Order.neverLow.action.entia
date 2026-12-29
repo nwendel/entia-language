@@ -1,0 +1,6 @@
+/// No total is that low, which has nothing to do with the state.
+action Order.neverLow() {
+    if self.total < 5 {
+        self.life := Canceled
+    }
+}

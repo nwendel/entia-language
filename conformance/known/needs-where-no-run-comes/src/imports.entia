@@ -1,0 +1,21 @@
+import standard {
+    value Int
+    operator "+"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+}

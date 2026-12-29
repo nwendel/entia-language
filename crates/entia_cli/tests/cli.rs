@@ -1847,6 +1847,43 @@ fn needs_that_callers_know_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(10), "{took:?}");
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.18): looking for an example that
+/// keeps some rules takes little beside the proof that nothing does, also where neither
+/// is found. Asked once for each length of a list, this took 11 seconds, and takes 3.
+#[test]
+fn rules_without_an_example_stay_within_budget() {
+    let dir = scratch("cubes");
+    let imports = "import standard {
+    value Int
+    operator \"*\"(Int, Int)
+    operator \"+\"(Int, Int)
+    operator \"=\"(Item, Item)
+    operator \">\"(Int, Int)
+}
+";
+    std::fs::write(dir.join("imports.entia"), imports).unwrap();
+    for k in 0..12 {
+        let function = format!(
+            "function cubes{k}(a: Int, b: Int, c: Int): Int {{
+    requires {{
+        cubes: a * a * a + b * b * b = c * c * c + {k}
+        apart: a > b
+    }}
+
+    return 1
+}}
+"
+        );
+        let file = dir.join(format!("cubes{k}.function.Int.Int.Int.entia"));
+        std::fs::write(file, function).unwrap();
+    }
+    let started = std::time::Instant::now();
+    let (code, out, err) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(8), "{took:?}");
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.43.5): what is not proved
 /// is refused soon, however many calls there are to compare: 18 of one function,
 /// each on a list of its own, once took three times as long.

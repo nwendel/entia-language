@@ -555,9 +555,17 @@ fn contradict(program: &Proving<'_>, of: Of<'_>, left_out: &BTreeSet<RuleId>) ->
         (unit, script)
     };
     let given = read(Inputs::Asked(Vec::new())).0.inputs;
-    let mut short = SHORT.iter().map(|n| read(given.counted(*n)));
-    if short.any(|(unit, script)| unit.is_kept(&script)) {
-        return None;
+    let mut asked = BTreeSet::new();
+    for n in SHORT {
+        let (unit, script) = read(given.counted(n));
+        // Rules that read no list say the same for every length.
+        if asked.contains(&script) {
+            break;
+        }
+        if unit.is_kept(&script) {
+            return None;
+        }
+        asked.insert(script);
     }
     let (unit, script) = read(Inputs::Any);
     let proved = match solve_lemma(&script, &unit.sums) {
