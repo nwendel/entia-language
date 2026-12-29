@@ -151,6 +151,11 @@ const MOST_ASKED: usize = 40;
 /// statements says what each of them does.
 const MOST_PARTS: usize = 500;
 
+/// How long what a guess says may be, read in full: one that is longer makes every
+/// question about the others long too, and is not proved (nearly all that are take
+/// a tenth of this).
+pub(super) const LONGEST: usize = 10_000;
+
 /// How many numbers of a loop are compared with each other at most.
 const MOST_NUMBERS: usize = 6;
 
@@ -1847,13 +1852,16 @@ impl Tries {
     /// The proof of what `script` asks. Few tries with few steps each: most guesses
     /// are wrong.
     fn proved(&mut self, unit: &Unit<'_>, script: String) -> Option<(u32, String)> {
+        // Reading a long one takes time too, of which the solver counts nothing.
+        self.steps += (script.len() / 25) as u64;
         let sums = &unit.sums;
+        let nearest = near::nearest(&script);
         let scripts = [
-            (near::nearest(&script), Models::None),
+            (nearest.clone(), Models::None),
             (sums.with_near_firsts(&script, false), Models::None),
             (sums.with_near_firsts(&script, true), Models::None),
             (sums.with_firsts_only(&script), Models::None),
-            (near::nearest(&script), Models::Few),
+            (nearest, Models::Few),
             (Some(script), Models::Few),
         ];
         for (script, models) in scripts {
@@ -1903,9 +1911,23 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
         .flat_map(|((_, slot), guesses)| (0..guesses.len()).map(|k| (*slot, k)))
         .filter(|asked| !known.contains(asked))
         .collect();
+    // The long ones go before anything is asked: what is taken to hold is in every
+    // question.
+    let long: Vec<_> = (asked.iter())
+        .filter(|(slot, k, index)| {
+            guess(*slot, *k).from != From::Written && unit.obligations[*index].term.len() > LONGEST
+        })
+        .map(|(slot, k, _)| (*slot, *k))
+        .collect();
+    let asked = if long.is_empty() { asked } else { Vec::new() };
+    unkept.extend(long);
     let mut proofs = Vec::new();
     for (slot, k, index) in asked {
         if unkept.contains(&(slot, k)) || guess(slot, k).proved {
+            continue;
+        }
+        if guess(slot, k).from != From::Written && tries.steps > MOST_STEPS {
+            unkept.insert((slot, k));
             continue;
         }
         let obligation = &unit.obligations[index];

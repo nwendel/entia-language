@@ -6087,7 +6087,8 @@ SPEC §7.46.16; step 2 of the list work (Niklas 2026-12-26: "We are really strug
 - **Only after a proof failed without guesses**, and only for the loops it reads, so a program that needs none costs what it did.
 - **A loop of no rounds has no last round.** What was guessed of the round's number or of the items walked so far was first taken to hold after every loop; with `1 to count(xs) - 1` and an empty list that proved
   something false (found by random programs, `loops/not-what-rounds-keep`). It holds after the loop only where a round ran.
-- **A guess about a function is not read inside its own guess**, and a guess has a limit on its size: a long row of `if`s doubles it for each one.
+- **A guess about a function is not read inside its own guess**, and a guess has a limit on its size: a long row of `if`s doubles it for each one. One that is long when it is read in full goes before anything is asked, since what
+  is taken to hold is in every question (a random program with lists of entities took minutes).
 
 ## A value may contain itself (decided 2026-12-25, built from 2026-12-28)
 
