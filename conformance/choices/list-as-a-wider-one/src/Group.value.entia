@@ -1,0 +1,3 @@
+value Group<Item: Value> {
+    items: List<Item>
+}

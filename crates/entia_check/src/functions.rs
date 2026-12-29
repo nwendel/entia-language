@@ -1240,21 +1240,31 @@ impl<'a> Checker<'a> {
                 _ => None,
             })?,
         };
-        if self.meaning.contains(&(e.ungrouped().span, choice.clone())) {
-            return None;
-        }
         let cases = self.choice_cases(&choice);
         // A case that takes it only as this choice again, which the case
         // holds, is none that says which it is.
         let takes = |case: &Ty| self.takes_in(cx, scope, e, case, &mut vec![choice.clone()]);
         let own = self.alone(cx, scope, e);
         let written = matches!(e.ungrouped().kind, ValueExprKind::List(_));
+        // One that is of the choice is what it is, whatever a case holds.
+        if (own.as_ref()).is_some_and(|own| *own.plain() == Ty::Choice(choice.clone())) {
+            return None;
+        }
         if let Some(own) = own.as_ref().and_then(|own| self.case_of(own, &choice))
             && (!written || cases[own].as_ref().is_some_and(takes))
         {
             return None;
         }
         let takes: Vec<Ty> = (cases.into_iter().flatten()).filter(takes).collect();
+        // What says its own type becomes the choice as any value of that does
+        // (SPEC.md §7.63) where a case leads back to the choice: read as that
+        // case, it would be asked of the choice again.
+        if takes.iter().any(|case| self.leads_back(case, &choice))
+            && let Some(own) = self.peek(cx, scope, e).filter(|_| !flexible(e))
+            && (takes.len() == 1 || self.becomes(&own, expected))
+        {
+            return None;
+        }
         (!takes.is_empty()).then_some((Ty::Choice(choice), takes))
     }
 
@@ -1345,7 +1355,12 @@ impl<'a> Checker<'a> {
         }
         let own = self.alone(cx, scope, e);
         own.is_some_and(|own| {
-            self.becomes_beside(&own, ty, looked)
+            // A choice that is asked for was asked of each of its cases above.
+            let beside: Vec<String> = (looked.iter())
+                .filter(|choice| !matches!(ty.plain(), Ty::Choice(own) if own == *choice))
+                .cloned()
+                .collect();
+            self.becomes_beside(&own, ty, &beside)
                 || flexible(e) && own == Ty::Int && *ty.plain() == Ty::Decimal
         }) || self.given_as(cx, scope, e, ty) == Some(true)
     }
@@ -6226,9 +6241,7 @@ impl<'a> Checker<'a> {
                     self.type_mismatch(scope, e, &format!("`{}`", ty_text(expected)), &found);
                     return Typed::failed();
                 };
-                self.meaning.push((e.ungrouped().span, ty_text(&choice)));
                 let typed = self.expr(cx, scope, e, Expect::Type(case));
-                self.meaning.pop();
                 let typed = self.coerce(scope, e, typed, &choice);
                 self.coerce(scope, e, typed, expected)
             }

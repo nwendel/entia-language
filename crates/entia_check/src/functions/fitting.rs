@@ -191,12 +191,6 @@ pub(super) struct Search {
     /// The first of them that what is looked at now went back to: what it found holds
     /// only if that pair fits.
     back_to: Option<usize>,
-    /// The pairs of a type and a choice of which a case that takes it is looked
-    /// for now. One of them reached again, through a case that holds the choice
-    /// itself, takes it in no way of its own: the way there has an end.
-    open: Looked,
-    /// The first of those that what is looked at now went back to.
-    back_to_open: Option<usize>,
     /// What was found and hangs on no other pair, so that a type that is reached
     /// along many ways is looked at once.
     known: HashMap<(Ty, Ty), Option<Way>>,
@@ -274,15 +268,87 @@ impl<'a> Checker<'a> {
         self.way(found, target).is_some()
     }
 
-    /// Whether it may in a way of its own beside these choices, of which a case
-    /// that takes it is looked for.
+    /// Whether it may in a way that does not go through one of these choices.
     pub(super) fn becomes_beside(&self, found: &Ty, target: &Ty, choices: &[String]) -> bool {
-        let choices = choices.iter().map(|c| Ty::Choice(c.clone()));
-        let mut looked = Search {
-            open: choices.map(|choice| (found.clone(), choice)).collect(),
-            ..Search::default()
-        };
-        self.way_in(found, target, &mut looked).is_some()
+        self.reaches(
+            found,
+            target,
+            choices,
+            &mut Vec::new(),
+            &mut Search::default(),
+        )
+    }
+
+    /// The same, for the ways through the cases of choices that lead back to
+    /// themselves: whether there is any. `seen` are the pairs asked already, so
+    /// each is asked once, however many ways lead to it.
+    fn reaches(
+        &self,
+        found: &Ty,
+        target: &Ty,
+        beside: &[String],
+        seen: &mut Looked,
+        looked: &mut Search,
+    ) -> bool {
+        if beside.is_empty() && seen.is_empty() || self.right_in(target).is_empty() {
+            return self.way_in(found, target, looked).is_some();
+        }
+        if self.narrowing(found, target).is_some() || self.side_way(found, target, looked).is_some()
+        {
+            return true;
+        }
+        if let Ty::Refined { base, .. } = found
+            && self.reaches(base, target, beside, seen, looked)
+        {
+            return true;
+        }
+        match target {
+            Ty::Choice(choice) => {
+                let pair = (found.clone(), target.clone());
+                if beside.contains(choice) || seen.contains(&pair) {
+                    return false;
+                }
+                seen.push(pair);
+                self.case_of(found, choice).is_some()
+                    || self.remade_way(found, target, looked).is_some()
+                    || (self.choice_cases(choice).iter().flatten())
+                        .any(|case| self.reaches(found, case, beside, seen, looked))
+            }
+            Ty::Option(inner) => {
+                self.reaches(found, inner, beside, seen, looked)
+                    || matches!(found, Ty::Option(from)
+                        if self.way_in(from, inner, looked).is_some())
+            }
+            Ty::Refined { base, .. } => self.reaches(found, base, beside, seen, looked),
+            _ => self.way_in(found, target, looked).is_some(),
+        }
+    }
+
+    /// The choices that a value of type `ty` may be, or hold right away: not
+    /// those of the items of a list or the fields of a value.
+    fn right_in(&self, ty: &Ty) -> Vec<String> {
+        match ty {
+            Ty::Choice(choice) if !self.is_state(choice) => vec![choice.clone()],
+            Ty::Option(of) | Ty::Refined { base: of, .. } => self.right_in(of),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether a value of type `ty` may be the choice `choice`, or hold one, as
+    /// one of its cases or a case of those.
+    pub(super) fn leads_back(&self, ty: &Ty, choice: &str) -> bool {
+        let (mut seen, mut next) = (Vec::new(), self.right_in(ty));
+        while let Some(of) = next.pop() {
+            if of == choice {
+                return true;
+            }
+            if !seen.contains(&of) {
+                let cases = self.choice_cases(&of);
+                next.extend(cases.iter().flatten().flat_map(|case| self.right_in(case)));
+                seen.push(of);
+            }
+        }
+        false
     }
 
     /// Whether it may without anything to prove, as what a type holds must.
@@ -369,26 +435,45 @@ impl<'a> Checker<'a> {
             target,
             Ty::Choice(_) | Ty::ValueRef(_) | Ty::Function { .. }
         ) {
-            return self.find_way(found, target, looked);
+            return self.find_way(found, target, &[], looked);
         }
         let pair = (found.clone(), target.clone());
         if let Some(known) = looked.known.get(&pair) {
             return known.clone();
         }
         let (before, around) = (looked.pairs.len(), looked.back_to.take());
-        let (opened, around_open) = (looked.open.len(), looked.back_to_open.take());
-        let way = self.find_way(found, target, looked);
+        let way = self.find_way(found, target, &[], looked);
         let back_to = looked.back_to.filter(|k| *k < before);
-        let back_to_open = looked.back_to_open.filter(|k| *k < opened);
-        if back_to.is_none() && back_to_open.is_none() {
+        if back_to.is_none() {
             looked.known.insert(pair, way.clone());
         }
         looked.back_to = first_of(around, back_to);
-        looked.back_to_open = first_of(around_open, back_to_open);
         way
     }
 
-    fn find_way(&self, found: &Ty, target: &Ty, looked: &mut Search) -> Option<Way> {
+    /// The way that does not go through one of the choices `beside`, where there
+    /// is one ([`Self::reaches`]).
+    fn way_beside(
+        &self,
+        found: &Ty,
+        target: &Ty,
+        beside: &[String],
+        looked: &mut Search,
+    ) -> Option<Way> {
+        match beside.is_empty() {
+            true => self.way_in(found, target, looked),
+            false if !self.reaches(found, target, beside, &mut Vec::new(), looked) => None,
+            false => self.find_way(found, target, beside, looked),
+        }
+    }
+
+    fn find_way(
+        &self,
+        found: &Ty,
+        target: &Ty,
+        beside: &[String],
+        looked: &mut Search,
+    ) -> Option<Way> {
         if let Some(rules) = self.narrowing(found, target) {
             return Some(Way::Same.proved(rules));
         }
@@ -420,7 +505,7 @@ impl<'a> Checker<'a> {
             if let Some(way) = self.remade_way(found, target, looked) {
                 return Some(way);
             }
-            if let Some((case, held)) = self.case_way(found, choice, looked) {
+            if let Some((case, held)) = self.case_way(found, choice, beside, looked) {
                 return Some(Way::Case {
                     choice: choice.clone(),
                     case,
@@ -430,7 +515,7 @@ impl<'a> Checker<'a> {
         }
         // The option that holds it (SPEC.md §7.17.5).
         if let Ty::Option(inner) = target
-            && let Some(held) = self.way_in(found, inner, looked)
+            && let Some(held) = self.way_beside(found, inner, beside, looked)
         {
             return Some(Way::Some(Box::new(held)));
         }
@@ -455,10 +540,10 @@ impl<'a> Checker<'a> {
                 self.remade_way(found, target, looked)
             }
             // One of a refinement is one of its base.
-            (Ty::Refined { base, .. }, _) => self.way_in(base, target, looked),
+            (Ty::Refined { base, .. }, _) => self.way_beside(base, target, beside, looked),
             // What becomes one of the base, and then keeps the rules.
             (_, Ty::Refined { name, base }) => {
-                let way = self.way_in(found, base, looked)?;
+                let way = self.way_beside(found, base, beside, looked)?;
                 Some(way.proved(vec![self.refinement_index(name)]))
             }
             _ => None,
@@ -481,23 +566,34 @@ impl<'a> Checker<'a> {
     }
 
     /// The case of `choice` that a value of type `found` becomes, and how
-    /// (SPEC.md §7.29.4) where it is of none: the only one that takes it.
-    fn case_way(&self, found: &Ty, choice: &str, looked: &mut Search) -> Option<(usize, Way)> {
-        let pair = (found.clone(), Ty::Choice(choice.to_string()));
-        if let Some(k) = looked.open.iter().position(|p| *p == pair) {
-            looked.back_to_open = first_of(looked.back_to_open, Some(k));
-            return None;
-        }
-        looked.open.push(pair);
+    /// (SPEC.md §7.29.4) where it is of none: the only one that takes it. A case
+    /// that leads back to the choice takes what it does without that: a way to
+    /// become the choice does not go through the choice.
+    fn case_way(
+        &self,
+        found: &Ty,
+        choice: &str,
+        beside: &[String],
+        looked: &mut Search,
+    ) -> Option<(usize, Way)> {
+        let own = [choice.to_string()];
         let mut takes = Vec::new();
-        for (case, ty) in self.choice_cases(choice).iter().enumerate() {
-            if let Some(way) = ty.as_ref().and_then(|ty| self.way_in(found, ty, looked)) {
-                takes.push((case, way));
+        for (case, ty) in self.choice_cases(choice).into_iter().enumerate() {
+            let Some(ty) = ty else { continue };
+            if !self.leads_back(&ty, choice) {
+                let way = self.way_in(found, &ty, looked);
+                takes.extend(way.map(|way| (case, ty, Some(way))));
+            } else if self.reaches(found, &ty, &own, &mut Vec::new(), looked) {
+                takes.push((case, ty, None));
             }
         }
-        looked.open.pop();
-        match takes.len() {
-            1 => takes.pop(),
+        match (takes.pop(), takes.is_empty()) {
+            (Some((case, _, Some(way))), true) => Some((case, way)),
+            // It goes through each choice once at most, so it has an end.
+            (Some((case, ty, None)), true) => {
+                let beside = [beside, &own].concat();
+                Some((case, self.way_beside(found, &ty, &beside, looked)?))
+            }
             _ => None,
         }
     }

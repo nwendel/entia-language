@@ -139,7 +139,6 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         bodies: Vec::new(),
         own_rules: HashMap::new(),
         unlisted: HashMap::new(),
-        meaning: Vec::new(),
         read_names: HashMap::new(),
         requests: std::cell::RefCell::new(BTreeMap::new()),
         one_use: HashSet::new(),
@@ -664,10 +663,6 @@ struct Checker<'a> {
     /// type a store gives, where the place that reads one says which type:
     /// it, once met (SPEC.md §7.28.3).
     unlisted: HashMap<usize, Option<String>>,
-    /// The expressions that are read as the one case of a choice that takes
-    /// them, inside out, each by its place with the choice: where that case holds
-    /// the choice again, it is not asked once more.
-    meaning: Vec<(Span, String)>,
     /// The names read in the command being checked that may hold an
     /// aggregate, by their places among `sites` ([`held`]).
     read_names: HashMap<usize, String>,

@@ -1,0 +1,3 @@
+value Maker<Item: Value> {
+    make: function(Int): Item
+}

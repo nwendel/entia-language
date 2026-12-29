@@ -1,0 +1,3 @@
+function items(few: List<Few>): Many {
+    return few
+}
