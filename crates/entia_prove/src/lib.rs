@@ -361,6 +361,12 @@ fn in_its_case(name: &str, cases: &[(String, String)]) -> Option<String> {
     }
 }
 
+/// Whether `name`, as an example shows it, is `of` or a part of it.
+fn part_of(name: &str, of: &str) -> bool {
+    let part = name.strip_prefix("count(").unwrap_or(name);
+    (part.strip_prefix(of)).is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
+}
+
 /// A call of the function being proved to itself (SPEC.md §7.17.4).
 #[derive(Clone)]
 struct SelfCall {
@@ -405,9 +411,12 @@ struct Unit<'p> {
     stating: bool,
     far: usize,
     /// The items that rules read on to, of which it is not stated, and what makes them
-    /// the last ones ([`Self::say_ends`]); whether that is not known of one.
+    /// the last ones ([`Self::say_ends`]), each with whether that is not known of one:
+    /// where lists are short, and where those in one another are not deep.
     further: Vec<boxed::Wanted>,
-    ends: Vec<String>,
+    short_ends: BTreeSet<String>,
+    no_short_end: bool,
+    flat_ends: [BTreeSet<String>; 2],
     no_end: bool,
     /// Whether what is read now is not to be stated.
     unnoted: bool,
@@ -2069,7 +2078,9 @@ impl<'p> Unit<'p> {
             stating: false,
             far: 0,
             further: Vec::new(),
-            ends: Vec::new(),
+            short_ends: BTreeSet::new(),
+            no_short_end: false,
+            flat_ends: Default::default(),
             no_end: false,
             unnoted: false,
             short: Checked::default(),
@@ -2427,7 +2438,6 @@ impl<'p> Unit<'p> {
             compared_calls: after.compared_calls,
             lists_compared: after.lists_compared,
             further: after.further,
-            ends: after.ends,
             no_end: after.no_end,
             short_names: after.short_names,
             unsaid: after.unsaid,
@@ -11074,6 +11084,8 @@ impl Unit<'_> {
         // Which case each that is one of a few is: what is known of it as
         // another case is not shown.
         let mut cases: Vec<(String, String)> = Vec::new();
+        // Those that are none: what would be in them is not shown either.
+        let mut unset: Vec<String> = Vec::new();
         for (constant, name) in &self.shown {
             let Some(value) = model_value(model, constant) else {
                 continue;
@@ -11081,6 +11093,12 @@ impl Unit<'_> {
             let Some(name) = in_its_case(name, &cases) else {
                 continue;
             };
+            if (unset.iter()).any(|of| part_of(&name, of)) {
+                continue;
+            }
+            if let (Some(of), "false") = (name.strip_suffix(" is set"), value.trim()) {
+                unset.push(of.to_string());
+            }
             let name = &name;
             let case = named(&self.case_tags, constant, value);
             if let Some(case) = &case {
@@ -12298,7 +12316,7 @@ const MOST_PROVERS: usize = 8;
 /// The proofs of one declaration (a function, an invariant, a step...).
 type Job<'p> = Box<dyn Fn(&mut Vec<Diagnostic>) + Send + Sync + 'p>;
 
-/// `prove_part`, on every processor, unnoted `progress` after each
+/// `prove_part`, on every processor, telling `progress` after each
 /// declaration, with every obligation the solver proved.
 /// Each proof has its own solver and a budget that does not depend on the
 /// machine, so what is proved is the same however many run at once; the

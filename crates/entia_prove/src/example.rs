@@ -424,7 +424,7 @@ impl Unit<'_> {
 }
 
 /// How many items every list has where the solver finds no example itself.
-const SHORT: [usize; 3] = [1, 2, 3];
+const SHORT: [usize; 4] = [1, 2, 3, 0];
 
 /// Whether what is read in `script` may be less than what a run makes: it names
 /// what a loop appended, or a sum, by its number.
@@ -772,18 +772,12 @@ impl<'p> Run<'p> {
             if joins::goal_key(one) != key {
                 return None;
             }
-            let mut script = run.unit.script(*index, run.assumed.at(*index), one);
-            if run.unit.no_end {
-                return None;
-            }
-            for ends in &run.unit.ends {
-                let _ = writeln!(script, "(assert {ends})");
-            }
+            let script = run.unit.script(*index, run.assumed.at(*index), one);
             // A loop that is not read round by round here either says nothing.
             if !run.unit.reads_all(one, &script) {
                 return None;
             }
-            match solve_sums(&script, &run.unit.sums) {
+            match run.unit.solve_ended(&script) {
                 Answer::Broken(model) => Some(Found {
                     model: run.unit.inputs.told(&model),
                     run: run.clone(),

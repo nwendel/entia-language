@@ -214,6 +214,34 @@ fn check_reports_counterexample_and_core_exports_ir() {
     assert_eq!(task["invariants"][0]["data"], false);
 }
 
+/// What is not there has no parts, so an example shows none (SPEC.md §10.4): also
+/// of a value that contains itself.
+#[test]
+fn an_example_shows_no_parts_of_what_is_none() {
+    let dir = scratch("no-parts");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    type Option\n    value Int\n    operator \">=\"(Int, Int)\n    operator \"<\"(Int, Int)\n    \
+         operator \"or\"(Bool, Bool)\n}\n",
+    );
+    write(
+        "Tree.value.entia",
+        "value Tree {\n    n: Int\n    left: Option<Tree>\n\n    invariants {\n        \
+         smaller: left is none or left.n < n\n    }\n}\n",
+    );
+    write(
+        "f.function.Tree.Tree.entia",
+        "function f(a: Tree, b: Tree): Int {\n    ensures {\n        more: result >= b.n\n    }\n\n    \
+         if a.left is none {\n        return a.n\n    }\n    return b.n\n}\n",
+    );
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error[E0310]"), "{out}");
+    assert!(out.contains("a.left is set = false"), "{out}");
+    assert!(!out.contains("a.left.n"), "{out}");
+}
+
 fn example(name: &str) -> String {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     dir.join(name).to_str().unwrap().to_string()
@@ -1308,7 +1336,7 @@ fn many_set_places_stay_within_budget() {
         })
         .collect();
     write(
-        "f.function.entia",
+        "f.function.Tree.Tree.entia",
         format!("function f(): Int {{\n    var s := 0\n{places}    return s\n}}\n"),
     );
     let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));

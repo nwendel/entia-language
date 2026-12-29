@@ -1,0 +1,12 @@
+function g2(t: T, u: T): Int {
+    ensures {
+        k: result = result
+    }
+
+    for each x in t.k {
+        for each y in x.k {
+            return y.n
+        }
+    }
+    return 0
+}

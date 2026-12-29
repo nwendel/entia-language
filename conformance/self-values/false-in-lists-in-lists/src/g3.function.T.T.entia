@@ -1,0 +1,7 @@
+function g3(t: T, u: T): Int {
+    ensures {
+        k: result >= u.n
+    }
+
+    return t.n
+}

@@ -1,0 +1,10 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4",
+    "7.65.1"
+  ],
+  "description": "A rule that reads three lists deep into a value of the same type: what is proved with it stays quick, with loops in loops and in a `with`.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

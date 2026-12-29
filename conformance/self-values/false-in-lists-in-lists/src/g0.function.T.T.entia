@@ -1,0 +1,12 @@
+function g0(t: T, u: T): Int {
+    ensures {
+        k: result >= u.n
+    }
+
+    for each x in t.k {
+        for each y in x.k {
+            return count(y.k)
+        }
+    }
+    return 0
+}

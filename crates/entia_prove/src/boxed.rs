@@ -125,6 +125,11 @@ pub(super) fn boxed(program: &Program) -> Cow<'_, Program> {
     Cow::Owned(program)
 }
 
+/// That `position` is not after the last of `count`.
+fn last_of(position: &str, count: &str) -> String {
+    format!("(<= {position} (- {count} 1))")
+}
+
 /// The type of the one item of a part that is held as a list.
 pub(super) fn item_type(ty: &Ty) -> &Ty {
     match ty {
@@ -248,6 +253,10 @@ impl Unit<'_> {
     /// Notes `of` for the items of `list`, `count` of the type `ty`, to be stated
     /// where they are read, when what is being said holds. `false` where that cannot be.
     pub(super) fn tell_later(&mut self, list: usize, ty: &Ty, count: &str, of: Of) -> bool {
+        // What ends has none ([`Self::say_ends`]).
+        if self.far > RULES_READ {
+            return true;
+        }
         let (Some(when), ListDef::Named(name, places)) = (&self.valid_when, &self.lists[list])
         else {
             return false;
@@ -349,6 +358,9 @@ impl Unit<'_> {
                 continue;
             }
             let told = told.clone();
+            if *far > RULES_READ {
+                self.short_ends(&told, (places, position), &free);
+            }
             // Positions of its own: those it was read for may be bound in what it says.
             let own: Vec<String> = free.iter().map(|_| self.each_name()).collect();
             let places: Vec<String> = (places.iter())
@@ -374,7 +386,7 @@ impl Unit<'_> {
                 continue;
             };
             if *far > RULES_READ {
-                self.ends.push(said);
+                self.flat_ends(&told, (&places, &position), &own, &said);
                 continue;
             }
             let before = self.stated_at.get(&said).copied();
@@ -391,6 +403,80 @@ impl Unit<'_> {
         }
     }
 
+    /// What makes the item at `position` of the list of `told` at `places` end, where
+    /// each list that is read "for every position" of `free` has one item at most: that
+    /// says no more of any position, and an example of it is easily found.
+    fn short_ends(&mut self, told: &Told, (places, position): (&[String], &str), free: &[String]) {
+        let Some((from, to)) = told.fits(places) else {
+            return;
+        };
+        let mut when: Vec<String> = (told.when.iter())
+            .map(|w| sums::in_rounds(w, &from, &to))
+            .collect();
+        when.push(last_of(position, &sums::in_rounds(&told.count, &from, &to)));
+        let first = |text: &str| sums::in_rounds(text, free, &vec!["0".to_string(); free.len()]);
+        for (k, name) in free.iter().enumerate() {
+            let start = format!("(<= {name} (- ");
+            let mut second = vec!["0".to_string(); free.len()];
+            second[k] = "1".to_string();
+            match when.iter().find(|w| w.starts_with(&start)) {
+                Some(last) => {
+                    let one = format!("(not {})", sums::in_rounds(last, free, &second));
+                    self.short_ends.insert(one);
+                }
+                None => self.no_short_end = true,
+            }
+        }
+        let places: Vec<String> = places.iter().map(|p| first(p)).collect();
+        let Some((from, to)) = told.fits(&places) else {
+            self.no_short_end = true;
+            return;
+        };
+        let around = std::mem::take(&mut self.no_end);
+        self.far = RULES_READ + 1;
+        let said = self.said_of(told, &first(position), &[], (&from, &to));
+        self.far = 0;
+        self.no_short_end |= std::mem::replace(&mut self.no_end, around);
+        match said.filter(|said| sums::outer(said).is_empty()) {
+            Some(said) => drop(self.short_ends.insert(said)),
+            None => self.no_short_end = true,
+        }
+    }
+
+    /// The same where lists are read "for every position" in one another only `deep` deep:
+    /// further in they are empty. `said` is what makes it end in any other way.
+    fn flat_ends(
+        &mut self,
+        told: &Told,
+        (places, position): (&[String], &str),
+        free: &[String],
+        said: &str,
+    ) {
+        let last = |name: &str| {
+            let (from, to) = told.fits(places)?;
+            let start = format!("(<= {name} (- ");
+            (told.when.iter())
+                .map(|w| sums::in_rounds(w, &from, &to))
+                .chain([last_of(position, &sums::in_rounds(&told.count, &from, &to))])
+                .find(|w| w.starts_with(&start))
+        };
+        for deep in 1..=self.flat_ends.len() {
+            let flat = free.get(deep).and_then(|inner| {
+                let around = &free[..deep];
+                let when: Option<Vec<String>> = (around.iter())
+                    .map(|name| Some(format!("(<= 0 {name}) {}", last(name)?)))
+                    .collect();
+                let inner = std::slice::from_ref(inner);
+                let first = sums::in_rounds(&last(&inner[0])?, inner, &["0".to_string()]);
+                let binders: Vec<String> = around.iter().map(|n| format!("({n} Int)")).collect();
+                let (binders, when) = (binders.join(" "), when?.join(" "));
+                let flat = format!("(forall ({binders}) (=> (and {when}) (not {first})))");
+                sums::outer(&flat).is_empty().then_some(flat)
+            });
+            self.flat_ends[deep - 1].insert(flat.unwrap_or_else(|| said.to_string()));
+        }
+    }
+
     /// What `told` says of the item at `position` of the list at `places`, for every
     /// value of `free`. `None` where that takes a value that nothing is known of.
     fn said_of(
@@ -404,7 +490,7 @@ impl Unit<'_> {
         let mut when: Vec<String> = told.when.iter().map(|w| here(w)).collect();
         if told.count != "1" || position != "0" {
             when.push(format!("(<= 0 {position})"));
-            when.push(format!("(<= {position} (- {} 1))", here(&told.count)));
+            when.push(last_of(position, &here(&told.count)));
         }
         // Each level down has all of those above it, so they get one name.
         if free.is_empty() && when.iter().map(String::len).sum::<usize>() > LONG_TERM {
@@ -492,17 +578,31 @@ impl Unit<'_> {
         obligation: &Obligation,
         broken: String,
     ) -> Answer {
-        if self.ends.is_empty() && !self.no_end {
+        if self.flat_ends[0].is_empty() && !self.no_end {
             return Answer::Broken(broken);
         }
-        let mut script = self.script(index, assumed, obligation);
-        for ends in &self.ends {
-            let _ = writeln!(script, "(assert {ends})");
+        self.solve_ended(&self.script(index, assumed, obligation))
+    }
+
+    /// An example that breaks `script` and ends: with short lists, or else with
+    /// lists in lists that are not deep.
+    pub(super) fn solve_ended(&self, script: &str) -> Answer {
+        if self.flat_ends[0].is_empty() && !self.no_end {
+            return solve_sums(script, &self.sums);
         }
-        match solve_sums(&script, &self.sums) {
-            Answer::Broken(model) if !self.no_end => Answer::Broken(model),
-            _ => Answer::Unknown,
-        }
+        let with = |ends: &BTreeSet<String>| {
+            let mut script = script.to_string();
+            ends.iter().for_each(|ends| {
+                let _ = writeln!(script, "(assert {ends})");
+            });
+            solve_sums(&script, &self.sums)
+        };
+        let short = (!self.no_short_end).then_some(&self.short_ends);
+        let flat = self.flat_ends.iter().filter(|_| !self.no_end);
+        (short.into_iter().chain(flat))
+            .map(with)
+            .find(|answer| matches!(answer, Answer::Broken(_)))
+            .unwrap_or(Answer::Unknown)
     }
 
     /// That `value`, of type `ty`, holds no part that holds one of its own type again;

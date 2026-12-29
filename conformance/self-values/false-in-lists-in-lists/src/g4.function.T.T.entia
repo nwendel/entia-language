@@ -1,0 +1,14 @@
+function g4(t: T, u: T): Int {
+    ensures {
+        k: result <= 0
+    }
+
+    for each x in u.k {
+        if count(x.k) > x.n {
+            return u.n
+        }
+    }
+    return 0
+}
+
+
