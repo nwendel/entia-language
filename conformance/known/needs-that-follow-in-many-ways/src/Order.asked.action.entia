@@ -1,0 +1,12 @@
+action Order.asked(n: Int) {
+    requires {
+        isOpen: isOpen(self.life)
+        big: n > 10
+        some: count(self.lines) > 0
+        large: self.lines |> all(lambda line => line > 3)
+    }
+
+    self.total, self.life := n, Closed {
+        total := n
+    }
+}

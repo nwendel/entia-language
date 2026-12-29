@@ -1,0 +1,8 @@
+/// Nothing says that it is open: its callers do.
+action Order.cancel() {
+    requires {
+        empty: count(self.lines) = 0
+    }
+
+    self.life := Canceled
+}

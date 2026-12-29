@@ -85,7 +85,7 @@ Running:
   2. Done (G24, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
      sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
      values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
-  3. Done (G26, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
+  3. Done (G27, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
      from another number on, every second one, two lists at once); and which list is made of which is read from all that the body has made so far: a sorted copy written out in the same body, a `var` that is set
      twice, a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, a sorted list inside an `if` or another loop. 164 of the 172 trials' promises are accepted.
   4. Open, next: the counts of `countBy` that add up to the count of the list; and a function with a loop that is called for each item of a list, where today only its own `ensures` are known
@@ -95,11 +95,29 @@ Running:
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute. The same for calls in calls, each given a list of what
      the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
      A random program with six loops, some in others, that is refused takes 25 seconds, was 7.5 before piece 2.
+     And what "Make the state check and proofs faster" left (above): a need that hangs on a rule through a loop that makes a list, and what the loops of a long command have in common.
   6. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.
 
 Done before it, the newest first:
 
+- "Write `is not` for what a value is not" (Niklas 2026-12-29: "Yes queue it"; G26, SPEC §7.61.1). The rule: `x is not y` is the opposite of `x is y`, in every place and for everything
+  that `is` asks about (`none`, what an option holds, a state, a case of a choice or an enumeration, what `try` gave), and the only way to write it. Done, in one pull request: `n is not none`,
+  `self.status is not Open`; with several names, `status is not Open or Picked`, it is none of them (Niklas 2026-12-29). What is known after it is what was known after `not (x is y)`, in both branches. The old form is
+  `E0104`, which says how to write it; the examples, the test programs, the specification and what the build suggests (`status is Held implies seat is not none`) went over. Nothing is
+  imported for it: `is` is no operator, so 32 programs lost an import of `not`. `not` stays in front of everything else. A `when` has no `is not`, since it names every case (SPEC §7.61.2; a rule, not a gap).
+  Left: the prover knows an enumeration's case by its value only, so a suggested invariant says `size = 1` where a program would write `size is Size.small`, as its
+  examples do too. Right and accepted as it stands, but less clear; noted, not queued.
+  Not in this repository: the AUDIT and SDQ app, which goes over in "Rework the AUDIT console app".
+- "Make the state check and proofs faster" (Niklas 2026-12-29: "it took a really long time to prove some things, also the state check took forever even in this tiny application"; G25, SPEC §7.46.18), put
+  before the queue. The rule: what costs time is looking for proofs that do not exist, so the prover first asks whether there plainly is none, wherever that is cheap to know. In one pull request, done:
+  - What an action needs and leaves to its callers (`self.status := Canceled` needs `Open`) is seen from the state and what is known of it alone, however much else the program says. Eight such actions
+    took 11.7 seconds and take 1.3 (a budget test). That rules can be kept is seen from a small example, what two loops have in common is proved in the order of how much it takes,
+    and examples of short lists are read in one way everywhere. The AUDIT and SDQ app: 23 seconds before, 8 after, on the same machine. More questionnaires do not make it slower, nor did the latest merges.
+  - The time that showed as "Checking the states" was mostly the look for contradicting rules; it has a line of its own now.
+  Left: where a rule goes through a loop that makes a list (`followQuestions` calls `askedQuestions`), what an action needs is still looked for with everything (`Sent.submit` in
+  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are about loops in loops, piece 5 of "Prove loops one step at a time" above.
+  Remembering proofs between builds belongs to the incremental build ("Noted for later").
 - "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
   One rule for a `List`, an `Option`, a choice and a state. In three pull requests:
@@ -119,7 +137,7 @@ Done before it, the newest first:
   Left, each for good reason:
   - A type that is itself by what it *is*, not by what it holds, stays refused (`E0208`; `value Ping is Pong or Int` with `value Pong is Ping or String`): a limit there will
     always be, as `3` would be a `Ping` in as many ways as one likes.
-  - What is so of every part of a tree, and any function that calls itself for each part: a big piece of its own, queued as "Let functions walk through trees" (13 below).
+  - What is so of every part of a tree, and any function that calls itself for each part: a big piece of its own, queued as "Let functions walk through trees" (15 below).
 - "Let constants stand on their own" (Niklas 2026-12-28: "the idea that constants always hang off a type is probably a mistake since i am forced to have empty types
   just to hold some of them", 2026-12-29: "yes go with this"; G23, SPEC §7.42). The rule for the whole build: a constant is declared, imported, used, checked and run in one
   way, and the type before its name is optional. Done, in one pull request: `constant workingDays := [1, 2, 3, 4, 5]` in `workingDays.constant.entia`, used as `workingDays` in every
@@ -204,7 +222,7 @@ Done before it, the newest first:
      count however it was made, and so do the lists it is made of; every value in an example is one that its type has (`not (x * 3.0 = 1.0)` is true of every `Decimal`,
      and got "does not hold" with a third); and refusals that took over 10 seconds take less: of 562 random programs that
      compare what two loops made, checked four at a time on 4 cores, 9 take more, 19 seconds at most (it was 29).
-     Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 13).
+     Left: a list of trees whose children are made anew is compared only by how it is made, in "Let functions walk through trees" (item 15).
   The rest of the trial's promises are about loops that change what they read (`orderBy`, `distinct`, `countBy`, a running total): step 2 of the list work.
 - Before that: "Change states with an assignment" (Niklas 2026-12-25: "something that looks more like an assignment"; G18, SPEC §7.12.3). The rule for the whole
   build: a state is a value like any other, and a dimension is a place like any other, so a state is set by `:=` alone, on every place and at every depth, with any
@@ -295,7 +313,7 @@ Done before it, the newest first:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 1 to 3 and 13 to 16 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+Steps 1 to 3 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
 time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 1 to 3,
 before saving and changing states. In a trial steps 1 and 3 had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
@@ -303,39 +321,43 @@ intrinsic.
 1. (Done, see above: "Know where a list's items come from".)
 2. (Done, see above: "Prove that the same call gives the same".)
 3. (Running, see above: "Prove loops one step at a time".)
-4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
+4. (Done, see above: "Write `is not` for what a value is not".)
+5. "Let the order of rules never matter" (Niklas 2026-12-29: "i think order should not matter", then "Yes"): in `requires` too, a rule that reads an `Option` says itself that the value is
+    there, `big: n is not none implies n > 3`, and does not lean on the rule above it (SPEC §7.12.11, where it does today). The rules of one block mean the same in any order.
+6. "Let constants hold only values" (Niklas 2026-12-29: "yes"): a constant holds a value or a function, also inside something else (a list, a field of a value), never an aggregate or an
+    entity: `constant firstOrder := Order.create(1)` builds today and gives a new order each time it is used. An `Identity<Order>` is a value, so it may be one.
+7. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-5. (Done, see above: "Make an order loaded twice the same".)
-6. (Done, see above: "Change states with an assignment".)
-7. (Done, see above: "Let values contain themselves".)
-8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
+8. (Done, see above: "Change states with an assignment".)
+9. (Done, see above: "Let values contain themselves".)
+10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
+11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
     and the value counts as an `OrderNo` where they hold.
-10. "Allow type parameters on every value".
-11. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
+12. "Allow type parameters on every value".
+13. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
     proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
     stands for all that fit the shape, with its fields and with operators and functions nobody knows, and each parameter that takes a function has its own.
     With it: a declaration that can never be made or called because of one use of another in it (`Triple<Bool>` of three different items) is an error there.
-12. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
+14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-13. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
+15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
     `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
     every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
     (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`), and two lists of such trees
     are equal where their items are (SPEC §7.46.14).
-14. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
+16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
     one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-15. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
     invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
     forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
     (Niklas 2026-12-27); a program's own functions can too.
-16. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
 
 To review with Niklas (nothing queued):
@@ -1388,7 +1410,7 @@ Noted for later, not queued (Niklas brings them up):
   (Niklas 2026-12-29: "not right now, just something to think about"). It would take away `Order.maxLines := 50`, and a shape could only ask for a constant of the type itself.
 - Decided, not to be built: a rule in `invariants` or `requires` does not count on the rules above it being true (Niklas 2026-12-29: "i think order should not matter"). A rule says itself
   when it applies, with `implies`. In one way the order does matter today: a rule may read what the rules above it say is there (SPEC §7.12.11), so with `n: Option<Int>` the rule `big: n > 3` is
-  right after `there: not (n is none)` and `E0226` before it. Whether that changes is not decided.
+  right after `there: n is not none` and `E0226` before it. That goes too, in "Let the order of rules never matter" (5 above).
 - A constant whose rule makes a list of 40,000 to 60,000 items one by one takes `entia check` over 50 seconds, while 30,000 and 200,000 are quick (found in the review of PR 116,
   2026-12-28; it was so before). The cause is not known.
 - Queries of a database and what a command has changed (Niklas 2026-12-28: "some of the loading stuff might get tricky when we start to do queries"). A query

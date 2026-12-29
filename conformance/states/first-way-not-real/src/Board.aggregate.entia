@@ -5,7 +5,7 @@ aggregate Board {
     phase: Phase
 
     invariants {
-        never: not (phase is Done)
+        never: phase is not Done
         nn: n = 0
     }
 }

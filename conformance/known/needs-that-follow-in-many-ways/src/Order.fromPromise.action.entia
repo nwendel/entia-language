@@ -1,0 +1,10 @@
+/// Closed has only lines above 3, canceled has none.
+action Order.fromPromise() {
+    requires {
+        some: count(self.lines) > 0
+        small: smallest(self.lines) < 3
+    }
+
+    self.lines := []
+    self.life := Canceled
+}

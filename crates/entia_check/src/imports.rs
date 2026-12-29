@@ -378,11 +378,18 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
                 }
             }
             SyntaxKind::UnaryExpr => {
+                let of = node.children().next();
                 // `-` before a number is part of the literal.
-                let literal = node
-                    .children()
-                    .next()
-                    .is_some_and(|n| n.kind() == SyntaxKind::ValueLiteral);
+                let literal = (of.as_ref()).is_some_and(|n| n.kind() == SyntaxKind::ValueLiteral);
+                // `not` before a test with `is` is to be written `is not`
+                // (`E0104`), which is no operator.
+                let mut inner = of;
+                while let Some(group) = inner.take_if(|n| n.kind() == SyntaxKind::GroupExpr) {
+                    inner = group.children().next();
+                }
+                if inner.is_some_and(|n| n.kind() == SyntaxKind::IsExpr) {
+                    continue;
+                }
                 if let Some(token) = operator_token(&node) {
                     if token.kind() == SyntaxKind::Minus && literal {
                         continue;

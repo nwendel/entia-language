@@ -11,9 +11,8 @@
       "code": "E0310",
       "file": "inAnotherOrder.function.List.List.List.List.entia",
       "line": 6,
-      "column": 128,
+      "column": 96,
       "related": [
-        "inAnotherOrder.function.List.List.List.List.entia:6:19",
         "inAnotherOrder.function.List.List.List.List.entia:3:9"
       ]
     },

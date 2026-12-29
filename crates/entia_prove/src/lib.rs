@@ -40,7 +40,9 @@ mod failing;
 mod guess;
 mod joins;
 mod near;
+mod open;
 mod owners;
+mod positions;
 mod reach;
 mod rounds;
 mod shared;
@@ -856,6 +858,8 @@ struct Unit<'p> {
     constants: Constants,
     /// Those met of which nothing is known ([`Constants::Values`]).
     unknown_constants: Vec<usize>,
+    /// What the body is given, and what its constants hold, by their names.
+    given: open::Given,
 }
 
 /// The terms named so far, by what they say, and their definitions in
@@ -2349,6 +2353,7 @@ impl<'p> Unit<'p> {
             compared_calls: false,
             constants: Constants::Read,
             unknown_constants: Vec::new(),
+            given: open::Given::default(),
             reading: Reading::default(),
         }
     }
@@ -3375,7 +3380,7 @@ impl<'p> Unit<'p> {
                     function: None,
                     runs: false,
                 };
-                (i.name.clone(), self.boolean(&env, &i.expr, None))
+                (i.name.clone(), self.rule(&env, &i.expr, None))
             })
             .collect()
     }
@@ -3396,7 +3401,7 @@ impl<'p> Unit<'p> {
                     function: None,
                     runs: false,
                 };
-                (i.name.clone(), self.boolean(&env, &i.expr, None))
+                (i.name.clone(), self.rule(&env, &i.expr, None))
             })
             .collect()
     }
@@ -5995,6 +6000,7 @@ impl<'p> Unit<'p> {
                 let callee = self.function(function);
                 let gives = callee.refined.result.as_ref().unwrap_or(&callee.result);
                 let result = self.opaque(&gives.clone(), &callee.name);
+                self.note_constant(&result);
                 self.promised(callee, Vec::new(), &result);
                 self.approximate = false;
                 self.remember(Call {
@@ -6321,7 +6327,13 @@ impl<'p> Unit<'p> {
         env.params.push(result.clone());
         for rule in &callee.refined.ensures {
             let term = self.boolean(&env, &rule.expr, None);
-            self.learn(format!("(=> {reached} {term})"));
+            let fact = format!("(=> {reached} {term})");
+            // A function gives a result as promised of whatever it may be given; a
+            // command that ended well says something of what it was given.
+            if (self.program.functions.iter()).any(|f| std::ptr::eq(f, callee)) {
+                self.given.promises(&fact);
+            }
+            self.learn(fact);
         }
     }
 
@@ -7486,7 +7498,9 @@ impl<'p> Unit<'p> {
         }
         let mut merges = std::mem::take(&mut self.merges);
         let mut again = false;
-        // Until no more is proved: one may need what another proves.
+        // Until no more is proved: one may need what another proves. What takes few
+        // steps is proved first, so that less is tried without what it needs.
+        let mut want = Lemma::Easy;
         loop {
             let mut left = Vec::new();
             let before = self.merged.len();
@@ -7497,15 +7511,19 @@ impl<'p> Unit<'p> {
                     left.push(m);
                     continue;
                 }
-                let proved = self.settle_merge(&m, assumed(m.from), &given, path, span);
+                let proved = self.settle_merge(&m, want, assumed(m.from), &given, path, span);
                 if !proved {
                     left.push(m);
                 }
             }
             merges = left;
-            again = true;
-            if self.merged.len() == before || merges.is_empty() {
-                break;
+            let none = self.merged.len() == before;
+            match want {
+                _ if merges.is_empty() => break,
+                Lemma::Easy if none => want = Lemma::Any,
+                Lemma::Easy => {}
+                Lemma::Any if none => break,
+                Lemma::Any => again = true,
             }
         }
         self.merge_where(merges);
@@ -7602,7 +7620,7 @@ impl<'p> Unit<'p> {
     fn proved_alike(&self, index: usize, script: &str) -> Option<(u32, String)> {
         let goal = script.trim_end().rfind("\n(assert (not ").map(|i| i + 1)?;
         let (facts, goal) = script.split_at(goal);
-        let quick = |script: String| proved_plainly(&script);
+        let quick = |script: String| proved_plainly(&script, BUDGET / 10);
         // The facts, and `more` about calls, with what is asked.
         let asking = |more: &str, asked: &str| {
             let more = self.ended_before(index, more.to_string());
@@ -8016,6 +8034,7 @@ impl<'p> Unit<'p> {
     fn settle_merge(
         &mut self,
         m: &Merge,
+        want: Lemma,
         assumed: &[String],
         given: &[String],
         path: &str,
@@ -8068,14 +8087,14 @@ impl<'p> Unit<'p> {
                 // what it gave.
                 let named = format!("{out}(assert (not {part}))\n");
                 if let Some(script) = with_calls(&named, &self.named_calls) {
-                    let answer = solve_lemma(&script, &self.sums);
+                    let answer = want.solve(&script, &self.sums);
                     if let Answer::Proved(_, done) = answer {
                         proved.push(done.unwrap_or(script));
                         continue;
                     }
                 }
                 let script = format!("{out}(assert (not {part}))\n");
-                match solve_lemma(&script, &self.sums) {
+                match want.solve(&script, &self.sums) {
                     Answer::Proved(_, done) => proved.push(done.unwrap_or(script)),
                     _ => return false,
                 }
@@ -8653,7 +8672,7 @@ impl<'p> Unit<'p> {
                         Needed::Kept { .. } => None,
                         _ => facts.as_deref(),
                     };
-                    let term = self.boolean(env, cond, asks);
+                    let term = self.rule(env, cond, asks);
                     let function = env.function.expect("a check is in a body");
                     match self.foresees && !(self.calling.is_some() && self.is_settled(need)) {
                         true => self.asks(need.site, &term, facts.as_deref()),
@@ -8661,6 +8680,9 @@ impl<'p> Unit<'p> {
                     }
                     self.passed.push(known_where(&self.guards, &term));
                     facts = with(&facts, &[&term]);
+                    if let Some(facts) = &facts {
+                        self.given.needs(facts);
+                    }
                     if let Needed::Kept { whole, .. } = &need.what {
                         let whole = self.eval(env, whole, None);
                         if !self.known.contains(&whole) {
@@ -10541,28 +10563,52 @@ fn solve_quickly(script: &str, sums: &sums::Sums) -> Answer {
 
 /// Looks for a proof only, with a tenth of the budget and no look at models: that
 /// takes no steps, so nothing but the clock would end it. The steps, and what is proved.
-fn proved_plainly(script: &str) -> Option<(u32, String)> {
+fn proved_plainly(script: &str, budget: u32) -> Option<(u32, String)> {
     let script = grounded(script).unwrap_or_else(|| script.to_string());
-    match solved_directly(&script, BUDGET / 10, Models::None) {
+    match solved_directly(&script, budget, Models::None) {
         Direct::Proved(used) => Some((used, script)),
         _ => None,
     }
 }
 
-/// Looks for a proof of a lemma only, with a tenth of the budget: first
-/// without the first rounds of the sums (SPEC.md §7.46.8), then with them.
-fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
-    // With only the facts nearest to what is asked first: a proof is then found, or
-    // not, whatever else there is to know (SPEC.md §7.43.5).
+/// How much is done to prove a lemma.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lemma {
+    /// Only what takes few steps.
+    Easy,
+    Any,
+}
+
+impl Lemma {
+    fn solve(self, script: &str, sums: &sums::Sums) -> Answer {
+        match self {
+            Lemma::Easy => solve_near(script, sums, BUDGET / 25),
+            Lemma::Any => solve_lemma(script, sums),
+        }
+    }
+}
+
+/// Looks for a proof of a lemma in `budget` steps, with only the facts nearest to what
+/// is asked: it is then found, or not, whatever else there is to know (SPEC.md §7.43.5).
+fn solve_near(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
     let near = [
         near::nearest(script),
         sums.with_near_firsts(script, false),
         sums.with_near_firsts(script, true),
     ];
-    for more in near.into_iter().flatten() {
-        if let Some((used, proved)) = proved_plainly(&more) {
-            return Answer::Proved(used, Some(proved));
-        }
+    (near.into_iter().flatten())
+        .find_map(|more| proved_plainly(&more, budget))
+        .map_or(Answer::Unknown, |(used, proved)| {
+            Answer::Proved(used, Some(proved))
+        })
+}
+
+/// Looks for a proof of a lemma only, with a tenth of the budget: first with the
+/// nearest facts, then without the first rounds of the sums (SPEC.md §7.46.8), then
+/// with them.
+fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
+    if let near @ Answer::Proved(..) = solve_near(script, sums, BUDGET / 10) {
+        return near;
     }
     if sums.lemmas.failed(goal_of(script)) {
         return Answer::Unknown;
@@ -11220,20 +11266,9 @@ fn short_example(script: &str, budget: u32) -> Answer {
     short_lists(script).map_or(Answer::Unknown, |script| an_example(script, budget))
 }
 
-/// `script` where every list counted on its own has at most 3 items, and at
-/// most 3 were appended to one: a model
-/// of that is one of `script`. `None` where it counts none.
+/// [`positions::short_lists`] of at most 2 items.
 fn short_lists(script: &str) -> Option<String> {
-    let short: String = (script.lines())
-        .filter_map(|line| {
-            let name = line.strip_prefix("(declare-const ")?;
-            let count = name.strip_suffix(" Int)")?;
-            let counts = ["|count(", "|appended "];
-            (counts.iter().any(|c| count.starts_with(c)))
-                .then(|| format!("(assert (<= {count} 3))\n"))
-        })
-        .collect();
-    (!short.is_empty()).then(|| format!("{script}{short}"))
+    positions::short_lists(script, 2)
 }
 
 /// The steps of a proof of `script`, with `budget` of them at most, by the
@@ -11736,6 +11771,7 @@ fn begun_given<'p>(
     let params: Vec<Sym> = (subject.params.iter())
         .map(|(name, ty)| {
             let any = unit.any(ty, name, true);
+            unit.note_given(&any);
             unit.input(ty, any)
         })
         .collect();
@@ -11812,7 +11848,7 @@ impl<'p> Unit<'p> {
     fn requires(&mut self, env: &Env<'p>, subject: &Subject<'p>, assumed: Vec<String>) -> Assumed {
         let (about_parameters, mut all) = (assumed.len(), assumed);
         for requires in subject.requires {
-            all.push(self.boolean(env, &requires.expr, Some(&[])));
+            all.push(self.rule(env, &requires.expr, Some(&[])));
         }
         Assumed {
             all,
@@ -12272,6 +12308,13 @@ fn prove_subject(
         // What is read of the body may be less than what a run makes: an example
         // is shown when a run breaks the rule too (SPEC.md §7.46.15).
         let run_on = !unit.reads_all(obligation, &script);
+        // No proof is looked for of what is tried where there plainly is none.
+        if let Some(need) = tried
+            && unit.is_open(obligation, &script)
+        {
+            wanted.insert(need, false);
+            continue;
+        }
         let plain = (unit.repeats(&obligation.term))
             .then(|| Compared::read(&mut compared, program, subject, settled))
             .and_then(|compared| compared.alike(index, obligation))

@@ -5,6 +5,6 @@ aggregate Booking {
     status: BookingStatus
 
     invariants {
-        confirmedHasSeat: status is Confirmed implies not (seat is none)
+        confirmedHasSeat: status is Confirmed implies seat is not none
     }
 }

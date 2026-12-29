@@ -1,6 +1,6 @@
 action Order.finishInsideLet() {
     let done := self.lifecycle is Done
-    let ready := self.lines |> all(lambda line => done or (line.status is Picked and not (self.lifecycle is Done)))
+    let ready := self.lines |> all(lambda line => done or (line.status is Picked and self.lifecycle is not Done))
     if ready and not done {
         self.lifecycle := Done
     }

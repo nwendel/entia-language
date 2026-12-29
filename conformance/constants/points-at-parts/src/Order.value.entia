@@ -3,7 +3,7 @@ value Order {
     parts: List<Pay>
 
     invariants {
-        paysMoney: not (pay is Range)
+        paysMoney: pay is not Range
         partsAreMoney: parts |> all(lambda part => part is Money)
     }
 }

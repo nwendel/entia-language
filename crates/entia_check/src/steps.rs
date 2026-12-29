@@ -335,6 +335,7 @@ impl Steps<'_> {
                 let cond = ValueExpr {
                     kind: ValueExprKind::Is {
                         of: of.clone(),
+                        not: false,
                         cases: vec![Pattern::None(of.span)],
                     },
                     span: of.span,

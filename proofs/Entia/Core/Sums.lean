@@ -32,7 +32,8 @@ the integers and for the numbers the prover reads decimals as):
   of numbers (for the integers).
 - `sumRange_nonneg`, `sumRange_nonpos`: a sum has the sign all its terms
   have (for every ordered ring), and `sumRange_le`: it is at most another
-  over the same numbers where each of its terms is; `sumRange_one`: one of
+  over the same numbers where each of its terms is; `sumRange_more`: also over
+  more numbers, where what they add is not below 0; `sumRange_one`: one of
   numbers from 0 on is at least each of them.
 - `part_ranks`, `sumRange_parts`: rounds that append several items each, and
   the sum over those items (SPEC.md §7.46.13);
@@ -500,6 +501,25 @@ theorem sumRange_le [LE α] [Std.IsPreorder α] [OrderedAdd α]
       intro hn
       exact OrderedAdd.add_le_add (ih (by omega)) (h (lo + n) (by omega) (by omega))
   exact this _ (by omega)
+
+/-- A sum over some of the numbers of another is at most it, where each of its
+terms is, and what only the other adds is not below 0 (SPEC.md §7.46.19). -/
+theorem sumRange_more [LE α] [Std.IsPreorder α] [OrderedAdd α]
+    (f g : Int → α) (lo hi first last : Int) (hf : first ≤ lo) (hl : hi ≤ last)
+    (h : ∀ i, first ≤ i → i ≤ last → (if lo ≤ i ∧ i ≤ hi then f i else 0) ≤ g i) :
+    sumRange f lo hi ≤ sumRange g first last := by
+  have e : sumRange f lo hi
+      = sumRange (fun i => if lo ≤ i ∧ i ≤ hi then f i else 0) first last := by
+    have split (i : Int) : (if lo ≤ i ∧ i ≤ hi then f i else 0)
+        = (if lo ≤ i then (if i ≤ hi then f i else 0) else 0) := by
+      by_cases a : lo ≤ i <;> by_cases b : i ≤ hi <;> simp [a, b]
+    simp only [split]
+    rw [sumRange_atLeast (fun i => if i ≤ hi then f i else 0), sumRange_atMost]
+    have a : (if first ≥ lo then first else lo) = lo := by split <;> omega
+    have b : (if last ≤ hi then last else hi) = hi := by split <;> omega
+    rw [a, b]
+  rw [e]
+  exact sumRange_le _ g first last h
 
 /-- A sum of numbers from 0 on is at least each of them: a count is at least
 1 where one of its rounds counts. -/

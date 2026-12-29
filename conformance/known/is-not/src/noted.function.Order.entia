@@ -1,0 +1,6 @@
+function noted(order: Order): Int {
+    if order.note is not none {
+        return order.note + 1
+    }
+    return 0
+}

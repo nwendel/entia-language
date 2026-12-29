@@ -1,0 +1,15 @@
+{
+  "milestone": "G25",
+  "spec": [
+    "7.46.18"
+  ],
+  "description": "What an action needs of the state follows in its own body, and is not taken for something that plainly has no proof: from what a called function says (`asked`), from what one promises (`fromPromise`), from one item of a list and what is so of every item (`fromAnItem`) and from what the body works out (`fromWorkedOut`), each together with the rules of the order. `cancel` does need its caller, which knows it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "runAll",
+      "stdout": "12\n{\"command\":\"runAll\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"total\":4,\"lines\":[],\"life\":{\"state\":\"Canceled\"}},{\"aggregate\":\"Order\",\"number\":2,\"total\":4,\"lines\":[],\"life\":{\"state\":\"Canceled\"}},{\"aggregate\":\"Order\",\"number\":3,\"total\":4,\"lines\":[],\"life\":{\"state\":\"Canceled\"}},{\"aggregate\":\"Order\",\"number\":4,\"total\":4,\"lines\":[],\"life\":{\"state\":\"Canceled\"}},{\"aggregate\":\"Order\",\"number\":5,\"total\":12,\"lines\":[6],\"life\":{\"state\":\"Closed\",\"total\":12}}]}\n"
+    }
+  ]
+}

@@ -1143,6 +1143,7 @@ fn check_program(
         let reached = entia_check::intrinsics::reached(&program);
         // Rules that can never all be true: every proof of what has them would
         // be of nothing (SPEC.md §7.64).
+        progress::show("Checking that the rules can be kept");
         let contradictions = contradictions(&program);
         // What the solver proved, for Lean to re-check (`--certify`).
         let mut proved = Vec::new();

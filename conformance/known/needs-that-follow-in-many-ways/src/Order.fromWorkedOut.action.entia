@@ -1,0 +1,14 @@
+/// Closed is above 10, canceled has no lines.
+action Order.fromWorkedOut(n: Int) {
+    requires {
+        double: n + n = self.total
+        small: n > 0 and n < 5
+        some: count(self.lines) > 0
+    }
+
+    let half := n
+    if half + half < 10 {
+        self.lines := []
+        self.life := Canceled
+    }
+}

@@ -1,0 +1,9 @@
+/// No example of any length: only a proof tells.
+function fiveOfThree(items: List<Int>): Int {
+    requires {
+        many: count(items) >= 5
+        few: count(items |> where(lambda item => item > 0)) > count(items)
+    }
+
+    return 1
+}

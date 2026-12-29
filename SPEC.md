@@ -499,9 +499,9 @@ expression    = or_expr [ "implies" expression ]
               | "lambda" [ binding { "," binding } ] "=>" expression ;       (* §7.39.2 *)
 or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
-not_expr      = "not" not_expr | comparison ;
+not_expr      = "not" not_expr | comparison ;                      (* not a test with "is": E0104, §7.61.1 *)
 comparison    = fallback [ ( "=" | "/=" | "<" | "<=" | ">" | ">=" ) fallback
-                         | "is" patterns ] ;                       (* §7.61.1 *)
+                         | "is" [ "not" ] patterns ] ;             (* §7.61.1 *)
 fallback      = sum [ "else" fallback ] ;                          (* §7.12.3.2 *)
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
@@ -2719,6 +2719,7 @@ function fibonacciLoop(n: Int): Int {
 | `a = b`, `a /= b` | equal, not equal (§12.3.1) |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | order |
 | `a is none`, `a is Open or Picked` | whether an option holds nothing (§7.27.3); whether a dimension is in one of the states (§7.7) |
+| `a is not none`, `a is not Open or Picked` | the opposite: it holds something; it is in neither state (§7.61.1) |
 | `a else b` | the value an option holds, or `b` (§7.12.3.2); right-associative |
 | `a + b`, `a - b` | left-associative |
 | `a * b` | left-associative |
@@ -2736,7 +2737,8 @@ function fibonacciLoop(n: Int): Int {
 | `name`, a literal, `(a)` | a parameter or let, or a constant on its own (§7.42.3); `none`, `true`, `false`, numbers and strings as in §7.16.3 |
 
 A comparison does not chain: `a < b < c` and `a = b = c` are `E0100` at the
-second operator. `==` is `E0100` with a `fix` to `=`. `with` is a word
+second operator. `==` is `E0100` with a `fix` to `=`, and `not (a is B)` is `E0104`
+with one to `a is not B` (§7.61.1). `with` is a word
 with this meaning only after an expression and before `{` (it is not
 reserved). In an argument list and in a `[ ]` list the trailing comma is
 optional and the formatter drops it; a `Name { }` literal and a `with { }`
@@ -4678,7 +4680,7 @@ holds nothing.
 7.27.4 **What a test tells the rest.** Where `place` is known to hold something
 (§7.61.3), `place` has the type `T` and is the value the option holds: in the
 `else` of `if place is none`, after an `if place is none` whose block returns,
-in the block of `if not (place is none)`, in `amount > 3` of `not (amount is none)
+in the block of `if place is not none`, in `amount > 3` of `amount is not none
 and amount > 3`. So after the test no unwrapping is written. Where it is not
 known, `place` stays an `Option<T>`. In the proofs (§7.19.3), where `place` has
 the type `T` it is a valid `T`, and the conditions of the chain are facts as
@@ -8414,7 +8416,33 @@ is accepted now, as for every loop that builds such a list, whatever it is calle
 **[Lean: `same_items` (two lists that count for as much whatever each item counts for have the same items in some order), `same_items_placed` (then each item of the one is at a place of its own in the
 other) and `same_items_sum` (and what is added up over them is the same). That each script asks these is trusted, as for every proof (§7.19.4).]**
 
-7.46.19 **A list built anew may have only some of the items, and a loop may walk a list in another way (G26, 2026-12-29).** Both were `E0311`:
+7.46.18 **What plainly has no proof is not looked for (G25, 2026-12-29).** Niklas, 2026-12-29: "it took a really long time to prove some things, also the state check took forever even in this tiny
+application". Nothing new is written, and what is accepted and refused is the same. A proof that exists is mostly found in few steps; what took the time was looking, with everything there is to
+try, for proofs that do not exist. So the prover first asks the opposite question, whether there is an example, wherever that is cheap to know:
+
+- **What an action needs and does not ask for itself** (§7.13.6) is tried in its own body, in case it follows there, and is asked of the callers where it does not:
+
+  ```entia
+  action Questionnaire.cancel() {
+      self.status := Canceled
+  }
+  ```
+
+  needs that `status` is `Open`, and nothing says so. That is seen from `status` alone: some value of it breaks what is asked and keeps all that is known of it, whatever the rest is. A fact is known
+  to hold whatever the rest is where it holds with each test in it that reads something else taken for the worst; what a rule reads is what is written in it, as a function gives the same for the same.
+  The tests that lead there have to hold for the same values, as everything follows where no run comes. Then no proof is looked for. Where that cannot be seen, it is looked for as before. Of anything else that is asked, the first look, with the constants as any values they may have, is left out
+  in the same way.
+- **That rules contradict each other** (§7.64) is looked for only where no small example keeps them: one where every list has 1, 0, 2 or 3 items.
+  Each of them gets a fiftieth of the budget of steps, a fifth of what one try for the proof gets, and rules that read no list are asked once.
+- **What two loops have in common** (§7.46.9) is proved in the order of how much it takes: first all that take few steps, as one may be what another needs.
+- **An example of short lists** is asked for with what is said of every item written for each item, as far as that stays short: a model of that is found, or there is none, in few steps. It is
+  the one way short lists are looked at, also for what always fails (§7.62) and for the examples of errors.
+
+An example found this way is never a reason to accept anything: it only says that no proof is there to be found. So none of it is trusted, and the one thing it can cost is a proof that rests on
+rules of the program that contradict each other, which are errors of their own (§7.64). There is no theorem to state in Lean. The check says `Checking that the rules can be kept` while it does the second of
+these, which was part of `Checking the states` (§12.1).
+
+7.46.19 **A list built anew may have only some of the items, and a loop may walk a list in another way (G27, 2026-12-29).** Both were `E0311`:
 
 ```entia
 function without(marks: List<Int>, gone: Int): List<Int> {
@@ -8436,7 +8464,9 @@ function without(marks: List<Int>, gone: Int): List<Int> {
 - **Some of the items, each once.** Where it is not proved that a list has all the items walked so far (§7.46.17), it is guessed that it has some of them, each at most as often as it came. What is asked for that:
   that it has at most as many items, and that they count for at most as much together *whatever an item counts for*, where no item counts for less than 0. Known then: the list is some items of the other one
   at other places. So it has at most as many, a `count` with a test is at most that of the other list, a sum is too where no item is below 0, what is so of every item of the other is so of each of its
-  items, and an item that comes once there comes at most once here. Where the rounds are read exactly (§7.46.5), which items they are is known already and nothing of this is guessed.
+  items, and an item that comes once there comes at most once here. All of this is known only where the loop is reached and where its rounds are places of the other list: of a loop that is in an `if`
+  that is not so, or that would have fewer rounds than none, nothing is known by it. Where the rounds are read exactly (§7.46.5), which items they are is known already and nothing of this is guessed.
+- **Fewer rounds than items.** A sum of what is never below 0 is at most the sum of the same over more rounds. So the first `many` items, or the last ones, are some of the items of the whole list too.
 - **Walked in another way.** A loop reads the items at a place that is worked out from the number of the round and from nothing else that the rounds change: from the end, from another number on, every second
   one, two lists at once, by a place that has a name. The items walked so far are those at the places of the rounds so far. What is asked of all items is said of those, proved from round to round, and says
   it of the whole list where the rounds reach every place: a loop that leaves out the last item, or reads every second one, has not read them all (`E0310`).
@@ -8448,7 +8478,8 @@ function without(marks: List<Int>, gone: Int): List<Int> {
 - **A call is known where it was read.** The same call on the same arguments is the same list (§7.43.5) also within an `if` or a round, where the first was read under the same conditions, so what is
   known of the first is known of the second there.
 
-**[Lean: `some_items` (a list that counts for at most as much as another, whatever each item counts for, has some of its items, each at a place of its own), `every_back` and `every_move` (what is so of
+**[Lean: `some_items` (a list that counts for at most as much as another, whatever each item counts for, has some of its items, each at a place of its own), `sumRange_more` (a sum over some of the rounds of
+another is at most it, where each of its terms is and the other rounds are not below 0), `every_back` and `every_move` (what is so of
 each place read from the end, or from another number on, is so of each of the places). That each script asks these is trusted, as for every proof (§7.19.4).]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
@@ -8528,7 +8559,7 @@ alone or after `dimension is State implies`:
   `<=` or `=`;
 - a `Bool` field or `not` it;
 - a test of states, `dimension is State` with one or more states (2026-12-25);
-- `field is none` or `not (field is none)` for an option field (V4b);
+- `field is none` or `field is not none` for an option field (V4b);
 - a term the aggregate's invariants write over its fields that reads a
   list or calls a function, and the count of each list field (V4b): an
   `Int` one (`count(lines)`, `lines |> sum(lambda line => line.price)`)
@@ -10306,7 +10337,7 @@ what the answer tells.
 
 ```entia
 function owed(order: Order): Int {
-    if order.payment is Card or Invoice and not (order.discount is none) {
+    if order.payment is Card or Invoice and order.discount is not none {
         return order.total - order.discount
     }
     when order.status {
@@ -10337,6 +10368,21 @@ is (`E0206` for an unknown state), and so is one named twice in one `is`. `is` o
 something that is not one of a few is `E0226`, also where it is already known
 which it is, so that its type is that one's (7.61.3).
 
+**`is not` (2026-12-29, G26).** `e is not A or B` is the opposite of `e is A or B`, in every
+place and for everything that `is` asks about: true when `e` is none of those named. So
+`status is not Open or Picked` says that it is neither, `found is not none` that `found`
+holds something. `is not` is written as two words and binds as `is` does, what may stand after it is
+the same, and so is what is reported. Like `is` it is no operator, so nothing is
+imported for it.
+
+It is the only way to write it. A `not` whose operand is one test with `is` or `is not`
+and nothing more, in parentheses or not, is `E0104 not-before-test` at the `not`, with a `fix`
+where it stands on one line: `not (found is none)` is written `found is not none`, and
+`not (found is not none)` is written `found is none`. The `fix` keeps the parentheses where
+what follows would be read as one more name: `not (n is none) or Config.flag` becomes
+`(n is not none) or Config.flag`. In front of anything else `not` stays:
+`not (a is Busy and b is Busy)`, `not (lines |> any(lambda line => line.status is Open))`.
+
 7.61.2 **`when`.** In every body:
 
 ```
@@ -10357,7 +10403,8 @@ when subject {
 - Each of the few is named in exactly one block, as after `is`: one that is named
   again is `E0283`, and a missing one `E0284 missing-case` at `when`, naming
   those that are missing in the order declared. The order of the blocks is free.
-  There is no `else`: a new case or state is so seen at every `when`.
+  There is no `else`: a new case or state is so seen at every `when`. For the same
+  reason a block names what it is for, and `is not` before one is `E0100`.
 - Exactly one block runs. A `when` returns (§7.17.2) when every block does;
   what follows a `when` runs when the block that ran did not return.
 - `when` is a statement, not an expression.
@@ -10372,7 +10419,7 @@ it was told, until something the expression reads is changed.
   is worked out, so what is known where it is written once is known where it is
   written the same again. A call in which a `lambda` is written, and what a
   command or an operation gives, are none: name that value with a `let`.
-- **Told** by an `is` that is true or false where the line is reached: in the
+- **Told** by an `is` or `is not` that is true or false where the line is reached: in the
   block of an `if` and in its `else` (and the `else if`s of it); after an `if`
   whose block returns or fails; on the right of `and` where the left is true, of
   `or` where it is false, of `implies` where it is true, in any expression;
@@ -11059,7 +11106,7 @@ errors.
   parameters or arguments (`Order.confirm(by: User)`,
   `lines.append(line)`, `pick(true)(3)`, `operator "+"(a: Money, b: Money)`).
   A `(` that groups an expression keeps its space after a marker word used
-  as a keyword, as `not` does (`not (a is B)`, `if (xs |> at(p)) = 3 {`,
+  as a keyword, as `not` does (`not (a and b)`, `if (xs |> at(p)) = 3 {`,
   `a else (b + 1)`, `1 to (n)`), and none inside `()`; `:=` has a space on both sides
   (`note := note`), and so has every binary operator of
   §7.17.3; a `-` that negates has no space after it; a `[` has no space
@@ -11215,6 +11262,7 @@ usage or I/O errors.
 | E0101 | missing-trailing-comma | 3 | retired 2026-12-09 |
 | E0102 | old-invariant-form | — | retired 2026-12-09 |
 | E0103 | comma-after-member | — | retired 2026-12-09 |
+| E0104 | not-before-test | 7.61.1 | G26 |
 | E0200 | duplicate-declaration | 1.5.4, 6.1 | E1 |
 | E0201 | unknown-type | 5.2 | E1 |
 | E0202 | duplicate-field | 6.1 | E1 |
@@ -11722,9 +11770,9 @@ as §13.3 says.
 12.1.1 **What the tool is doing** (2026-12-21). While `entia check`,
 `entia build` and `entia run` work, they show on stderr one line saying
 what they do and how long they have worked so far, written over as the
-work goes on: `Checking`, `Checking the states`, `Working out the
-constants`, `Proving 12 of 40` (the declarations whose proofs are done,
-of all), `Re-checking the proofs with Lean` (`--certify`), `Compiling`,
+work goes on: `Checking`, `Checking the states`,
+`Checking that the rules can be kept`, `Working out the constants`,
+`Proving 12 of 40` (the declarations whose proofs are done, of all), `Re-checking the proofs with Lean` (`--certify`), `Compiling`,
 each followed by `... 2.4 s`. The time keeps counting while one long step
 works. The line is taken away before anything else is printed: the
 diagnostics, the report, the result, `wrote <file>`, or the first thing a

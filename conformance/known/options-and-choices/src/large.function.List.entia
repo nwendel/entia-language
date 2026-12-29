@@ -5,5 +5,5 @@ function large(all: List<Option<Int>>): Int {
             found := found + one
         }
     }
-    return found + count(all |> where(lambda one => not (one is none) and one > 3))
+    return found + count(all |> where(lambda one => one is not none and one > 3))
 }

@@ -653,7 +653,7 @@ fn literal(s: &S, slots: &[Slot], aggregate: &Owner<'_>, positive: bool) -> Opti
                 false => format!("not {name}"),
             })),
             Slot::Set(name) => Some(Literal::Data(match positive {
-                true => format!("not ({name} is none)"),
+                true => format!("{name} is not none"),
                 false => format!("{name} is none"),
             })),
             _ => None,
@@ -767,6 +767,12 @@ pub(in crate::reach) fn lemma_text(
             .collect::<Vec<_>>()
             .join(" or "),
     };
+    if let ([_], "false") = (tests.as_slice(), data.as_str()) {
+        let mut some = within.iter().zip(aggregate.dims);
+        let (states, dim) = some.find(|(states, dim)| states.len() < dim.states.len())?;
+        let names: Vec<&str> = (states.iter().map(|&s| dim.states[s].name.as_str())).collect();
+        return Some(format!("{} is not {}", dim.name, names.join(" or ")));
+    }
     Some(match (tests.is_empty(), data.as_str()) {
         (true, _) => data,
         (false, "false") => format!("not ({})", tests.join(" and ")),

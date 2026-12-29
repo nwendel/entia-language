@@ -4,7 +4,7 @@ command suspendCustomer(email: Identity<Customer>, reason: String) {
     }
 
     let customer := FileDb.get(email)
-    if not (customer.status is Active) {
+    if customer.status is not Active {
         fail CustomerNotActive
     }
     customer.suspend(reason)

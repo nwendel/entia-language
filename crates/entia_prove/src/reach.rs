@@ -1438,7 +1438,7 @@ enum Test {
     Fields(usize, &'static str, usize),
     /// `field` or `not field`.
     Flag(usize, bool),
-    /// `field is none` (true) or `not (field is none)` (false).
+    /// `field is none` (true) or `field is not none` (false).
     Unset(usize, bool),
     /// `term op number`, where `term` is an `Int` the invariants of the
     /// aggregate write (a sum, a count), by its index among the terms.
@@ -1509,7 +1509,8 @@ impl States {
         let depth = ways.len();
         let name = ways.last().map(|n| format!("{n}.")).unwrap_or_default();
         let here = Owner::of(program, owner);
-        let one_of = |dim: usize, states: &[usize]| {
+        // `opposite`: that it is in none of them.
+        let one_of = |dim: usize, states: &[usize], opposite: bool| {
             let dim = &here.dims[dim];
             let names = |of: &[usize]| {
                 let names: Vec<&str> = of.iter().map(|s| dim.states[*s].name.as_str()).collect();
@@ -1518,13 +1519,15 @@ impl States {
             let others: Vec<usize> = (0..dim.states.len())
                 .filter(|s| !states.contains(s))
                 .collect();
-            match others.len() == 1 && states.len() > 1 {
-                true => format!("not ({name}{} is {})", dim.name, names(&others)),
-                false => format!("{name}{} is {}", dim.name, names(states)),
-            }
+            let (not, states) = match others.len() == 1 && states.len() > 1 {
+                true => (!opposite, &others[..]),
+                false => (opposite, states),
+            };
+            let is = if not { "is not" } else { "is" };
+            format!("{name}{} {is} {}", dim.name, names(states))
         };
         let holds = match self.path.get(depth) {
-            None => (!self.states.is_empty()).then(|| one_of(self.dim, &self.states)),
+            None => (!self.states.is_empty()).then(|| one_of(self.dim, &self.states, false)),
             Some(field) => {
                 let list = &here.fields[*field].name;
                 let entity = here.list(program, *field);
@@ -1543,10 +1546,10 @@ impl States {
         };
         match &self.when {
             Some((at, dim, states)) if *at == depth => {
-                let when = one_of(*dim, states);
+                let when = |opposite| one_of(*dim, states, opposite);
                 Some(match holds {
-                    Some(holds) => format!("{when} implies {holds}"),
-                    None => format!("not ({when})"),
+                    Some(holds) => format!("{} implies {holds}", when(false)),
+                    None => when(true),
                 })
             }
             _ => holds,
@@ -1782,7 +1785,7 @@ impl Candidate {
             Test::Flag(f, true) => field(*f),
             Test::Flag(f, false) => format!("not {}", field(*f)),
             Test::Unset(f, true) => format!("{} is none", field(*f)),
-            Test::Unset(f, false) => format!("not ({} is none)", field(*f)),
+            Test::Unset(f, false) => format!("{} is not none", field(*f)),
             Test::Term(k, o, n) => format!("{} {} {n}", forms.terms[*k].text, op(o)),
             Test::FieldTerm(f, o, k) => format!("{} {} {}", field(*f), op(o), forms.terms[*k].text),
             Test::Holds(k, true) => forms.terms[*k].text.clone(),
@@ -1942,6 +1945,27 @@ fn rich(e: &Expr) -> bool {
     }
 }
 
+/// What `e` asks of, where it is one test with `is` (true) or `is not`: the
+/// cases it names. `None` for another expression.
+fn tested<'e>(program: &'e Proving<'_>, e: &'e Expr) -> Option<(&'e Expr, Vec<&'e str>, bool)> {
+    match bare(e) {
+        Expr::IsNone(of) => Some((bare(of), vec!["none"], true)),
+        Expr::IsCase { of, choice, case } => {
+            let name = &program.choices[*choice].names[*case];
+            Some((bare(of), vec![name], true))
+        }
+        Expr::Not(of) => tested(program, of).map(|(of, names, is)| (of, names, !is)),
+        Expr::Or(a, b) => match (tested(program, a)?, tested(program, b)?) {
+            ((of, mut names, true), (other, more, true)) if of == other => {
+                names.extend(more);
+                Some((of, names, true))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// How Entia writes `e`, its parameters called `names`; `None` for what
 /// this does not write.
 fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String> {
@@ -1961,6 +1985,11 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
             _ => text,
         })
     };
+    // One test with `is` or `is not` (SPEC.md §7.61.1).
+    if let Some((of, names, is)) = tested(program, e) {
+        let is = if is { "is" } else { "is not" };
+        return Some(format!("{} {is} {}", inner(of)?, names.join(" or ")));
+    }
     Some(match bare(e) {
         Expr::Bool(b) => b.to_string(),
         Expr::Int(n) => n.to_string(),
@@ -1997,12 +2026,6 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
         Expr::Or(a, b) => format!("{} or {}", inner(a)?, inner(b)?),
         Expr::Implies(a, b) => format!("{} implies {}", inner(a)?, inner(b)?),
         Expr::ListCount(of) => format!("count({})", expr_text(program, names, of)?),
-        Expr::IsNone(of) => format!("{} is none", expr_text(program, names, of)?),
-        Expr::IsCase { of, choice, case } => format!(
-            "{} is {}",
-            expr_text(program, names, of)?,
-            program.choices[*choice].names[*case]
-        ),
         Expr::EntityField {
             of,
             entity: owner,

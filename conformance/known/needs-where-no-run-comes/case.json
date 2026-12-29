@@ -1,0 +1,9 @@
+{
+  "milestone": "G25",
+  "spec": [
+    "7.46.18"
+  ],
+  "description": "A move of the state in a branch that no run reaches needs nothing of the callers: by an invariant (`neverLow`), by what a function promises (`neverAbove`), and after a loop or a test that ends the action (`neverShort`). What makes the branch impossible has nothing to do with the state.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

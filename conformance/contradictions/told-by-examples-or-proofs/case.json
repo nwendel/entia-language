@@ -1,0 +1,29 @@
+{
+  "milestone": "G25",
+  "spec": [
+    "7.46.18",
+    "7.64"
+  ],
+  "description": "Rules that can be kept are accepted and those that never can are not, however long the lists and texts of an example have to be: `five` is only kept by lists longer than those that are looked at first, `apart` by lists of lists, `Names` by a text of 101 characters, where `Pair` allows none.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0306",
+      "file": "Pair.value.entia",
+      "line": 9,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "fiveOfThree.function.List.entia",
+      "line": 5,
+      "column": 9
+    },
+    {
+      "code": "E0306",
+      "file": "smallAndLarge.function.List.entia",
+      "line": 4,
+      "column": 9
+    }
+  ]
+}

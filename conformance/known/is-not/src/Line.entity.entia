@@ -1,0 +1,9 @@
+entity Line {
+    identity code: Int
+    qty: Int
+    st: LineState
+
+    invariants {
+        some: st is not New implies qty > 0
+    }
+}

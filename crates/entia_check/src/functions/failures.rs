@@ -72,7 +72,7 @@ fn is_case(tag: usize, k: usize) -> Expr {
 fn listed<'x>(block: &'x [Statement], name: &str) -> Option<&'x TypeRef> {
     fn asked<'x>(e: &'x ValueExpr, name: &str) -> Option<&'x TypeRef> {
         let here = match &e.kind {
-            ValueExprKind::Is { of, cases } => among(of, cases, name),
+            ValueExprKind::Is { of, cases, .. } => among(of, cases, name),
             _ => None,
         };
         here.or_else(|| e.parts().into_iter().find_map(|e| asked(e, name)))

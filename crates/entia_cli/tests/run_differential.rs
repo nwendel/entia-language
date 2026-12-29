@@ -122,6 +122,24 @@ fn dim_decl(owner: &str, d: &Dim, all_start: bool) -> (String, String) {
     (format!("    {}: {state}\n", d.name), out)
 }
 
+/// `not` before a condition; before a test with `is` it is `is not` (SPEC.md
+/// §7.61.1).
+fn opposite(cond: &str) -> String {
+    match cond.split_once(" is ") {
+        Some((place, states)) if is_test(place, states) => match states.strip_prefix("not ") {
+            Some(states) => format!("{place} is {states}"),
+            None => format!("{place} is not {states}"),
+        },
+        _ => format!("not ({cond})"),
+    }
+}
+
+/// Whether `place is states` is one test and nothing more.
+fn is_test(place: &str, states: &str) -> bool {
+    let names = states.strip_prefix("not ").unwrap_or(states);
+    !place.contains(' ') && names.split(" or ").all(|name| !name.contains([' ', '(']))
+}
+
 fn states(d: &Dim, of: &[usize]) -> String {
     let names: Vec<&str> = of.iter().map(|s| d.states[*s].0.as_str()).collect();
     names.join(" or ")
@@ -209,7 +227,7 @@ impl Gen<'_> {
             }
             // What only the run knows, when `n` is given a parameter.
             3 => format!("n > {}", self.rng.below(3)),
-            4 => format!("not ({})", self.cond(depth - 1, entity)),
+            4 => opposite(&self.cond(depth - 1, entity)),
             // The left operand is an atom: a condition that starts with `(`
             // after `if` would read as a call (SPEC.md §3).
             5 => format!(

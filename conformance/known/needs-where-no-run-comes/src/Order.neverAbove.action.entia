@@ -1,0 +1,7 @@
+/// The same by what a function promises.
+action Order.neverAbove() {
+    let more := above(self.total)
+    if more < 11 {
+        self.life := Canceled
+    }
+}

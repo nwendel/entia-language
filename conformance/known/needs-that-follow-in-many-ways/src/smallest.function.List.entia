@@ -1,0 +1,19 @@
+/// An item of the list, which its promise says.
+function smallest(items: List<Int>): Int {
+    requires {
+        some: count(items) > 0
+    }
+
+    ensures {
+        one: items |> any(lambda item => item = result)
+        least: items |> all(lambda item => item >= result)
+    }
+
+    var best := items |> at(0)
+    for each item in items {
+        if item < best {
+            best := item
+        }
+    }
+    return best
+}

@@ -1,6 +1,6 @@
 deletion Order.purge() {
     requires {
         isPlaced: self.lifecycle is Placed
-        notDraft: not self.lifecycle is Draft
+        notDraft: self.lifecycle is not Draft
     }
 }

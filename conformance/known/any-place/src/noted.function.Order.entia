@@ -3,5 +3,5 @@ function noted(order: Order): Int {
         return 0
     }
     let all := order.lines |> sum(lambda m => noteOf(order))
-    return all + (order.lines |> where(lambda m => not (noteOf(m) is none) and noteOf(m) > 3) |> sum(lambda m => m.qty))
+    return all + (order.lines |> where(lambda m => noteOf(m) is not none and noteOf(m) > 3) |> sum(lambda m => m.qty))
 }

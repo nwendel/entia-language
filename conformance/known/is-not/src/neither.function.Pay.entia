@@ -1,0 +1,8 @@
+function neither(pay: Pay): Bool {
+    ensures {
+        cash: result = (pay is Cash)
+        apart: result = (pay is not Card and pay is not Slip)
+    }
+
+    return pay is not Card or Slip
+}

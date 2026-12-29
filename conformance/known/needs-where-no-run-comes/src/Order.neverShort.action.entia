@@ -1,0 +1,20 @@
+/// The same after what a loop finds, and after a test that ends the action.
+action Order.neverShort(n: Int) {
+    if n > self.total {
+        return
+    }
+    var least := n
+    for each line in self.lines {
+        if line < least {
+            least := line
+        }
+    }
+    if least < 0 and n > 0 {
+        self.life := Canceled
+    }
+    if n = self.total + 1 {
+        self.life := Closed {
+            total := n
+        }
+    }
+}

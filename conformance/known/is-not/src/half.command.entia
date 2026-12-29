@@ -1,0 +1,8 @@
+command half(n: Int): Int {
+    for each k in 0 to n {
+        if k * 2 = n {
+            return k
+        }
+    }
+    fail Odd
+}

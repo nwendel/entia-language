@@ -47,13 +47,14 @@ fn as_written(e: &ValueExpr) -> String {
             let params = params.collect::<Vec<_>>().join(", ");
             format!("lambda {params} at {:?}", e.span)
         }
-        Kind::Is { cases, .. } => {
+        Kind::Is { not, cases, .. } => {
             let cases = cases.iter().map(|case| match case {
                 Pattern::None(_) => "none".to_string(),
                 Pattern::Named(ty) => type_text(ty),
                 Pattern::Constant { owner, name } => format!("{}.{}", owner.text, name.text),
             });
-            format!("is {}", cases.collect::<Vec<_>>().join(" or "))
+            let is = if *not { "is not" } else { "is" };
+            format!("{is} {}", cases.collect::<Vec<_>>().join(" or "))
         }
         Kind::Else { .. } => "else".to_string(),
         Kind::Constant { owner, name } => constant_function_name(owner.as_ref(), name),

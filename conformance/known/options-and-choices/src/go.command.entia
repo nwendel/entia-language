@@ -21,7 +21,7 @@ command go() {
     )
     if card.pay is Card and card.pay.digits > 3 {
         let found := first(card)
-        if not (found is none) {
+        if found is not none {
             show([found])
         }
     }

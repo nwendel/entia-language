@@ -1,0 +1,11 @@
+/// Nothing is known of the state of the order.
+command neverThere(number: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    order.neverLow()
+    order.neverAbove()
+    order.neverShort(3)
+}

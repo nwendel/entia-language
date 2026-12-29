@@ -3,6 +3,6 @@ aggregate Ticket {
     stage: TicketStage
 
     invariants {
-        neverClosed: not (stage is Closed)
+        neverClosed: stage is not Closed
     }
 }

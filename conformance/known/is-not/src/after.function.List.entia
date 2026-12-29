@@ -1,0 +1,13 @@
+function after(all: List<Option<Int>>): Int {
+    var last: Option<Int> := none
+    for each one in all {
+        if one is not none {
+            last := one
+        }
+    }
+    if last is
+        not none {
+        return last
+    }
+    return 0
+}

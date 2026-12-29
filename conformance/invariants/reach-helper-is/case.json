@@ -1,0 +1,20 @@
+{
+  "milestone": "G26",
+  "spec": [
+    "7.47.2",
+    "7.61.1"
+  ],
+  "description": "An invariant that the build suggests writes a test with `is` as a program does, also of several cases: `pay is not Card or Bill`, not `not ((pay is Card) or (pay is Bill))`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Order.finish.action.entia",
+      "line": 1,
+      "column": 14,
+      "suggested": [
+        "status is Mid implies okay(pay is not Card or Bill, count(lines))"
+      ]
+    }
+  ]
+}

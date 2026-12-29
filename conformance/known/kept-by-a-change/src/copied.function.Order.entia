@@ -1,5 +1,5 @@
 function copied(order: Order): Int {
-    if order.status is Held and not (order.note is none) {
+    if order.status is Held and order.note is not none {
         let same := order
         var kept := same
         return same.by + kept.by + kept.note

@@ -1,0 +1,23 @@
+{
+  "milestone": "G26",
+  "spec": [
+    "7.61.1",
+    "7.61.3"
+  ],
+  "description": "`is not` is the opposite of `is`, for everything that `is` asks about and in every place: an option in a function, a lambda, a `var` after a loop and over two lines (`noted`, `found`, `after`), a choice with one case or several, of which it is none (`digits`, `neither`), an enumeration (`size`), what `try` gave and a state in a command (`go`), the rules of an aggregate, an entity and an action, and the `where` of a `for each` (`pick`). It tells what `is` tells: `pay.digits` is read after `self.pay is not Cash or Slip`. Nothing is imported for it, `operator \"not\"(Bool)` neither.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "OrderStatus.state.entia",
+      "line": 5,
+      "column": 11
+    }
+  ],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "5 0 44 0\nfalse true\n1 7\n20 10\nhalf 3\nclosed 5\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"note\":44,\"pay\":{\"Card\":{\"digits\":44,\"expires\":null}},\"lines\":[{\"code\":1,\"qty\":0,\"st\":{\"state\":\"New\"}},{\"code\":2,\"qty\":3,\"st\":{\"state\":\"Picked\",\"by\":3}}],\"status\":{\"state\":\"Closed\",\"day\":5}},{\"aggregate\":\"Order\",\"number\":2,\"note\":null,\"pay\":{\"Cash\":{}},\"lines\":[{\"code\":1,\"qty\":0,\"st\":{\"state\":\"New\"}},{\"code\":2,\"qty\":3,\"st\":{\"state\":\"New\"}}],\"status\":{\"state\":\"Open\",\"by\":null}}]}\n"
+    }
+  ]
+}

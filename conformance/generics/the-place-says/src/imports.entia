@@ -5,7 +5,6 @@ import standard {
     operator "="(Item, Item)
     operator ">"(Int, Int)
     operator "and"(Bool, Bool)
-    operator "not"(Bool)
     operator "or"(Bool, Bool)
 }
 

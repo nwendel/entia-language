@@ -1093,8 +1093,8 @@ Lean executor; Spacer's answer is never trusted for acceptance. (2)
 Entity invariants: an action that breaks an invariant of an entity of
 the aggregate's own owned list gets a run too, read with the aggregate's
 steps so the broken entity is the executor's (lists inside entities: not
-yet). (3) Helpers also over options (`status is Held implies not (seat is
-none)`), the sums, counts and `all(...)` terms the invariants write
+yet). (3) Helpers also over options (`status is Held implies seat is not
+none`), the sums, counts and `all(...)` terms the invariants write
 (`total = lines |> sum(lambda line => line.price)`), all fields (not only
 those the invariant reads), and Spacer's findings; the simple forms are
 named first, and `a = b` is preferred over `a >= b`.
@@ -6147,7 +6147,30 @@ SPEC §7.46.17; the second piece of step 2 of the list work.
 - **A list that a loop gives an item more gets the item, not a copy of itself**, when known values are read round by round. Every place that held on to the list for later (an `if` that is decided already, what an `if` may have to settle) made a
   copy in every round.
 
-## Only some of the items, and lists walked in another way (G26, 2026-12-29)
+## What plainly has no proof is not looked for (G25, 2026-12-29)
+
+SPEC §7.46.18; asked for by Niklas on his questionnaire app ("it took a really long time to prove some things, also the state check took forever even in this tiny application").
+
+- **The time went to proofs that do not exist.** One that does is mostly found in few steps; a budget is only spent in full where there is none. So speed comes from seeing that early, not from a faster solver.
+- **Unsure is always "look as before".** That a need is open, and that rules can be kept, is said only from an example that holds whatever the rest is (tests that read something else are taken for the worst).
+  So a mistake there can lose a proof, never accept something false, and Lean has nothing to state.
+- **A fact is about what its rule reads, not about what it was worked out from.** A rule on the answers names the lists of a constant; the state is in none of them, and the need of `cancel` hangs on the state alone.
+- **"Every position" is written out where the positions are few**, in one place (`positions.rs`), before the facts about texts are taken away: the solver finds a model in few steps then. It writes each
+  position in what it says, so there are limits on how much (at three items for each list some scripts were over 1 MB; two are enough).
+- **Another example may be shown than before**, and an error may point at another of the parts that break a rule together. Nothing else that is reported changed, in 1,244 cases.
+
+## What a value is not is written `is not` (G26, 2026-12-29)
+
+SPEC §7.61.1; asked for by Niklas ("Yes queue it").
+
+- **One form**: `x is not y` in place of `not (x is y)`, which is an error (`E0104`) that says how to write it. It has a code of its own and is no syntax error, so the grammar of SPEC §3 stays the
+  plain one: `not` before one test is refused for what it means. It is read as the form it should have, so nothing else is reported because of it.
+- **`is not A or B` is neither** (Niklas 2026-12-29): the exact opposite of `is A or B`, with the same names after it.
+- **No operator**: `is` is none and is not imported, so `is not` is not the `not` of `standard` either.
+- **No `is not` in a `when`**: it would be an `else`, and a new case is to be seen at every `when` (SPEC §7.61.2).
+- **Inside, one test with a flag** in the syntax (`ValueExprKind::Is`), and the opposite of a test from there on, so what is known, the proofs and Lean needed nothing new.
+
+## Only some of the items, and lists walked in another way (G27, 2026-12-29)
 
 SPEC §7.46.19; the third piece of step 2 of the list work.
 

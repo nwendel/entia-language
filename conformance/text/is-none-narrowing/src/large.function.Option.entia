@@ -1,4 +1,4 @@
 function large(number: Option<Int>): Bool {
-    let there := not (number is none)
+    let there := number is not none
     return there and number > 9
 }
