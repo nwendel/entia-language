@@ -1,0 +1,7 @@
+value Class {
+    marks: List<Int>
+
+    invariants {
+        noneAbove: marks |> all(lambda mark => mark <= highest(marks))
+    }
+}

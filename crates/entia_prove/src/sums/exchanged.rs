@@ -7,6 +7,11 @@
 
 use super::*;
 
+/// `s` with what is decided in it worked out.
+fn decided(s: &S) -> S {
+    plain(&folded(&plain(s)))
+}
+
 /// The number that a sum in a sum is while it is looked at which way it is read.
 const PART: &str = "|sum part|";
 
@@ -45,6 +50,14 @@ fn put(s: &S, from: &S, to: &S) -> S {
     }
 }
 
+/// The other one of `true` and `false`.
+fn is_not(s: &S) -> S {
+    match s {
+        S::Atom(a) if a == "true" || a == "false" => sure(a == "false"),
+        _ => S::List(vec![word("not"), s.clone()]),
+    }
+}
+
 /// `s` without what adds nothing.
 fn plain(s: &S) -> S {
     let S::List(items) = s else { return s.clone() };
@@ -75,7 +88,8 @@ fn plain(s: &S) -> S {
         }
         [S::Atom(op), a, b] if op == "*" && is_one(a) => b.clone(),
         [S::Atom(op), a, b] if op == "*" && is_one(b) => a.clone(),
-        [S::Atom(op), a, b] if op == "=" && a == b => S::Atom("true".to_string()),
+        [S::Atom(op), a, b] if op == "=" && a == b => sure(true),
+        [S::Atom(op), a, b] if op == "=" && *a == is_not(b) => sure(false),
         _ => S::List(items),
     }
 }
@@ -227,6 +241,19 @@ impl Where {
         of.iter().map(with).collect()
     }
 
+    /// [`Self::term`], as any other sum says that something is not so.
+    fn as_told(given: &[S], each: &S, sort: Sort) -> String {
+        let given: Vec<S> = (given.iter())
+            .map(|c| match c {
+                S::List(items) if items[0] == word("=") && items.last() == Some(&sure(false)) => {
+                    S::List(vec![word("not"), items[1].clone()])
+                }
+                _ => c.clone(),
+            })
+            .collect();
+        Where::term(&given, &print(each), sort)
+    }
+
     fn term(given: &[S], each: &str, sort: Sort) -> String {
         let zero = rat_text(Rat::int(0), sort).expect("0");
         let all: Vec<String> = given.iter().map(print).collect();
@@ -283,7 +310,7 @@ impl Sums {
         }) = self.first_only((lo, hi), round, there)
         {
             given.push(self.is_one((lo, hi), round, &asked)?);
-            return Some(Where::term(&given, &print(&each), sort));
+            return Some(Where::as_told(&given, &each, sort));
         }
         let term = Where::term(&there.given, &print(&there.each), sort);
         (self.inner(round, &term, sort).iter())
@@ -324,6 +351,8 @@ impl Sums {
         let there = Where::of(&plain(&folded(&read)));
         let mut swapped = false;
         self.exchanging = true;
+        // It is so everywhere: not where the other order rests on what is known here.
+        let leaned = std::mem::take(&mut self.leaned);
         let other: Option<Vec<String>> = (there.parts().iter())
             .map(|part| {
                 let part = Where::term(&part.given, &print(&part.each), sort);
@@ -334,7 +363,9 @@ impl Sums {
             })
             .collect();
         self.exchanging = false;
-        let (Some(other), true) = (other, swapped) else {
+        let rests = !self.leans().is_empty();
+        self.leaned = leaned;
+        let (Some(other), true, false) = (other, swapped, rests) else {
             return;
         };
         let fact = for_every(format!("(= {sum} {})", sum_text(other, sort)));
@@ -377,8 +408,23 @@ impl Sums {
             .collect()
     }
 
-    /// The sum `of`, in `read`, by the function that it is worked out with ([`Sums::at`]).
+    /// The sum `of`, in `read`, where it is over the same places in every round.
     fn inner_of(&self, of: &S, read: &S, (round, sort): (&str, Sort)) -> Option<Inner> {
+        let (lo, hi, term) = self.read_sum(of, sort)?;
+        if lo.contains(round) || hi.contains(round) {
+            return None;
+        }
+        Some(Inner {
+            lo,
+            hi,
+            term,
+            around: times(read, of)?,
+        })
+    }
+
+    /// From where, to where and of what the sum `of` is, by the function that it is
+    /// worked out with ([`Sums::at`]): what is added for [`ROUND`].
+    fn read_sum(&self, of: &S, sort: Sort) -> Option<(String, String, String)> {
         let S::List(items) = of else { return None };
         let [_, S::List(range), sum, _] = items.as_slice() else {
             return None;
@@ -395,21 +441,28 @@ impl Sums {
             return None;
         };
         let (lo, hi) = (print(lo), print(hi));
-        let same = args == others && print(last) == hi && print(first) == before(&lo);
-        if !same || lo.contains(round) || hi.contains(round) {
+        if !(args == others && print(last) == hi && print(first) == before(&lo)) {
             return None;
         }
         let prefix = (self.prefixes.iter()).find(|p| p.name == *name && p.sort == sort)?;
-        let mut term = prefix.template.replace(PLACE, ROUND);
-        for (i, a) in args.iter().enumerate() {
-            term = term.replace(&arg(i + 1), &print(a));
+        let args: Vec<String> = args.iter().map(print).collect();
+        Some((lo, hi, prefix.of(ROUND, &args)))
+    }
+
+    /// The number `s` of rounds with what the sums in it add worked out again: it is told
+    /// more of what they read.
+    fn read_again(&mut self, s: &S) -> Option<S> {
+        let mut sums = Vec::new();
+        sums_in(s, &mut sums);
+        let mut out = s.clone();
+        for of in sums {
+            let (lo, hi, term) = self.read_sum(&of, Sort::Int)?;
+            self.renamed += 1;
+            let place = format!("{EACH}earlier {}|", self.renamed);
+            let again = self.sum(&lo, &hi, &place, &term.replace(ROUND, &place), Sort::Int)?;
+            out = put(&out, &of, &parse(&again)?);
         }
-        Some(Inner {
-            lo,
-            hi,
-            term,
-            around: times(read, of)?,
-        })
+        Some(decided(&out))
     }
 
     /// What a round adds for `place`.
@@ -443,7 +496,7 @@ impl Sums {
         if !itself {
             given.push(self.is_one((lo, hi), round, &asked)?);
         }
-        let term = Where::term(&given, &print(&each), sort);
+        let term = Where::as_told(&given, &each, sort);
         self.sum(&inner.lo, &inner.hi, &place, &term, sort)
     }
 
@@ -463,7 +516,12 @@ impl Sums {
             same.iter()
                 .fold(s.clone(), |s, (from, to)| put(&s, from, to))
         };
-        let (first, each) = (plain(&known(&first)), known(&there.each));
+        // And what it says by itself is so.
+        let told = |s: &S| {
+            (others.iter().filter(|c| equal_to(c, round).is_none()))
+                .fold(known(s), |s, c| put(&s, c, &sure(true)))
+        };
+        let (told_first, each) = (decided(&told(&first)), decided(&told(&there.each)));
         if reads(&each, round) {
             return None;
         }
@@ -479,13 +537,18 @@ impl Sums {
         let leaned = self.leaned;
         let within = vec![format!("(<= {round} {hi})")];
         let known_here = std::mem::replace(&mut self.known, within);
+        let of_first = match self.read_again(&told_first) {
+            Some(again) => [told_first, again],
+            None => [told_first.clone(), told_first],
+        };
         let left_out = (0..1_usize << many).find(|left_out| {
             let kept = |k: usize| k >= many || left_out & (1 << k) == 0;
             let with = (alike.iter().enumerate()).filter(|(k, _)| kept(*k));
             let with: Vec<S> = asked.iter().chain(with.map(|(_, c)| c)).cloned().collect();
             let counts = Where::term(&with, "1", Sort::Int).replace(round, &earlier);
             let so_far = self.sum(lo, &before(round), &earlier, &counts, Sort::Int);
-            so_far.and_then(|sum| parse(&sum)).map(|sum| plain(&sum)) == Some(first.clone())
+            let so_far = so_far.and_then(|sum| parse(&sum)).map(|sum| plain(&sum));
+            so_far.is_some_and(|sum| of_first.contains(&sum))
         });
         self.known = known_here;
         self.leaned = leaned;

@@ -1,0 +1,12 @@
+function isWhole(classes: List<List<Int>>): Bool {
+    ensures {
+        always: result
+    }
+
+    for each class in classes {
+        if not (class |> all(lambda mark => mark <= highest(class))) {
+            return false
+        }
+    }
+    return true
+}

@@ -177,6 +177,7 @@ impl Unit<'_> {
         sort: &'static str,
     ) {
         if !self.kept_funs.iter().any(|(n, _, _)| n == name) {
+            self.sums.declared(name, sort);
             self.kept_funs.push((name.to_string(), sorts(), sort));
         }
     }

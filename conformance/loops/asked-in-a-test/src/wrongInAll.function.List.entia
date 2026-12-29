@@ -1,0 +1,15 @@
+function wrongInAll(classes: List<List<Int>>): Int {
+    ensures {
+        noWrong: result = 0
+    }
+
+    var wrong := 0
+    for each class in classes {
+        for each mark in class {
+            if mark > highest(class) {
+                wrong := wrong + 1
+            }
+        }
+    }
+    return wrong
+}

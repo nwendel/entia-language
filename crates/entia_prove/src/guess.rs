@@ -543,6 +543,7 @@ impl<'p> Unit<'p> {
         let (rank, place, kept) = (name("rank"), name("place"), name("one of the items"));
         self.funs.add(rank.clone(), 1, "Int");
         self.funs.add(place.clone(), 1, "Int");
+        self.sums.declared(&kept, "Bool");
         self.funs.add(kept.clone(), 1, "Bool");
         let all = some;
         let some = self.constant(&format!("appended {}", self.fresh), "Int", None);
@@ -890,12 +891,12 @@ pub(super) fn guessed<'a>(
     let mut guesses: HashMap<At, OfBody> = HashMap::new();
     for &at in &order {
         let function = at.function(program);
-        if looks_for(&function.body).is_some() {
-            continue;
-        }
         let asked_of = asked.remove(&at).unwrap_or_default();
         let mut from = Guesser::new(program, function);
-        from.whole(at, asked_of.clone());
+        match looks_for(&function.body) {
+            Some(_) => from.whether(at, asked_of.clone()),
+            None => from.whole(at, asked_of.clone()),
+        }
         for (callee, what) in from.of_callees {
             let of = asked.entry(callee).or_default();
             if !of.contains(&what) && of.len() < MOST_ASKED {
@@ -952,6 +953,8 @@ struct Found<'p> {
     /// Each after those it calls.
     after: Vec<At>,
     heights: HashMap<At, usize>,
+    /// Of the rules of refinements and of values.
+    ruled: HashMap<(bool, usize), usize>,
 }
 
 impl<'p> Found<'p> {
@@ -964,6 +967,7 @@ impl<'p> Found<'p> {
             places,
             after: Vec::new(),
             heights: HashMap::new(),
+            ruled: HashMap::new(),
         }
     }
 
@@ -990,6 +994,14 @@ impl<'p> Found<'p> {
         self.heights.insert(at, 0);
         let function = at.function(self.program);
         let mut height = 0;
+        // The rules of the values it is given, reads and gives.
+        let types = &function.refined;
+        for ty in (types.params.iter().chain(&types.lets)).chain(&types.result) {
+            height = height.max(self.rules_of(ty));
+        }
+        for (_, refinement) in &types.sites {
+            height = height.max(self.rules(true, *refinement));
+        }
         let mut exprs: Vec<&'p Expr> = Vec::new();
         let mut called: Vec<At> = Vec::new();
         every_statement(&function.body, &mut |s| {
@@ -1012,15 +1024,59 @@ impl<'p> Found<'p> {
     /// The functions `e` calls: one more than the deepest of them.
     fn called_in(&mut self, e: &Expr) -> usize {
         let mut called = Vec::new();
-        every_expr(e, &mut |e| {
-            if let Expr::Call { function, .. } = e {
-                called.push(*function);
-            }
+        let mut made = Vec::new();
+        every_expr(e, &mut |e| match e {
+            Expr::Call { function, .. } => called.push(*function),
+            Expr::Record { value, .. } | Expr::With { value, .. } => made.push(*value),
+            _ => {}
         });
+        let made = made.into_iter().map(|k| self.rules(false, k)).max();
         (called.into_iter())
             .map(|k| self.go(At::Function(k)) + 1)
             .max()
+            .max(made)
             .unwrap_or(0)
+    }
+
+    /// The same of the rules of every value in one of type `ty`.
+    fn rules_of(&mut self, ty: &Ty) -> usize {
+        match ty {
+            Ty::List(of) | Ty::Option(of) => self.rules_of(of),
+            Ty::Identity { base, .. } => self.rules_of(base),
+            Ty::Refined { name: of, base } => {
+                let of = (self.program.refinements.iter()).position(|r| r.name == *of);
+                let own = of.map_or(0, |k| self.rules(true, k));
+                own.max(self.rules_of(base))
+            }
+            Ty::ValueRef(of) => {
+                let of = (self.program.values.iter()).position(|v| v.name == *of);
+                of.map_or(0, |k| self.rules(false, k))
+            }
+            _ => 0,
+        }
+    }
+
+    /// The same of the rules of a value, or of a refinement, with those of its parts.
+    fn rules(&mut self, refinement: bool, value: usize) -> usize {
+        if let Some(height) = self.ruled.get(&(refinement, value)) {
+            return *height;
+        }
+        // A value may have one of its own type in it.
+        self.ruled.insert((refinement, value), 0);
+        let program = self.program;
+        let rules = (program.invariants.iter())
+            .filter(|rule| rule.refinement == refinement && rule.value == value);
+        let mut height = rules
+            .map(|rule| self.called_in(&rule.expr))
+            .max()
+            .unwrap_or(0);
+        if !refinement {
+            for field in &program.values[value].fields {
+                height = height.max(self.rules_of(&field.ty));
+            }
+        }
+        self.ruled.insert((refinement, value), height);
+        height
     }
 }
 
@@ -1491,9 +1547,12 @@ fn looks_for(body: &[FnStmt]) -> Option<Expr> {
             body,
             ..
         },
-        FnStmt::Return(Expr::Bool(none)),
+        FnStmt::Return(none),
     ] = body
     else {
+        return None;
+    };
+    let Expr::Bool(none) = none.without_places() else {
         return None;
     };
     let [
@@ -1508,7 +1567,8 @@ fn looks_for(body: &[FnStmt]) -> Option<Expr> {
         return None;
     };
     if !otherwise.is_empty()
-        || !matches!(then.as_slice(), [FnStmt::Return(Expr::Bool(b))] if b != none)
+        || !matches!(then.as_slice(), [FnStmt::Return(found)]
+            if matches!(found.without_places(), Expr::Bool(b) if b != none))
     {
         return None;
     }
@@ -1662,6 +1722,55 @@ fn put(out: &mut Vec<Expr>, e: Expr) {
     }
 }
 
+/// Which of the tests `flags` add to a number once they are set, and which take from it:
+/// each way in which at least one does.
+fn numbers_by(flags: &[Expr]) -> Vec<Vec<(ArithOp, Expr)>> {
+    let mut out = vec![Vec::new()];
+    for flag in flags {
+        for k in 0..out.len() {
+            for op in [ArithOp::Sub, ArithOp::Add] {
+                let mut with = out[k].clone();
+                with.push((op, flag.clone()));
+                out.push(with);
+            }
+        }
+    }
+    out.remove(0);
+    out
+}
+
+/// That `e` is not so.
+fn negated(e: &Expr) -> Expr {
+    match e {
+        Expr::Not(of) => (**of).clone(),
+        e => Expr::Not(boxed(e.clone())),
+    }
+}
+
+/// What `e` says that it is one of, however that is written: one part where it says no
+/// such thing.
+fn ways(e: &Expr, out: &mut Vec<Expr>) {
+    match e {
+        Expr::Or(a, b) => {
+            ways(a, out);
+            ways(b, out);
+        }
+        Expr::Implies(a, b) => {
+            ways(&negated(a), out);
+            ways(b, out);
+        }
+        Expr::Not(of) => match &**of {
+            Expr::And(a, b) => {
+                ways(&negated(a), out);
+                ways(&negated(b), out);
+            }
+            Expr::Not(of) => ways(of, out),
+            _ => put(out, e.clone()),
+        },
+        _ => put(out, e.clone()),
+    }
+}
+
 /// `e`, and what it is made of that may hold on its own.
 fn taken_apart(e: &Expr, out: &mut Vec<Expr>) {
     put(out, e.clone());
@@ -1690,10 +1799,14 @@ fn taken_apart(e: &Expr, out: &mut Vec<Expr>) {
             taken_apart(otherwise, out);
         }
         Expr::Not(of) => match &**of {
-            Expr::Or(a, b) => {
+            Expr::And(a, b) | Expr::Or(a, b) => {
                 for part in [a, b] {
-                    taken_apart(&Expr::Not(part.clone()), out);
+                    taken_apart(&negated(part), out);
                 }
+            }
+            Expr::Implies(a, b) => {
+                taken_apart(a, out);
+                taken_apart(&negated(b), out);
             }
             Expr::Not(of) => taken_apart(of, out),
             _ => {}
@@ -1818,6 +1931,26 @@ impl<'p> Guesser<'p> {
             &Live::new(),
         );
         self.found.reverse();
+    }
+
+    /// The same of a body whose loop needs no guesses: it says whether there is an item
+    /// for which something is so, which is asked of what that calls.
+    fn whether(&mut self, at: At, mut asked: Vec<Expr>) {
+        let At::Function(function) = at else { return };
+        let ensures = &self.function.refined.ensures;
+        asked.extend(ensures.iter().map(|e| e.expr.without_places()));
+        let base = self.base;
+        let gives = Expr::Call {
+            function,
+            args: (0..base).map(Expr::Param).collect(),
+            written: Default::default(),
+        };
+        for e in asked {
+            let e = replaced(&e, 0, &mut |part, inside| {
+                (*part == Expr::Param(base + inside)).then(|| moved_in(&gives, inside))
+            });
+            self.asked_of_calls(&self.unfolded(&e));
+        }
     }
 
     /// The rules of the entity or aggregate `name`, on what a body gives.
@@ -2245,6 +2378,17 @@ impl<'p> Guesser<'p> {
                 taken_apart(&e, &mut parts);
             }
         }
+        // Or what something rests on is never so, where that says nothing of it; not
+        // that a test gives `false` whatever it is given.
+        for e in parts.clone() {
+            if let Expr::Implies(when, of) = &e
+                && !matches!(**of, Expr::Implies(..))
+                && **when != *result
+                && with_for(of, result, &own) == **of
+            {
+                taken_apart(&negated(when), &mut parts);
+            }
+        }
         for e in parts {
             let mut of = with_for(&e, result, &own);
             if of == e {
@@ -2265,6 +2409,38 @@ impl<'p> Guesser<'p> {
                 params_read(e, inside, &mut read);
                 read.iter().any(|k| *k < RESULT) || reads_let(e, &|_| true)
             };
+            // Of an item somewhere in a list that is known: of each of its items.
+            let mut found = None;
+            every_expr(&of, &mut |part| {
+                if let Expr::ListAt {
+                    element,
+                    of,
+                    position,
+                    ..
+                } = part
+                    && found.is_none()
+                    && unknown(position, 0)
+                    && !unknown(of, 0)
+                {
+                    found = Some((part.clone(), element.erased(), of.clone()));
+                }
+            });
+            if let Some((item, element, list)) = found {
+                let each = replaced(&of, 0, &mut |part, inside| {
+                    if *part == moved_in(&item, inside) {
+                        return Some(Expr::Param(inside));
+                    }
+                    match part {
+                        Expr::Param(k) if *k >= inside => Some(Expr::Param(k + 1)),
+                        _ => None,
+                    }
+                });
+                of = Expr::ListAll {
+                    element,
+                    of: list,
+                    item: boxed(each),
+                };
+            }
             // What is asked of a list may be so of one that is made of it.
             let params = &callee.function(self.program).params;
             let mut all = vec![of.clone()];
@@ -2690,10 +2866,11 @@ impl<'p> Guesser<'p> {
         // What is asked holds after a round where the loops in it are asked for
         // it; what is guessed of numbers they guess of their own.
         let mut ends = guesses.clone();
-        for e in self.by_flags(walk, live, &ends, written) {
+        let flags = self.flags(walk, live, written);
+        for e in self.by_flags(&flags, &ends) {
             self.guess(walk, &mut guesses, e);
         }
-        for e in self.numbers(walk, live) {
+        for e in self.numbers(walk, live, &flags) {
             self.guess(walk, &mut guesses, e);
         }
         let mut inside = live.clone();
@@ -3038,16 +3215,10 @@ impl<'p> Guesser<'p> {
         })
     }
 
-    /// Of what is asked to be one thing or another: which of them it is, by the tests
-    /// that the rounds set (`gone` in a loop that leaves out the first `d` it finds).
-    /// Not by one that a written rule of the loop reads: that says what it stands for.
-    fn by_flags(
-        &self,
-        walk: &Walk<'_>,
-        live: &Live,
-        asked: &[Expr],
-        written: &[Expr],
-    ) -> Vec<Expr> {
+    /// The tests that the rounds set (`gone` in a loop that leaves out the first `d` it
+    /// finds). Not one that a written rule of the loop reads: that says what it stands
+    /// for.
+    fn flags(&self, walk: &Walk<'_>, live: &Live, written: &[Expr]) -> Vec<Expr> {
         let said = |flag: usize| written.iter().any(|e| reads_let(e, &|k| k == flag));
         let mut flags: Vec<usize> = (walk.changed.iter().copied())
             .filter(|k| live.contains_key(k) && !said(*k))
@@ -3055,13 +3226,24 @@ impl<'p> Guesser<'p> {
             .collect();
         flags.sort_unstable();
         flags.truncate(MOST_BESIDE);
+        flags.into_iter().map(Expr::Let).collect()
+    }
+
+    /// Of what is asked to be one of several things: which of them it is, by the tests
+    /// that the rounds set. Not of what says that of them already.
+    fn by_flags(&self, flags: &[Expr], asked: &[Expr]) -> Vec<Expr> {
         let mut out = Vec::new();
-        for flag in flags {
-            for e in asked {
-                let Expr::Or(one, other) = e else { continue };
-                for is in [one, other] {
-                    for when in [Expr::Let(flag), Expr::Not(boxed(Expr::Let(flag)))] {
-                        out.push(Expr::Implies(boxed(when), is.clone()));
+        let is_flag = |k: usize| flags.contains(&Expr::Let(k));
+        for e in asked.iter().filter(|e| !reads_let(e, &is_flag)) {
+            let mut all = Vec::new();
+            ways(e, &mut all);
+            if all.len() < 2 {
+                continue;
+            }
+            for flag in flags {
+                for is in &all {
+                    for when in [flag.clone(), negated(flag)] {
+                        out.push(Expr::Implies(boxed(when), boxed(is.clone())));
                     }
                 }
             }
@@ -3071,7 +3253,7 @@ impl<'p> Guesser<'p> {
 
     /// Guesses about the numbers the rounds change and how many items the lists
     /// have: against what they were, how many rounds there were, and each other.
-    fn numbers(&self, walk: &Walk<'_>, live: &Live) -> Vec<Expr> {
+    fn numbers(&self, walk: &Walk<'_>, live: &Live, flags: &[Expr]) -> Vec<Expr> {
         let mut out = Vec::new();
         let slot = Expr::Let(walk.slot);
         // How many rounds there were.
@@ -3094,7 +3276,9 @@ impl<'p> Guesser<'p> {
             .take(MOST_NUMBERS)
             .collect();
         let steps = steps_of(walk.body);
-        // `e` changes by at most a step in each round, or by one in every round.
+        let by_flags = numbers_by(flags);
+        // `e` changes by at most a step in each round, or by one in every round, or in
+        // every one but those that set a test.
         let by_steps = |out: &mut Vec<Expr>, e: &Expr, start: &Expr, down: bool| {
             for step in &steps {
                 let all = match step {
@@ -3117,6 +3301,24 @@ impl<'p> Guesser<'p> {
                         left: boxed(e.clone()),
                         right: boxed(end.clone()),
                     });
+                    for by in &by_flags {
+                        let left = by.iter().fold(end.clone(), |end, (op, flag)| {
+                            arith(
+                                *op,
+                                end,
+                                Expr::Choose {
+                                    cond: boxed(flag.clone()),
+                                    then: boxed(Expr::Int(*step)),
+                                    otherwise: boxed(Expr::Int(0)),
+                                },
+                            )
+                        });
+                        out.push(Expr::Equal {
+                            ty: Ty::Int,
+                            left: boxed(e.clone()),
+                            right: boxed(left),
+                        });
+                    }
                     out.push(order(bound, false, e.clone(), end));
                 }
             }

@@ -1,0 +1,17 @@
+function withoutAnother(items: List<Int>, gone: Int): List<Int> {
+    ensures {
+        orOneFewer: not (count(result) = count(items)) implies count(result) = count(items) - 1
+        onlyIfThere: items |> contains(gone) or count(result) = count(items)
+    }
+
+    var kept: List<Int> := []
+    var isGone := false
+    for each item in items {
+        if item = gone and not isGone {
+            isGone := true
+        } else {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}

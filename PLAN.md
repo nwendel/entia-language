@@ -90,13 +90,15 @@ Running:
      twice, a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, a sorted list inside an `if` or another loop. 164 of the 172 trials' promises are accepted.
   4. Done (G30, SPEC §7.46.20): the counts of `countBy` add up to the count of the list, also by key, for what `where` leaves and for a list that got one more item, and two sums in each other are the same either way
      round; a function with a loop that is called for each item of a list needs no `ensures` of its own (`classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))`); a list without the first
-     item that is `d` has as many items or one less; and a loop may put an item first in one round and last in the next. 165 of the 172 trials' promises are accepted.
+     item that is `d` has as many items or one less; and a loop may put an item first in one round and last in the next. The same questions in a value's `invariants` and in the test of an `if` in a loop; keys that may be `none`; several tests in one loop.
+     Fixed on the way: a false promise about how many items are equal to a `Decimal` was proved. 165 of the 172 trials' promises are accepted.
      Left, a limit there will always be: what the counts of a `countBy` written by hand with `contains` add up to, those of `joined(marks, others) |> countBy(...)` where no function in between promises them of its list, and that the highest of two lists that have the same items in another order is the same.
   5. Open, next: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute. The same for calls in calls, each given a list of what
      the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
      A random program with six loops, some in others, that is refused takes 25 seconds, was 7.5 before piece 2.
      A list built in a loop in a loop by a function instead of `append` (`out := putFirst(out, mark)` for each mark of each class): that it has as many items as the classes together is `E0311`.
+     Three sums in each other of which two inner ones are swapped are `E0311`; two are done.
      And what "Make the state check and proofs faster" left (above): a need that hangs on a rule through a loop that makes a list, and what the loops of a long command have in common.
   6. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.

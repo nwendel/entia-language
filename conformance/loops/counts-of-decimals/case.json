@@ -1,0 +1,22 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.6"
+  ],
+  "description": "How many items are equal to a `Decimal`, or above it, is another number for another `Decimal`, also where both are the same whole number and a part.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "asManyAbove.function.List.Decimal.Decimal.entia",
+      "line": 10,
+      "column": 72
+    },
+    {
+      "code": "E0310",
+      "file": "asManyOfEach.function.List.Decimal.Decimal.entia",
+      "line": 10,
+      "column": 72
+    }
+  ]
+}

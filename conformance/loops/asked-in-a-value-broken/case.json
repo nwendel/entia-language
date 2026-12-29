@@ -1,0 +1,16 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.20"
+  ],
+  "description": "A rule of a value that its function does not keep is shown with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "classOf.function.List.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}

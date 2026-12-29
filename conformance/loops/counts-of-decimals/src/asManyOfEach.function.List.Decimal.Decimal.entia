@@ -1,0 +1,11 @@
+function asManyOfEach(prices: List<Decimal>, one: Decimal, other: Decimal): Bool {
+    requires {
+        close: one > 2.0 and one < 3.0 and other > 2.0 and other < 3.0
+    }
+
+    ensures {
+        always: result
+    }
+
+    return (prices |> count(lambda price => price = one)) = (prices |> count(lambda price => price = other))
+}

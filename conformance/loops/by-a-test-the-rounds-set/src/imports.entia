@@ -1,8 +1,10 @@
 import standard {
     value Int
     operator "and"(Bool, Bool)
+    operator ">="(Int, Int)
     operator "="(Item, Item)
     operator ">"(Int, Int)
+    operator "implies"(Bool, Bool)
     operator "-"(Int, Int)
     operator "not"(Bool)
     operator "or"(Bool, Bool)

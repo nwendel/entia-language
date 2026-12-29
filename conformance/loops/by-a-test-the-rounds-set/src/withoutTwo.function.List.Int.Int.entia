@@ -1,0 +1,20 @@
+function withoutTwo(items: List<Int>, one: Int, two: Int): List<Int> {
+    ensures {
+        atMostTwoFewer: count(result) = count(items) or count(result) = count(items) - 1 or count(result) = count(items) - 2
+        noFewer: count(result) >= count(items) - 2
+    }
+
+    var kept: List<Int> := []
+    var oneGone := false
+    var twoGone := false
+    for each item in items {
+        if item = one and not oneGone {
+            oneGone := true
+        } else if item = two and not twoGone {
+            twoGone := true
+        } else {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}

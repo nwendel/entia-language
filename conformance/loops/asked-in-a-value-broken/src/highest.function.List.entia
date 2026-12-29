@@ -1,0 +1,9 @@
+function highest(items: List<Int>): Int {
+    var top := 0
+    for each item in items {
+        if item > top and item < 100 {
+            top := item
+        }
+    }
+    return top
+}

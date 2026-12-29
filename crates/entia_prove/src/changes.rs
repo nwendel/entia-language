@@ -879,6 +879,7 @@ impl<'p> Unit<'p> {
     fn of_round(&mut self, what: &str, body: &[FnStmt]) -> String {
         let name = quoted(&self.shared(what, site_of(body)));
         if !self.funs.has(&name) {
+            self.sums.declared(&name, "Bool");
             self.funs.add(name.clone(), self.rounds.len(), "Bool");
         }
         format!("({name} {})", self.rounds.join(" "))

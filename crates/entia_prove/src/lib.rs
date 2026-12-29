@@ -2392,6 +2392,7 @@ impl<'p> Unit<'p> {
             true => name.clone(),
             false => format!("({name} {})", positions.join(" ")),
         };
+        self.sums.declared(&name, sort);
         let named = self.named.as_mut().expect("the terms are named");
         named.terms.insert(term.clone(), call.clone());
         named.definitions.push((name, positions, sort, term));
@@ -2958,12 +2959,14 @@ impl<'p> Unit<'p> {
             let function = quoted(name);
             let term = format!("({function} {})", self.position.join(" "));
             if !self.funs.has(&function) {
+                self.sums.declared(&function, sort);
                 self.funs.add(function, self.position.len(), sort);
             }
             return term;
         }
         let term = quoted(name);
         if !self.consts.has(&term) {
+            self.sums.declared(&term, sort);
             self.consts.add(term.clone(), (), sort);
         }
         if let Some(show) = show {
@@ -4242,6 +4245,7 @@ impl<'p> Unit<'p> {
                         };
                         self.orders.insert(order);
                         let place = order.place();
+                        self.sums.declared(place, "Real");
                         Sym::Bool(format!("(< ({place} {a}) ({place} {b}))"))
                     }
                     other => unreachable!("the order of {other:?}"),
@@ -5630,6 +5634,7 @@ impl<'p> Unit<'p> {
             let function = quoted(part);
             if !this.kept_funs.iter().any(|(f, _, _)| *f == function) {
                 let sorts = args.iter().map(|(s, _)| *s).collect();
+                this.sums.declared(&function, sort);
                 this.kept_funs.push((function.clone(), sorts, sort));
             }
             let terms: Vec<&str> = args.iter().map(|(_, t)| t.as_str()).collect();

@@ -41,6 +41,7 @@
 //! normal form is equal to the term, and the text it writes.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::{guess, names_of, near};
 
@@ -162,6 +163,18 @@ pub enum Sort {
     Int,
     Real,
 }
+
+impl Sort {
+    fn word(self) -> &'static str {
+        match self {
+            Sort::Int => "Int",
+            Sort::Real => "Real",
+        }
+    }
+}
+
+/// What a term is: a number, or `None` for a truth value.
+type Kind = Option<Sort>;
 
 /// A rational number, kept reduced with a positive denominator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -474,7 +487,19 @@ fn indicator(c: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
         let read = indicator(&lifted, round, lifts).filter(|p| p.0.len() <= MAX_LIFTED);
         return Some(read.unwrap_or_else(|| Poly::atom(Atom::Ind(print(c)))));
     }
+    let written =
+        |s: &S| matches!(s, S::Atom(a) if a == "true" || a == "false" || numeral(a).is_some());
     match head {
+        "=" if args.len() == 2 && args.iter().all(written) => {
+            let same = match (&args[0], &args[1]) {
+                // `2.5` is `2.50`.
+                (S::Atom(a), S::Atom(b)) => {
+                    numeral(a) == numeral(b) && (numeral(a).is_some() || a == b)
+                }
+                _ => false,
+            };
+            Some(Poly::constant(Rat::int(i128::from(same))))
+        }
         // [ite(c, a, b)] = [b] + [c] * ([a] - [b])
         "ite" if args.len() == 3 => {
             let (a, b) = (
@@ -485,6 +510,23 @@ fn indicator(c: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
             b.add(&indicator(&args[0], round, lifts)?.mul(&diff)?)
         }
         "not" if args.len() == 1 => not(indicator(&args[0], round, lifts)?),
+        // Two that may be `none` are equal: neither is there, or both are with what they
+        // hold. Each of those says of one what it says of the other.
+        "and"
+            if let [S::List(same), S::List(held)] = args
+                && let [S::Atom(is), a, b] = same.as_slice()
+                && let [S::Atom(then), there, of] = held.as_slice()
+                && is == "="
+                && then == "=>"
+                && a == there
+                && !written(a)
+                && !written(b) =>
+        {
+            let gone = |s: &S| Atom::Ind(print(&S::List(vec![word("="), s.clone(), sure(false)])));
+            let neither = Poly::atom(gone(a)).mul(&Poly::atom(gone(b)))?;
+            let both = indicator(a, round, lifts)?.mul(&indicator(b, round, lifts)?)?;
+            neither.add(&both.mul(&indicator(of, round, lifts)?)?)
+        }
         "and" => {
             let mut out = one();
             for a in args {
@@ -620,8 +662,36 @@ pub struct Prefix {
     /// i|` where the `i`th position of an outer reading "for every
     /// position" goes (SPEC.md §7.46.6).
     template: String,
-    /// How many such outer positions it reads: `P` takes them first.
-    pub arity: usize,
+    /// What it is told of those, each a number: `P` takes them first.
+    args: Vec<Sort>,
+}
+
+impl Prefix {
+    /// The monomial at `t`, told `args`.
+    fn of(&self, t: &str, args: &[String]) -> String {
+        let mut term = self.template.replace(PLACE, t);
+        for (i, a) in args.iter().enumerate() {
+            let arg = arg(i + 1);
+            // A truth value, that is told as a number.
+            if let Some(is) = a
+                .strip_prefix("(ite ")
+                .and_then(|a| a.strip_suffix(" 1 0)"))
+            {
+                term = term.replace(&format!("(= {arg} 1)"), is);
+            }
+            term = term.replace(&arg, a);
+        }
+        term
+    }
+
+    /// The sorts of what it takes, as they are declared.
+    fn takes(&self) -> String {
+        let args: Vec<&str> = (self.args.iter())
+            .map(|a| a.word())
+            .chain(["Int"])
+            .collect();
+        args.join(" ")
+    }
 }
 
 pub(super) const PLACE: &str = "|sum position|";
@@ -915,14 +985,14 @@ fn simple_places(term: &str, round: &str) -> String {
 /// binds) put as an argument: `|sum arg i|` for the `i`th of `args`. So
 /// a monomial is the same `P` whatever it is read for: `[f(t) = x]` and
 /// `[f(t) = f(p)]` are `P(x, t)` and `P(f(p), t)`, equal where `x =
-/// f(p)` (SPEC.md §7.46.6). `truth`: `s` is where a truth value is; one is put
-/// as 1 or 0, as the arguments are numbers.
+/// f(p)` (SPEC.md §7.46.6). A truth value, by the `kind` of the term, is put as 1 or
+/// 0, as the arguments are numbers.
 fn abstracted(
     s: &S,
     round: &str,
-    truth: bool,
+    kind: &dyn Fn(&S) -> Kind,
     bound: &mut Vec<String>,
-    args: &mut Vec<String>,
+    args: &mut Vec<(String, Sort)>,
 ) -> S {
     let text = print(s);
     let reads_bound = |t: &str| bound.iter().any(|b| t.contains(b.as_str()));
@@ -931,22 +1001,22 @@ fn abstracted(
         S::List(_) => false,
     };
     if !text.contains(round) && !fixed && !reads_bound(&text) {
-        let text = match truth {
-            true => format!("(ite {text} 1 0)"),
-            false => text,
+        let (text, sort) = match kind(s) {
+            None => (format!("(ite {text} 1 0)"), None),
+            sort => (text, sort),
         };
-        let i = match args.iter().position(|a| *a == text) {
+        let i = match args.iter().position(|(a, _)| *a == text) {
             Some(i) => i,
             None => {
-                args.push(text);
+                args.push((text, sort.unwrap_or(Sort::Int)));
                 args.len() - 1
             }
         };
         let arg = S::Atom(arg(i + 1));
         let one = S::Atom("1".to_string());
-        return match truth {
-            true => S::List(vec![S::Atom("=".to_string()), arg, one]),
-            false => arg,
+        return match sort {
+            None => S::List(vec![S::Atom("=".to_string()), arg, one]),
+            Some(_) => arg,
         };
     }
     let S::List(items) = s else {
@@ -974,18 +1044,13 @@ fn abstracted(
         let depth = bound.len();
         bound.extend(names);
         // A `let` binds its values outside it: they are read as they are.
-        let body = abstracted(body, round, true, bound, args);
+        let body = abstracted(body, round, kind, bound, args);
         bound.truncate(depth);
         return S::List(vec![items[0].clone(), S::List(vars.clone()), body]);
     }
     let mut out = vec![items[0].clone()];
-    let connects = matches!(head.as_str(), "and" | "or" | "not" | "=>");
-    for (i, part) in items[1..].iter().enumerate() {
-        let truth = match head.as_str() {
-            "ite" => i == 0 || truth,
-            _ => connects,
-        };
-        out.push(abstracted(part, round, truth, bound, args));
+    for part in &items[1..] {
+        out.push(abstracted(part, round, kind, bound, args));
     }
     S::List(out)
 }
@@ -1345,6 +1410,8 @@ pub const SMALL: [i128; 2] = [4, 16];
 /// The sums of a unit: the functions declared and the facts about them.
 #[derive(Debug, Default, Clone)]
 pub struct Sums {
+    /// What the names are that are declared and are no `Int`.
+    kinds: Arc<HashMap<String, Kind>>,
     /// Whether only what is worked out in a moment is wanted
     /// ([`LONGEST_QUICK`]).
     pub quick: bool,
@@ -1550,10 +1617,7 @@ fn named_apart(sums: &[&Whole], script: &str) -> Option<String> {
     }
     let mut declared = String::new();
     for (named, whole) in all.iter().zip(&sums).filter(|(named, _)| named.read) {
-        let sort = match whole.sort {
-            Sort::Int => "Int",
-            Sort::Real => "Real",
-        };
+        let sort = whole.sort.word();
         let args = vec!["Int"; named.holes.len()].join(" ");
         declared.push_str(&format!("(declare-fun {} ({args}) {sort})\n", named.name));
     }
@@ -2208,11 +2272,54 @@ impl Sums {
         }
     }
 
-    fn prefix(&mut self, template: String, sort: Sort, arity: usize) -> usize {
+    /// Notes what the declared `name` is, or gives.
+    pub(super) fn declared(&mut self, name: &str, sort: &str) {
+        let kind = match sort {
+            "Bool" => None,
+            "Real" => Some(Sort::Real),
+            _ => return,
+        };
+        if !self.kinds.contains_key(name) {
+            Arc::make_mut(&mut self.kinds).insert(name.to_string(), kind);
+        }
+    }
+
+    /// What the term `s` is.
+    fn kind(&self, s: &S) -> Kind {
+        let named = |name: &str| self.kinds.get(name).copied();
+        let items = match s {
+            S::Atom(a) if a == "true" || a == "false" => return None,
+            S::Atom(a) if a.contains('.') && numeral(a).is_some() => return Some(Sort::Real),
+            S::Atom(a) => return named(a).unwrap_or(Some(Sort::Int)),
+            S::List(items) => items,
+        };
+        let Some(S::Atom(head)) = items.first() else {
+            return Some(Sort::Int);
+        };
+        match head.as_str() {
+            "and" | "or" | "not" | "=>" | "=" | "distinct" | "<" | "<=" | ">" | ">=" | "forall"
+            | "exists" | "|isInt|" => None,
+            "/" | "to_real" => Some(Sort::Real),
+            "let" => self.kind(items.last().expect("a body")),
+            "ite" | "+" | "-" | "*" => {
+                let parts = &items[if head == "ite" { 2 } else { 1 }..];
+                let mut kinds = parts.iter().map(|part| self.kind(part));
+                kinds
+                    .find(|kind| *kind != Some(Sort::Int))
+                    .unwrap_or(Some(Sort::Int))
+            }
+            name => match self.prefixes.iter().find(|p| p.name == name) {
+                Some(prefix) => Some(prefix.sort),
+                None => named(name).unwrap_or(Some(Sort::Int)),
+            },
+        }
+    }
+
+    fn prefix(&mut self, template: String, sort: Sort, args: Vec<Sort>) -> usize {
         if let Some(k) = self
             .prefixes
             .iter()
-            .position(|p| p.template == template && p.sort == sort)
+            .position(|p| p.template == template && p.sort == sort && p.args == args)
         {
             return k;
         }
@@ -2221,7 +2328,7 @@ impl Sums {
             name,
             sort,
             template,
-            arity,
+            args,
         });
         self.prefixes.len() - 1
     }
@@ -2236,10 +2343,7 @@ impl Sums {
         };
         let here = applied(t);
         let below = before(t);
-        let mut term = p.template.replace(PLACE, t);
-        for (i, a) in args.iter().enumerate() {
-            term = term.replace(&arg(i + 1), a);
-        }
+        let term = p.of(t, args);
         let fact = for_every(format!("(= (- {here} {}) {term})", applied(&below)));
         if !self.facts.contains(&fact) {
             self.facts.push(fact);
@@ -2258,7 +2362,7 @@ impl Sums {
             self.in_places(over, &over.sum);
         }
         for k in 0..self.prefixes.len() {
-            if self.prefixes[k].arity == 0 {
+            if self.prefixes[k].args.is_empty() {
                 for round in 0..rounds {
                     self.at(k, &[], &round.to_string());
                 }
@@ -2312,12 +2416,8 @@ impl Sums {
             *one &= !before[k];
         }
         for (_, p) in self.prefixes.iter().enumerate().filter(|(k, _)| used[*k]) {
-            let sort = match p.sort {
-                Sort::Int => "Int",
-                Sort::Real => "Real",
-            };
-            let ints = vec!["Int"; p.arity + 1].join(" ");
-            let _ = writeln!(out, "(declare-fun {} ({ints}) {sort})", p.name);
+            let (sort, takes) = (p.sort.word(), p.takes());
+            let _ = writeln!(out, "(declare-fun {} ({takes}) {sort})", p.name);
         }
         for (i, (k, t)) in self.points.iter().enumerate() {
             if used[*k] && outer(t).is_empty() {
@@ -2986,20 +3086,17 @@ impl Sums {
         };
         let mut present = vec![false; self.prefixes.len()];
         for (k, p) in self.prefixes.iter().enumerate() {
-            let sort = match p.sort {
-                Sort::Int => "Int",
-                Sort::Real => "Real",
-            };
-            let ints = vec!["Int"; p.arity + 1].join(" ");
-            let declared = format!("(declare-fun {} ({ints}) {sort})", p.name);
+            let (sort, takes) = (p.sort.word(), p.takes());
+            let declared = format!("(declare-fun {} ({takes}) {sort})", p.name);
             if !script.lines().any(|l| l == declared) {
                 continue;
             }
             present[k] = true;
             dropped.push(declared);
             let zero = rat_text(Rat::int(0), p.sort).expect("0");
-            let mut params: Vec<String> =
-                (1..=p.arity).map(|i| format!("({} Int)", arg(i))).collect();
+            let mut params: Vec<String> = (p.args.iter().enumerate())
+                .map(|(i, sort)| format!("({} {})", arg(i + 1), sort.word()))
+                .collect();
             params.push(format!("({PLACE} Int)"));
             // `|sum to k|` is the sum from -limit to k.
             let to = |k: i128| format!("|sum to {k}|");
@@ -3378,10 +3475,13 @@ impl Sums {
         // outer reading "for every position", a parameter) is an argument
         // of its `P` (SPEC.md §7.46.6): so the same monomial read for
         // another position or value is the same `P`.
-        let mut args: Vec<String> = Vec::new();
-        let abstracted = abstracted(&parse(&text)?, round, false, &mut Vec::new(), &mut args);
+        let mut told = Vec::new();
+        let kind = |s: &S| self.kind(s);
+        let of = parse(&text)?;
+        let abstracted = abstracted(&of, round, &kind, &mut Vec::new(), &mut told);
         let template = print(&abstracted).replace(round, PLACE);
-        let k = self.prefix(template, sort, args.len());
+        let (args, sorts): (Vec<String>, Vec<Sort>) = told.into_iter().unzip();
+        let k = self.prefix(template, sort, sorts);
         let top = self.at(k, &args, &hi);
         let bottom = self.at(k, &args, &before(&lo));
         let within = format!("(<= {lo} {hi})");
@@ -3673,7 +3773,7 @@ mod tests {
             name: "|sum 1|".to_string(),
             sort: Sort::Int,
             template: String::new(),
-            arity: 1,
+            args: vec![Sort::Int],
         });
         sums.firsts.push(First {
             name: "|first 1|".to_string(),
