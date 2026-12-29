@@ -1,0 +1,9 @@
+{
+  "milestone": "G26",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "What is known of a list with some of the items is known only where the loop that makes it is reached and its rounds are the places of the other list: with fewer rounds than none, or in an `if` that is not so, nothing follows from it. The sum of cubes is so for some list, which nobody finds, so it is no E0310.",
+  "verdict": "rejected",
+  "diagnostics": []
+}

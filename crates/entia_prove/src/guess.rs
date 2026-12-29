@@ -83,6 +83,14 @@ impl<'a> Proving<'a> {
     }
 }
 
+impl Proving<'_> {
+    /// Whether some rounds keep a list with only some of the items of another.
+    fn keeps_some(&self) -> bool {
+        let some = |guess: &Guess| guess.items.as_ref().is_some_and(|items| items.some);
+        self.kept.values().flatten().any(some)
+    }
+}
+
 impl std::ops::Deref for Proving<'_> {
     type Target = Program;
 
@@ -296,32 +304,53 @@ impl<'p> Unit<'p> {
     /// them, and as much together whatever each of them counts for. That is asked, and
     /// known, of a function nothing is known of ([Lean: `same_items`]).
     fn same_items(&mut self, env: &Env<'p>, same: &SameItems, first: &First) -> Option<String> {
-        let list = self.eval(env, &same.list, None);
         let (of, walked, there) = self.walked(env, first)?;
+        let mut said = self.counts_as_much(env, same, (&of, &walked), same.some)?;
+        // What each counts for may be anything, so it may be that which is not below 0:
+        // read where another list is said to have only some of the items.
+        if !same.some && self.program.keeps_some() {
+            said = and(
+                &said,
+                &self.counts_as_much(env, same, (&of, &walked), true)?,
+            );
+        }
+        Some(match there.as_str() {
+            "true" => said,
+            _ => format!("(=> {there} {said})"),
+        })
+    }
+
+    /// That the list `same` says has as many items as the first `walked` of `of`, and
+    /// that they count for as much, or at most so many and so much; with `least`, where
+    /// no item counts for less than 0.
+    fn counts_as_much(
+        &mut self,
+        env: &Env<'p>,
+        same: &SameItems,
+        (of, walked): (&Sym, &String),
+        least: bool,
+    ) -> Option<String> {
+        let list = self.eval(env, &same.list, None);
         let element = &same.element;
         let mut sides = [(list, None), (of.clone(), Some(walked.clone()))].map(|(list, count)| {
             let count = count.unwrap_or_else(|| Self::count(&list));
-            let weight = self.weight_of(&list, &count, element, same.some);
+            let weight = self.weight_of(&list, &count, element, least);
             (count, weight)
         });
         for more in &same.more {
             let when = self.boolean(env, &more.when, None);
             let item = self.eval(env, &more.item, None);
-            let weight = self.weight(&item, same.some)?;
+            let weight = self.weight(&item, least)?;
             let (count, all) = &mut sides[usize::from(!more.less)];
             *count = format!("(+ {count} (ite {when} 1 0))");
             *all = Some(format!("(+ {} (ite {when} {weight} 0))", all.take()?));
         }
         let [(count, all), (of_count, of_all)] = sides;
         let is = if same.some { "<=" } else { "=" };
-        let same = format!(
+        Some(format!(
             "(and ({is} {count} {of_count}) ({is} {} {}))",
             all?, of_all?
-        );
-        Some(match there.as_str() {
-            "true" => same,
-            _ => format!("(=> {there} {same})"),
-        })
+        ))
     }
 
     /// The list that `first` is of, how many of its first items are meant, and where it
@@ -348,10 +377,18 @@ impl<'p> Unit<'p> {
         let Sym::Int(place) = self.eval(&inside, at, None) else {
             unreachable!("a place is an Int");
         };
-        let item = self.item_at(of, &first.element, &sums::simplest(&place));
+        let item = self.each_item(of, &first.element, &sums::simplest(&place))?;
         let read = self.derived(count.clone(), ListDef::Walked { round, item, since });
         let there = format!("(<= 0 {count})");
         Some((read, count, there))
+    }
+
+    /// The item of `list` at `position`, a name that stands for every place of it; `None`
+    /// where it is not known for every one.
+    fn each_item(&mut self, list: usize, element: &Ty, position: &str) -> Option<Sym> {
+        let mark = self.mark();
+        let item = self.item_at(list, element, position);
+        self.kept(&mark).then_some(item)
     }
 
     /// After a loop: a list that is kept to have the items of another is, where `known`
@@ -397,10 +434,17 @@ impl<'p> Unit<'p> {
                 continue;
             }
             let list = match some {
-                true => self.some_items(of, element, &count, Self::count(&old)),
+                true => {
+                    // Only there is it a list with some of the items at all.
+                    let here = (self.guards.iter()).fold(known.clone(), |all, g| and(&all, g));
+                    self.some_items(of, element, &count, Self::count(&old), &here)
+                }
                 false => self.in_some_order(of, element, count),
             };
-            env.lets[*slot] = Some(self.choose(&known, list, old));
+            env.lets[*slot] = Some(match list {
+                Some(list) => self.choose(&known, list, old),
+                None => old,
+            });
         }
     }
 
@@ -416,7 +460,7 @@ impl<'p> Unit<'p> {
     }
 
     /// The first `count` items of `of`, in some order.
-    fn in_some_order(&mut self, of: usize, element: &Ty, count: String) -> Sym {
+    fn in_some_order(&mut self, of: usize, element: &Ty, count: String) -> Option<Sym> {
         let since = self.lists.len();
         self.fresh += 1;
         let (rank, place) = (
@@ -427,7 +471,7 @@ impl<'p> Unit<'p> {
         self.funs.add(place.clone(), 1, "Int");
         for (one, other) in [(&rank, &place), (&place, &rank)] {
             let j = self.each_name();
-            let item = self.item_at(of, element, &j);
+            let item = self.each_item(of, element, &j)?;
             let seen = read_there(&item, &j, &count);
             let mut say = |from: &str, to: &str, by: &str, read: &str| {
                 self.state(format!(
@@ -445,7 +489,7 @@ impl<'p> Unit<'p> {
             }
         }
         let round = self.each_name();
-        let item = self.item_at(of, element, &round);
+        let item = self.each_item(of, element, &round)?;
         self.sums.made(sums::Made {
             rank: Some(rank.clone()),
             spot: None,
@@ -460,7 +504,7 @@ impl<'p> Unit<'p> {
             any_order: true,
         });
         self.loose = true;
-        self.derived(
+        Some(self.derived(
             count.clone(),
             ListDef::Picked {
                 of: None,
@@ -472,12 +516,20 @@ impl<'p> Unit<'p> {
                 added: count,
                 since,
             },
-        )
+        ))
     }
 
     /// `some` of the first `count` items of `of`, each once, in some order: those for
-    /// which something is so that nobody knows.
-    fn some_items(&mut self, of: usize, element: &Ty, count: &str, some: String) -> Sym {
+    /// which something is so that nobody knows. None of them where `here` does not hold:
+    /// nothing is known there of how many there are.
+    fn some_items(
+        &mut self,
+        of: usize,
+        element: &Ty,
+        count: &str,
+        some: String,
+        here: &str,
+    ) -> Option<Sym> {
         let since = self.lists.len();
         self.fresh += 1;
         let name = |what: &str| quoted(&format!("{what} {}", self.fresh));
@@ -487,8 +539,10 @@ impl<'p> Unit<'p> {
         self.funs.add(kept.clone(), 1, "Bool");
         let all = some;
         let some = self.constant(&format!("appended {}", self.fresh), "Int", None);
-        self.state(format!("(= {some} {all})"));
-        self.state(format!("(and (<= 0 {some}) (<= {some} {count}))"));
+        self.state(format!("(= {some} (ite {here} {all} 0))"));
+        self.state(format!(
+            "(and (<= 0 {some}) (=> {here} (<= {some} {count})))"
+        ));
         let j = self.each_name();
         self.state(format!(
             "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {some} 1))) (and (<= 0 ({rank} \
@@ -502,7 +556,7 @@ impl<'p> Unit<'p> {
              :pattern (({kept} {j}))))"
         ));
         let round = self.each_name();
-        let item = self.item_at(of, element, &round);
+        let item = self.each_item(of, element, &round)?;
         self.sums.made(sums::Made {
             rank: Some(rank.clone()),
             spot: None,
@@ -517,7 +571,7 @@ impl<'p> Unit<'p> {
             any_order: true,
         });
         self.loose = true;
-        self.derived(
+        Some(self.derived(
             some.clone(),
             ListDef::Picked {
                 of: None,
@@ -529,7 +583,7 @@ impl<'p> Unit<'p> {
                 added: some,
                 since,
             },
-        )
+        ))
     }
 
     /// What the first `count` items of `list` count for together.
@@ -548,9 +602,11 @@ impl<'p> Unit<'p> {
         }
         let list = self.by_position(list)?;
         let round = self.each_name();
-        let item = self.item_at(list, element, &round);
+        let item = self.each_item(list, element, &round)?;
         let weight = self.weight(&item, some)?;
-        let last = format!("(- {count} 1)");
+        // The items of a list that an `if` changed are those of each side.
+        let last = self.spelled(&format!("(- {count} 1)"), true);
+        let weight = self.spelled(&weight, false);
         self.sums.sum("0", &last, &round, &weight, sums::Sort::Int)
     }
 

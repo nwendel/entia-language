@@ -1,0 +1,16 @@
+function passedElse(marks: List<Int>, others: List<Int>): List<Int> {
+    ensures {
+        notLonger: count(others) > 0 or count(result) <= count(marks)
+        notSo: not ((others |> sum(lambda mark => mark * mark * mark)) = 54321) or count(marks) > 0
+    }
+
+    var some := others
+    if count(others) = 0 {
+        for each mark in marks {
+            if mark > 3 {
+                some := putFirst(some, mark)
+            }
+        }
+    }
+    return some
+}

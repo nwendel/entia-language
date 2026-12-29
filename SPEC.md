@@ -8425,7 +8425,7 @@ function without(marks: List<Int>, gone: Int): List<Int> {
     var kept: List<Int> := []
     for each position in 0 to count(marks) - 1 {
         let mark := marks |> at(count(marks) - 1 - position)
-        if mark <> gone {
+        if not (mark = gone) {
             kept := putFirst(kept, mark)
         }
     }
