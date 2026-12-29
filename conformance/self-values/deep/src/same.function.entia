@@ -1,0 +1,3 @@
+function same(): Bool {
+    return grow(10000) = grow(10000)
+}

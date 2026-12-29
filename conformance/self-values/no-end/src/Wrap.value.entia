@@ -1,0 +1,4 @@
+value Wrap<Item: Type> {
+    item: Item
+    inner: Wrap<Item>
+}

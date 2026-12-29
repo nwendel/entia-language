@@ -1,0 +1,9 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "Values made in place, with parts put in by `with` and picked by an `if`, are compared with others: what is known of equal parts is said for the positions that it reads.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

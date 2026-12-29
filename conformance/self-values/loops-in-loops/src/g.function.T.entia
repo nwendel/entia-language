@@ -1,0 +1,21 @@
+function g(t: T): Int {
+    ensures {
+        r: result > 0
+    }
+
+    for each v1 in t.k {
+        for each v2 in v1.k {
+            for each v3 in v2.k {
+                for each v4 in v3.k {
+                    for each v5 in v4.k {
+                        for each v6 in v5.k {
+                            return v6.n
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return 0
+}
+

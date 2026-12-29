@@ -1,0 +1,13 @@
+function o(ts: List<T>, i: Int): Int {
+    requires {
+        a: 0 <= i and i < count(ts) and count(
+            (ts |> at(i)).k
+        ) > 3 and count(((ts |> at(i)).k |> at(3)).k) > 0
+    }
+
+    ensures {
+        k: result > 1
+    }
+
+    return ((ts |> at(i)).k |> at(3)).n
+}

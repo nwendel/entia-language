@@ -1,0 +1,20 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65",
+    "7.29.4"
+  ],
+  "description": "A choice with an `Option` of itself as a case.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[{\"Int\":3},{\"Option<Maybe>\":null}]}\n"
+    },
+    {
+      "command": "b",
+      "stdout": "{\"function\":\"b\",\"result\":\"ok\",\"value\":4}\n"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "Equal trees give equal results, and turning a tree around twice gives it back.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":true}\n"
+    }
+  ]
+}

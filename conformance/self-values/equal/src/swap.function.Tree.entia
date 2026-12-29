@@ -1,0 +1,12 @@
+function swap(t: Tree): Tree {
+    ensures {
+        l: result.left = t.right
+        r: result.right = t.left
+    }
+
+    return Tree {
+        number := t.number
+        left := t.right
+        right := t.left
+    }
+}

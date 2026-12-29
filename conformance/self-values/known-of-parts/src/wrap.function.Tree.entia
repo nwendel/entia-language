@@ -1,0 +1,10 @@
+function wrap(t: Tree): Tree {
+    ensures {
+        kept: result.left = t
+    }
+
+    return Tree {
+        number := 1
+        left := t
+    }
+}

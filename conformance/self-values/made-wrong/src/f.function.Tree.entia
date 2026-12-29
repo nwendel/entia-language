@@ -1,0 +1,9 @@
+function f(t: Tree): Tree {
+    if t.left is none {
+        return Tree {
+            number := 1
+            left := t
+        }
+    }
+    return t.left
+}

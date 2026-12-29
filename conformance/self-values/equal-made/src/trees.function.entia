@@ -1,0 +1,63 @@
+function trees(): List<T> {
+    let a0: T := T {
+        n := 5
+        l := none
+        r := none
+    }
+    let a1: T := T {
+        n := 2
+        l := none
+        r := none
+    }
+    let a2: T := T {
+        n := 3
+        l := none
+        r := a0
+    }
+    let a3: T := T {
+        n := 3
+        l := none
+        r := none
+    }
+    let a4: T := T {
+        n := 0
+        l := a1
+        r := a2
+    }
+    let a5: T := T {
+        n := 0
+        l := a4
+        r := a0
+    }
+    let a6: T := T {
+        n := 6
+        l := a4
+        r := a3
+    }
+    let a7: T := T {
+        n := 6
+        l := a2
+        r := a0
+    }
+    let a8: T := T {
+        n := 4
+        l := a5
+        r := a1
+    }
+    let a9: T := T {
+        n := 3
+        l := a2
+        r := none
+    }
+    let a10: T := T {
+        n := 2
+        l := a3
+        r := none
+    }
+    let a11: T := T {
+        n := -1
+        l := a2
+        r := a0
+    }
+    return [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11]
+}

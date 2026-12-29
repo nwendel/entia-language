@@ -1,0 +1,18 @@
+function go(): List<Int> {
+    let one := Tree {
+        number := 1
+        left := none
+        right := none
+    }
+    let three := Tree {
+        number := 3
+        left := none
+        right := none
+    }
+    let two := Tree {
+        number := 2
+        left := one
+        right := three
+    }
+    return [smallest(two), deeper(two), deeper(three)]
+}

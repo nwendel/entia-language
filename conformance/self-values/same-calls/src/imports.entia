@@ -1,0 +1,9 @@
+import standard {
+    type Option
+    value Int
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+}

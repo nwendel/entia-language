@@ -1,0 +1,8 @@
+value Task {
+    price: Int
+    parts: List<Task>
+
+    invariants {
+        notNegative: price >= 0
+    }
+}

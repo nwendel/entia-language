@@ -1,0 +1,12 @@
+function first(sum: Sum): Int {
+    if sum is Num {
+        return sum.n
+    }
+    if sum is Add {
+        let l := sum.left
+        if l is Num {
+            return l.n
+        }
+    }
+    return 0
+}

@@ -1,0 +1,19 @@
+function go(): List<Int> {
+    let f := File {
+        size := 4
+    }
+    let d := Dir {
+        name := "a"
+        first := f
+        rest := [f, f]
+    }
+    return [
+        size(f),
+        size(d),
+        size(Dir {
+            name := "b"
+            first := d
+            rest := [d]
+        })
+    ]
+}

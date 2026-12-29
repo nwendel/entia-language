@@ -1,0 +1,8 @@
+function go(): Life {
+    return Off {
+        inner := On {
+            inner := none
+            n := 3
+        }
+    }
+}

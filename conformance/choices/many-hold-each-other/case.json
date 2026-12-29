@@ -8,12 +8,6 @@
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0900",
-      "file": "Part0.value.entia",
-      "line": 1,
-      "column": 7
-    },
-    {
       "code": "E0226",
       "file": "asked.function.Option.entia",
       "line": 2,

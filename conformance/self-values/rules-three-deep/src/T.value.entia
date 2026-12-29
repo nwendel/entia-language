@@ -1,0 +1,8 @@
+value T {
+    n: Int
+    k: List<T>
+
+    invariants {
+        i: k |> all(lambda q => q.k |> all(lambda z => z.k |> all(lambda w => w.n < n)))
+    }
+}

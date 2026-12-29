@@ -1,0 +1,3 @@
+function highestPart(): Int {
+    return highest(Task { price := 1, parts := [Task { price := 3, parts := [] }, Task { price := 2, parts := [] }] })
+}

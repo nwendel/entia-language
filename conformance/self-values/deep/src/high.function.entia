@@ -1,0 +1,3 @@
+function high(): Bool {
+    return Tree.high = grow(300)
+}

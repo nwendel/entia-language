@@ -214,6 +214,34 @@ fn check_reports_counterexample_and_core_exports_ir() {
     assert_eq!(task["invariants"][0]["data"], false);
 }
 
+/// What is not there has no parts, so an example shows none (SPEC.md §10.4): also
+/// of a value that contains itself.
+#[test]
+fn an_example_shows_no_parts_of_what_is_none() {
+    let dir = scratch("no-parts");
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    type Option\n    value Int\n    operator \">=\"(Int, Int)\n    operator \"<\"(Int, Int)\n    \
+         operator \"or\"(Bool, Bool)\n}\n",
+    );
+    write(
+        "Tree.value.entia",
+        "value Tree {\n    n: Int\n    left: Option<Tree>\n\n    invariants {\n        \
+         smaller: left is none or left.n < n\n    }\n}\n",
+    );
+    write(
+        "f.function.Tree.Tree.entia",
+        "function f(a: Tree, b: Tree): Int {\n    ensures {\n        more: result >= b.n\n    }\n\n    \
+         if a.left is none {\n        return a.n\n    }\n    return b.n\n}\n",
+    );
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error[E0310]"), "{out}");
+    assert!(out.contains("a.left is set = false"), "{out}");
+    assert!(!out.contains("a.left.n"), "{out}");
+}
+
 fn example(name: &str) -> String {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples");
     dir.join(name).to_str().unwrap().to_string()
@@ -1314,6 +1342,48 @@ fn many_set_places_stay_within_budget() {
     let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
     assert_eq!(code, 0, "{out}");
     assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
+}
+
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.65.4): loops down the children of
+/// the children of a tree, eight in one another, take no time that grows by a factor
+/// for each: with a promise that is true, and with one that is false.
+#[test]
+fn loops_down_a_tree_stay_within_budget() {
+    let dir = scratch("loops-down-a-tree");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Int\n    operator \"<\"(Int, Int)\n    operator \">=\"(Int, Int)\n    \
+         operator \"or\"(Bool, Bool)\n}\n\nimport standard.collections {\n    type List\n    \
+         function all(List, function)\n}\n"
+            .to_string(),
+    );
+    write(
+        "Tree.value.entia",
+        "value Tree {\n    n: Int\n    children: List<Tree>\n\n    invariants {\n        \
+         smaller: children |> all(lambda child => child.n < n)\n    }\n}\n"
+            .to_string(),
+    );
+    let deep = 8;
+    let into: String = (1..=deep)
+        .map(|k| format!("for each v{k} in v{}.children {{\n", k - 1))
+        .collect();
+    let out = "}\n".repeat(deep);
+    let body = |promise: &str| {
+        format!(
+            "function f(v0: Tree): Int {{\n    ensures {{\n        r: {promise}\n    }}\n\n\
+             {into}return v{deep}.n\n{out}    return 0\n}}\n"
+        )
+    };
+    write("f.function.Tree.entia", body("result >= 0 or result < 1"));
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 0, "{out}");
+    assert!(took < std::time::Duration::from_secs(10), "{:?}", took);
+    write("f.function.Tree.entia", body("result >= 1 or result < 0"));
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("error[E0310]"), "{out}");
+    assert!(took < std::time::Duration::from_secs(30), "{:?}", took);
 }
 
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.12.3): a state is set to one of

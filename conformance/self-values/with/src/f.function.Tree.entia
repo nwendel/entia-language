@@ -1,0 +1,10 @@
+function f(t: Tree): Tree {
+    ensures {
+        n: result.left = t.left
+        m: result.number = 3
+    }
+
+    return t with {
+        number := 3
+    }
+}

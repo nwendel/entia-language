@@ -1,0 +1,6 @@
+function go(): Tree {
+    return wrap(up(wrap(Tree {
+        number := 5
+        left := none
+    })))
+}

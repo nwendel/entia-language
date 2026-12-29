@@ -1,0 +1,15 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65"
+  ],
+  "description": "A folder of files and folders, through a choice, an `Option` and a `List`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[4,4,2]}\n"
+    }
+  ]
+}

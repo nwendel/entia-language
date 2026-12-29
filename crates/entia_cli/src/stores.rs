@@ -344,9 +344,31 @@ pub struct Stores {
 /// A failure of the host that stops the run.
 type Trap = wasmtime::Error;
 
-/// What the module wrote.
+/// A value that nests deeper than the run can follow or a store can hold: the
+/// run fails with `TooDeep` (SPEC.md §12.8).
+#[derive(Debug)]
+pub struct TooDeep;
+
+impl std::fmt::Display for TooDeep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TooDeep")
+    }
+}
+
+impl std::error::Error for TooDeep {}
+
+impl TooDeep {
+    /// Whether `error` stopped a run for that.
+    pub fn is(error: &wasmtime::Error) -> bool {
+        error.is::<TooDeep>()
+            || error.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::StackOverflow)
+    }
+}
+
+/// An aggregate the module wrote: it is JSON, so what cannot be read nests too
+/// deep. In the file it is in the list of its type, in one object.
 fn read(json: &[u8]) -> Result<Json, Trap> {
-    Json::parse(json).map_err(Trap::msg)
+    Json::parse_inside(json, 2).map_err(|_| Trap::new(TooDeep))
 }
 
 impl Stores {

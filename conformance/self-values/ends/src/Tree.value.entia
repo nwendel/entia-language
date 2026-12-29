@@ -1,0 +1,4 @@
+value Tree {
+    left: Option<Tree>
+    right: List<Tree>
+}

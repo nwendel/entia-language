@@ -1,0 +1,4 @@
+constant Tree.big := Tree {
+    number := 2
+    left := Tree.small
+}

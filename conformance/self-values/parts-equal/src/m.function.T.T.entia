@@ -1,0 +1,19 @@
+function m(a: T, b: T): Bool {
+    ensures {
+        k: result
+    }
+
+    if a = b {
+        for each x in a.k {
+            if x.l is none {
+                return true
+            }
+            for each y in x.k {
+                if not (b.k |> any(lambda q => q.k |> any(lambda p => p.n = y.n))) {
+                    return true
+                }
+            }
+        }
+    }
+    return true
+}

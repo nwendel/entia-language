@@ -1,0 +1,6 @@
+function leftOf(tree: Option<Tree>): Option<Tree> {
+    if tree is none {
+        return none
+    }
+    return tree.left
+}

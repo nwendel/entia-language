@@ -1,0 +1,10 @@
+function g(t: T): Int {
+    ensures {
+        k: result > 0
+    }
+
+    for each q in t.k {
+        return q.n
+    }
+    return 1
+}

@@ -1,0 +1,10 @@
+function g2(t: T, u: T): Int {
+    ensures {
+        k: result >= u.n
+    }
+
+    for each x in t.k {
+        return x.n
+    }
+    return 0
+}

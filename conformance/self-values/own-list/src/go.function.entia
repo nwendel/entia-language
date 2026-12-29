@@ -1,0 +1,15 @@
+function go(): List<Int> {
+    let low := T {
+        n := 1
+        k := []
+    }
+    let middle := T {
+        n := 3
+        k := [low, low]
+    }
+    let high := T {
+        n := 7
+        k := [middle, low]
+    }
+    return [g(low), g(high), g2(low), g2(high)]
+}

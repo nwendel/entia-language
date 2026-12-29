@@ -1,0 +1,6 @@
+action Forest.grow() {
+    self.tree := Tree {
+        number := self.tree.number + 1
+        left := self.tree
+    }
+}

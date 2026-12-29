@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65",
+    "7.1.3"
+  ],
+  "description": "A state that holds what it was before.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":{\"state\":\"Off\",\"inner\":{\"state\":\"On\",\"inner\":null,\"n\":3}}}\n"
+    }
+  ]
+}

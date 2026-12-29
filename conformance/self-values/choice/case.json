@@ -1,0 +1,19 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65"
+  ],
+  "description": "A choice that holds itself through the fields of its cases.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":{\"Add\":{\"left\":{\"Num\":{\"n\":1}},\"right\":{\"Add\":{\"left\":{\"Num\":{\"n\":2}},\"right\":{\"Num\":{\"n\":3}}}}}}}\n"
+    },
+    {
+      "command": "run",
+      "stdout": "{\"function\":\"run\",\"result\":\"ok\",\"value\":1}\n"
+    }
+  ]
+}

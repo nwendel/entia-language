@@ -1,0 +1,7 @@
+function twice(t: Tree): Bool {
+    ensures {
+        yes: result
+    }
+
+    return swap(swap(t)) = t
+}

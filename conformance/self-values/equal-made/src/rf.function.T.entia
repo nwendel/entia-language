@@ -1,0 +1,6 @@
+function rf(m: T): T {
+    if m.r is none {
+        return m
+    }
+    return m.r
+}

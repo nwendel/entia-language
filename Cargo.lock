@@ -360,6 +360,7 @@ dependencies = [
  "entia_diagnostics",
  "entia_prove",
  "entia_syntax",
+ "serde",
  "serde_json",
  "wasmtime",
 ]

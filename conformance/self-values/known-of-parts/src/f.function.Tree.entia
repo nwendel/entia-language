@@ -1,0 +1,7 @@
+function f(t: Tree): Int {
+    ensures {
+        positive: result > 0
+    }
+
+    return t.number
+}

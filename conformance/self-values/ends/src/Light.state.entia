@@ -1,0 +1,11 @@
+state Light {
+    start Off {
+        before: Light
+    }
+    On {
+    }
+
+    transitions {
+        Off to On
+    }
+}

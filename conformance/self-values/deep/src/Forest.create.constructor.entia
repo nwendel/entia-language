@@ -1,0 +1,6 @@
+constructor Forest.create(number: Identity<Forest>, tree: Tree) {
+    return Forest {
+        number := number
+        tree := tree
+    }
+}

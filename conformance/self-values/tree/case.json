@@ -1,0 +1,27 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65"
+  ],
+  "description": "A tree with a left and a right side: made, compared, printed.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":{\"number\":1,\"left\":{\"number\":2,\"left\":null,\"right\":null},\"right\":{\"number\":3,\"left\":{\"number\":4,\"left\":null,\"right\":null},\"right\":null}}}\n"
+    },
+    {
+      "command": "run",
+      "stdout": "{\"function\":\"run\",\"result\":\"ok\",\"value\":2}\n"
+    },
+    {
+      "command": "same",
+      "stdout": "{\"function\":\"same\",\"result\":\"ok\",\"value\":true}\n"
+    },
+    {
+      "command": "differ",
+      "stdout": "{\"function\":\"differ\",\"result\":\"ok\",\"value\":false}\n"
+    }
+  ]
+}

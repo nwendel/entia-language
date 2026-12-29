@@ -5354,7 +5354,7 @@ The rest of part 3b of the four syntax rules. SPEC §7.1.3, §7.17.7, §7.29.2,
 - **A value that holds itself through an `Option`, a case or a state is `E0900`**:
   it was accepted, and the build crashed on the first body that used it, since the
   prover takes a value apart into all it holds. It has a meaning, so it is a gap and
-  no rule; a `List` between them works.
+  no rule; a `List` between them works. (Lifted 2026-12-29: "A value may contain itself" below.)
 
 ## An operator is a function with a symbol for a name (built 2026-12-25, part 3c-1)
 
@@ -5642,7 +5642,7 @@ Queue item "Run every command in Lean" (Niklas 2026-12-23, "queue those 3"). SPE
   member of that name. All three from comparing the two on random changes of `db.json`.
 - **One reading of `db.json`** (found by the review): the compiled side read it with a library that rounded numbers no command
   uses, wrote `\b` where §12.4 says `\u0008`, and stopped at a depth nobody had said. Both sides now have the same small reader and writer,
-  so the bytes and the words of a refusal agree, and the limit of 128 levels is in the SPEC.
+  so the bytes and the words of a refusal agree, and the limit of 128 levels is in the SPEC (2,000 since 2026-12-29).
 - **An aggregate goes to a store under a name beside it** (`Order/number/{...}`, as `get`, `all` and `delete` ask), not with a member
   `identity` mixed in with its own: a field or a state of that name was lost when it was stored. Older than this work; the review found it.
 - **The audit is of what a statement leaves**, not of steps: an aggregate a function made and a store was given is in no step
@@ -6109,6 +6109,24 @@ A menu with submenus could be written through a `List`, but a tree with `left: O
 
 - **Whether a choice takes a value is asked of each choice once** (Claude). A case that takes the value only by holding the same choice again is no answer to which case
   it is. So the check ends, and `3` is a `Positive` in `value Note is Option<Note> or Positive`, with nothing to choose between.
+- **It is refused only where none can ever be made** (`E0208`, Claude). What can be made is found from the ends up: a value when all its fields can, a choice when one case can, a `state` when
+  what one of its states has can; a `List`, an `Option` and a function always. The way to say it that was there before, "a cycle with no list in it", was about how it is written.
+- **Going around what a type is stays refused**, even where an end is there (`value Ping is Pong or Int`, `value Pong is Ping or String`): nothing new is held on the way, so one
+  value would be of the type in endlessly many ways. With an `Option` in between it is a part, and fine.
+- **The prover holds a part that leads back as a list of one item** (Claude). A list was the one thing that it did not write out to the end, and everything it knows of lists then holds
+  of such parts too: one way in place of a second one for trees. What the invariants say of a part is stated where the part is read. Invariants of a type are proved once for each value that
+  is made, so they are known at every depth without a proof by induction.
+- **What is known of a part is stated where it is read, for every list whose items hold values of the type around them** (Claude, after the review): of a part, an item of the value's
+  own list, and an item for every position (`all`), then once also for what the rules of those read. What `=` knows of the parts of two equal values goes the same way. Where a rule reads on
+  past that, an example is asked for that ends there, so that it is one that can be made; with none, the rule is not proved (`E0311`) and not called false.
+  Runs with one item in each list, and with none, are tried first: where loops go down a tree many deep, that is quick and the solver is not.
+  Of lists in a tree that would be equal, at most 1,000 pairs are noted: loops in loops have as many as pairs of rounds.
+- **Whatever goes through two values side by side stops where a list holds lists of its own type**: comparing them (`=`) did, and saying that the same call gave the same did not, which used
+  all memory for two trees; found by random functions over trees. Each level gets short names, as the names and conditions of all those above it made a walk 1,000 levels down take 6 GB. And what is known of two equal lists is taken back with the reading it came from.
+- **A value too deep for a run ends it with `TooDeep`** (Claude), an ordinary failed run that saves nothing, since the memory of a run ends somewhere. No depth is promised by a type, but
+  10,000 levels work everywhere. The result is written before anything is saved, so a result that is too deep saves nothing either.
+- **`db.json` holds 2,000 levels, not 128** (Claude): a fixed number, so that what one run saves every other can read. A program that saves more fails with `TooDeep` when it saves.
+  Lean's reference has the same limit and says the same.
 
 ## The same items in another order (G24, 2026-12-29)
 

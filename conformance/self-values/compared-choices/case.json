@@ -1,0 +1,15 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "Two sums of twenty others are compared: each level is asked once.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "same",
+      "stdout": "{\"function\":\"same\",\"result\":\"ok\",\"value\":true}\n"
+    }
+  ]
+}

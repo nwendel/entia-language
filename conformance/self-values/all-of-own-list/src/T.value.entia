@@ -1,0 +1,9 @@
+value T {
+    n: Int
+    k: List<T>
+
+    invariants {
+        smaller: k |> all(lambda q => q.n < n)
+        pos: n > 0
+    }
+}

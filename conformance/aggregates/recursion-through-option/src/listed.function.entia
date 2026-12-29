@@ -1,0 +1,3 @@
+function listed(): Json {
+    return ["a", true, ["b", []]]
+}

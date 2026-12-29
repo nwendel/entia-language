@@ -1,0 +1,8 @@
+function lifted(tree: Tree): Tree {
+    ensures {
+        left: result.left = leftOf(tree.left)
+        further: leftOf(result.left) = leftOf(leftOf(tree.left))
+    }
+
+    return Tree { number := tree.number, left := leftOf(tree.left), kids := [tree] }
+}

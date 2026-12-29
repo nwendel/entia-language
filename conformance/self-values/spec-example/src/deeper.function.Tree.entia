@@ -1,0 +1,14 @@
+function deeper(tree: Tree): Int {
+    ensures {
+        less: result <= tree.number
+    }
+
+    if tree.left is none {
+        return tree.number
+    }
+    let left := tree.left
+    if left.left is none {
+        return left.number
+    }
+    return left.left.number
+}

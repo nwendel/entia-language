@@ -1,0 +1,13 @@
+function grow(n: Int): Tree {
+    var tree := Tree {
+        number := 0
+        left := none
+    }
+    for each i in 1 to n {
+        tree := Tree {
+            number := i
+            left := tree
+        }
+    }
+    return tree
+}

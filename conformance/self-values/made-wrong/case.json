@@ -1,0 +1,22 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "A tree made from a tree that is given needs its own invariant.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "f.function.Tree.entia",
+      "line": 5,
+      "column": 21
+    },
+    {
+      "code": "E0310",
+      "file": "g.function.Tree.entia",
+      "line": 10,
+      "column": 12
+    }
+  ]
+}

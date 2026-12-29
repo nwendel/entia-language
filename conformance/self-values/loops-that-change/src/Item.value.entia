@@ -1,0 +1,3 @@
+value Item {
+    price: Int
+}

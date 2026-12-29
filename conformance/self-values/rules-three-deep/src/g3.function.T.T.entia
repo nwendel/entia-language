@@ -1,0 +1,4 @@
+function g3(t: T, u: T): T {
+    return t with { n := t.n + 1 }
+}
+

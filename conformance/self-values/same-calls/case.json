@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.65.4"
+  ],
+  "description": "What is known of two results of one function on the same tree ends: of the trees in them that hold trees again, only how many there are.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":{\"number\":3,\"left\":{\"number\":1,\"left\":null,\"kids\":[]},\"kids\":[{\"number\":3,\"left\":{\"number\":2,\"left\":{\"number\":1,\"left\":null,\"kids\":[]},\"kids\":[{\"number\":1,\"left\":null,\"kids\":[]},{\"number\":1,\"left\":null,\"kids\":[]}]},\"kids\":[]}]}}\n"
+    }
+  ]
+}

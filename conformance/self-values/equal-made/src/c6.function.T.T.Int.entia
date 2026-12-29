@@ -1,0 +1,7 @@
+function c6(t: T, u: T, r: Int): Bool {
+    return (r <= num(T {
+        n := num(u)
+        l := none
+        r := none
+    }))
+}

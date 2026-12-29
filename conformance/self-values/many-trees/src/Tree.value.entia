@@ -1,0 +1,10 @@
+value Tree {
+    number: Int
+    left: Option<Tree>
+    right: Option<Tree>
+    kids: List<Tree>
+
+    invariants {
+        above: number > 0
+    }
+}

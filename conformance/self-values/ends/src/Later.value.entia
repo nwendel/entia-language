@@ -1,0 +1,3 @@
+value Later {
+    next: function(): Later
+}

@@ -1,0 +1,4 @@
+value Group {
+    first: Entry
+    rest: Option<Group>
+}

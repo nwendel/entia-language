@@ -2170,6 +2170,57 @@ pub struct Program {
     pub broken: Vec<Broken>,
     #[serde(skip)]
     pub(crate) alike: crate::alike::Alike,
+    /// Which parts are a list of the one item they are for: only the proofs hold
+    /// a value that contains itself so, and set this.
+    #[serde(skip)]
+    pub boxed: Boxed,
+}
+
+/// The fields of values and the cases of choices that lead back to the value
+/// or the choice they are in, by its index and theirs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Boxed {
+    pub fields: HashSet<(usize, usize)>,
+    pub cases: HashSet<(usize, usize)>,
+}
+
+impl Boxed {
+    pub fn field(&self, value: usize, field: usize) -> bool {
+        self.fields.contains(&(value, field))
+    }
+
+    pub fn case(&self, choice: usize, case: usize) -> bool {
+        self.cases.contains(&(choice, case))
+    }
+
+    /// The type of the one item of a part that is held as a list.
+    pub fn item_type(ty: &Ty) -> &Ty {
+        match ty {
+            Ty::List(of) => of,
+            other => unreachable!("a part that leads back, not {other:?}"),
+        }
+    }
+}
+
+impl Program {
+    /// The type that a field of a value is written with, also where the proofs hold
+    /// it as a list of one item.
+    pub fn field_type(&self, value: usize, field: usize) -> Option<&Ty> {
+        let ty = self.value_fields.get(value)?.get(field)?;
+        Some(match self.boxed.field(value, field) {
+            true => Boxed::item_type(ty),
+            false => ty,
+        })
+    }
+
+    /// The type of a case of a choice, as [`Program::field_type`].
+    pub fn case_type(&self, choice: usize, case: usize) -> Option<&Ty> {
+        let ty = self.choices.get(choice)?.typed.get(case)?;
+        Some(match self.boxed.case(choice, case) {
+            true => Boxed::item_type(ty),
+            false => ty,
+        })
+    }
 }
 
 impl Program {
