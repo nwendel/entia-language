@@ -1,0 +1,19 @@
+function above(rows: List<List<Int>>, more: List<Int>, extra: Int): Int {
+    requires {
+        some: extra > 0
+    }
+
+    ensures {
+        less: rows |> all(lambda row => row |> all(lambda mark => mark < result))
+        lessThere: count(rows) > 0 implies (more |> all(lambda mark => mark < result))
+    }
+
+    var most := 0
+    for each row in rows {
+        let one := highestOf(row, more)
+        if one > most {
+            most := one
+        }
+    }
+    return most + extra
+}

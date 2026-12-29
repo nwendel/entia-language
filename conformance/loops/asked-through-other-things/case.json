@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What a caller asks reaches the loop of the function it calls whatever is written around the call: a condition, the higher of two calls, a sum with a number that function does not know, and a round of a loop over lists, also where the function gets several of them.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

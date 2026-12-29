@@ -8304,11 +8304,13 @@ One rule, for every loop in every body (functions, commands, constructors, actio
 - **Where the guesses come from.** From what is asked: of the promises, of what a call after the loop or in it `requires`, of the rules of the value, entity or
   aggregate that is made or changed, and of what callers ask of the result. Each is read backwards from where it is asked to the end of the loop, and each part of it is a guess of its
   own. What says something of all the items of a list the loop walks is also said of the items walked so far, and what says something of the last number, or of how many items
-  there are, of the number of the round. With them how the numbers and the lengths of lists that a round changes compare with each other, with where they began and with the number of
+  there are, of the number of the round. What is asked of the result of a call, or of what an action changed, is asked of the body that is called, whatever is written around the call: each part
+  of it there, without what that body does not know (`marks |> all(lambda mark => mark + bonus <= highest(marks) + bonus)` asks of `highest` that no mark is above what it gives). Of what a command gives, only
+  what it promises is known (§7.52), so nothing is asked of it. With them how the numbers and the lengths of lists that a round changes compare with each other, with where they began and with the number of
   the round. Where that is not enough, also what a round needs of the one before it. And of a loop with a `return` in it, that what it returns is as asked.
 - **Only what is proved counts.** A guess is kept when it holds before the first round and after every round that does not return, where *all* the guesses that are kept hold as the round
   begins. Those that do not are left out, and the rest is proved again without them, until all that is left is proved. A wrong guess costs time and can make nothing hold: most are
-  left out before that, since the body, run on a few small values, shows them wrong.
+  left out before that, since the body, run on a few small values, shows them wrong. A run shows nothing from where something that is required does not hold: no run of the program is so.
 - **What is kept is known** as the rule of an `invariants` block is (§7.19.7): as each round begins, and after the loop where a round ran and none returned. What says nothing of the number of the
   round, nor of the items walked so far, is known after a loop of no rounds too.
 - **Only where it is needed.** The proofs guess when something was not proved without, and only for the loops that this reads. What was proved, or shown false, is not asked again.

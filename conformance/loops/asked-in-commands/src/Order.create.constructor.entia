@@ -1,0 +1,7 @@
+constructor Order.create(number: Identity<Order>) {
+    return Order {
+        number := number
+        marks := []
+        highest := 0
+    }
+}

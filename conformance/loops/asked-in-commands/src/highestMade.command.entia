@@ -1,0 +1,8 @@
+command highestMade(marks: List<Int>): Int {
+    ensures {
+        noMore: marks |> all(lambda mark => mark <= result)
+    }
+
+    let order := Order.worked(1, marks)
+    return order.highest
+}

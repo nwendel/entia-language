@@ -1,0 +1,9 @@
+entity Line {
+    identity name: String
+    prices: List<Int>
+    highest: Int
+
+    invariants {
+        noMore: prices |> all(lambda price => price <= highest)
+    }
+}

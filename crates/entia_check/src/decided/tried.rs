@@ -1,7 +1,8 @@
 //! What the rounds of a loop do not keep (SPEC.md §7.46.16): the body is run on
 //! a few small values, and what is not so before the first round of a loop or
 //! after one is not worth a proof. That something was so in every run says
-//! nothing: it is still to be proved.
+//! nothing: it is still to be proved. A run says nothing from where something that is
+//! required does not hold: that is no run of the program.
 
 use super::*;
 
@@ -72,7 +73,7 @@ struct Made<'p> {
     small: bool,
 }
 
-const NOWHERE: Here = Here {
+pub(super) const NOWHERE: Here = Here {
     part: None,
     own: false,
     pasted: false,

@@ -1,0 +1,15 @@
+action Account.depositAll(amounts: List<Int>) {
+    requires {
+        notBelow: amounts |> all(lambda amount => amount >= 0)
+    }
+
+    var highest := 0
+    for each amount in amounts {
+        self.deposit(amount)
+        if amount > highest {
+            highest := amount
+        }
+        self.deposit(highest)
+    }
+    self.deposit(highest)
+}

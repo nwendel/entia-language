@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What an action and a constructor require is asked of the loops before the call, in a command as in an action; the loops of an action are read where a command calls it, also in a round; and what a command asks of an order is asked of the action and of the constructor that made it so.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

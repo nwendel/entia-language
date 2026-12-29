@@ -1,0 +1,9 @@
+command makeHighest(marks: List<Int>) {
+    var highest := 0
+    for each mark in marks {
+        if mark > highest {
+            highest := mark
+        }
+    }
+    let order := Order.of(1, marks, highest)
+}

@@ -1,0 +1,13 @@
+action Order.close() {
+    if self.progress is Open {
+        var highest := 0
+        for each mark in self.marks {
+            if mark > highest {
+                highest := mark
+            }
+        }
+        self.progress := Closed {
+            most := highest
+        }
+    }
+}

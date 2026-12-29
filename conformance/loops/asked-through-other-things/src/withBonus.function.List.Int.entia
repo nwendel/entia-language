@@ -1,0 +1,7 @@
+function withBonus(marks: List<Int>, bonus: Int): Int {
+    ensures {
+        noMore: marks |> all(lambda mark => mark + bonus <= result)
+    }
+
+    return highest(marks) + bonus
+}

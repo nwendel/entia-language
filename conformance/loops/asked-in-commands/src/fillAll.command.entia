@@ -1,0 +1,6 @@
+command fillAll(rows: List<List<Int>>) {
+    let order := Order.create(1)
+    for each row in rows {
+        order.fill(row)
+    }
+}
