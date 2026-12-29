@@ -1,0 +1,9 @@
+command highestFilled(marks: List<Int>): Int {
+    ensures {
+        noMore: marks |> all(lambda mark => mark <= result)
+    }
+
+    let order := Order.create(1)
+    order.fill(marks)
+    return order.highest
+}

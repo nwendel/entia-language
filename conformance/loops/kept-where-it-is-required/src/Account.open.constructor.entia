@@ -1,0 +1,7 @@
+constructor Account.open(number: Identity<Account>) {
+    return Account {
+        number := number
+        least := 0
+        balance := 0
+    }
+}

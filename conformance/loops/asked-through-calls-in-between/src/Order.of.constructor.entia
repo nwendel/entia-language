@@ -1,0 +1,7 @@
+constructor Order.of(number: Identity<Order>, marks: List<Int>) {
+    return Order {
+        number := number
+        marks := marks
+        highest := highestOrZero(marks)
+    }
+}

@@ -1,0 +1,10 @@
+function askedOfOthers(marks: List<Int>): Int {
+    ensures {
+        allHigh: marks |> all(lambda mark => mark >= 5)
+    }
+
+    if marks |> all(lambda mark => mark >= 5) and lowest(marks) > 7 {
+        return 1
+    }
+    return 0
+}

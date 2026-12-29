@@ -1,0 +1,19 @@
+function half(rounds: Int): Int {
+    ensures {
+        notMore: result <= 200
+    }
+
+    var low := 0
+    var high := 100
+    for each step in 1 to rounds {
+        invariants {
+            together: low + high = 100
+        }
+
+        if low < 40 {
+            low := low + 1
+            high := high - 1
+        }
+    }
+    return low + high + 100
+}

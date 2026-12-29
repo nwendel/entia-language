@@ -1,0 +1,13 @@
+function higher(marks: List<Int>, others: List<Int>): Int {
+    ensures {
+        noMore: marks |> all(lambda mark => mark <= result)
+        noOther: others |> all(lambda mark => mark <= result)
+    }
+
+    let one := highest(marks)
+    let other := highest(others)
+    if one > other {
+        return one
+    }
+    return other
+}

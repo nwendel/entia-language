@@ -1,0 +1,18 @@
+function firstAbove(rows: List<List<Int>>, start: Int): Int {
+    ensures {
+        notBelow: result >= start
+    }
+
+    var last := start
+    for each row in rows {
+        for each number in row {
+            if number > last + 10 {
+                return number
+            }
+            if number > last {
+                last := number
+            }
+        }
+    }
+    return last
+}

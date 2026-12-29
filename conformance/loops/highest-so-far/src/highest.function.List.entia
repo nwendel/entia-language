@@ -1,0 +1,18 @@
+function highest(marks: List<Int>): Int {
+    requires {
+        some: count(marks) > 0
+    }
+
+    ensures {
+        oneOfThem: marks |> contains(result)
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var best := marks |> at(0)
+    for each position in 1 to count(marks) - 1 {
+        if marks |> at(position) > best {
+            best := marks |> at(position)
+        }
+    }
+    return best
+}

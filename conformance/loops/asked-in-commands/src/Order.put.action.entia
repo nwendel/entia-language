@@ -1,0 +1,8 @@
+action Order.put(marks: List<Int>, highest: Int) {
+    requires {
+        noMore: marks |> all(lambda mark => mark <= highest)
+    }
+
+    self.highest := highest
+    self.marks := marks
+}

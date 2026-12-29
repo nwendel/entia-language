@@ -1,0 +1,13 @@
+function lastName(names: List<String>): String {
+    ensures {
+        oneOfThem: names |> contains(result) or result = "none"
+    }
+
+    var last := "none"
+    for each name in names {
+        if last < name {
+            last := name
+        }
+    }
+    return last
+}

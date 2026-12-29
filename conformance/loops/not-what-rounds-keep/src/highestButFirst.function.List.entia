@@ -1,0 +1,13 @@
+function highestButFirst(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var best := 0
+    for each position in 1 to count(marks) - 1 {
+        if marks |> at(position) > best {
+            best := marks |> at(position)
+        }
+    }
+    return best
+}

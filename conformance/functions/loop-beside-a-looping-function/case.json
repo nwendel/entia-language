@@ -1,0 +1,9 @@
+{
+  "milestone": "G20",
+  "spec": [
+    "7.43.5"
+  ],
+  "description": "A loop whose function requires what another function with a loop says, and whose body calls a third: what a list held before a round isn't asked about, so every question is one the solver can read (a build for tests stops at one that isn't).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,10 @@
+function onlyIf(marks: List<Int>, asked: Bool): Int {
+    ensures {
+        noMore: asked implies (marks |> all(lambda mark => mark <= result))
+    }
+
+    if asked {
+        return highest(marks)
+    }
+    return 0
+}

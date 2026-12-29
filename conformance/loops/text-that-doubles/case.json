@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "A text, and a number, that every round makes twice as long do not stop the build, however many rounds there are.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

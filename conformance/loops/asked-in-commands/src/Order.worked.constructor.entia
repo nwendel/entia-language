@@ -1,0 +1,13 @@
+constructor Order.worked(number: Identity<Order>, marks: List<Int>) {
+    var highest := 0
+    for each mark in marks {
+        if mark > highest {
+            highest := mark
+        }
+    }
+    return Order {
+        number := number
+        marks := []
+        highest := highest
+    }
+}

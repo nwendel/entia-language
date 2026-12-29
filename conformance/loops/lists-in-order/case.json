@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "A loop that appends keeps the order it is asked for (SPEC.md §7.46.16): running totals, a `where` of a sorted list, an item put in its place, `orderBy`, and rules for every item of the list so far.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

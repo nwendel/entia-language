@@ -1,0 +1,21 @@
+function rounds(word: String, many: Int): Int {
+    ensures {
+        notBelow: result >= 0
+    }
+
+    var text := "ab{word}"
+    var decimal := 1.5
+    var number := 3
+    var words: List<String> := []
+    var rounds := 0
+    for each round in 1 to many {
+        text := "{text}{text}"
+        decimal := decimal * decimal
+        number := number * number
+        words := words |> append(text)
+        if rounds < round and trim(text) = text {
+            rounds := rounds + 1
+        }
+    }
+    return rounds
+}

@@ -1,0 +1,9 @@
+action Order.workOut() {
+    var highest := 0
+    for each mark in self.marks {
+        if mark > highest {
+            highest := mark
+        }
+    }
+    self.highest := highest - 1
+}

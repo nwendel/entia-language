@@ -1,0 +1,11 @@
+function workedOut(team: Team): Team {
+    var highest := 0
+    for each mark in team.marks {
+        if mark > highest {
+            highest := mark
+        }
+    }
+    return team with {
+        highest := highest
+    }
+}

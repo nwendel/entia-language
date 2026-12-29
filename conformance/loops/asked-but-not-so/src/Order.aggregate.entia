@@ -1,0 +1,9 @@
+aggregate Order {
+    identity number: Int
+    marks: List<Int>
+    highest: Int
+
+    invariants {
+        noMore: marks |> all(lambda mark => mark <= highest)
+    }
+}

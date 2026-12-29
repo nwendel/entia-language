@@ -1,0 +1,11 @@
+state Progress {
+    start Open {
+    }
+    Closed {
+        most: Int
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

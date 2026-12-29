@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What is asked of a field is asked of what a loop before it worked out: a field of the order an action changes, also of a state it moves to; a field that `with` replaces; and the rules of the lines of an order, which a loop over them changes.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

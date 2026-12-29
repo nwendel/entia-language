@@ -1,0 +1,16 @@
+function winner(players: List<Player>): Player {
+    ensures {
+        most: players |> all(lambda player => player.points <= result.points)
+    }
+
+    var best := Player {
+        name := "none"
+        points := 0
+    }
+    for each player in players {
+        if player.points > best.points {
+            best := player
+        }
+    }
+    return best
+}

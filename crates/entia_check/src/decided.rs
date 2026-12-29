@@ -18,6 +18,8 @@ use entia_diagnostics::{Diagnostic, Rule, Span};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
+pub mod tried;
+
 /// What is said of a part that breaks a rule with the one the error is at.
 pub const TOGETHER: &str = "together with this";
 /// How many expressions the runs for the errors of one body may work out, a few
@@ -363,6 +365,9 @@ enum Stop {
     Unknown,
     /// The run takes too long.
     TooLong,
+    /// Something is required that does not hold here, or the run ends: what comes after
+    /// it is no run of the program.
+    Over,
 }
 
 type Got<T> = Result<T, Stop>;
@@ -422,6 +427,8 @@ struct Run<'p> {
     /// How many more it may take.
     steps: usize,
     depth: usize,
+    /// What is looked at in the loops of the body itself.
+    watched: Option<tried::Watched<'p>>,
 }
 
 impl<'p> Run<'p> {
@@ -454,6 +461,7 @@ impl<'p> Run<'p> {
             sites: &[],
             steps: 0,
             depth: 0,
+            watched: None,
         }
     }
 
@@ -1011,7 +1019,16 @@ impl<'p> Run<'p> {
                         self.asked_of = here.part;
                         self.kept_after(cond, names, here)?;
                     }
+                    if self.watched.is_some() {
+                        let holds = self.operand(cond, names, tried::NOWHERE)?;
+                        if !matches!(holds.what, What::Bool(true)) {
+                            return Err(Stop::Over);
+                        }
+                    }
                     None
+                }
+                FnStmt::Stop | FnStmt::Fail { .. } if self.watched.is_some() => {
+                    return Err(Stop::Over);
                 }
                 FnStmt::Act {
                     slot,
@@ -1197,6 +1214,12 @@ impl<'p> Run<'p> {
         if to_the_end && i128::from(*last) - i128::from(*first) >= self.steps as i128 {
             return Err(Stop::TooLong);
         }
+        // What is guessed of its rounds is looked at before the first and after each.
+        let watched = here.own && self.watched.is_some();
+        if watched && let Some(before) = first.checked_sub(1) {
+            self.put(names, slot, Given::Int(before).known());
+            self.watch(slot, names)?;
+        }
         for round in *first..=*last {
             self.step()?;
             let number = Val {
@@ -1207,6 +1230,9 @@ impl<'p> Run<'p> {
             self.put(names, slot, number);
             if let Some(given) = self.block(body, names, here, way)? {
                 return Ok(Some(given));
+            }
+            if watched {
+                self.watch(slot, names)?;
             }
         }
         // With more rounds more would have been set or given.
@@ -1544,7 +1570,13 @@ impl<'p> Run<'p> {
     }
 
     fn step(&mut self) -> Got<()> {
-        self.steps = self.steps.checked_sub(1).ok_or(Stop::TooLong)?;
+        self.takes(1)
+    }
+
+    /// Takes as many steps as something is large that is made or read whole: what grows
+    /// from round to round grows no further than the steps last.
+    fn takes(&mut self, size: usize) -> Got<()> {
+        self.steps = self.steps.checked_sub(size).ok_or(Stop::TooLong)?;
         Ok(())
     }
 
@@ -1583,6 +1615,10 @@ impl<'p> Run<'p> {
 
     /// Adds what every part of `value` was made from.
     fn whole(&mut self, value: &Val, by: &mut By) {
+        // The next step finds that none are left.
+        if self.step().is_err() {
+            return;
+        }
         by.sure = self.both(by.sure, value.by.sure);
         by.sure = self.both(by.sure, value.by.beside);
         by.sure = self.both(by.sure, value.shape);
@@ -1981,6 +2017,7 @@ impl<'p> Run<'p> {
                 let What::Text(said) = &text.what else {
                     return Ok(of(What::Unknown, text.by));
                 };
+                self.takes(said.len())?;
                 let number = || crate::run::to_int(said);
                 let what = match e {
                     Expr::Length(_) => {
@@ -2031,7 +2068,7 @@ impl<'p> Run<'p> {
                     return Err(Stop::Unknown);
                 };
                 if Rc::strong_count(items) > 1 {
-                    self.steps = self.steps.saturating_sub(items.len());
+                    self.takes(items.len())?;
                 }
                 Rc::make_mut(items).push(item);
                 list
@@ -2052,7 +2089,10 @@ impl<'p> Run<'p> {
                 for part in parts {
                     let part = self.operand(part, names, here)?;
                     match &part.what {
-                        What::Text(said) => text.push_str(said),
+                        What::Text(said) => {
+                            self.takes(said.len())?;
+                            text.push_str(said);
+                        }
                         What::Int(number) => text.push_str(&number.to_string()),
                         What::Bool(yes) => text.push_str(&yes.to_string()),
                         What::Dec(number) => text.push_str(&number.text()),

@@ -1,0 +1,10 @@
+command putHighest(marks: List<Int>) {
+    var highest := 0
+    for each mark in marks {
+        if mark > highest {
+            highest := mark
+        }
+    }
+    let order := Order.create(1)
+    order.put(marks, highest)
+}

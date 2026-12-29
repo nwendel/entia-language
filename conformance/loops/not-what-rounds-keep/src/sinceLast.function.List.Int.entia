@@ -1,0 +1,14 @@
+function sinceLast(numbers: List<Int>, mark: Int): List<Int> {
+    ensures {
+        few: count(result) < 3
+    }
+
+    var since: List<Int> := []
+    for each number in numbers {
+        if number = mark {
+            since := []
+        }
+        since := since |> append(number)
+    }
+    return since
+}

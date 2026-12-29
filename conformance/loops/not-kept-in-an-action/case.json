@@ -1,0 +1,16 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "An action whose rounds break an invariant is refused with the run that gets there (SPEC.md §7.46.16).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Basket.add.action.entia",
+      "line": 3,
+      "column": 22
+    }
+  ]
+}

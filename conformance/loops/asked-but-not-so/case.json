@@ -1,0 +1,28 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "The same where it does not hold: what is put in a field is not the highest, the called action requires more than the loop gives, and the number that is added may be below 0.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Order.workOut.action.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0310",
+      "file": "putHighest.command.entia",
+      "line": 9,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "withBonus.function.List.Int.entia",
+      "line": 6,
+      "column": 12
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What a call in a round needs of the rounds before it is guessed (SPEC.md §7.46.16): that a number taken from never falls below what is taken, also counted down from a number, and that what two names hold together stays so.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

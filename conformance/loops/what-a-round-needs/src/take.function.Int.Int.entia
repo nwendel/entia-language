@@ -1,0 +1,7 @@
+function take(from: Int, number: Int): Int {
+    requires {
+        enough: number <= from
+    }
+
+    return from - number
+}

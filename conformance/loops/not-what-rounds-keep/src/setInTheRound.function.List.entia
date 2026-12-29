@@ -1,0 +1,14 @@
+function setInTheRound(marks: List<Int>): Int {
+    ensures {
+        asMany: result = count(marks)
+    }
+
+    var many := 1
+    for each position in 0 to count(marks) - 2 {
+        for each mark in marks {
+            many := many + 1
+        }
+        many := count(marks)
+    }
+    return many
+}

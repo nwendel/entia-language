@@ -1,0 +1,7 @@
+function sumInOrder(numbers: List<Int>): List<Int> {
+    ensures {
+        sameSum: (result |> sum(lambda number => number)) = (numbers |> sum(lambda number => number))
+    }
+
+    return numbers |> orderBy(lambda number => number)
+}

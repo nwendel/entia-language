@@ -182,24 +182,27 @@ theorem loop_returns (round : List Value → Int → Except Failure Flow) (n : N
     iterate round (n + 1) i lets = .ok (.returned v) := by
   simp [iterate, h, bind, Except.bind, pure, Except.pure]
 
-/-- **What rounds keep holds after the loop (SPEC §7.13.5, §7.19.7).** `inv k`
-are the candidates (every invariant of the aggregate an action changes) and `left`
-those that are proved: each of them holds before the first round, and
+/-- **What rounds keep holds in every round and after the loop (SPEC §7.13.5,
+§7.19.7, §7.46.16).** `inv k i` says what candidate `k` says after round `i`: it
+may read the number of the round, so also the items walked so far. The
+candidates are guesses, or every invariant of the aggregate an action changes, and
+`left` those that are proved: each of them holds before the first round, and
 after a round that does not return whenever all of them hold as it begins. Then all
 of `left` hold after the last round. The ones left out are assumed nowhere. -/
 theorem rounds_keep {ι : Type} (round : List Value → Int → Except Failure Flow)
-    (inv : ι → List Value → Prop) (left : ι → Prop)
-    (keeps : ∀ lets i after, (∀ k, left k → inv k lets) → round lets i = .ok (.next after) →
-      ∀ k, left k → inv k after) :
-    ∀ (n : Nat) (i : Int) (lets after : List Value), (∀ k, left k → inv k lets) →
-      iterate round n i lets = .ok (.next after) → ∀ k, left k → inv k after := by
+    (inv : ι → Int → List Value → Prop) (left : ι → Prop)
+    (keeps : ∀ lets i after, (∀ k, left k → inv k (i - 1) lets) →
+      round lets i = .ok (.next after) → ∀ k, left k → inv k i after) :
+    ∀ (n : Nat) (i : Int) (lets after : List Value), (∀ k, left k → inv k (i - 1) lets) →
+      iterate round n i lets = .ok (.next after) →
+      ∀ k, left k → inv k (i + n - 1) after := by
   intro n
   induction n with
   | zero =>
     intro i lets after before h
     simp only [iterate, pure, Except.pure] at h
     cases h
-    exact before
+    simpa using before
   | succ n ih =>
     intro i lets after before h
     simp only [iterate, bind, Except.bind] at h
@@ -208,7 +211,43 @@ theorem rounds_keep {ι : Type} (round : List Value → Int → Except Failure F
     · rename_i flow hr
       cases flow with
       | returned v => simp [pure, Except.pure] at h
-      | next mid => exact ih (i + 1) mid after (keeps lets i mid before hr) h
+      | next mid =>
+        have now := keeps lets i mid before hr
+        have all := ih (i + 1) mid after (by simpa using now) h
+        have same : i + 1 + (n : Int) - 1 = i + ((n + 1 : Nat) : Int) - 1 := by omega
+        rw [same] at all
+        exact all
+
+/-- **What is asked of a round is asked where the kept ones hold (SPEC
+§7.46.16).** So a round that is reached, after any number of rounds that did not
+return, begins with all of `left`, and what is proved of a round from them alone
+holds of each. -/
+theorem rounds_begin {ι : Type} (round : List Value → Int → Except Failure Flow)
+    (inv : ι → Int → List Value → Prop) (left : ι → Prop) (asked : Int → List Value → Prop)
+    (keeps : ∀ lets i after, (∀ k, left k → inv k (i - 1) lets) →
+      round lets i = .ok (.next after) → ∀ k, left k → inv k i after)
+    (proved : ∀ lets i, (∀ k, left k → inv k (i - 1) lets) → asked i lets)
+    (n : Nat) (i : Int) (lets mid : List Value) (before : ∀ k, left k → inv k (i - 1) lets)
+    (h : iterate round n i lets = .ok (.next mid)) : asked (i + n) mid :=
+  proved mid (i + n) (rounds_keep round inv left keeps n i lets mid before h)
+
+/-- **Guesses proved in two turns (SPEC §7.46.16).** What the first turn proved
+is assumed in the second and not proved again: it needs nothing of the second. -/
+theorem rounds_keep_more {ι : Type} (round : List Value → Int → Except Failure Flow)
+    (inv : ι → Int → List Value → Prop) (first more : ι → Prop)
+    (keeps : ∀ lets i after, (∀ k, first k → inv k (i - 1) lets) →
+      round lets i = .ok (.next after) → ∀ k, first k → inv k i after)
+    (also : ∀ lets i after, (∀ k, first k ∨ more k → inv k (i - 1) lets) →
+      round lets i = .ok (.next after) → ∀ k, more k → inv k i after)
+    (n : Nat) (i : Int) (lets after : List Value)
+    (before : ∀ k, first k ∨ more k → inv k (i - 1) lets)
+    (h : iterate round n i lets = .ok (.next after)) :
+    ∀ k, first k ∨ more k → inv k (i + n - 1) after := by
+  refine rounds_keep round inv (fun k => first k ∨ more k) ?_ n i lets after before h
+  intro lets i after now hr k hk
+  cases hk with
+  | inl hk => exact keeps lets i after (fun k hk => now k (.inl hk)) hr k hk
+  | inr hk => exact also lets i after now hr k hk
 
 /-- Bodies run one after another, as the actions called in a row. -/
 def inTurn : List (List Value → Except Failure Flow) → List Value → Except Failure Flow

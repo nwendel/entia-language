@@ -1,10 +1,9 @@
 {
   "milestone": "X5",
   "spec": [
-    "7.19.7",
-    "7.46.1"
+    "7.19.7"
   ],
-  "description": "Without an invariant nothing is known after a loop about what it assigns: `takeMany` doubles `left` in every round, so what a round gives it hangs on the round before, and after the loop `left` may be anything (a loop that only adds is read exactly, §7.46.1, and so is a `var` a round gives a value of its own, §7.46.10: `rules/loop-last-round`); an invariant that fails before the first round, or that a round may not keep, is rejected; what a round builds is proved for every round.",
+  "description": "An invariant that fails before the first round, or that a round does not keep, is rejected; what a round builds is proved for every round. (What rounds keep without an invariant: SPEC.md §7.46.16, `loops/`.)",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -18,12 +17,6 @@
       "file": "notKept.function.Int.entia",
       "line": 5,
       "column": 13
-    },
-    {
-      "code": "E0311",
-      "file": "takeMany.function.Stock.Int.Int.entia",
-      "line": 12,
-      "column": 12
     },
     {
       "code": "E0310",
