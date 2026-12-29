@@ -1,0 +1,9 @@
+deletion Basket.drop(prices: List<Int>) {
+    var left := self.many
+    for each price in prices {
+        if price <= left and price > 0 {
+            left := take(left, price)
+        }
+    }
+    let rest := take(left, 0)
+}

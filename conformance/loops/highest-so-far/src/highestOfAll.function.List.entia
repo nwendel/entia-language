@@ -1,0 +1,17 @@
+function highestOfAll(classes: List<List<List<Int>>>): Int {
+    ensures {
+        most: classes |> all(lambda class => class |> all(lambda marks => marks |> all(lambda mark => result >= mark)))
+    }
+
+    var best := 0
+    for each class in classes {
+        for each marks in class {
+            for each mark in marks {
+                if mark > best {
+                    best := mark
+                }
+            }
+        }
+    }
+    return best
+}

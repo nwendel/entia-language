@@ -1,0 +1,15 @@
+function noRounds(marks: List<Int>, start: Int): Int {
+    ensures {
+        notMore: result <= count(marks)
+    }
+
+    var many := 1
+    var left := start
+    for each position in 1 to count(marks) - 1 {
+        if left > position {
+            many := many + 1
+            left := marks |> at(position)
+        }
+    }
+    return many
+}

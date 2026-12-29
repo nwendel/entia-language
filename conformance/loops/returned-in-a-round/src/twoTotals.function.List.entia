@@ -1,0 +1,7 @@
+function twoTotals(prices: List<Int>): Int {
+    ensures {
+        most: result <= 30
+    }
+
+    return totalUpTo(prices, 10) + totalUpTo(prices, 20)
+}

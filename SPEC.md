@@ -3048,7 +3048,8 @@ induction step: the function ends, and its own obligations are proved.)
 its body is read once, for a round about which this is known: the loop's
 name is at least `first` and at most `last`; every `var` declared before
 the loop that the body assigns holds some valid value of its type; and
-every invariant of the loop held after the round before.
+every invariant of the loop held after the round before, and so did what
+the proofs guess of the rounds and prove (§7.46.16).
 
 `invariants { name: expression }` at the start of a loop's block states
 what every round keeps true, one rule per invariant. The expression of a
@@ -3076,7 +3077,7 @@ which no rule can read, so its invariants read only what is in scope at
 the loop.
 
 A loop with a `return` in its body may return some valid value of the
-result type; nothing else is known of it, unless whether a round returns
+result type; nothing else is known of it but what §7.46.16 finds, unless whether a round returns
 hangs on nothing the rounds before left: such a loop is read exactly
 (§7.43.5). An obligation that is not
 proved and that arose after such unknown values came into play is
@@ -7003,7 +7004,8 @@ at its name: it holds of what the body returns, on every path, for all
 parameters that are valid and keep `requires`. One that can be false is
 `E0310` (kind `ensures` in `rule`, §10.1), with an example where the
 proofs have one, at what the body returns in that run (§10.4); one that is not proved is `E0311`. A promise about a
-`var` that a loop assigns needs an invariant of that loop (§7.19.7).
+`var` that a loop assigns rests on what the proofs find that the rounds of the loop keep (§7.46.16), or on an
+invariant of that loop (§7.19.7).
 
 7.43.4 **Relied on at a call.** Where a function with promises is
 called, and the arguments keep its `requires`, its promises hold of the
@@ -8273,6 +8275,52 @@ has such a number, another is asked for, of `Int`s in their range and `Decimal`s
 worked out on the way from such values is not looked at: a run that ends with `Overflow` (§7.62) may be the example.
 
 **[Nothing here can make a proof hold: only what is not proved is asked. That a body with given values is read as it runs is trusted, as for `entia run` (§7.19.4).]**
+
+7.46.16 **What stays true from round to round is guessed (G21, 2026-12-29).** Niklas, 2026-12-26: "We are really struggling proving all kinds of stuff for
+lists it seems"; 2026-12-28, of rules for loops: "i don't want to have to express it in a proof language". Nothing new is written. A loop that hangs on the rounds before
+it was read with what its `invariants` say and nothing more, so without them almost nothing about it could be proved (`E0311`):
+
+```entia
+function highest(marks: List<Int>): Int {
+    ensures {
+        notBelow: marks |> all(lambda mark => mark <= result)
+    }
+
+    var best := 0
+    for each mark in marks {
+        if mark > best {
+            best := mark
+        }
+    }
+    return best
+}
+```
+
+is accepted now. The proofs guess that after each round `best` is at least every mark *walked so far*, prove that, and use it after the loop.
+
+One rule, for every loop in every body (functions, commands, constructors, actions, deletions), written or read in a call, at any depth:
+
+- **Where the guesses come from.** From what is asked: of the promises, of what a call after the loop or in it `requires`, of the rules of the value, entity or
+  aggregate that is made or changed, and of what callers ask of the result. Each is read backwards from where it is asked to the end of the loop, and each part of it is a guess of its
+  own. What says something of all the items of a list the loop walks is also said of the items walked so far, and what says something of the last number, or of how many items
+  there are, of the number of the round. With them how the numbers and the lengths of lists that a round changes compare with each other, with where they began and with the number of
+  the round. Where that is not enough, also what a round needs of the one before it. And of a loop with a `return` in it, that what it returns is as asked.
+- **Only what is proved counts.** A guess is kept when it holds before the first round and after every round that does not return, where *all* the guesses that are kept hold as the round
+  begins. Those that do not are left out, and the rest is proved again without them, until all that is left is proved. A wrong guess costs time and can make nothing hold: most are
+  left out before that, since the body, run on a few small values, shows them wrong.
+- **What is kept is known** as the rule of an `invariants` block is (§7.19.7): as each round begins, and after the loop where a round ran and none returned. What says nothing of the number of the
+  round, nor of the items walked so far, is known after a loop of no rounds too.
+- **Only where it is needed.** The proofs guess when something was not proved without, and only for the loops that this reads. What was proved, or shown false, is not asked again.
+
+`invariants` that are written stay what they were: each has to hold, and an error says which does not. They are given to the guesses, and the guesses to them. What the compiler tried for the
+rounds of an action that calls actions (§7.13.5), every invariant of the aggregate, goes the same way.
+
+Not guessed yet (`E0311`): that a list that is built anew from another one has the same items, or some of them, in another order; and anything that is neither asked nor needed nor one of
+the comparisons above, for which an `invariants` block says it.
+
+**[Lean: `rounds_keep` (what is left, assumed together, holds after every number of rounds, and nothing is assumed of what was left out), `rounds_begin` (what is proved of a round from
+them holds of each round that is reached) and `rounds_keep_more` (what was proved first is not proved again with more). That each script asks these is trusted, as for every
+proof (§7.19.4).]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

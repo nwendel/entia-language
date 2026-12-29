@@ -128,6 +128,9 @@ const MOST_PARTS: usize = 500;
 /// How many numbers of a loop are compared with each other at most.
 const MOST_NUMBERS: usize = 6;
 
+/// How many sizes of steps are tried for them at most.
+const MOST_STEP_SIZES: usize = 3;
+
 /// Where the result of a function stands in what is asked of it by one that
 /// calls it, and then its parameters: far from every parameter there is.
 const RESULT: usize = 1 << 40;
@@ -1554,11 +1557,42 @@ impl<'p> Guesser<'p> {
             (!reads_let(&start, &|k| walk.changed.contains(&k))).then_some(start)
         };
         let places = self.changing(walk, live);
-        let whole: Vec<&Expr> = (places.iter())
-            .filter(|(_, kind)| *kind == Some(false))
-            .map(|(e, _)| e)
+        let whole: Vec<Expr> = (places.iter())
+            .filter_map(|(e, kind)| match kind {
+                Some(true) => None,
+                Some(false) => Some(e.clone()),
+                None => Some(Expr::ListCount(boxed(e.clone()))),
+            })
             .take(MOST_NUMBERS)
             .collect();
+        let steps = steps_of(walk.body);
+        // `e` changes by at most a step in each round, or by one in every round.
+        let by_steps = |out: &mut Vec<Expr>, e: &Expr, start: &Expr, down: bool| {
+            for step in &steps {
+                let all = match step {
+                    1 => rounds.clone(),
+                    step => Expr::Arith {
+                        op: ArithOp::Mul,
+                        dec: false,
+                        left: boxed(Expr::Int(*step)),
+                        right: boxed(rounds.clone()),
+                        written: Default::default(),
+                    },
+                };
+                for (op, bound) in [(ArithOp::Add, OrderOp::Le), (ArithOp::Sub, OrderOp::Ge)] {
+                    if op == ArithOp::Sub && !down {
+                        continue;
+                    }
+                    let end = arith(op, start.clone(), all.clone());
+                    out.push(Expr::Equal {
+                        ty: Ty::Int,
+                        left: boxed(e.clone()),
+                        right: boxed(end.clone()),
+                    });
+                    out.push(order(bound, false, e.clone(), end));
+                }
+            }
+        };
         for (e, kind) in &places {
             let start = at_start(e);
             let Some(dec) = *kind else {
@@ -1570,13 +1604,7 @@ impl<'p> Guesser<'p> {
                     Some(start) => Expr::ListCount(boxed(start)),
                     None => Expr::Int(0),
                 };
-                let most = arith(ArithOp::Add, start.clone(), rounds.clone());
-                out.push(Expr::Equal {
-                    ty: Ty::Int,
-                    left: boxed(count.clone()),
-                    right: boxed(most.clone()),
-                });
-                out.push(order(OrderOp::Le, false, count.clone(), most));
+                by_steps(&mut out, &count, &start, false);
                 out.push(order(OrderOp::Ge, false, count, start));
                 continue;
             };
@@ -1592,24 +1620,38 @@ impl<'p> Guesser<'p> {
             }
             if !dec {
                 let start = start.unwrap_or(Expr::Int(0));
-                let most = arith(ArithOp::Add, start, rounds.clone());
-                out.push(Expr::Equal {
-                    ty: Ty::Int,
-                    left: boxed(e.clone()),
-                    right: boxed(most.clone()),
-                });
-                out.push(order(OrderOp::Le, false, e.clone(), most));
+                by_steps(&mut out, e, &start, true);
             }
         }
         for a in &whole {
             for b in &whole {
                 if a != b {
-                    out.push(order(OrderOp::Le, false, (*a).clone(), (*b).clone()));
+                    out.push(order(OrderOp::Le, false, a.clone(), b.clone()));
                 }
             }
         }
         out
     }
+}
+
+/// By how much a round may change a number: 1, and the first numbers written in
+/// `body`.
+fn steps_of(body: &[FnStmt]) -> Vec<i64> {
+    let mut out = vec![1];
+    every_statement(body, &mut |s| {
+        for e in s.exprs() {
+            every_expr(e, &mut |e| {
+                if let Expr::Int(k) = e
+                    && (2..=1000).contains(k)
+                    && out.len() < MOST_STEP_SIZES
+                    && !out.contains(k)
+                {
+                    out.push(*k);
+                }
+            });
+        }
+    });
+    out
 }
 
 /// What is asked at the end of a body that does not end with a `return`: of an
@@ -1702,31 +1744,9 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                     }
                     leave_out_wrong(&mut now, *at);
                     let guessed = all(&now);
-                    let show = |now: &Proving<'_>, what: &str| {
-                        if std::env::var("GUESS").is_ok() {
-                            eprintln!("== {what} {}", at.function(program).name);
-                            for ((of, slot), g) in &now.kept {
-                                if *of == function {
-                                    for g in g {
-                                        eprintln!(
-                                            "  {slot} {} {:?} {:?}",
-                                            g.name,
-                                            short(&g.expr),
-                                            g.firsts
-                                                .iter()
-                                                .map(|f| (short(&f.of), short(&f.count)))
-                                                .collect::<Vec<_>>()
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                    };
-                    show(&now, "guesses");
                     while let Some(fewer) = drop_unkept(&now, *at, &mut tries) {
                         now = now.with(fewer);
                     }
-                    show(&now, "kept");
                     let needs = |(_, guesses): &(usize, Vec<Guess>)| {
                         guesses.iter().any(|guess| guess.from == From::Needed)
                     };
@@ -1896,43 +1916,4 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
         }
     }
     Some(kept)
-}
-
-fn short(e: &Expr) -> String {
-    let a = |e: &Expr| short(e);
-    match e {
-        Expr::Param(k) => format!("p{k}"),
-        Expr::Let(k) => format!("v{k}"),
-        Expr::Int(k) => format!("{k}"),
-        Expr::Order {
-            op, left, right, ..
-        } => format!("({} {op:?} {})", a(left), a(right)),
-        Expr::Arith {
-            op, left, right, ..
-        } => format!("({} {op:?} {})", a(left), a(right)),
-        Expr::Equal { left, right, .. } => format!("({} = {})", a(left), a(right)),
-        Expr::Implies(x, y) => format!("({} => {})", a(x), a(y)),
-        Expr::And(x, y) => format!("({} and {})", a(x), a(y)),
-        Expr::Or(x, y) => format!("({} or {})", a(x), a(y)),
-        Expr::Not(x) => format!("not {}", a(x)),
-        Expr::ListCount(x) => format!("#{}", a(x)),
-        Expr::ListAt { of, position, .. } => format!("{}[{}]", a(of), a(position)),
-        Expr::Call { function, args, .. } => format!(
-            "f{function}({})",
-            args.iter().map(short).collect::<Vec<_>>().join(",")
-        ),
-        e => {
-            let t = format!("{e:?}");
-            let n = t.find(|c| "({ ".contains(c)).unwrap_or(t.len());
-            format!(
-                "{}<{}>",
-                &t[..n],
-                e.children()
-                    .into_iter()
-                    .map(short)
-                    .collect::<Vec<_>>()
-                    .join(",")
-            )
-        }
-    }
 }

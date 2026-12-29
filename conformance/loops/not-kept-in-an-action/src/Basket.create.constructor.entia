@@ -1,0 +1,7 @@
+constructor Basket.create(key: Identity<Basket>) {
+    return Basket {
+        key := key
+        many := 0
+        dear := 0
+    }
+}

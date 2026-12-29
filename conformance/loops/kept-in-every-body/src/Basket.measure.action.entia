@@ -1,0 +1,9 @@
+action Basket.measure(prices: List<Int>) {
+    var best := 0
+    for each price in prices {
+        if price > best {
+            best := price
+        }
+    }
+    self.highest := best
+}

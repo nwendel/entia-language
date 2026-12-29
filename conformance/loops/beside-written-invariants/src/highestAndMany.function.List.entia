@@ -1,0 +1,19 @@
+function highestAndMany(numbers: List<Int>): Int {
+    ensures {
+        most: numbers |> all(lambda number => number <= result)
+    }
+
+    var best := 0
+    var seen := 0
+    for each number in numbers {
+        invariants {
+            together: best + seen >= 0
+        }
+
+        if number > best {
+            best := number
+        }
+        seen := seen + 1
+    }
+    return best
+}

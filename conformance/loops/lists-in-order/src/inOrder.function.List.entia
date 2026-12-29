@@ -1,0 +1,7 @@
+function inOrder(numbers: List<Int>): List<Int> {
+    ensures {
+        up: isUp(result)
+    }
+
+    return numbers |> orderBy(lambda number => number)
+}

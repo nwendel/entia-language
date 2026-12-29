@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "Written `invariants` and what is guessed help each other (SPEC.md §7.46.16): the written one is not kept without what is guessed, and what is guessed not without the written one.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,13 @@
+function allOf(marks: List<Int>, limit: Int): Bool {
+    ensures {
+        same: result = (marks |> all(lambda mark => mark > limit))
+    }
+
+    var all := true
+    for each mark in marks {
+        if mark <= limit {
+            all := false
+        }
+    }
+    return all
+}

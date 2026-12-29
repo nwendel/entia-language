@@ -1,0 +1,7 @@
+function aboveAll(prices: List<Int>): Int {
+    ensures {
+        above: prices |> all(lambda price => price < result)
+    }
+
+    return best(prices) + 1
+}

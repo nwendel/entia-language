@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What the rounds of a loop keep is guessed in every kind of body (SPEC.md §7.46.16): a constructor, an action that changes several fields in a loop or one after it, a command, a deletion, and a function without promises whose caller asks something of its result.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

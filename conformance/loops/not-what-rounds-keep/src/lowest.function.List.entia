@@ -1,0 +1,13 @@
+function lowest(marks: List<Int>): Int {
+    requires {
+        high: marks |> all(lambda mark => mark >= 5)
+    }
+
+    var last := 5
+    for each mark in marks {
+        if mark > last {
+            last := mark
+        }
+    }
+    return last
+}

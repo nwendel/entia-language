@@ -1,0 +1,21 @@
+function totalUpTo(prices: List<Int>, limit: Int): Int {
+    requires {
+        notBelow: limit >= 0
+    }
+
+    ensures {
+        most: result <= limit
+        notBelow: result >= 0
+    }
+
+    var total := 0
+    for each price in prices {
+        if price > 0 {
+            total := total + price
+        }
+        if total > limit {
+            return limit
+        }
+    }
+    return total
+}

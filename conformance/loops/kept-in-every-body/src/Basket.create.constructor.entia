@@ -1,0 +1,14 @@
+constructor Basket.create(key: Identity<Basket>, prices: List<Int>) {
+    var best := 0
+    for each price in prices {
+        if price > best {
+            best := price
+        }
+    }
+    return Basket {
+        key := key
+        highest := best
+        many := 0
+        dear := 0
+    }
+}

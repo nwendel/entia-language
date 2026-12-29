@@ -1,0 +1,20 @@
+function split(numbers: List<Int>, limit: Int): Split {
+    ensures {
+        low: result.low |> all(lambda number => number < limit)
+        high: result.high |> all(lambda number => number >= limit)
+    }
+
+    var low: List<Int> := []
+    var high: List<Int> := []
+    for each number in numbers {
+        if number < limit {
+            low := low |> append(number)
+        } else {
+            high := high |> append(number)
+        }
+    }
+    return Split {
+        low := low
+        high := high
+    }
+}

@@ -1,0 +1,7 @@
+function above(numbers: List<Int>, limit: Int): List<Int> {
+    ensures {
+        up: isUp(numbers) implies isUp(result)
+    }
+
+    return numbers |> where(lambda number => number > limit)
+}
