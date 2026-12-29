@@ -606,9 +606,9 @@ struct Unit<'p> {
     /// The lists, with the function each is in, whose rounds are read exactly, of which
     /// it is guessed that they have some of the items of another.
     needless: HashSet<(usize, usize)>,
-    /// The functions about whose loops a guess is being read: read in it, they are
-    /// read without their guesses, which may call them again.
-    guessing: Vec<usize>,
+    /// Whether a guess about a loop is being read: the loops of what it calls are
+    /// read without their guesses.
+    guessing: bool,
     /// Whether what the invariants say after the actions a body calls is not
     /// read: an example is found more easily without it.
     unkept: bool,
@@ -765,6 +765,9 @@ struct Unit<'p> {
     /// The rounds of loops read one by one so far (SPEC.md §7.42.6), at
     /// most `UNROLLED`.
     unrolled: usize,
+    /// In a run on an example, how many loops were read for any number of rounds, as too
+    /// many were run before them.
+    not_run: usize,
     /// The items of lists read again after those rounds, at most `UNROLLED_ITEMS`.
     unrolled_items: usize,
     /// In how many loops that are read this way it is.
@@ -1062,6 +1065,9 @@ const UNROLLED: usize = 100_000;
 /// The most items of lists that are read again after those rounds: a list that grows with
 /// every round makes each of them longer than the one before.
 const UNROLLED_ITEMS: usize = 2_000_000;
+
+/// How many loops may be read for any number of rounds in a run on an example.
+const NOT_RUN: usize = 1000;
 
 /// How many items are copied, where a list keeps what another was, in the time that one
 /// is read again.
@@ -2263,7 +2269,7 @@ impl<'p> Unit<'p> {
             tries: false,
             keeping: None,
             needless: HashSet::new(),
-            guessing: Vec::new(),
+            guessing: false,
             unkept: false,
             known: Vec::new(),
             unsaid: false,
@@ -2323,6 +2329,7 @@ impl<'p> Unit<'p> {
             definitions: Vec::new(),
             sums: sums::Sums::of(program),
             unrolled: 0,
+            not_run: 0,
             unrolled_items: 0,
             unrolling: 0,
             rounded: HashMap::new(),
@@ -6617,18 +6624,20 @@ impl<'p> Unit<'p> {
                 &names,
             );
         }
+        // Those of which each round adds what the rounds before say nothing of; the
+        // others are known another way, or not.
         let mut deltas = Vec::new();
         for (at, (_, marker, sort)) in markers.iter().enumerate() {
-            let term = match &terms[at] {
-                Sym::Int(t) | Sym::Dec(t) => t,
-                _ => return None,
+            let (Sym::Int(term) | Sym::Dec(term)) = &terms[at] else {
+                continue;
             };
-            let delta = sums::delta(term, marker)?;
+            let Some(delta) = sums::delta(term, marker) else {
+                continue;
+            };
             let read = self.reads_before(&Sym::Int(delta.clone()));
-            if read || markers.iter().any(|(_, m, _)| delta.contains(m.as_str())) {
-                return None;
+            if !read && !markers.iter().any(|(_, m, _)| delta.contains(m.as_str())) {
+                deltas.push((at, delta, *sort));
             }
-            deltas.push((at, delta, *sort));
         }
         let mut values = Vec::new();
         for (at, delta, sort) in deltas {
@@ -6643,20 +6652,18 @@ impl<'p> Unit<'p> {
             }
             self.sums.known.clear();
             self.sums.leaned = false;
-            let sum = sum?;
-            values.push((
-                markers[at].0,
-                match before[at].clone() {
-                    Sym::Int(old) => Sym::Int(format!("(+ {old} {sum})")),
-                    Sym::Dec(old) => Sym::Dec({
-                        let each = each.replace(&round, "|round|");
-                        self.summed(&old, &sum, &[&first, &last, &each])
-                    }),
-                    _ => return None,
-                },
-            ));
+            let Some(sum) = sum else { continue };
+            let value = match before[at].clone() {
+                Sym::Int(old) => Sym::Int(format!("(+ {old} {sum})")),
+                Sym::Dec(old) => Sym::Dec({
+                    let each = each.replace(&round, "|round|");
+                    self.summed(&old, &sum, &[&first, &last, &each])
+                }),
+                _ => unreachable!("a number"),
+            };
+            values.push((markers[at].0, value));
         }
-        Some(values)
+        (!values.is_empty()).then_some(values)
     }
 
     /// Reads a loop whose rounds only append to one list declared before
@@ -6674,6 +6681,7 @@ impl<'p> Unit<'p> {
         (from, to): (&str, &str),
         changes: &Changes<'_>,
         group: &[usize],
+        other: &mut Vec<usize>,
     ) -> Option<Vec<(usize, Sym)>> {
         // This reading of the loop (one body may be read for many calls).
         let reading = self.fresh;
@@ -6772,11 +6780,15 @@ impl<'p> Unit<'p> {
         // One that no round appends to is what it was before the loop.
         let mut out: Vec<(usize, Sym)> = Vec::new();
         for (l, after) in lists.into_iter().zip(after) {
-            let Sym::Items(_, Some(list)) = after else {
-                return None;
-            };
             let spot = l.name.replace("picked ", "|each of round ") + "|";
-            let part = self.appended(list, l.since, &spot)?;
+            let part = match after {
+                Sym::Items(_, Some(list)) => self.appended(list, l.since, &spot),
+                _ => None,
+            };
+            let Some(part) = part else {
+                other.push(l.k);
+                continue;
+            };
             match part.item {
                 Some(item) => {
                     made.push((part.size, item, spot, part.at));
@@ -6788,6 +6800,9 @@ impl<'p> Unit<'p> {
                     same.push(l);
                 }
             }
+        }
+        if !other.is_empty() {
+            return None;
         }
         let lists = appended;
         if same.iter().any(|l| {
@@ -9252,6 +9267,9 @@ impl<'p> Unit<'p> {
         {
             return ret;
         }
+        if self.inputs.are_given() {
+            self.not_run += 1;
+        }
         if path.is_none() && !any_round {
             let known = literal(&from).is_some() && literal(&to).is_some();
             if known && self.reads_through() && self.reads_any_round(env) {
@@ -9273,7 +9291,7 @@ impl<'p> Unit<'p> {
                 let read = self.unroll(env, parts, &from, &to, None);
                 self.unkept = unkept;
                 if let Some(ret) = read {
-                    let keeps = self.rounds_kept(env, parts.keeps);
+                    let keeps = self.rounds_kept(parts.keeps);
                     self.kept_after(env, slot, (&from, &to), keeps, ret.as_ref());
                     return ret;
                 }
@@ -9285,6 +9303,11 @@ impl<'p> Unit<'p> {
             self.first_round(&before, Some((slot, &from, &to)), body);
         }
         ret
+    }
+
+    /// Whether a run on an example is too long: it is read no further, and says nothing.
+    fn too_long(&self) -> bool {
+        self.not_run > NOT_RUN
     }
 
     /// Reads a loop from `from` to `to` for rounds of any number.
@@ -9303,7 +9326,7 @@ impl<'p> Unit<'p> {
             body,
             ..
         } = *parts;
-        let keeps = self.rounds_kept(env, keeps);
+        let keeps = self.rounds_kept(keeps);
         let function = env.function.expect("a loop is in a function");
         let changes = self.changes(env, parts);
         let range = (from, to);
@@ -9593,11 +9616,11 @@ impl<'p> Unit<'p> {
     /// Those of the invariants `keeps` of a loop that are taken to hold in its
     /// rounds and after it. What always fails is found without what is proved;
     /// and they are proved from the invariants as the body begins, so they are
-    /// not known where those are not.
-    fn rounds_kept<'a>(&self, env: &Env<'p>, keeps: &'a [Guess]) -> &'a [Guess] {
-        let guessing =
-            (env.function).is_some_and(|f| self.guessing.contains(&guess::place_in_memory(f)));
-        match guessing || self.failing.is_some() || self.rules.not_begun {
+    /// not known where those are not. Nor are they where a guess is read: what is
+    /// guessed of what it calls would be read there once more for each guess, and
+    /// what is guessed of what that calls for each of those.
+    fn rounds_kept<'a>(&self, keeps: &'a [Guess]) -> &'a [Guess] {
+        match self.guessing || self.failing.is_some() || self.rules.not_begun {
             true => &[],
             false => keeps,
         }
@@ -9695,7 +9718,7 @@ impl<'p> Unit<'p> {
         let mut facts = path.map(<[String]>::to_vec);
         self.kept_in_run(env, parts, from.checked_sub(1), facts.as_deref());
         for number in from..=to {
-            if !self.reads_through() || self.is_over() {
+            if !self.reads_through() || self.is_over() || self.too_long() {
                 break;
             }
             if self.unrolled_items > UNROLLED_ITEMS {
@@ -10635,6 +10658,9 @@ fn solve_near(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
 /// nearest facts, then without the first rounds of the sums (SPEC.md §7.46.8), then
 /// with them.
 fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
+    if sums.lemmas.tried(script) {
+        return Answer::Unknown;
+    }
     if let near @ Answer::Proved(..) = solve_near(script, sums, BUDGET / 10) {
         return near;
     }
@@ -10652,6 +10678,7 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
         }
     }
     sums.lemmas.fails(goal_of(script));
+    sums.lemmas.not_again(script);
     answer
 }
 

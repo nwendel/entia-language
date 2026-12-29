@@ -1,0 +1,42 @@
+function lastOf(rounds: Int): Int {
+    ensures {
+        some: result >= 1
+    }
+
+    var steps := 0
+    var v0 := 0
+    var v1 := 1
+    var v2 := 2
+    var v3 := 3
+    var v4 := 4
+    var v5 := 5
+    var v6 := 6
+    var v7 := 7
+    var v8 := 8
+    for each i0 in 1 to rounds {
+        for each i1 in 1 to rounds {
+            for each i2 in 1 to rounds {
+                for each i3 in 1 to rounds {
+                    for each i4 in 1 to rounds {
+                        for each i5 in 1 to rounds {
+                            for each i6 in 1 to rounds {
+                                for each i7 in 1 to rounds {
+                                    steps := steps + 1
+                                    v0 := v1
+                                }
+                                v1 := v2
+                            }
+                            v2 := v3
+                        }
+                        v3 := v4
+                    }
+                    v4 := v5
+                }
+                v5 := v6
+            }
+            v6 := v7
+        }
+        v7 := v8
+    }
+    return steps
+}

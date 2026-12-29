@@ -181,6 +181,30 @@ pub(super) fn given<'a>(block: &'a [FnStmt], slot: usize, out: &mut Vec<Option<&
     }
 }
 
+/// Whether what a round of `body` leaves in `cell` may be what was there and something
+/// added: not where nothing that it is given is worked out from that. So a loop in the
+/// body is not read once more to find that out.
+fn may_add(body: &[FnStmt], cell: &Cell) -> bool {
+    let Cell::Slot(slot) = cell else { return true };
+    let mut of_it = HashSet::from([*slot]);
+    let reads = |e: &Expr, of: &HashSet<usize>| crate::guess::reads_let(e, &|k| of.contains(&k));
+    loop {
+        let before = of_it.len();
+        crate::guess::every_statement(body, &mut |s| match s {
+            FnStmt::Let { slot, value } if reads(value, &of_it) => {
+                of_it.insert(*slot);
+            }
+            _ => {}
+        });
+        if of_it.len() == before {
+            break;
+        }
+    }
+    let mut all = Vec::new();
+    given(body, *slot, &mut all);
+    (all.iter()).any(|value| value.is_none_or(|value| reads(value, &of_it)))
+}
+
 /// Slot `slot` as another name of the place that `reads` reads, below slot
 /// `root`: it is one as long as it holds what the place holds.
 struct Name<'a> {
@@ -1032,9 +1056,10 @@ impl<'p> Unit<'p> {
         Some(self.derived(Self::count(&old), ListDef::Walked { round, item, since }))
     }
 
-    /// A place some rounds put a value in that hangs on no other round
-    /// (SPEC.md §7.46.10): after the loop it holds what the last such round
-    /// put there, else what it held.
+    /// Of `cells`, the places some rounds put a value in that hangs on no other round
+    /// (SPEC.md §7.46.10): after the loop such a one holds what the last such round
+    /// put there, else what it held. The body is read once for all of them, so that
+    /// loops in it are read as often whatever number of places changes.
     /// [Lean: `Entia.Rounds.written`.]
     fn written(
         &mut self,
@@ -1042,32 +1067,70 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         range: (&str, &str),
         changes: &Changes<'_>,
-        cell: &Cell,
-    ) -> Option<Sym> {
-        let old = self.get(env, cell);
-        let mut leaves = Vec::new();
-        terms(&old, &mut leaves)?;
-        let count = leaves.len();
-        let ((round, put), _) = self.round(
+        cells: &[usize],
+    ) -> Vec<(usize, Sym)> {
+        // Each with what it was before the loop, in parts.
+        let mut read = Vec::new();
+        for &k in cells {
+            let old = self.get(env, &changes.cells[k]);
+            let mut leaves = Vec::new();
+            if terms(&old, &mut leaves).is_some() {
+                read.push((k, old, leaves));
+            }
+        }
+        if read.is_empty() {
+            return Vec::new();
+        }
+        type Puts = Vec<(String, Option<String>)>;
+        let all = self.round(
             env,
             parts,
             range,
             changes,
             &mut |unit, [before, after], round| {
-                let mut new = Vec::new();
-                terms(&unit.get(after, cell), &mut new)?;
-                let mut held = Vec::new();
-                terms(&unit.get(before, cell), &mut held)?;
-                if new.len() != count || held.len() != count {
-                    return None;
-                }
-                let put: Option<Vec<_>> = (new.iter().zip(&held))
-                    .map(|(term, held)| puts(term, held))
+                let puts: Vec<Option<Puts>> = (read.iter())
+                    .map(|(k, _, leaves)| {
+                        let cell = &changes.cells[*k];
+                        let mut new = Vec::new();
+                        terms(&unit.get(after, cell), &mut new)?;
+                        let mut held = Vec::new();
+                        terms(&unit.get(before, cell), &mut held)?;
+                        if new.len() != leaves.len() || held.len() != leaves.len() {
+                            return None;
+                        }
+                        let put: Option<Vec<_>> = (new.iter().zip(&held))
+                            .map(|(term, held)| puts(term, held))
+                            .collect();
+                        put.filter(|put| put.iter().all(|(cond, _)| !cond.contains(MARK)))
+                    })
                     .collect();
-                let put = put?;
-                (put.iter().all(|(cond, _)| !cond.contains(MARK))).then(|| (round.to_string(), put))
+                let some = puts.iter().any(Option::is_some);
+                some.then(|| (round.to_string(), puts))
             },
-        )?;
+        );
+        let Some(((round, puts), _)) = all else {
+            return Vec::new();
+        };
+        (read.into_iter().zip(puts))
+            .filter_map(|((k, old, leaves), put)| {
+                Some((
+                    k,
+                    self.put_by_rounds(parts, range, &round, (old, leaves), put?),
+                ))
+            })
+            .collect()
+    }
+
+    /// What a value that was `old`, in parts `leaves`, is after the rounds of `range`,
+    /// each of which gives each part what `put` says.
+    fn put_by_rounds(
+        &mut self,
+        parts: &Loop<'_>,
+        range: (&str, &str),
+        round: &str,
+        (old, leaves): (Sym, Vec<String>),
+        put: Vec<(String, Option<String>)>,
+    ) -> Sym {
         let (from, to) = range;
         let mut lasts: Vec<(String, String)> = Vec::new();
         let mut found = Vec::new();
@@ -1079,21 +1142,21 @@ impl<'p> Unit<'p> {
             let some = format!(
                 "(exists (({round} Int)) (and (<= {from} {round}) (<= {round} {to}) {cond}))"
             );
-            let value = match (value.contains(&round), cond.as_str()) {
+            let value = match (value.contains(round), cond.as_str()) {
                 (false, _) => value,
-                (true, "true") => value.replace(&round, to),
+                (true, "true") => value.replace(round, to),
                 (true, _) => {
                     let named = lasts.iter().find(|(c, _)| *c == cond);
                     let last = match named {
                         Some((_, last)) => last.clone(),
                         None => {
                             let last =
-                                self.last_round(site_of(parts.body), &round, range, &cond, &some);
+                                self.last_round(site_of(parts.body), round, range, &cond, &some);
                             lasts.push((cond.clone(), last.clone()));
                             last
                         }
                     };
-                    value.replace(&round, &last)
+                    value.replace(round, &last)
                 }
             };
             found.push(match cond.as_str() {
@@ -1102,7 +1165,7 @@ impl<'p> Unit<'p> {
             });
         }
         let mut found = found.into_iter();
-        Some(with_terms(&old, &mut || found.next().expect("a term")))
+        with_terms(&old, &mut || found.next().expect("a term"))
     }
 
     /// A name for the last round of a loop where `cond` holds; `some` says
@@ -1275,7 +1338,7 @@ impl<'p> Unit<'p> {
                 continue;
             }
             match self.get(env, cell) {
-                Sym::Int(_) | Sym::Dec(_) => sums.push(k),
+                Sym::Int(_) | Sym::Dec(_) if may_add(parts.body, cell) => sums.push(k),
                 Sym::List(_) | Sym::Items(..) => appends.push(k),
                 _ => others.push(k),
             }
@@ -1285,20 +1348,33 @@ impl<'p> Unit<'p> {
                 continue;
             }
             let read = |unit: &mut Self, group: &[usize]| {
-                unit.attempt(|unit| match added {
+                let mut other = Vec::new();
+                let known = unit.attempt(|unit| match added {
                     true => unit.added(env, parts, range, changes, group),
-                    false => unit.picked(env, parts, range, changes, group),
-                })
+                    false => unit.picked(env, parts, range, changes, group, &mut other),
+                });
+                (known, other)
             };
-            // Together, since one may read the others; else each alone.
-            let known = read(self, &group).or_else(|| {
-                (group.len() > 1).then(|| {
-                    (group.iter())
-                        .filter_map(|k| read(self, &[*k]))
+            // Together, since one may read the others; the lists that rounds do not append
+            // to are left out, and only where no such one is in the way each is read alone.
+            let mut left = group.clone();
+            let known = loop {
+                let (known, other) = read(self, &left);
+                let many = left.len();
+                left.retain(|k| !other.contains(k));
+                if known.is_some() || left.is_empty() {
+                    break known;
+                }
+                if left.len() < many {
+                    continue;
+                }
+                break (many > 1 && !added).then(|| {
+                    (left.iter())
+                        .filter_map(|k| read(self, &[*k]).0)
                         .flatten()
                         .collect()
-                })
-            });
+                });
+            };
             for (k, value) in known.into_iter().flatten() {
                 out[k] = Some(value);
             }
@@ -1307,8 +1383,8 @@ impl<'p> Unit<'p> {
             }
         }
         if lists {
-            for k in others {
-                out[k] = self.written(env, parts, range, changes, &changes.cells[k]);
+            for (k, value) in self.written(env, parts, range, changes, &others) {
+                out[k] = Some(value);
             }
         }
         self.passed.truncate(checked);

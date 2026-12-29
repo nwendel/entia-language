@@ -6221,3 +6221,16 @@ SPEC §7.46.20; the fourth piece of step 2 of the list work.
 - **The rules of the values that a body makes or is given are among what its proof reads**: they were not, so what the rule of a value asked of a function was not guessed.
 - **Two that may be `none` are equal where neither is there or both hold the same**: each of the two cases says of one what it says of the other, which "only the first of several rounds" needs. As it was written before (`a = b`, and if `a` then the same) it says nothing of one of them alone.
 - **Found on the way, on main too: a false promise about `Decimal`s was proved.** What a sum is told besides its round was declared a whole number, and the solver turns `2.5` into `2` there without a word. A sum is now told numbers of their own sort (`Prefix::args`), and a truth value as 1 or 0; what the names of a script are is noted where they are declared (`Sums::declared`). The same cause made a script that the solver cannot read where the key of `countBy` is a `Bool`.
+
+## Loops in loops are read once (G31, 2026-12-29)
+
+SPEC §7.46.21; the fifth piece of step 2 of the list work.
+
+- **The time went into reading, not into proofs**: for each name that a loop changes the body was read again, to see what a round leaves there. A loop in the body is read by the same path, so the times multiplied. Now
+  one reading answers for all names (`written`, `added`), and a name whose new value is not made from the old one is not asked for a sum (`may_add`).
+- **Guesses in guesses**: a guess was read without the guesses of its own function, but with those of the functions it calls, and of those they call. A random program with six loops took over a minute to refuse for it.
+  Now a guess is read without any. No saved program was lost by it.
+- **Lists the same**: those that a round does not append to are left out together (`picked`), where each list was read by itself as soon as one was no such list.
+- **Knowing more made an example cost more**: with numbers known of loops in loops, a run on an example that is too long for its rounds read each of the loops left over again and again. It is given up now (`NOT_RUN`).
+- **A question that found no proof is remembered** (`Lemmas::asked`), and only that: a found proof says its facts by names that may mean something else the next time a body is read.
+- **Left for a build of its own**: a list that a function of one's own builds in a loop in a loop. It needs a guess about the first `i` lists of the outer loop together with the first `j` items of the inner, which is not a matter of time.
