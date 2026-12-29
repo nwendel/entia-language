@@ -5,7 +5,7 @@
     "7.12.3"
   ],
   "description": "A dimension of an aggregate or an entity is asked for a refinement of its `state`, alone and beside a state, in rules, an action and a lambda, and fits it then.",
-  "verdict": "rejected",
+  "verdict": "accepted",
   "diagnostics": [
     {
       "code": "W0301",
