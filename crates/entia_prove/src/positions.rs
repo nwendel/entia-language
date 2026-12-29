@@ -1,6 +1,6 @@
 //! What a script says of every position, or of some position, written for each one
 //! where they are few: a model of that is found in few steps, or there is none
-//! (SPEC.md §7.19.11).
+//! (SPEC.md §7.46.18).
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};

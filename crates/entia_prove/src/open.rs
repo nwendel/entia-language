@@ -1,5 +1,5 @@
 //! What is plainly not proved: false for some of the values a body is given,
-//! whatever everything else is (SPEC.md §7.19.10).
+//! whatever everything else is (SPEC.md §7.46.18).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
