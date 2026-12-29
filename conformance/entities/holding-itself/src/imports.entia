@@ -1,0 +1,45 @@
+import standard {
+    value Int
+    constant Int.zero
+    operator "and"(Bool, Bool)
+    operator ">="(Decimal, Decimal)
+    operator ">="(Int, Int)
+    operator ">="(Item, Item)
+    operator "<="(Decimal, Decimal)
+    operator "<="(Int, Int)
+    operator "<="(Item, Item)
+    operator "="(Item, Item)
+    operator ">"(Decimal, Decimal)
+    operator ">"(Int, Int)
+    operator ">"(Item, Item)
+    operator "implies"(Bool, Bool)
+    operator "<"(Decimal, Decimal)
+    operator "<"(Int, Int)
+    operator "<"(String, String)
+    operator "-"(Decimal, Decimal)
+    operator "-"(Int, Int)
+    operator "-"(Decimal)
+    operator "-"(Int)
+    operator "not"(Bool)
+    operator "/="(Item, Item)
+    operator "or"(Bool, Bool)
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator "*"(Decimal, Decimal)
+    operator "*"(Int, Int)
+}
+import standard.collections {
+    type List
+    function all(List, function)
+}
+import standard.entities {
+    type Identity
+}
+import standard.text {
+}
+import standard.failures {
+}
+import standard.storage {
+}
+import standard.console {
+}

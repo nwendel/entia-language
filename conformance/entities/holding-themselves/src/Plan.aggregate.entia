@@ -1,0 +1,11 @@
+aggregate Plan {
+    identity key: Int
+    tasks: List<Task>
+    top: Int
+
+    invariants {
+        t: tasks |> all(lambda task => task.size <= top)
+        u: count(tasks |> where(lambda task => task.life is Open)) <= 9
+        v: tasks |> sum(lambda task => task.size) >= 0
+    }
+}

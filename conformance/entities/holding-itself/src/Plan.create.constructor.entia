@@ -1,0 +1,7 @@
+constructor Plan.create(key: Identity<Plan>) {
+    return Plan {
+        key := key
+        tasks := []
+        top := 0
+    }
+}
