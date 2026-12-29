@@ -11713,9 +11713,8 @@ as §13.3 says.
 `entia build` and `entia run` work, they show on stderr one line saying
 what they do and how long they have worked so far, written over as the
 work goes on: `Checking`, `Checking the states`,
-`Checking that the rules can be kept`, `Working out the
-constants`, `Proving 12 of 40` (the declarations whose proofs are done,
-of all), `Re-checking the proofs with Lean` (`--certify`), `Compiling`,
+`Checking that the rules can be kept`, `Working out the constants`,
+`Proving 12 of 40` (the declarations whose proofs are done, of all), `Re-checking the proofs with Lean` (`--certify`), `Compiling`,
 each followed by `... 2.4 s`. The time keeps counting while one long step
 works. The line is taken away before anything else is printed: the
 diagnostics, the report, the result, `wrote <file>`, or the first thing a

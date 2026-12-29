@@ -218,3 +218,102 @@ impl<'s> Positions<'s> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIST: &str = "(declare-const |count(a)| Int)\n(declare-fun |a[]| (Int) Int)\n";
+
+    /// What `fact` says where every list has at most `most` items.
+    fn of_short(fact: &str, most: i64) -> String {
+        let script = format!("{LIST}(assert {fact})\n");
+        let short = short_lists(&script, most).expect("it counts a list");
+        let facts = short.lines().filter(|line| line.starts_with("(assert "));
+        facts.map(|line| format!("{line}\n")).collect()
+    }
+
+    /// Whether what `fact` says of lists of at most `most` items is the same written out.
+    fn alike(fact: &str, most: i64) {
+        let short = of_short(fact, most);
+        assert!(
+            !short.contains("(forall") && !short.contains("(exists"),
+            "{short}"
+        );
+        let written: Vec<&str> = (short.lines())
+            .map(|line| line["(assert ".len()..].strip_suffix(')').expect("a line"))
+            .collect();
+        let limit = format!("(<= 0 |count(a)| {most})");
+        let solver = z3::Solver::new();
+        assert!(crate::load(
+            &solver,
+            format!(
+                "{LIST}(assert (not (= (and {limit} {fact}) (and {}))))\n",
+                written.join(" ")
+            )
+        ));
+        assert_eq!(solver.check(), z3::SatResult::Unsat, "{fact}\n{short}");
+    }
+
+    #[test]
+    fn what_is_said_of_every_position_is_the_same_said_of_each() {
+        let within = "(and (<= 0 |p|) (<= |p| (- |count(a)| 1)))";
+        let every = |said: &str| format!("(forall ((|p| Int)) (=> {within} {said}))");
+        let some = |said: &str| format!("(exists ((|p| Int)) (and {within} {said}))");
+        for most in 0..4 {
+            alike(&every("(< 0 (|a[]| |p|))"), most);
+            alike(&some("(< 0 (|a[]| |p|))"), most);
+            alike(&format!("(not {})", some("(= (|a[]| |p|) 3)")), most);
+            alike(
+                &format!("(ite {} (< |count(a)| 2) true)", every("(= (|a[]| |p|) 3)")),
+                most,
+            );
+        }
+        // Found by a pattern, and of two positions, of which one is after the other.
+        alike(
+            &format!(
+                "(forall ((|p| Int)) (! (=> {within} (< 0 (|a[]| |p|))) :pattern ((|a[]| |p|))))"
+            ),
+            3,
+        );
+        let two = "(and (<= 0 |p|) (<= |p| (- |count(a)| 1)) (<= 0 |q|) (<= |q| (- |count(a)| 1)))";
+        let later = "(=> (< |p| |q|) (<= (|a[]| |p|) (|a[]| |q|)))";
+        alike(
+            &format!("(forall ((|p| Int) (|q| Int)) (=> {two} {later}))"),
+            3,
+        );
+        // One in the other.
+        let inner = "(forall ((|q| Int)) (=> (and (<= (+ |p| 1) |q|) (<= |q| (- |count(a)| 1))) (< (|a[]| |p|) (|a[]| |q|))))";
+        let nested = every("(exists ((|q| Int)) (and (<= 0 |q|) (<= |q| 1) (= (|a[]| |p|) |q|)))");
+        alike(&nested, 3);
+        alike(&every(inner), 3);
+    }
+
+    #[test]
+    fn what_is_said_of_any_position_stays_as_it_is() {
+        let any = "(forall ((|p| Int)) (< 0 (|a[]| |p|)))";
+        assert!(of_short(any, 2).contains(any));
+        let from = "(forall ((|p| Int)) (=> (<= 0 |p|) (< 0 (|a[]| |p|))))";
+        assert!(of_short(from, 2).contains(from));
+        let many = "(forall ((|p| Int)) (=> (and (<= 0 |p|) (<= |p| 5000)) (< 0 (|a[]| |p|))))";
+        assert!(of_short(many, 2).contains(many));
+    }
+
+    #[test]
+    fn a_script_without_lists_has_no_short_ones() {
+        assert_eq!(
+            short_lists("(declare-const |n| Int)\n(assert (< 0 |n|))\n", 2),
+            None
+        );
+    }
+
+    #[test]
+    fn a_name_that_is_worked_out_has_the_range_of_what_it_stands_for() {
+        let of = |term| HashMap::from([("|n|", parse(term).expect("a term"))]);
+        let said = parse("(exists ((|p| Int)) (and (<= 0 |p|) (<= |p| |n|) (= |p| |x|)))");
+        let each = |term| print(&Positions::of(of(term)).each(said.as_ref().expect("a term")));
+        assert_eq!(each("(ite |t| 1 (- 3 2))").matches("|x|").count(), 2);
+        assert_eq!(each("(ite |t| 1 (+ 1 1))").matches("|x|").count(), 3);
+        assert!(each("(ite |t| 1 |y|)").contains("exists"));
+    }
+}

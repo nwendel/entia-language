@@ -1,0 +1,5 @@
+command twice(number: Identity<Order>) {
+    let made := Order.create(number, 1, [])
+    made.empty()
+    made.empty()
+}

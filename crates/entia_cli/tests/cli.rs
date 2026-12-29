@@ -1801,6 +1801,52 @@ fn more_constants_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(60), "{took:?}");
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.18): an action that needs a
+/// state and leaves it to its callers to know takes no time, however much is said of
+/// what the state holds. Eight of them once took 11 seconds, and take one.
+#[test]
+fn needs_that_callers_know_stay_within_budget() {
+    let case = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../conformance/commands/form-rules-as-data-proved/src");
+    let dir = scratch("many-cancels");
+    copy_tree(&case, &dir);
+    for gone in ["ask.command", "fill.command", "start.command"] {
+        std::fs::remove_file(dir.join(format!("{gone}.entia"))).unwrap();
+    }
+    let imports = std::fs::read_to_string(dir.join("imports.entia")).unwrap();
+    let console = "import standard.console {\n    effect Console\n}\n\n";
+    let mut imports = imports.replace(console, "");
+    for gone in [
+        "operator \"<\"(Int, Int)",
+        "operator \"or\"(Bool, Bool)",
+        "function sum(List, function)",
+        "function withIdentity(Unidentified, Identity)",
+    ] {
+        imports = imports.replace(&format!("    {gone}\n"), "");
+    }
+    let mut status = std::fs::read_to_string(dir.join("SentStatus.state.entia")).unwrap();
+    for k in 0..8 {
+        status = status
+            .replace(
+                "\n    transitions",
+                &format!("    Gone{k} {{\n    }}\n\n    transitions"),
+            )
+            .replace(
+                "Open to Closed\n",
+                &format!("Open to Closed\n        Open to Gone{k}\n"),
+            );
+        let action = format!("action Sent.go{k}() {{\n    self.status := Gone{k}\n}}\n");
+        std::fs::write(dir.join(format!("Sent.go{k}.action.entia")), action).unwrap();
+    }
+    std::fs::write(dir.join("SentStatus.state.entia"), status).unwrap();
+    std::fs::write(dir.join("imports.entia"), imports).unwrap();
+    let started = std::time::Instant::now();
+    let (code, out, err) = entia_in(&dir, &["check"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.43.5): what is not proved
 /// is refused soon, however many calls there are to compare: 18 of one function,
 /// each on a list of its own, once took three times as long.

@@ -1,0 +1,17 @@
+command runAll() {
+    uses {
+        Console
+    }
+
+    let one := Order.create(1, 4, [1, 2])
+    one.fromPromise()
+    let two := Order.create(2, 4, [1, 5])
+    two.fromAnItem()
+    let three := Order.create(3, 4, [7])
+    three.fromWorkedOut(2)
+    let four := Order.create(4, 4, [])
+    four.cancel()
+    let five := Order.create(5, 4, [6])
+    five.asked(12)
+    Console.write("{five.total}")
+}

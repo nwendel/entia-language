@@ -43,12 +43,12 @@
     {
       "code": "E0310",
       "file": "Order.needs.action.entia",
-      "line": 7,
-      "column": 15,
+      "line": 6,
+      "column": 5,
       "calls": [],
       "related": [
         "Order.take.action.entia:3:9",
-        "Order.needs.action.entia:6:5"
+        "Order.needs.action.entia:7:5"
       ]
     },
     {

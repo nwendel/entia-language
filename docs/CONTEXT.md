@@ -6146,3 +6146,15 @@ SPEC §7.46.17; the second piece of step 2 of the list work.
 - **The list after a loop is the other one where the loop is reached**; that it is reached is not said in the list again (`(ite (not up) ...)`): a list made of that list was then not seen to be made of the first one.
 - **A list that a loop gives an item more gets the item, not a copy of itself**, when known values are read round by round. Every place that held on to the list for later (an `if` that is decided already, what an `if` may have to settle) made a
   copy in every round.
+
+## What plainly has no proof is not looked for (G25, 2026-12-29)
+
+SPEC §7.46.18; asked for by Niklas on his questionnaire app ("it took a really long time to prove some things, also the state check took forever even in this tiny application").
+
+- **The time went to proofs that do not exist.** One that does is mostly found in few steps; a budget is only spent in full where there is none. So speed comes from seeing that early, not from a faster solver.
+- **Unsure is always "look as before".** That a need is open, and that rules can be kept, is said only from an example that holds whatever the rest is (tests that read something else are taken for the worst).
+  So a mistake there can lose a proof, never accept something false, and Lean has nothing to state.
+- **A fact is about what its rule reads, not about what it was worked out from.** A rule on the answers names the lists of a constant; the state is in none of them, and the need of `cancel` hangs on the state alone.
+- **"Every position" is written out where the positions are few**, in one place (`positions.rs`), before the facts about texts are taken away: the solver finds a model in few steps then. It writes each
+  position in what it says, so there are limits on how much (at three items for each list some scripts were over 1 MB; two are enough).
+- **Another example may be shown than before**, and an error may point at another of the parts that break a rule together. Nothing else that is reported changed, in 1,244 cases.

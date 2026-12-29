@@ -1,0 +1,10 @@
+command closes(number: Identity<Order>) {
+    uses {
+        FileDb
+    }
+
+    let order := FileDb.get(number)
+    if count(order.lines) > 0 and order.lines |> all(lambda line => line > 3) {
+        order.close(11)
+    }
+}

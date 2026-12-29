@@ -169,13 +169,13 @@ impl Unit<'_> {
     /// reads something else taken for the worst. What only defines what the body
     /// works out, or is promised of it, holds of any values.
     pub(super) fn is_open(&self, obligation: &Obligation, script: &str) -> bool {
-        Script::of(script, self, &obligation.path).is_open(&self.given)
+        Script::of(script, &self.given, &self.only_defines(), &obligation.path).is_open(&self.given)
     }
 
     /// Whether some values of what the body is given are as all that `script` says of
     /// them, whatever the rest is.
     pub(super) fn is_kept(&self, script: &str) -> bool {
-        Script::of(script, self, &[]).is_kept()
+        Script::of(script, &self.given, &self.only_defines(), &[]).is_kept()
     }
 
     /// What only defines what the body works out, or is promised of it: it holds of
@@ -233,8 +233,9 @@ struct Script<'s> {
 }
 
 impl<'s> Script<'s> {
-    /// `text`, a script of `unit`, where what `path` says leads.
-    fn of(text: &'s str, unit: &Unit, path: &[String]) -> Self {
+    /// `text`, where what `path` says leads. It says of what is `given`, and what is in
+    /// `defined` only defines what is worked out.
+    fn of(text: &'s str, given: &Given, defined: &HashSet<String>, path: &[String]) -> Self {
         let mut script = Script {
             declared: Vec::new(),
             at: HashMap::new(),
@@ -263,11 +264,10 @@ impl<'s> Script<'s> {
                 }
                 let stands_for = line.starts_with("(define-").then(|| names.collect());
                 script.at.insert(name, script.declared.len());
-                script.free.push(unit.given.has(name));
+                script.free.push(given.has(name));
                 script.declared.push((name, line, stands_for));
             }
         }
-        let defined = unit.only_defines();
         facts.retain(|fact| !(defined.contains(*fact) && script.stands_for(fact)));
         let given = (0..script.declared.len())
             .filter(|at| script.free[*at])
@@ -567,5 +567,109 @@ fn opposite(s: S) -> S {
         s if s == sure(true) => sure(false),
         s if s == sure(false) => sure(true),
         s => S::List(vec![word("not"), s]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DECLARED: &str = "(declare-const |status| Int)\n(declare-const |n| Int)\n\
+        (declare-const |made| Int)\n(declare-const |unknown| Int)\n(declare-const |other| Int)\n\
+        (declare-const |count(a)| Int)\n(declare-fun |a[]| (Int) Int)\n\
+        (assert (and (<= 0 |status|) (< |status| 3)))\n";
+
+    /// Whether that `status` is 0 has plainly no proof by `facts`, where `rules` are
+    /// those of them that read `n` and `a` alone, and `defined` define `made`.
+    fn is_open(facts: &[&str], rules: &[&str], defined: &[&str]) -> bool {
+        let of_values = ["|status|", "|n|", "|other|", "|count(a)|"].map(str::to_string);
+        let names = Names {
+            of_values: of_values.into(),
+            of_lists: vec!["a".to_string()],
+        };
+        let reads = Rc::new(Names {
+            of_values: ["|n|".to_string()].into(),
+            of_lists: vec!["a".to_string()],
+        });
+        let given = Given {
+            names,
+            rules: (rules.iter())
+                .map(|rule| (rule.to_string(), reads.clone()))
+                .collect(),
+            ..Given::default()
+        };
+        let mut script = DECLARED.to_string();
+        for fact in defined.iter().chain(facts).chain(rules) {
+            let _ = writeln!(script, "(assert {fact})");
+        }
+        script.push_str("(assert (not (= |status| 0)))\n");
+        let defined = defined.iter().map(|fact| fact.to_string()).collect();
+        let path: Vec<String> = facts.iter().map(|fact| fact.to_string()).collect();
+        Script::of(&script, &given, &defined, &path).is_open(&given)
+    }
+
+    #[test]
+    fn what_nothing_says_is_open() {
+        assert!(is_open(&[], &[], &[]));
+        assert!(is_open(&["(< 3 |n|)"], &[], &[]));
+        assert!(is_open(&["(=> (= |status| 1) (< 3 |n|))"], &[], &[]));
+        assert!(is_open(&["(not (= |status| 1))"], &[], &[]));
+        // Whatever is worked out, and whatever a rule on something else says.
+        assert!(is_open(&[], &[], &["(= |made| (+ |status| 1))"]));
+        assert!(is_open(&[], &["(= |made| (+ |n| 1))"], &[]));
+    }
+
+    #[test]
+    fn what_follows_in_whatever_way_is_not() {
+        assert!(!is_open(&["(= |status| 0)"], &[], &[]));
+        assert!(!is_open(&["(< |status| 1)"], &[], &[]));
+        // Through another value, however many are between.
+        assert!(!is_open(
+            &["(=> (< 0 |status|) (< |n| 3))", "(< 5 |n|)"],
+            &[],
+            &[]
+        ));
+        let through = [
+            "(<= |status| |n|)",
+            "(<= |n| |other|)",
+            "(<= |other| |count(a)|)",
+        ];
+        assert!(!is_open(
+            &[&through[..], &["(<= |count(a)| 0)"]].concat(),
+            &[],
+            &[]
+        ));
+        // Through what is worked out.
+        let made = "(= |made| (+ |status| 1))";
+        assert!(!is_open(&["(< |made| 2)"], &[], &[made]));
+        assert!(!is_open(&["(< |made| |n|)", "(< |n| 3)"], &[], &[made]));
+        // Through the items of a list.
+        let each = "(forall ((|p| Int)) (=> (and (<= 0 |p|) (<= |p| (- |count(a)| 1))) (= (|a[]| |p|) 0)))";
+        let first = ["(<= 1 |count(a)|)", "(= |status| (|a[]| 0))"];
+        assert!(!is_open(&[&first[..], &[each]].concat(), &[], &[]));
+        // Where a test that nobody knows may tell.
+        assert!(!is_open(&["(=> (= |unknown| 1) (= |status| 0))"], &[], &[]));
+    }
+
+    #[test]
+    fn rules_can_be_kept_where_an_example_does_whatever_the_rest_is() {
+        let given = Given {
+            names: Names {
+                of_values: ["|n|".to_string(), "|status|".to_string()].into(),
+                of_lists: Vec::new(),
+            },
+            ..Given::default()
+        };
+        let is_kept = |facts: &[&str]| {
+            let mut script = DECLARED.to_string();
+            for fact in facts {
+                let _ = writeln!(script, "(assert {fact})");
+            }
+            Script::of(&script, &given, &HashSet::new(), &[]).is_kept()
+        };
+        assert!(is_kept(&["(< 3 |n|)", "(=> (< |n| 3) (= |made| 1))"]));
+        assert!(!is_kept(&["(< 3 |n|)", "(< |n| 3)"]));
+        assert!(!is_kept(&["(< 3 |n|)", "(= |made| 1)"]));
+        assert!(!is_kept(&["(=> (< 3 |n|) (= |made| 1))", "(< 5 |n|)"]));
     }
 }

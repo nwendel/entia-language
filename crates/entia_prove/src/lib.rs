@@ -11234,7 +11234,6 @@ fn small_example(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
 
 /// An example that breaks what `script` says, looked for within `budget`.
 fn an_example(script: String, budget: u32) -> Answer {
-    let script = grounded(&script).unwrap_or(script);
     let solver = z3::Solver::new();
     if solver.set_params(&limits_of(budget)).is_ok()
         && load(&solver, script)
@@ -11251,7 +11250,7 @@ fn short_example(script: &str, budget: u32) -> Answer {
     short_lists(script).map_or(Answer::Unknown, |script| an_example(script, budget))
 }
 
-/// [`positions::short_lists`] of at most 3 items.
+/// [`positions::short_lists`] of at most 2 items.
 fn short_lists(script: &str) -> Option<String> {
     positions::short_lists(script, 2)
 }

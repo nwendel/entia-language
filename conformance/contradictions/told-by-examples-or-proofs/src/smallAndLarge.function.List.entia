@@ -1,0 +1,8 @@
+function smallAndLarge(items: List<Int>): Int {
+    requires {
+        large: items |> all(lambda item => item > 9)
+        small: items |> any(lambda item => item < 5)
+    }
+
+    return 1
+}

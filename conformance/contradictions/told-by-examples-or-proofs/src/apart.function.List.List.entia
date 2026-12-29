@@ -1,0 +1,11 @@
+/// Kept by short lists, not by empty ones.
+function apart(rows: List<List<Int>>, items: List<Int>): Int {
+    requires {
+        some: rows |> any(lambda row => count(row) = 2)
+        other: rows |> any(lambda row => count(row) = 1)
+        sum: (rows |> sum(lambda row => count(row))) = count(items)
+        three: (items |> sum(lambda item => item)) = 100
+    }
+
+    return 1
+}

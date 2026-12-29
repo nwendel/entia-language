@@ -1,0 +1,9 @@
+/// Its lines are gone, which says nothing of its state.
+action Order.empty() {
+    requires {
+        small: self.total < 5
+    }
+
+    self.lines := []
+    self.cancel()
+}
