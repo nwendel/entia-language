@@ -1,0 +1,10 @@
+{
+  "milestone": "G24",
+  "spec": [
+    "7.46.17",
+    "7.28.3"
+  ],
+  "description": "A list of orders that a store gives has each order once, so also the list with the same orders in another order: a loop over `FileDb.all() |> orderBy(...)` may change and save each, also over a list that was sorted twice, and also over one that a loop of the command turned round.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

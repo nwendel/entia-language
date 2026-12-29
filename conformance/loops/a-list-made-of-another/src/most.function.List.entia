@@ -1,0 +1,9 @@
+function most(marks: List<Int>): Int {
+    var best := 0
+    for each mark in marks {
+        if mark > best {
+            best := mark
+        }
+    }
+    return best
+}

@@ -1,0 +1,15 @@
+function eitherWay(numbers: List<Int>, up: Bool): List<Int> {
+    ensures {
+        sameSum: (result |> sum(lambda number => number)) = (numbers |> sum(lambda number => number))
+    }
+
+    var all: List<Int> := []
+    if up {
+        for each number in numbers {
+            all := all |> append(number)
+        }
+    } else {
+        all := turned(numbers |> orderBy(lambda number => number))
+    }
+    return all
+}

@@ -1,0 +1,10 @@
+function doubledIf(orders: List<Order>, least: Int): List<Order> {
+    var all: List<Order> := []
+    for each order in orders {
+        if order.priority > least {
+            all := all |> append(order)
+        }
+        all := all |> append(order)
+    }
+    return all
+}

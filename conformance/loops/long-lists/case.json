@@ -1,0 +1,9 @@
+{
+  "milestone": "G24",
+  "spec": [
+    "7.42.6"
+  ],
+  "description": "A list that a call on known values builds round by round: one item more in each of 10,000 rounds, what it was before the last of 4,000, and twice as many in each of 40.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

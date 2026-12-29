@@ -1,9 +1,8 @@
 import standard {
     value Int
-    operator "<="(Int, Int)
-    operator "="(Item, Item)
-    operator ">"(Int, Int)
     operator "-"(Int, Int)
+    operator "<="(Int, Int)
+    operator ">"(Int, Int)
 }
 
 import standard.collections {
@@ -11,6 +10,4 @@ import standard.collections {
     function all(List, function)
     function at(List, Int)
     function count(List)
-    function orderBy(List, function)
-    function sum(List, function)
 }

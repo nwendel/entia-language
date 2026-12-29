@@ -10,8 +10,8 @@
     {
       "code": "E0310",
       "file": "Order.shipAll.action.entia",
-      "line": 12,
-      "column": 25,
+      "line": 15,
+      "column": 13,
       "related": [
         "Order.note.action.entia:1:14"
       ]

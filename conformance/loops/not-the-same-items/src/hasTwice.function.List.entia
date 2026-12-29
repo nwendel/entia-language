@@ -1,0 +1,14 @@
+function hasTwice(numbers: List<Int>): List<Int> {
+    ensures {
+        sameSum: result |> sum(lambda number => number) = numbers |> sum(lambda number => number)
+    }
+
+    var next: List<Int> := []
+    for each number in numbers {
+        if number > 10 {
+            next := next |> append(number)
+        }
+        next := next |> append(number)
+    }
+    return next
+}

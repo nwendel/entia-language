@@ -147,6 +147,10 @@ impl Places {
         (args, first): (&[String], usize),
         before: Option<(&str, &str)>,
     ) -> Option<Places> {
+        // Lists are compared place by place, in the order of the rounds.
+        if list.any_order {
+            return None;
+        }
         let here = |text: &str| sums::in_rounds(text, &list.outer, args);
         let head = |name: &str| match args.is_empty() {
             true => format!("({name} {HERE})"),

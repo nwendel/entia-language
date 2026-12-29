@@ -1,0 +1,11 @@
+function turned(numbers: List<Int>): List<Int> {
+    var turned: List<Int> := []
+    for each number in numbers {
+        var next := [number]
+        for each before in turned {
+            next := next |> append(before)
+        }
+        turned := next
+    }
+    return turned
+}

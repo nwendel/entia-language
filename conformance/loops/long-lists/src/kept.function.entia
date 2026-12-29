@@ -1,0 +1,7 @@
+function kept(): Int {
+    ensures {
+        exact: result = 3999
+    }
+
+    return count(before(4000))
+}

@@ -1,0 +1,7 @@
+function highestCalled(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    return most(marks |> orderBy(lambda mark => mark))
+}

@@ -61,6 +61,69 @@ pub fn solver_version() -> String {
     z3::full_version().to_string()
 }
 
+/// Items that are known one by one.
+#[derive(Debug, Clone, Default)]
+struct Written {
+    items: Vec<Sym>,
+    /// How many of the first are seen to be names or literals already ([`settled`]), so
+    /// that a list that gets an item more in every round is not looked through again
+    /// after each.
+    settled: std::cell::Cell<usize>,
+}
+
+impl Written {
+    fn push(&mut self, item: Sym) {
+        self.items.push(item);
+    }
+
+    /// The items not looked at yet, or not settled.
+    fn rest(&self) -> &[Sym] {
+        &self.items[self.settled.get()..]
+    }
+
+    fn settled(&self) -> bool {
+        let more = self.rest().iter().take_while(|item| settled(item)).count();
+        self.settled.set(self.settled.get() + more);
+        self.rest().is_empty()
+    }
+}
+
+impl std::ops::Deref for Written {
+    type Target = [Sym];
+
+    fn deref(&self) -> &[Sym] {
+        &self.items
+    }
+}
+
+impl PartialEq for Written {
+    fn eq(&self, other: &Self) -> bool {
+        self.items == other.items
+    }
+}
+
+impl FromIterator<Sym> for Written {
+    fn from_iter<I: IntoIterator<Item = Sym>>(items: I) -> Self {
+        Vec::from_iter(items).into()
+    }
+}
+
+impl From<Vec<Sym>> for Written {
+    fn from(items: Vec<Sym>) -> Self {
+        let settled = std::cell::Cell::new(0);
+        Written { items, settled }
+    }
+}
+
+impl IntoIterator for Written {
+    type Item = Sym;
+    type IntoIter = std::vec::IntoIter<Sym>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter()
+    }
+}
+
 /// A symbolic value: the shape of the data with SMT terms at the leaves.
 #[derive(Debug, Clone, PartialEq)]
 enum Sym {
@@ -77,7 +140,7 @@ enum Sym {
     },
     /// A list whose items are known (shared: a constant's list is read
     /// in every round of a loop over it).
-    List(Rc<Vec<Sym>>),
+    List(Rc<Written>),
     /// A list whose count is known as an `Int` term that is at least 0
     /// (SPEC.md §7.40.4). With a number, its items are known by their
     /// positions: the list of `Unit::lists` with that number (§7.43.5).
@@ -104,16 +167,16 @@ enum Sym {
 /// in each round, what it holds is looked at once. They are known by where they are
 /// in memory, and held weakly so that no other list gets that place.
 #[derive(Clone, Default)]
-struct Checked(HashMap<*const Vec<Sym>, std::rc::Weak<Vec<Sym>>>);
+struct Checked(HashMap<*const Written, std::rc::Weak<Written>>);
 
 impl Checked {
-    /// Whether every item is so, as `is` says.
-    fn every(&mut self, items: &Rc<Vec<Sym>>, is: impl Fn(&Sym, &mut Checked) -> bool) -> bool {
+    /// Whether every item is so, as `is` says and as each settled one is.
+    fn every(&mut self, items: &Rc<Written>, is: impl Fn(&Sym, &mut Checked) -> bool) -> bool {
         let place = Rc::as_ptr(items);
         if self.0.contains_key(&place) {
             return true;
         }
-        let every = items.iter().all(|item| is(item, self));
+        let every = items.rest().iter().all(|item| is(item, self));
         if every && !items.is_empty() {
             self.0.insert(place, Rc::downgrade(items));
         }
@@ -479,8 +542,6 @@ struct Unit<'p> {
     unnoted: bool,
     /// The lists that hold nothing long ([`Unit::joined`]).
     short: Checked,
-    /// Those of names and literals only ([`settled`]).
-    plain: Checked,
     /// Every constant declared, with its sort, in order.
     consts: Declared<()>,
     /// The constants that stand for the parameters, with what they are
@@ -695,6 +756,10 @@ struct Unit<'p> {
     /// The rounds of loops read one by one so far (SPEC.md §7.42.6), at
     /// most `UNROLLED`.
     unrolled: usize,
+    /// The items of lists read again after those rounds, at most `UNROLLED_ITEMS`.
+    unrolled_items: usize,
+    /// In how many loops that are read this way it is.
+    unrolling: usize,
     /// The items of `ListDef::Rounded` lists named so far, by list and
     /// position, with whether reading them needed a value about which
     /// nothing is known.
@@ -982,6 +1047,14 @@ fn made_by_loops(text: &str) -> bool {
 /// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
 /// past that, a loop is read as for any numbers.
 const UNROLLED: usize = 100_000;
+
+/// The most items of lists that are read again after those rounds: a list that grows with
+/// every round makes each of them longer than the one before.
+const UNROLLED_ITEMS: usize = 2_000_000;
+
+/// How many items are copied, where a list keeps what another was, in the time that one
+/// is read again.
+const COPIED: usize = 32;
 
 /// The number an `Int` term is when it is a literal: `3`, `(- 3)`, or
 /// `+`, `-` and `*` of such.
@@ -1448,8 +1521,8 @@ impl OneValue {
             },
             Sym::Dec(t) => Sym::Dec(term(t)),
             Sym::List(items) => match all(items) {
-                same if same == **items => sym.clone(),
-                others => Sym::List(Rc::new(others)),
+                same if same == items.items => sym.clone(),
+                others => Sym::List(Rc::new(others.into())),
             },
             Sym::Entity {
                 entity,
@@ -1695,29 +1768,25 @@ fn one_of_known(tag: &str) -> Option<(String, String, String)> {
 
 /// Whether every part of `sym` is a name or a literal, so that `defined`
 /// leaves it as it is.
-fn settled(sym: &Sym, plain: &mut Checked) -> bool {
+fn settled(sym: &Sym) -> bool {
     let leaf = |t: &String| !t.starts_with('(') || literal(t).is_some();
-    if let Sym::List(items) = sym {
-        return plain.every(items, settled);
-    }
-    let mut settled = |sym: &Sym| settled(sym, plain);
     match sym {
         Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => leaf(t),
-        Sym::Record(_, parts) => parts.iter().all(&mut settled),
+        Sym::Record(_, parts) => parts.iter().all(settled),
         Sym::Option { some, value } => leaf(some) && settled(value),
-        Sym::List(_) => unreachable!("looked at above"),
+        Sym::List(items) => items.settled(),
         Sym::Items(count, of) => leaf(count) && of.is_none(),
-        Sym::Choice { tag, cases } => leaf(tag) && cases.iter().all(&mut settled),
+        Sym::Choice { tag, cases } => leaf(tag) && cases.iter().all(settled),
         Sym::Entity {
             fields, tags, held, ..
-        } => fields.iter().chain(held).all(&mut settled) && tags.iter().all(leaf),
+        } => fields.iter().chain(held).all(settled) && tags.iter().all(leaf),
     }
 }
 
 /// The lists a list whose items are known by position is one of, each with
 /// items known one by one, and the conditions that say which.
 enum OneOf {
-    List(Rc<Vec<Sym>>),
+    List(Rc<Written>),
     Choice(String, Box<OneOf>, Box<OneOf>),
 }
 
@@ -1735,7 +1804,7 @@ enum ListDef {
     Named(String, Vec<String>),
     /// A list whose items are known one by one (`Sym::List`), read by
     /// position: past its end, its last item.
-    Known(Rc<Vec<Sym>>),
+    Known(Rc<Written>),
     /// `of` (none: its items are not known) with `item` after its `count`
     /// items.
     Append {
@@ -2029,8 +2098,7 @@ struct Mark {
     round_facts: usize,
     ended: usize,
     consts: usize,
-    sums: usize,
-    points: usize,
+    sums: sums::Stated,
     shown: usize,
     extra: usize,
     found: usize,
@@ -2153,7 +2221,6 @@ impl<'p> Unit<'p> {
             no_end: false,
             unnoted: false,
             short: Checked::default(),
-            plain: Checked::default(),
             consts: Declared::default(),
             shown: Vec::new(),
             kept_tags: Vec::new(),
@@ -2237,6 +2304,8 @@ impl<'p> Unit<'p> {
             definitions: Vec::new(),
             sums: sums::Sums::of(program),
             unrolled: 0,
+            unrolled_items: 0,
+            unrolling: 0,
             rounded: HashMap::new(),
             named_ints: HashMap::new(),
             round_values: HashMap::new(),
@@ -2342,8 +2411,7 @@ impl<'p> Unit<'p> {
             round_facts: self.round_facts.len(),
             ended: self.ended.len(),
             consts: self.consts.list.len(),
-            sums: self.sums.facts.len(),
-            points: self.sums.points.len(),
+            sums: self.sums.stated(),
             shown: self.shown.len(),
             extra: self.extra.len(),
             found: self.found.len(),
@@ -2430,8 +2498,8 @@ impl<'p> Unit<'p> {
                 named.terms.remove(&term);
             }
         }
-        self.sums.facts.truncate(mark.sums);
-        self.sums.points.truncate(mark.points);
+        self.sums.facts.truncate(mark.sums.facts);
+        self.sums.points.truncate(mark.sums.points);
         self.approximate = mark.approximate;
         self.kept_called = mark.kept_called;
     }
@@ -2497,6 +2565,8 @@ impl<'p> Unit<'p> {
             named: after.named,
             fresh: after.fresh,
             unrolled: after.unrolled,
+            unrolled_items: after.unrolled_items,
+            unrolling: after.unrolling,
             inside_themselves: after.inside_themselves,
             approximate: after.approximate,
             loose: after.loose,
@@ -2553,7 +2623,7 @@ impl<'p> Unit<'p> {
         (self.definitions).extend(since.into_iter().filter(|f| known(f)));
         let since = self.named_calls.split_off(mark.named_calls);
         (self.named_calls).extend(since.into_iter().filter(|call| known(&call.tie)));
-        self.sums.known_after(mark.sums, mark.points, &known);
+        self.sums.known_after(&mark.sums, &known);
     }
 
     /// A name for a position that a formula binds.
@@ -3836,7 +3906,7 @@ impl<'p> Unit<'p> {
                                 self.only_where(at.clone(), |unit| changed(unit, old.clone()));
                             out.push(self.choose(&at, new, old));
                         }
-                        Sym::List(Rc::new(out))
+                        Sym::List(Rc::new(out.into()))
                     }
                     Sym::Items(count, Some(of)) => {
                         let mut item = item.as_ref();
@@ -5149,7 +5219,7 @@ impl<'p> Unit<'p> {
     /// The parts of a value given to an unknown kept function, as terms
     /// with their sorts, in order; false where a part cannot be told by
     /// terms (a list inside an item of a list or made in a reading "for
-    /// every position", an aggregate, an entity). A known list gives its
+    /// every position"). A known list gives its
     /// count and its items, a list of the unit its count and a term of its
     /// own (SPEC.md §7.50.6). A `Decimal` is its number and how many digits it is
     /// written with (§7.30.5), but with `numbers` equal ones are the same, and so
@@ -5206,7 +5276,31 @@ impl<'p> Unit<'p> {
                 out.push(("Int", count.clone()));
                 out.push(("Int", format!("(ite (= {count} 0) 0 {term})")));
             }
-            Sym::Items(_, None) | Sym::Entity { .. } => return false,
+            Sym::Entity {
+                entity,
+                fields,
+                tags,
+                held,
+            } => {
+                if !fields.iter().all(|f| self.flatten(f, out, numbers)) {
+                    return false;
+                }
+                // The fields of a state count only where it is in that state.
+                let dims = Owner::of(self.program, *entity).dims;
+                let mut held = held.iter();
+                for (dim, tag) in dims.iter().zip(tags) {
+                    out.push(("Int", tag.clone()));
+                    for (k, state) in dim.states.iter().enumerate() {
+                        let is = format!("(= {tag} {k})");
+                        for field in held.by_ref().take(state.fields.len()) {
+                            if !self.flatten_where(&is, field, out, numbers) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            Sym::Items(_, None) => return false,
         }
         true
     }
@@ -5342,7 +5436,7 @@ impl<'p> Unit<'p> {
             let known = name.starts_with("|each ")
                 || name.starts_with("|term ")
                 || self.consts.has(name)
-                || self.funs.has(name)
+                || (self.funs.has(name) && !name.starts_with(changes::MARK))
                 || self.kept_funs.iter().any(|(f, ..)| f == name)
                 || self.long_lists.iter().any(|(long, ..)| long == name)
                 || (self.kept_lists.iter()).any(|(list, kept)| {
@@ -6235,7 +6329,9 @@ impl<'p> Unit<'p> {
                 some: r(some),
                 value: Box::new(self.renamed(*value, from, to, since)),
             },
-            Sym::List(items) => Sym::List(Rc::new(all(self, Rc::unwrap_or_clone(items)))),
+            Sym::List(items) => {
+                Sym::List(Rc::new(all(self, Rc::unwrap_or_clone(items).items).into()))
+            }
             Sym::Items(count, Some(list)) if list >= since => {
                 let list = self.renamed_list(list, from, to, since);
                 Sym::Items(r(count), Some(list))
@@ -6976,6 +7072,7 @@ impl<'p> Unit<'p> {
                 cond: cond.clone(),
                 added: added.clone(),
                 name: added_name.clone(),
+                any_order: false,
             });
             self.family_loops.push(reading);
             let mut family = vec![
@@ -8479,7 +8576,8 @@ impl<'p> Unit<'p> {
         let mut last = None;
         for statement in block {
             let passed = self.passed.len();
-            let before = ((self.joins.is_some() || !self.reads_through())
+            let before = ((self.settles_here(env)
+                || self.joins.is_none() && !self.reads_through())
                 && matches!(statement, FnStmt::If { .. } | FnStmt::Match { .. }))
             .then(|| self.unsettled(env));
             let partial = match statement {
@@ -8550,6 +8648,21 @@ impl<'p> Unit<'p> {
                             self.known.push(whole);
                         }
                     }
+                    None
+                }
+                // The list itself gets the item, and not a copy of it.
+                FnStmt::Let {
+                    slot,
+                    value: Expr::ListAppend { of, item, .. },
+                } if **of == Expr::Let(*slot) && matches!(env.lets[*slot], Some(Sym::List(_))) => {
+                    let item = self.eval(env, item, facts.as_deref());
+                    let item = self.joined(item);
+                    let Some(Sym::List(items)) = &mut env.lets[*slot] else {
+                        unreachable!("a list");
+                    };
+                    let copied = (Rc::strong_count(items) > 1).then_some(items.len());
+                    self.unrolled_items += copied.unwrap_or(0) / COPIED;
+                    Rc::make_mut(items).push(item);
                     None
                 }
                 FnStmt::Let { slot, value } => {
@@ -9443,6 +9556,18 @@ impl<'p> Unit<'p> {
         }
         let ran = and(&here, &format!("(<= {from} {to})"));
         let name = env.lets[slot].replace(Sym::Int(to.to_string()));
+        // As many rounds as a list has items are not fewer than none.
+        let rounds = sums::simplest(&format!("(+ (- {to} {from}) 1)"));
+        let from_there = match is_count(&rounds, &self.sums.counts) {
+            true => "true".to_string(),
+            false => format!("(<= (- {from} 1) {to})"),
+        };
+        // What is in `env` is read only where the tests around it hold.
+        let after = match returned {
+            Some(returned) => and(&self.not_ended(&returned.cond), &from_there),
+            None => from_there.clone(),
+        };
+        self.known_items(env, keeps, &after);
         for kept in keeps.iter().filter(|kept| !kept.of_returned()) {
             let term = self.quietly(|unit| unit.guessed(env, kept));
             let where_known = match kept.says_the_round(slot) {
@@ -9489,10 +9614,11 @@ impl<'p> Unit<'p> {
         // far apart the numbers are) read as for any numbers.
         let rounds = (i128::from(to) - i128::from(from) + 1).max(0);
         let rounds = usize::try_from(rounds).ok()?;
-        if rounds > UNROLLED - self.unrolled {
+        if rounds > UNROLLED - self.unrolled || self.unrolled_items > UNROLLED_ITEMS {
             return None;
         }
         self.unrolled += rounds;
+        let start = env.lets.clone();
         let before: Vec<bool> = env.lets.iter().map(Option::is_some).collect();
         let guards = self.guards.len();
         let mut earlier: Vec<Ret> = Vec::new();
@@ -9503,7 +9629,13 @@ impl<'p> Unit<'p> {
             if !self.reads_through() || self.is_over() {
                 break;
             }
+            if self.unrolled_items > UNROLLED_ITEMS {
+                self.guards.truncate(guards);
+                env.lets = start;
+                return None;
+            }
             env.lets[slot] = Some(Sym::Int(number.to_string()));
+            self.unrolling += 1;
             let read = match number > least {
                 true => {
                     let runs = format!("(<= {number} {last_term})");
@@ -9512,6 +9644,7 @@ impl<'p> Unit<'p> {
                 }
                 false => self.block(env, body, facts.as_deref()),
             };
+            self.unrolling -= 1;
             if read.as_ref().is_none_or(|ret| ret.cond != "true") {
                 let not = read.as_ref().map(|ret| format!("(not {})", ret.cond));
                 let ran = (number > least).then(|| format!("(<= {number} {last_term})"));
@@ -9657,7 +9790,9 @@ impl<'p> Unit<'p> {
         for s in 0..env.lets.len() {
             if let Some(sym) = env.lets[s].take() {
                 if let Sym::List(items) = &sym {
-                    self.reading(items.len() / 16);
+                    let more = items.rest().len();
+                    self.reading(more / 16);
+                    self.unrolled_items += more;
                 }
                 env.lets[s] = Some(self.defined(sym));
             }
@@ -9717,7 +9852,8 @@ impl<'p> Unit<'p> {
         fn long(sym: &Sym, lists: &[ListDef], short: &mut Checked) -> bool {
             let leaf = |t: &String| t.len() >= LONG_JOINED;
             if let Sym::List(items) = sym {
-                return !short.every(items, |item, short| !long(item, lists, short));
+                return !items.settled()
+                    && !short.every(items, |item, short| !long(item, lists, short));
             }
             let mut long = |sym: &Sym| long(sym, lists, short);
             match sym {
@@ -9808,7 +9944,7 @@ impl<'p> Unit<'p> {
             },
             // Items that are names or literals already are kept as they
             // are: a constant's list is read in every round.
-            Sym::List(items) if self.plain.every(&items, settled) => Sym::List(items),
+            Sym::List(items) if items.settled() => Sym::List(items),
             Sym::List(items) => Sym::List(Rc::new(
                 Rc::unwrap_or_clone(items)
                     .into_iter()
@@ -12621,7 +12757,10 @@ fn proved_with_guesses(
     outcomes: &mut [Vec<Outcome>],
 ) -> Vec<certify::Proved> {
     let not_proved = |diagnostics: &[Diagnostic]| {
-        let open = |d: &&Diagnostic| d.code == Code::CannotProve.id();
+        // Also that two names do not hold the same aggregate, which is only refused where
+        // it is not proved.
+        let codes = [Code::CannotProve.id(), Code::OutOfDate.id()];
+        let open = |d: &&Diagnostic| codes.contains(&d.code);
         diagnostics.iter().filter(open).count()
     };
     let mut left: Vec<Vec<usize>> = Vec::new();

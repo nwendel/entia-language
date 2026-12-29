@@ -1,0 +1,6 @@
+function inOrder(lines: Lines): Lines {
+    return Lines {
+        lines := lines.lines |> orderBy(lambda line => line.amount)
+        total := lines.total
+    }
+}
