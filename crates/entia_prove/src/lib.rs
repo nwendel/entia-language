@@ -5254,7 +5254,7 @@ impl<'p> Unit<'p> {
             let known = name.starts_with("|each ")
                 || name.starts_with("|term ")
                 || self.consts.has(name)
-                || self.funs.has(name)
+                || (self.funs.has(name) && !name.starts_with(changes::MARK))
                 || self.kept_funs.iter().any(|(f, ..)| f == name)
                 || self.long_lists.iter().any(|(long, ..)| long == name)
                 || (self.kept_lists.iter()).any(|(list, kept)| {
