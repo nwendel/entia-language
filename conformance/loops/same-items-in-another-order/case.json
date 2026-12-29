@@ -1,0 +1,9 @@
+{
+  "milestone": "G24",
+  "spec": [
+    "7.46.17"
+  ],
+  "description": "A list that rounds build anew has the items of the list they walk, each as often, in some order: `orderBy`, in both ways, a list turned round, an item put in its place by hand, and one sorted list sorted again. So its count, its sums, how many items something is so for, what is so of all or any of them, and what `where` leaves of it are those of the list; and a rule on the items stays.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

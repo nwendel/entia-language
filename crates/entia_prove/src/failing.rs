@@ -231,6 +231,10 @@ struct Inside {
     places: BTreeSet<usize>,
 }
 
+/// How long a test of an `if` may be that is worked out before a proof reads it: those
+/// that known values decide are short.
+const SHORT_TEST: usize = 200;
+
 impl Inside {
     /// Whether every run that comes here fails in what was read of it.
     fn is_over(&self) -> bool {
@@ -777,7 +781,11 @@ impl<'p> Unit<'p> {
 
     /// The branch that a condition made of literals takes: no other is read.
     pub(super) fn decided(&self, cond: &str) -> Option<bool> {
-        self.failing.as_ref()?;
+        // What a proof reads for any values it asks; a long one is not decided.
+        let known = self.unrolling > 0 && cond.len() <= SHORT_TEST;
+        if self.failing.is_none() && !known {
+            return None;
+        }
         match simplified(cond) {
             Folded::Bool(holds) => Some(holds),
             _ => None,

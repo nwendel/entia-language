@@ -1,0 +1,11 @@
+state Progress {
+    start Open {
+    }
+    Shipped {
+        rank: Int
+    }
+
+    transitions {
+        Open to Shipped
+    }
+}

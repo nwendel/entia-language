@@ -1,0 +1,10 @@
+function highToLow(numbers: List<Int>): List<Int> {
+    ensures {
+        asOften: numbers |> all(lambda one =>
+            (result |> count(lambda number => number = one)) = (numbers |> count(lambda number =>
+                number = one)))
+        above: (result |> where(lambda number => number > 0) |> count()) = (numbers |> count(lambda number => number > 0))
+    }
+
+    return numbers |> orderBy(lambda number => number) |> orderBy(lambda number => 0 - number)
+}

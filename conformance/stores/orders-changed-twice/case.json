@@ -1,0 +1,17 @@
+{
+  "milestone": "G24",
+  "spec": [
+    "7.46.17",
+    "7.28.3"
+  ],
+  "description": "A list that has an order twice, or may have, is no such list: the second one is out of date after a change by the first (`E0303`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0303",
+      "file": "raiseSome.command.entia",
+      "line": 7,
+      "column": 23
+    }
+  ]
+}

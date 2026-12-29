@@ -140,7 +140,7 @@ fn last_of(position: &str, count: &str) -> String {
 
 /// `part` as the list of one item that a value holds it as.
 pub(super) fn as_one(part: Sym) -> Sym {
-    Sym::List(Rc::new(vec![part]))
+    Sym::List(Rc::new(vec![part].into()))
 }
 
 /// The part `held`, of the type `ty` it is held as, for what is written of it:

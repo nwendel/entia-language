@@ -1,0 +1,14 @@
+function turnedAgain(marks: List<Int>): List<Int> {
+    ensures {
+        noOther: result |> all(lambda mark => marks |> contains(mark))
+    }
+
+    var turned: List<Int> := []
+    if count(marks) < 0 {
+        turned := reversed(marks)
+    }
+    for each mark in marks |> orderBy(lambda mark => 0 - mark) {
+        turned := reversed(turned)
+    }
+    return turned
+}

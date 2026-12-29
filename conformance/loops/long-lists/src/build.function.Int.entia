@@ -1,0 +1,14 @@
+function build(many: Int): List<Int> {
+    var all: List<Int> := []
+    var last := 7
+    for each round in 1 to many {
+        if last > 0 {
+            all := all |> append(last)
+        }
+        last := last + 1
+        if last > 9 {
+            last := 1
+        }
+    }
+    return all
+}

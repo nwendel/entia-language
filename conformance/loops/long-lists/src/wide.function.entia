@@ -1,0 +1,7 @@
+function wide(): Int {
+    ensures {
+        exact: result = 1099511627776
+    }
+
+    return count(doubled(40))
+}

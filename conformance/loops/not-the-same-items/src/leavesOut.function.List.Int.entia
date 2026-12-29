@@ -1,0 +1,16 @@
+function leavesOut(ordered: List<Int>, number: Int): List<Int> {
+    ensures {
+        oneMore: count(result) = count(ordered) + 1
+    }
+
+    var next: List<Int> := []
+    var placed := false
+    for each before in ordered {
+        if not placed and number < before {
+            next := next |> append(number)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    return next
+}

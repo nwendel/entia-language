@@ -1,0 +1,36 @@
+function f(xs: List<Int>, n: Int): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => xs |> contains(x))
+        c1: count(xs) <= count(result)
+        c2: result |> count(lambda x => x = 1) = xs |> count(lambda x => x = 1)
+        c3: result |> count(lambda x => x = 0) <= xs |> count(lambda x => x = 0)
+    }
+
+    var out: List<Int> := []
+    var done := false
+    for each x in xs {
+        var next: List<Int> := []
+        done := false
+        for each y in out {
+            if x > n {
+                if not done and x = y {
+                    next := next |> append(x)
+                    done := true
+                } else {
+                    next := next |> append(y)
+                }
+                next := next |> append(y)
+                done := true
+            } else {
+                if not done {
+                    next := next |> append(y)
+                    done := true
+                }
+                next := next |> append(y)
+            }
+        }
+        out := next
+        out := out |> append(x)
+    }
+    return out
+}

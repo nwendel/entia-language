@@ -621,20 +621,25 @@ impl<'p> Unit<'p> {
             })
     }
 
+    /// Whether what an `if` left is settled here ([`Self::settle_if`]).
+    pub(super) fn settles_here(&self, env: &Env<'p>) -> bool {
+        let open = self.bound > 0 || !self.position.is_empty() || !self.rounds.is_empty();
+        let called = self.stack.len() > 1 || self.calling.is_some();
+        let own = |joins: &Joins<'p>| match (joins.body, env.function) {
+            (Some(body), Some(function)) => std::ptr::eq(body, function),
+            _ => false,
+        };
+        !open && !env.runs && !called && self.joins.as_ref().is_some_and(own)
+    }
+
     /// The `if` or `when` `at` ended, which began with `before` in the slots:
     /// what holds there is proved, and what it changed is some value of which
     /// that is known.
     pub(super) fn settle_if(&mut self, env: &mut Env<'p>, before: &[Option<Sym>], at: &FnStmt) {
-        let open = self.bound > 0 || !self.position.is_empty() || !self.rounds.is_empty();
         let (Some(joins), Some(function)) = (&self.joins, env.function) else {
             return;
         };
-        let called = self.stack.len() > 1 || self.calling.is_some();
-        let own = joins.body.is_some_and(|body| std::ptr::eq(body, function));
         let waits = joins.way.waits;
-        if open || env.runs || called || !own {
-            return;
-        }
         let changed: Vec<usize> = (0..env.lets.len())
             .filter(|&s| before[s].is_some() && env.lets[s].is_some() && env.lets[s] != before[s])
             .collect();
