@@ -1336,7 +1336,7 @@ fn many_set_places_stay_within_budget() {
         })
         .collect();
     write(
-        "f.function.Tree.Tree.entia",
+        "f.function.entia",
         format!("function f(): Int {{\n    var s := 0\n{places}    return s\n}}\n"),
     );
     let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
