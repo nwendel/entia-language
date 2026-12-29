@@ -312,7 +312,7 @@ pub(super) struct InRows {
 /// What is proved of `subject` by settling each `if` in it before the next
 /// (SPEC.md §7.19.8).
 pub(super) fn proved_in_rows<'p>(
-    program: &'p Program,
+    program: &'p Proving<'p>,
     subject: &Subject<'p>,
     settled: &'p Settled,
     again: &mut Option<Compared<'p>>,
@@ -547,7 +547,7 @@ impl Names<'_> {
                 self.text(position);
                 self.text(count);
             }
-            ListDef::Map { of, .. } | ListDef::Rounded(of) => self.list(*of),
+            ListDef::Map { of, .. } | ListDef::Rounded(of) | ListDef::First(of) => self.list(*of),
             ListDef::Walked { round, item, .. } => {
                 self.text(round);
                 self.sym(item);

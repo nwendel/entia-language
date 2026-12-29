@@ -690,8 +690,8 @@ impl Expr {
 
     /// The expression with every parameter `k` it reads made the expression
     /// `f(k)` and every let slot `k` the expression `l(k)`. In the `item`
-    /// of those, parameter 0 stays the item and `f(k)`
-    /// is read there with its parameters one place further on.
+    /// of those, parameter 0 stays the item, and `f(k)` and `l(k)`
+    /// are read there with their parameters one place further on.
     pub fn substitute(&self, f: &dyn Fn(usize) -> Expr, l: &dyn Fn(usize) -> Expr) -> Expr {
         let at = |site: usize, of: Box<Expr>| Expr::At { site, of };
         self.rebuilt(f, l, &at)
@@ -734,7 +734,8 @@ impl Expr {
                     f(k - 1).map_params(&|j| j + 1)
                 }
             };
-            Box::new(e.rebuilt(&inner, l, at))
+            let let_inner = |k: usize| l(k).map_params(&|j| j + 1);
+            Box::new(e.rebuilt(&inner, &let_inner, at))
         };
         match self {
             Expr::Param(k) => f(*k),
@@ -1014,9 +1015,10 @@ impl Expr {
                     None => Expr::Param(k),
                     Some(k) => f(k).map_params(&|j| j + count),
                 };
+                let let_inner = |k: usize| l(k).map_params(&|j| j + count);
                 Expr::ForEvery {
                     params: params.clone(),
-                    item: Box::new(i.rebuilt(&inner, l, at)),
+                    item: Box::new(i.rebuilt(&inner, &let_inner, at)),
                 }
             }
             Expr::Once { ty, of, item: i } => Expr::Once {
@@ -2188,6 +2190,35 @@ impl Boxed {
     pub fn case(&self, choice: usize, case: usize) -> bool {
         self.cases.contains(&(choice, case))
     }
+
+    /// The type of the one item of a part that is held as a list.
+    pub fn item_type(ty: &Ty) -> &Ty {
+        match ty {
+            Ty::List(of) => of,
+            other => unreachable!("a part that leads back, not {other:?}"),
+        }
+    }
+}
+
+impl Program {
+    /// The type that a field of a value is written with, also where the proofs hold
+    /// it as a list of one item.
+    pub fn field_type(&self, value: usize, field: usize) -> Option<&Ty> {
+        let ty = self.value_fields.get(value)?.get(field)?;
+        Some(match self.boxed.field(value, field) {
+            true => Boxed::item_type(ty),
+            false => ty,
+        })
+    }
+
+    /// The type of a case of a choice, as [`Program::field_type`].
+    pub fn case_type(&self, choice: usize, case: usize) -> Option<&Ty> {
+        let ty = self.choices.get(choice)?.typed.get(case)?;
+        Some(match self.boxed.case(choice, case) {
+            true => Boxed::item_type(ty),
+            false => ty,
+        })
+    }
 }
 
 impl Program {
@@ -2441,6 +2472,19 @@ mod tests {
         assert_eq!(
             said(Expr::Remainder(one(), one(), places())),
             r#"{"remainder":[{"int":1},{"int":1}]}"#
+        );
+    }
+
+    /// What a slot is made reads the parameters outside of the item, also in it: with
+    /// an entity in place of its identity a proof stopped (state_differential.rs).
+    #[test]
+    fn a_slot_in_an_item_reads_the_parameters_outside() {
+        use super::Expr;
+        let item = |inside: Expr| Expr::of_every_entity(Expr::Param(1), "Line", inside);
+        let read = |of: Expr, by: Expr| of.substitute(&Expr::Param, &|_| by.clone());
+        assert_eq!(
+            read(item(item(Expr::Let(0))), Expr::Param(1)),
+            item(item(Expr::Param(3)))
         );
     }
 

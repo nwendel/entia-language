@@ -1,0 +1,58 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What a round breaks, or what is not so before the first round, is refused with an example, however much is guessed (SPEC.md §7.46.16).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "askedOfOthers.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "highest.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "highestButFirst.function.List.entia",
+      "line": 12,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "highestButLast.function.List.entia",
+      "line": 12,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "noRounds.function.List.Int.entia",
+      "line": 14,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "setInTheRound.function.List.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "sinceLast.function.List.Int.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "totalUpTo.function.List.Int.entia",
+      "line": 12,
+      "column": 20
+    }
+  ]
+}

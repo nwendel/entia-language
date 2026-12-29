@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "The highest and the lowest of a list, and the item that is it, need no `invariants` (SPEC.md §7.46.16): of numbers, decimals and texts, of values by a field, over items, over positions and over the items of lists in lists.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

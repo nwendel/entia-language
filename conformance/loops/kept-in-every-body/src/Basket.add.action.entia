@@ -1,0 +1,11 @@
+action Basket.add(prices: List<Int>) {
+    for each price in prices {
+        self.many := self.many + 1
+        if price > 100 {
+            self.dear := self.dear + 1
+        }
+        if price > self.highest {
+            self.highest := price
+        }
+    }
+}

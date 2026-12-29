@@ -1,0 +1,16 @@
+function totalUpTo(prices: List<Int>, limit: Int): Int {
+    ensures {
+        most: result <= limit
+    }
+
+    var total := 0
+    for each price in prices {
+        if price > 0 {
+            total := total + price
+        }
+        if total > limit {
+            return total
+        }
+    }
+    return total
+}

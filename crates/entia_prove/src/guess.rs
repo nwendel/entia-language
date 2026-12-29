@@ -1,0 +1,2530 @@
+//! What the rounds of a loop keep, found without anyone writing it
+//! (SPEC.md §7.46.16): for a loop of any body, what may stay true from one
+//! round to the next is guessed from what is asked of the body and from what
+//! its rounds change; of the guesses only those are used that are proved to
+//! hold before the first round and to be kept by every round, of which all
+//! that are left are taken to hold before it.
+//!
+//! A guess is trusted for nothing: a wrong one costs time.
+
+use super::*;
+use entia_check::run::ArithOp;
+use std::cell::RefCell;
+
+/// A program that is proved, with what the rounds of its loops keep.
+pub(super) struct Proving<'a> {
+    program: &'a Program,
+    pub(super) kept: Rounds,
+    /// Whether what is proved was not proved without guesses: most of the
+    /// proofs that they give are short.
+    pub(super) again: bool,
+    /// The lemmas that were not proved without guesses, by what they ask.
+    pub(super) lemmas: Lemmas,
+}
+
+/// Lemmas that were not proved while nothing was guessed. With guesses they are only
+/// tried in a few steps: a proof that the guesses give is short.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Lemmas {
+    unproved: std::sync::Arc<std::sync::Mutex<HashSet<String>>>,
+    /// Whether something is guessed now: no more are kept.
+    guessing: bool,
+}
+
+impl Lemmas {
+    /// Whether what `goal` asks was not proved without guesses.
+    pub(super) fn failed(&self, goal: &str) -> bool {
+        self.guessing && (self.unproved.lock()).is_ok_and(|unproved| unproved.contains(goal))
+    }
+
+    pub(super) fn fails(&self, goal: &str) {
+        if let (false, Ok(mut unproved)) = (self.guessing, self.unproved.lock()) {
+            unproved.insert(goal.to_string());
+        }
+    }
+}
+
+/// The guesses for each loop of a body, by the slot of its name.
+type OfLoops = Vec<(usize, Vec<Guess>)>;
+
+/// The guesses for the loops of a body, and what its callers ask of what it gives.
+type OfBody = (OfLoops, Vec<Expr>);
+
+/// What the rounds of the loops keep that are proved to: by the function a
+/// loop is in and the slot of its name.
+pub(super) type Rounds = HashMap<(usize, usize), Vec<Guess>>;
+
+impl<'a> Proving<'a> {
+    pub(super) fn of(program: &'a Program) -> Self {
+        Proving {
+            program,
+            kept: Rounds::new(),
+            again: false,
+            lemmas: Lemmas::default(),
+        }
+    }
+
+    pub(super) fn with(&self, kept: Rounds) -> Proving<'a> {
+        Proving {
+            program: self.program,
+            kept,
+            again: self.again,
+            lemmas: self.lemmas.clone(),
+        }
+    }
+
+    /// What the rounds keep of the loop of `function` whose name is in `slot`.
+    pub(super) fn kept_in(&self, function: &Function, slot: usize) -> &[Guess] {
+        let kept = self.kept.get(&(place_in_memory(function), slot));
+        kept.map_or(&[], Vec::as_slice)
+    }
+}
+
+impl std::ops::Deref for Proving<'_> {
+    type Target = Program;
+
+    fn deref(&self) -> &Program {
+        self.program
+    }
+}
+
+pub(super) fn place_in_memory(function: &Function) -> usize {
+    std::ptr::from_ref(function) as usize
+}
+
+/// Something the rounds of a loop may keep.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Guess {
+    pub(super) name: String,
+    /// On the parameters and slots of the function; the parameters after its
+    /// own are `firsts`, in order.
+    pub(super) expr: Expr,
+    pub(super) firsts: Vec<First>,
+    from: From,
+    /// Whether it is proved to be kept where only others that are say so are
+    /// taken to hold.
+    proved: bool,
+}
+
+/// Where a guess is from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum From {
+    /// It is written: an invariant of what the loop changes.
+    Written,
+    /// It is asked after the loop, or of a number the rounds change.
+    Asked,
+    /// It is what one round needs of the one before it.
+    Needed,
+    /// It is asked of what a round returns, `Param(n)` after the `n` parameters.
+    Returned,
+}
+
+/// The first `count` items of `of`.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct First {
+    of: Expr,
+    count: Expr,
+}
+
+impl Guess {
+    /// Whether it is about what a round returns, not what it leaves.
+    pub(super) fn of_returned(&self) -> bool {
+        self.from == From::Returned
+    }
+
+    /// Whether it reads the number of the round, `slot`, also by the items walked
+    /// so far.
+    pub(super) fn says_the_round(&self, slot: usize) -> bool {
+        let such = |k: usize| k == slot;
+        reads_let(&self.expr, &such)
+            || (self.firsts.iter())
+                .any(|first| reads_let(&first.of, &such) || reads_let(&first.count, &such))
+    }
+}
+
+/// How many guesses there are for one loop at most.
+const MOST: usize = 60;
+
+/// How many things that are asked are read back through a body at most.
+const MOST_ASKED: usize = 40;
+
+/// How many names, one of what the other is of, a list is read through at most.
+const MOST_NAMES: usize = 5;
+
+/// How many calls in one of them are read as what they say at most.
+const MOST_UNFOLDED: usize = 50;
+
+/// How large each of them is at most: what is asked before a long row of
+/// statements says what each of them does.
+const MOST_PARTS: usize = 500;
+
+/// How long what a guess says may be, read in full: one that is longer makes every
+/// question about the others long too, and is not proved (nearly all that are take
+/// a tenth of this).
+pub(super) const LONGEST: usize = 10_000;
+
+/// How many numbers of a loop are compared with each other at most.
+const MOST_NUMBERS: usize = 6;
+
+/// How many sizes of steps are tried for them at most.
+const MOST_STEP_SIZES: usize = 3;
+
+/// Where the result of a function stands in what is asked of it by one that
+/// calls it, and then its parameters: far from every parameter there is.
+const RESULT: usize = 1 << 40;
+
+impl<'p> Unit<'p> {
+    /// `e`, what a guess about a loop of the function that `env` is in says.
+    pub(super) fn guess(&mut self, env: &Env<'p>, e: &Expr) -> String {
+        let function = env.function.expect("a loop is in a function");
+        self.guessing.push(place_in_memory(function));
+        let term = self.boolean(env, e, None);
+        self.guessing.pop();
+        term
+    }
+
+    /// Whether `kept` holds here, as a term.
+    pub(super) fn guessed(&mut self, env: &Env<'p>, kept: &Guess) -> String {
+        if kept.firsts.is_empty() {
+            return self.guess(env, &kept.expr);
+        }
+        let mut inside = env.copy();
+        let mut within = "true".to_string();
+        for first in &kept.firsts {
+            let list = self.eval(env, &first.of, None);
+            let Sym::Int(count) = self.eval(env, &first.count, None) else {
+                unreachable!("a count is an Int");
+            };
+            let (count, all) = (sums::simplest(&count), Self::count(&list));
+            let of = match count == sums::simplest(&all) {
+                true => None,
+                false => self.by_position(&list),
+            };
+            inside.params.push(match of {
+                None => list,
+                Some(of) => {
+                    let some = and(&format!("(<= 0 {count})"), &format!("(<= {count} {all})"));
+                    within = and(&within, &some);
+                    self.derived(count, ListDef::First(of))
+                }
+            });
+        }
+        let term = self.guess(&inside, &kept.expr);
+        match within.as_str() {
+            "true" => term,
+            _ => format!("(=> {within} {term})"),
+        }
+    }
+}
+
+/// A function, a command or a body, by its place in the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum At {
+    Function(usize),
+    Command(usize),
+    Action(usize, usize),
+    Deletion(usize, usize),
+}
+
+impl At {
+    pub(super) fn function(self, program: &Program) -> &Function {
+        match self {
+            At::Function(k) => &program.functions[k],
+            At::Command(k) => &program.commands[k],
+            At::Action(b, k) => &program.bodies[b].actions[k],
+            At::Deletion(b, k) => &program.bodies[b].deletions[k],
+        }
+    }
+
+    /// The body that the statement `s` calls, with what it is given; what it changes or
+    /// gives is in the slot after.
+    fn called(program: &Program, s: &FnStmt) -> Option<(At, Vec<Expr>, Option<usize>)> {
+        match s {
+            FnStmt::Act {
+                slot,
+                aggregate,
+                action,
+                args,
+                ..
+            } => {
+                let b = program.bodies.iter().position(|b| b.owner == *aggregate)?;
+                let named = |all: &[Function]| all.iter().position(|f| f.name == *action);
+                let bodies = &program.bodies[b];
+                let at = match named(&bodies.actions) {
+                    Some(k) => At::Action(b, k),
+                    None => At::Deletion(b, named(&bodies.deletions)?),
+                };
+                let given = std::iter::once(Expr::Let(*slot)).chain(args.iter().cloned());
+                Some((at, given.collect(), Some(*slot)))
+            }
+            // Of what a command gives only its promises are known.
+            FnStmt::Command { command, args, .. } => {
+                let k = program.commands.iter().position(|c| c.name == *command)?;
+                Some((At::Command(k), args.clone(), None))
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn subject<'p>(self, program: &'p Proving<'p>) -> Subject<'p> {
+        let function = self.function(program);
+        match self {
+            At::Function(k) if function.role == Role::Plain => function_subject(program, k, false),
+            At::Command(k) => command_subject(program, k),
+            _ => action_subject(function),
+        }
+    }
+
+    fn all(program: &Program) -> Vec<At> {
+        let bodies = program.bodies.iter().enumerate().flat_map(|(b, bodies)| {
+            let actions = (0..bodies.actions.len()).map(move |k| At::Action(b, k));
+            actions.chain((0..bodies.deletions.len()).map(move |k| At::Deletion(b, k)))
+        });
+        (0..program.functions.len())
+            .map(At::Function)
+            .chain((0..program.commands.len()).map(At::Command))
+            .chain(bodies)
+            .collect()
+    }
+}
+
+/// What a proof reads: bodies, and expressions of rules.
+#[derive(Default, Clone)]
+pub(super) struct Reads<'p> {
+    pub(super) bodies: Vec<&'p Function>,
+    pub(super) rules: Vec<&'p Expr>,
+}
+
+impl<'p> Reads<'p> {
+    pub(super) fn body(function: &'p Function) -> Self {
+        Reads {
+            bodies: vec![function],
+            rules: Vec::new(),
+        }
+    }
+
+    pub(super) fn rule(rule: &'p Expr) -> Self {
+        Reads {
+            bodies: Vec::new(),
+            rules: vec![rule],
+        }
+    }
+}
+
+fn every_expr<'e>(e: &'e Expr, see: &mut dyn FnMut(&'e Expr)) {
+    see(e);
+    for part in e.children() {
+        every_expr(part, see);
+    }
+}
+
+fn every_statement<'e>(block: &'e [FnStmt], see: &mut dyn FnMut(&'e FnStmt)) {
+    for s in block {
+        see(s);
+        for inner in s.blocks() {
+            every_statement(inner, see);
+        }
+    }
+}
+
+fn returns(block: &[FnStmt]) -> bool {
+    let mut found = false;
+    every_statement(block, &mut |s| found |= matches!(s, FnStmt::Return(_)));
+    found
+}
+
+fn has_loop(block: &[FnStmt]) -> bool {
+    let mut found = false;
+    every_statement(block, &mut |s| found |= matches!(s, FnStmt::For { .. }));
+    found
+}
+
+/// Whether something is asked of the loops of a body: not where all that it does is
+/// look for an item, which the proofs read as it is.
+fn asked_about(body: &[FnStmt]) -> bool {
+    has_loop(body) && looks_for(body).is_none()
+}
+
+/// The bodies that `block` calls, in statements and in expressions.
+fn calls_of(program: &Program, block: &[FnStmt]) -> Vec<At> {
+    let mut calls = Vec::new();
+    every_statement(block, &mut |s| {
+        calls.extend(At::called(program, s).map(|(at, ..)| at));
+        for e in s.exprs() {
+            every_expr(e, &mut |e| {
+                if let Expr::Call { function, .. } = e {
+                    calls.push(At::Function(*function));
+                }
+            });
+        }
+    });
+    calls
+}
+
+/// `program` where the loops that the proofs `reads` read have guesses of their
+/// own, those that are proved to be kept; for each of the proofs whether it
+/// reads such a loop; what was proved of the guesses.
+pub(super) fn guessed<'a>(
+    program: &Proving<'a>,
+    reads: &[Reads<'_>],
+) -> (Proving<'a>, Vec<bool>, Vec<certify::Proved>) {
+    let mut found = Found::new(program);
+    for read in reads {
+        found.all(read);
+    }
+    // Those that call others before those they call: what is asked of a result
+    // is asked of the function that gives it.
+    let order: Vec<At> = found.after.iter().rev().copied().collect();
+    let mut asked: HashMap<At, Vec<Expr>> = HashMap::new();
+    let mut guesses: HashMap<At, OfBody> = HashMap::new();
+    for &at in &order {
+        let function = at.function(program);
+        if looks_for(&function.body).is_some() {
+            continue;
+        }
+        let asked_of = asked.remove(&at).unwrap_or_default();
+        let mut from = Guesser::new(program, function);
+        from.whole(at, asked_of.clone());
+        for (callee, what) in from.of_callees {
+            let of = asked.entry(callee).or_default();
+            if !of.contains(&what) && of.len() < MOST_ASKED {
+                of.push(what);
+            }
+        }
+        if !from.found.is_empty() {
+            guesses.insert(at, (from.found, asked_of));
+        }
+    }
+    // And proved the other way around: what a function that is called keeps
+    // helps those that call it.
+    let mut height: BTreeMap<usize, Vec<At>> = BTreeMap::new();
+    for at in &found.after {
+        if guesses.contains_key(at) {
+            height.entry(found.heights[at]).or_default().push(*at);
+        }
+    }
+    let mut now = program.with(program.kept.clone());
+    now.lemmas.guessing = true;
+    let mut proved = Vec::new();
+    for places in height.into_values() {
+        let asked = (places.into_iter())
+            .map(|at| (at, guesses.remove(&at).expect("one with guesses")))
+            .collect();
+        let (kept, more) = keep_proved(&now, asked);
+        now = now.with(kept);
+        proved.extend(more);
+    }
+    // A proof that reads none of the loops something is kept in stays as it is.
+    let helped = |at: &At| {
+        let function = place_in_memory(at.function(program));
+        (now.kept.iter()).any(|((of, slot), kept)| {
+            *of == function
+                && !kept.is_empty()
+                && (program.kept.get(&(function, *slot))).is_none_or(|b| b.len() < kept.len())
+        })
+    };
+    let helps = (reads.iter())
+        .map(|read| {
+            let mut found = Found::new(program);
+            found.all(read);
+            found.after.iter().any(helped)
+        })
+        .collect();
+    now.again = true;
+    (now, helps, proved)
+}
+
+/// The bodies some proofs read.
+struct Found<'p> {
+    program: &'p Program,
+    places: HashMap<usize, At>,
+    /// Each after those it calls.
+    after: Vec<At>,
+    heights: HashMap<At, usize>,
+}
+
+impl<'p> Found<'p> {
+    fn new(program: &'p Program) -> Self {
+        let places = (At::all(program).into_iter())
+            .map(|at| (place_in_memory(at.function(program)), at))
+            .collect();
+        Found {
+            program,
+            places,
+            after: Vec::new(),
+            heights: HashMap::new(),
+        }
+    }
+
+    fn all(&mut self, reads: &Reads<'p>) {
+        for body in &reads.bodies {
+            self.enter(body);
+        }
+        for rule in &reads.rules {
+            self.called_in(rule);
+        }
+    }
+
+    /// How many calls deep it goes.
+    fn enter(&mut self, function: &Function) -> usize {
+        let at = self.places[&place_in_memory(function)];
+        self.go(at)
+    }
+
+    fn go(&mut self, at: At) -> usize {
+        if let Some(height) = self.heights.get(&at) {
+            return *height;
+        }
+        // One that calls itself is met again here.
+        self.heights.insert(at, 0);
+        let function = at.function(self.program);
+        let mut height = 0;
+        let mut exprs: Vec<&'p Expr> = Vec::new();
+        let mut called: Vec<At> = Vec::new();
+        every_statement(&function.body, &mut |s| {
+            exprs.extend(s.exprs());
+            called.extend(At::called(self.program, s).map(|(at, ..)| at));
+        });
+        exprs.extend(function.refined.ensures.iter().map(|e| &e.expr));
+        exprs.extend(function.requires.iter().map(|r| &r.expr));
+        for e in exprs {
+            height = height.max(self.called_in(e));
+        }
+        for at in called {
+            height = height.max(self.go(at) + 1);
+        }
+        self.heights.insert(at, height);
+        self.after.push(at);
+        height
+    }
+
+    /// The functions `e` calls: one more than the deepest of them.
+    fn called_in(&mut self, e: &Expr) -> usize {
+        let mut called = Vec::new();
+        every_expr(e, &mut |e| {
+            if let Expr::Call { function, .. } = e {
+                called.push(*function);
+            }
+        });
+        (called.into_iter())
+            .map(|k| self.go(At::Function(k)) + 1)
+            .max()
+            .unwrap_or(0)
+    }
+}
+
+/// The numbers and lists a slot has before a statement: what was put in it
+/// last, where every run put that there.
+type Live = HashMap<usize, Option<Expr>>;
+
+/// Reads what is asked of a body back to its loops.
+struct Guesser<'p> {
+    program: &'p Program,
+    function: &'p Function,
+    /// How many parameters the function has.
+    base: usize,
+    firsts: Vec<First>,
+    /// For each loop, by its slot.
+    found: OfLoops,
+    /// What is asked of the results of functions that are called: on
+    /// `Param(n)` for the result of one with `n` parameters.
+    of_callees: Vec<(At, Expr)>,
+    /// What holds at every end, on `Param(base)` for what is returned.
+    ends: Vec<Expr>,
+    /// What is proved already of each loop, by its slot: what a round needs of
+    /// the one before it for that is not looked for.
+    kept: HashMap<usize, Vec<Guess>>,
+    /// The loops around what is read, by their slots, the innermost last.
+    inside: Vec<usize>,
+    /// Whether something is asked of a body that is called.
+    asked: RefCell<HashMap<At, bool>>,
+}
+
+fn boxed(e: Expr) -> Box<Expr> {
+    Box::new(e)
+}
+
+fn arith(op: ArithOp, left: Expr, right: Expr) -> Expr {
+    match (op, &left, &right) {
+        (ArithOp::Add, Expr::Int(a), Expr::Int(b)) if a.checked_add(*b).is_some() => {
+            Expr::Int(a + b)
+        }
+        (ArithOp::Sub, Expr::Int(a), Expr::Int(b)) if a.checked_sub(*b).is_some() => {
+            Expr::Int(a - b)
+        }
+        (ArithOp::Add | ArithOp::Sub, _, Expr::Int(0)) => left,
+        (ArithOp::Add, Expr::Int(0), _) => right,
+        // Two numbers added one after the other are one.
+        (
+            ArithOp::Add | ArithOp::Sub,
+            Expr::Arith {
+                op: inner @ (ArithOp::Add | ArithOp::Sub),
+                dec: false,
+                left: of,
+                right: by,
+                ..
+            },
+            Expr::Int(b),
+        ) if matches!(**by, Expr::Int(a) if (-1000..1000).contains(&a) && (-1000..1000).contains(b)) =>
+        {
+            let Expr::Int(a) = **by else {
+                unreachable!("a number");
+            };
+            let a = if *inner == ArithOp::Add { a } else { -a };
+            let b = if op == ArithOp::Add { *b } else { -b };
+            match a + b {
+                n if n < 0 => arith(ArithOp::Sub, (**of).clone(), Expr::Int(-n)),
+                n => arith(ArithOp::Add, (**of).clone(), Expr::Int(n)),
+            }
+        }
+        _ => Expr::Arith {
+            op,
+            dec: false,
+            left: boxed(left),
+            right: boxed(right),
+            written: Default::default(),
+        },
+    }
+}
+
+fn order(op: OrderOp, dec: bool, left: Expr, right: Expr) -> Expr {
+    Expr::Order {
+        op,
+        dec,
+        left: boxed(left),
+        right: boxed(right),
+        written: Default::default(),
+    }
+}
+
+/// The parts of `e`, each with how many parameters of its own it is inside of.
+fn parts_of(e: &Expr) -> Vec<(&Expr, usize)> {
+    let own = match e {
+        Expr::ListUpdate { .. }
+        | Expr::ListMap { .. }
+        | Expr::ListAll { .. }
+        | Expr::Once { .. } => 1,
+        Expr::ForEvery { params, .. } => params.len(),
+        _ => 0,
+    };
+    let item: Option<&Expr> = match e {
+        Expr::ListUpdate { item, .. }
+        | Expr::ListMap { item, .. }
+        | Expr::ListAll { item, .. }
+        | Expr::Once { item, .. }
+        | Expr::ForEvery { item, .. } => Some(item),
+        _ => None,
+    };
+    (e.children().into_iter())
+        .map(|part| {
+            let inside = item.is_some_and(|item| std::ptr::eq(item, part));
+            (part, if inside { own } else { 0 })
+        })
+        .collect()
+}
+
+/// `e` with `to(part)` for each part of it that `from` says yes to; both are
+/// given the part with how many parameters it is inside of.
+fn replaced(e: &Expr, inside: usize, to: &mut dyn FnMut(&Expr, usize) -> Option<Expr>) -> Expr {
+    if let Some(new) = to(e, inside) {
+        return new;
+    }
+    let parts: Vec<Expr> = (parts_of(e).into_iter())
+        .map(|(part, own)| replaced(part, inside + own, to))
+        .collect();
+    let mut e = e.clone();
+    for (part, new) in e.children_mut().into_iter().zip(parts) {
+        *part = new;
+    }
+    e
+}
+
+/// `e`, which is written outside, inside of `inside` parameters.
+fn moved_in(e: &Expr, inside: usize) -> Expr {
+    match inside {
+        0 => e.clone(),
+        _ => e.map_params(&|k| k + inside),
+    }
+}
+
+/// `e` with `to` wherever `from` is in it.
+fn with_for(e: &Expr, from: &Expr, to: &Expr) -> Expr {
+    replaced(e, 0, &mut |part, inside| {
+        (*part == moved_in(from, inside)).then(|| moved_in(to, inside))
+    })
+}
+
+/// Whether `e` reads a slot that is `such`.
+fn reads_let(e: &Expr, such: &dyn Fn(usize) -> bool) -> bool {
+    let mut found = false;
+    every_expr(e, &mut |e| found |= matches!(e, Expr::Let(k) if such(*k)));
+    found
+}
+
+/// The parameters `e` reads, from outside of it.
+fn params_read(e: &Expr, inside: usize, out: &mut BTreeSet<usize>) {
+    if let Expr::Param(k) = e
+        && *k >= inside
+    {
+        out.insert(k - inside);
+    }
+    for (part, own) in parts_of(e) {
+        params_read(part, inside + own, out);
+    }
+}
+
+/// The slots set in `block`, at any depth.
+fn set_in(block: &[FnStmt]) -> HashSet<usize> {
+    let mut out = HashSet::new();
+    every_statement(block, &mut |s| out.extend(s.sets()));
+    out
+}
+
+/// `e` with what is known of its parts worked out: what is read back through a
+/// round says much twice.
+fn simple(e: &Expr) -> Expr {
+    let mut e = e.clone();
+    for part in e.children_mut() {
+        *part = simple(part);
+    }
+    let truth = |e: &Expr| match e {
+        Expr::Bool(b) => Some(*b),
+        _ => None,
+    };
+    match &e {
+        Expr::Not(of) => match &**of {
+            Expr::Bool(b) => Expr::Bool(!b),
+            Expr::Not(of) => (**of).clone(),
+            _ => e,
+        },
+        Expr::And(a, b) => match (truth(a), truth(b)) {
+            (Some(true), _) => (**b).clone(),
+            (_, Some(true)) => (**a).clone(),
+            (Some(false), _) | (_, Some(false)) => Expr::Bool(false),
+            _ => e,
+        },
+        Expr::Or(a, b) => match (truth(a), truth(b)) {
+            (Some(false), _) => (**b).clone(),
+            (_, Some(false)) => (**a).clone(),
+            (Some(true), _) | (_, Some(true)) => Expr::Bool(true),
+            _ => e,
+        },
+        Expr::Implies(a, b) => match (truth(a), truth(b)) {
+            (Some(true), _) => (**b).clone(),
+            (Some(false), _) | (_, Some(true)) => Expr::Bool(true),
+            (_, Some(false)) => simple(&Expr::Not(a.clone())),
+            _ => e,
+        },
+        Expr::Field { of, value, field } => match &**of {
+            Expr::Record { fields, .. } => fields[*field].clone(),
+            Expr::With { base, fields, .. } => match fields.iter().find(|(k, _)| k == field) {
+                Some((_, new)) => new.clone(),
+                None => simple(&Expr::Field {
+                    of: base.clone(),
+                    value: *value,
+                    field: *field,
+                }),
+            },
+            Expr::Shape { of, fields, .. } => match &**of {
+                Expr::Record { fields: all, .. } => all[fields[*field]].clone(),
+                _ => e,
+            },
+            _ => e,
+        },
+        Expr::Choose {
+            cond,
+            then,
+            otherwise,
+        } => match truth(cond) {
+            Some(true) => (**then).clone(),
+            Some(false) => (**otherwise).clone(),
+            None => e,
+        },
+        Expr::ListCount(of) => match &**of {
+            Expr::List { items, .. } => Expr::Int(i64::try_from(items.len()).unwrap_or(0)),
+            Expr::ListAppend { of, .. } => arith(
+                ArithOp::Add,
+                simple(&Expr::ListCount(of.clone())),
+                Expr::Int(1),
+            ),
+            Expr::ListUpdate { of, .. } => simple(&Expr::ListCount(of.clone())),
+            Expr::ListRemoveAt { of, .. } => arith(
+                ArithOp::Sub,
+                simple(&Expr::ListCount(of.clone())),
+                Expr::Int(1),
+            ),
+            _ => e,
+        },
+        Expr::ListAll { of, item, .. } => match &**of {
+            Expr::List { items, .. } if items.is_empty() => Expr::Bool(true),
+            Expr::List { items, .. } if items.len() == 1 => simple(&on_item(item, &items[0])),
+            _ => e,
+        },
+        Expr::ListAt { of, position, .. } => match &**of {
+            Expr::ListUpdate {
+                of: was,
+                position: changed,
+                item,
+            } if changed == position => {
+                let mut one = e.clone();
+                *one.children_mut()[0] = (**was).clone();
+                simple(&on_item(item, &one))
+            }
+            _ => e,
+        },
+        Expr::Once { of, item, .. } => simple(&on_item(item, of)),
+        Expr::AggregateField { .. }
+        | Expr::EntityField { .. }
+        | Expr::EntityState { .. }
+        | Expr::StateField { .. } => match read_of_entity(&e) {
+            Some(read) => simple(&read),
+            None => e,
+        },
+        Expr::Arith {
+            op: op @ (ArithOp::Add | ArithOp::Sub),
+            dec: false,
+            left,
+            right,
+            ..
+        } => arith(*op, (**left).clone(), (**right).clone()),
+        Expr::Order {
+            op, left, right, ..
+        } => match (&**left, &**right) {
+            (Expr::Int(a), Expr::Int(b)) => Expr::Bool(match op {
+                OrderOp::Lt => a < b,
+                OrderOp::Le => a <= b,
+                OrderOp::Gt => a > b,
+                OrderOp::Ge => a >= b,
+            }),
+            _ => e,
+        },
+        Expr::Equal { left, right, .. } => match (&**left, &**right) {
+            (Expr::Int(a), Expr::Int(b)) => Expr::Bool(a == b),
+            (Expr::Bool(a), Expr::Bool(b)) => Expr::Bool(a == b),
+            _ => e,
+        },
+        _ => e,
+    }
+}
+
+/// What the field, the state or the field of a state that `e` reads of an entity is,
+/// where it is said what the entity is made of or changed to.
+fn read_of_entity(e: &Expr) -> Option<Expr> {
+    let of = match e {
+        Expr::AggregateField { of, .. }
+        | Expr::EntityField { of, .. }
+        | Expr::EntityState { of, .. }
+        | Expr::StateField { of, .. } => &**of,
+        _ => return None,
+    };
+    // The same of what it was before a change to something else.
+    let before = |was: &Expr| {
+        let mut e = e.clone();
+        for part in e.children_mut() {
+            *part = was.clone();
+        }
+        Some(read_of_entity(&e).unwrap_or(e))
+    };
+    match (e, of) {
+        (
+            Expr::AggregateField { field, .. } | Expr::EntityField { field, .. },
+            Expr::EntityWith { of, fields, .. },
+        ) => match fields.iter().rfind(|(k, _)| k == field) {
+            Some((_, new)) => Some(new.clone()),
+            None => before(of),
+        },
+        (_, Expr::EntityWith { of, .. }) => before(of),
+        (
+            Expr::AggregateField { field, .. } | Expr::EntityField { field, .. },
+            Expr::Entity { fields, .. },
+        ) => fields.get(*field).cloned(),
+        (
+            Expr::EntityState { dim, .. },
+            Expr::EntityMove {
+                dim: moved, target, ..
+            },
+        ) if dim == moved => Some(Expr::Int(i64::try_from(*target).ok()?)),
+        (
+            Expr::StateField { dim, index, .. },
+            Expr::EntityMove {
+                dim: moved, fields, ..
+            },
+        ) if dim == moved => fields.get(*index).cloned(),
+        (_, Expr::EntityMove { of, .. }) => before(of),
+        (Expr::EntityState { dim, .. }, Expr::Entity { start, .. }) => match start.get(*dim)? {
+            Expr::State { state, .. } => Some(Expr::Int(i64::try_from(*state).ok()?)),
+            _ => None,
+        },
+        (Expr::StateField { dim, index, .. }, Expr::Entity { start, .. }) => {
+            match start.get(*dim)? {
+                Expr::State { fields, .. } => fields.get(*index).cloned(),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `item`, which reads `of` as parameter 0, on it.
+fn on_item(item: &Expr, of: &Expr) -> Expr {
+    item.substitute(
+        &|k| match k {
+            0 => of.clone(),
+            _ => Expr::Param(k - 1),
+        },
+        &Expr::Let,
+    )
+}
+
+/// `rule` on what `given` says its parameters are.
+fn on(rule: &Expr, given: &[Expr]) -> Expr {
+    let given: Vec<Expr> = given.iter().map(Expr::without_places).collect();
+    rule.without_places().substitute(
+        &|k| given.get(k).cloned().unwrap_or(Expr::Param(k)),
+        &Expr::Let,
+    )
+}
+
+/// What a body says that goes through a list until it finds an item for which something
+/// is so, and gives whether there is one, or whether there is none.
+fn looks_for(body: &[FnStmt]) -> Option<Expr> {
+    let [
+        FnStmt::For {
+            slot,
+            from: Expr::Int(0),
+            to,
+            body,
+            ..
+        },
+        FnStmt::Return(Expr::Bool(none)),
+    ] = body
+    else {
+        return None;
+    };
+    let [
+        names @ ..,
+        FnStmt::If {
+            cond,
+            then,
+            otherwise,
+        },
+    ] = body.as_slice()
+    else {
+        return None;
+    };
+    if !otherwise.is_empty()
+        || !matches!(then.as_slice(), [FnStmt::Return(Expr::Bool(b))] if b != none)
+    {
+        return None;
+    }
+    let mut cond = cond.without_places();
+    for name in names.iter().rev() {
+        let FnStmt::Let { slot, value } = name else {
+            return None;
+        };
+        let value = value.without_places();
+        cond = cond.substitute(&Expr::Param, &|k| match k == *slot {
+            true => value.clone(),
+            false => Expr::Let(k),
+        });
+    }
+    let Expr::Arith {
+        op: ArithOp::Sub,
+        left: all,
+        right: one,
+        ..
+    } = to.without_places()
+    else {
+        return None;
+    };
+    let (Expr::ListCount(list), Expr::Int(1)) = (*all, *one) else {
+        return None;
+    };
+    let mut of_items = None;
+    let item = replaced(&cond, 0, &mut |part, inside| match part {
+        Expr::ListAt {
+            of,
+            position,
+            element,
+            ..
+        } if **of == moved_in(&list, inside) && **position == Expr::Let(*slot) => {
+            of_items = Some(element.clone());
+            Some(Expr::Param(RESULT + inside))
+        }
+        _ => None,
+    });
+    if reads_let(&item, &|_| true) || reads_let(&list, &|_| true) {
+        return None;
+    }
+    let item = item.map_params(&|k| match k == RESULT {
+        true => 0,
+        false => k + 1,
+    });
+    let all = Expr::ListAll {
+        element: of_items?.erased(),
+        of: list,
+        item: boxed(Expr::Not(boxed(item))),
+    };
+    Some(match none {
+        true => all,
+        false => Expr::Not(boxed(all)),
+    })
+}
+
+/// What `function` requires, on its parameters. What a constructor, an action or a
+/// deletion does is checked where its body begins.
+fn required(function: &Function) -> Vec<Expr> {
+    let rules = function.requires.iter().map(|rule| rule.expr.clone());
+    let begin: Vec<&FnStmt> = (function.body.iter())
+        .take_while(|s| matches!(s, FnStmt::Let { .. } | FnStmt::Check { .. }))
+        .collect();
+    let mut asked: Vec<Expr> = Vec::new();
+    for s in begin.into_iter().rev() {
+        match s {
+            FnStmt::Check { cond, .. } => asked.push(cond.without_places()),
+            FnStmt::Let { slot, value } => {
+                let value = value.without_places();
+                for e in &mut asked {
+                    *e = e.substitute(&Expr::Param, &|k| match k == *slot {
+                        true => value.clone(),
+                        false => Expr::Let(k),
+                    });
+                }
+            }
+            _ => unreachable!("a test or a name"),
+        }
+    }
+    rules.chain(asked).collect()
+}
+
+/// `e` with the parts of its sums left out that are `unknown`, given how many
+/// parameters they are inside of. Without a part that is above 0 two may be equal.
+fn without_unknown(e: &Expr, inside: usize, unknown: &dyn Fn(&Expr, usize) -> bool) -> Expr {
+    replaced(e, inside, &mut |part, inside| {
+        if let Expr::Order {
+            op,
+            dec,
+            left,
+            right,
+            ..
+        } = part
+        {
+            let sides = [left, right].map(|side| without_unknown(side, inside, unknown));
+            let op = match op {
+                _ if sides[0] == **left && sides[1] == **right => return None,
+                OrderOp::Lt | OrderOp::Le => OrderOp::Le,
+                OrderOp::Gt | OrderOp::Ge => OrderOp::Ge,
+            };
+            let [left, right] = sides;
+            return Some(order(op, *dec, left, right));
+        }
+        let Expr::Arith {
+            op: op @ (ArithOp::Add | ArithOp::Sub),
+            dec,
+            left,
+            right,
+            ..
+        } = part
+        else {
+            return None;
+        };
+        let zero = match dec {
+            true => Expr::Dec("0".to_string()),
+            false => Expr::Int(0),
+        };
+        match (unknown(left, inside), unknown(right, inside), op) {
+            (_, true, _) => Some(without_unknown(left, inside, unknown)),
+            (true, _, ArithOp::Add) => Some(without_unknown(right, inside, unknown)),
+            (true, ..) => {
+                let mut part = part.clone();
+                *part.children_mut()[0] = zero;
+                Some(without_unknown(&part, inside, unknown))
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Whether `e` has more than `most` parts.
+fn larger(e: &Expr, most: usize) -> bool {
+    fn left(e: &Expr, most: usize) -> Option<usize> {
+        let mut most = most.checked_sub(1)?;
+        for part in e.children() {
+            most = left(part, most)?;
+        }
+        Some(most)
+    }
+    left(e, most).is_none()
+}
+
+fn put(out: &mut Vec<Expr>, e: Expr) {
+    if out.len() >= MOST_ASKED || larger(&e, 10 * MOST_PARTS) {
+        return;
+    }
+    let e = simple(&e);
+    if !matches!(e, Expr::Bool(_)) && !larger(&e, MOST_PARTS) && !out.contains(&e) {
+        out.push(e);
+    }
+}
+
+/// `e`, and what it is made of that may hold on its own.
+fn taken_apart(e: &Expr, out: &mut Vec<Expr>) {
+    put(out, e.clone());
+    match e {
+        Expr::And(a, b) | Expr::Or(a, b) => {
+            taken_apart(a, out);
+            taken_apart(b, out);
+        }
+        // All that it rests on, or the last of that, or nothing.
+        Expr::Implies(_, b) => match &**b {
+            Expr::Implies(..) => {
+                let mut last = b;
+                while let Expr::Implies(_, inner) = &**last
+                    && let Expr::Implies(..) = &**inner
+                {
+                    last = inner;
+                }
+                taken_apart(last, out);
+            }
+            _ => taken_apart(b, out),
+        },
+        Expr::Choose {
+            then, otherwise, ..
+        } => {
+            taken_apart(then, out);
+            taken_apart(otherwise, out);
+        }
+        Expr::Not(of) => match &**of {
+            Expr::Or(a, b) => {
+                for part in [a, b] {
+                    taken_apart(&Expr::Not(part.clone()), out);
+                }
+            }
+            Expr::Not(of) => taken_apart(of, out),
+            _ => {}
+        },
+        // Of a list with one item changed or added: of what it was, and of that item.
+        Expr::ListAll { of, item, element } => {
+            let (was, one) = match &**of {
+                Expr::ListAppend { of, item, .. } => (of, (**item).clone()),
+                Expr::ListUpdate {
+                    of,
+                    position,
+                    item: to,
+                } => {
+                    let was = Expr::ListAt {
+                        element: element.clone(),
+                        of: of.clone(),
+                        position: position.clone(),
+                        written: Default::default(),
+                    };
+                    (of, on_item(to, &was))
+                }
+                _ => return,
+            };
+            let of_was = Expr::ListAll {
+                element: element.clone(),
+                of: was.clone(),
+                item: item.clone(),
+            };
+            taken_apart(&of_was, out);
+            taken_apart(&on_item(item, &one), out);
+        }
+        // A sum is not below 0 where neither part is.
+        Expr::Order {
+            op: OrderOp::Ge | OrderOp::Gt,
+            dec,
+            left,
+            right,
+            ..
+        } if is_zero(right) => {
+            if let Expr::Arith {
+                op: ArithOp::Add,
+                left: a,
+                right: b,
+                ..
+            } = &**left
+            {
+                for part in [a, b] {
+                    let part = order(OrderOp::Ge, *dec, (**part).clone(), (**right).clone());
+                    taken_apart(&part, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_zero(e: &Expr) -> bool {
+    match e {
+        Expr::Int(0) => true,
+        Expr::Dec(text) => text.chars().all(|c| matches!(c, '0' | '.' | '-')),
+        _ => false,
+    }
+}
+
+/// The parts of a loop that guesses are made from.
+struct Walk<'a> {
+    slot: usize,
+    from: &'a Expr,
+    to: &'a Expr,
+    body: &'a [FnStmt],
+    /// What its rounds set.
+    changed: HashSet<usize>,
+    /// The lists a round reads the next item of, with how many it and those
+    /// before it have read, and the type of an item.
+    walked: Vec<(Expr, Expr, Ty)>,
+}
+
+impl<'p> Guesser<'p> {
+    fn new(program: &'p Program, function: &'p Function) -> Self {
+        Guesser {
+            program,
+            function,
+            base: function.params.len(),
+            firsts: Vec::new(),
+            found: Vec::new(),
+            of_callees: Vec::new(),
+            ends: Vec::new(),
+            kept: HashMap::new(),
+            inside: Vec::new(),
+            asked: RefCell::default(),
+        }
+    }
+
+    /// Reads the whole body, of whose result a caller asks `asked`.
+    fn whole(&mut self, at: At, asked: Vec<Expr>) {
+        let function = self.function;
+        (self.ends).extend(function.refined.ensures.iter().map(|e| e.expr.clone()));
+        self.ends.extend(asked);
+        if let At::Action(b, _) = at {
+            self.ends
+                .extend(self.own_rules(&self.program.bodies[b].owner));
+        } else if let Role::Makes(owner) = &function.role {
+            self.ends.extend(self.own_rules(owner));
+        }
+        self.ends = (self.ends.iter())
+            .map(|e| self.of_parts(&e.without_places()))
+            .collect();
+        let ends = self.ends.clone();
+        self.back(
+            &function.body,
+            ends_of_actions(at, &ends, self.base),
+            &Live::new(),
+        );
+        self.found.reverse();
+    }
+
+    /// The rules of the entity or aggregate `name`, on what a body gives.
+    fn own_rules(&self, name: &str) -> Vec<Expr> {
+        let base = self.base;
+        (self.rules_of(name).iter())
+            .map(|rule| rule.map_params(&|k| k + base))
+            .collect()
+    }
+
+    /// The rules of the entity or aggregate `name` and of the entities in its lists,
+    /// on it as parameter 0.
+    fn rules_of(&self, name: &str) -> Vec<Expr> {
+        let program = self.program;
+        let mut out: Vec<Expr> = (program.bodies.iter().filter(|b| b.owner == name))
+            .flat_map(|b| b.invariants.iter().map(|rule| rule.expr.clone()))
+            .collect();
+        let aggregate = program.aggregates.iter().find(|a| a.name == name);
+        let entity = program.entities.iter().find(|e| e.name == name);
+        let fields = (aggregate.map(|a| &a.fields)).or(entity.map(|e| &e.fields));
+        for (k, field) in fields.into_iter().flatten().enumerate() {
+            let Ty::List(of) = field.ty.plain() else {
+                continue;
+            };
+            let Ty::EntityRef(inner) = of.plain() else {
+                continue;
+            };
+            let own = boxed(Expr::Param(0));
+            let (name, field) = (name.to_string(), k);
+            let list = match aggregate {
+                Some(_) => Expr::AggregateField {
+                    of: own,
+                    aggregate: name,
+                    field,
+                },
+                None => Expr::EntityField {
+                    of: own,
+                    entity: name,
+                    field,
+                },
+            };
+            for rule in self.rules_of(inner) {
+                out.push(Expr::ListAll {
+                    element: (**of).clone(),
+                    of: boxed(list.clone()),
+                    item: boxed(rule),
+                });
+            }
+        }
+        out
+    }
+
+    /// `e` with every slot `l(k)`, also in the lists its firsts are of.
+    fn substituted(&mut self, e: &Expr, l: &dyn Fn(usize) -> Expr) -> Expr {
+        let base = self.base;
+        let mut read = BTreeSet::new();
+        params_read(e, 0, &mut read);
+        let mut now: HashMap<usize, usize> = HashMap::new();
+        for k in read.into_iter().filter(|k| *k >= base) {
+            let first = self.firsts[k - base].clone();
+            let first = First {
+                of: first.of.substitute(&Expr::Param, l),
+                count: first.count.substitute(&Expr::Param, l),
+            };
+            now.insert(k, self.first(first));
+        }
+        e.substitute(&|k| Expr::Param(now.get(&k).copied().unwrap_or(k)), l)
+    }
+
+    /// The parameter that stands for `first`.
+    fn first(&mut self, first: First) -> usize {
+        let known = self.firsts.iter().position(|f| *f == first);
+        self.base
+            + known.unwrap_or_else(|| {
+                self.firsts.push(first);
+                self.firsts.len() - 1
+            })
+    }
+
+    /// Whether `e` reads one of `slots`, also in what its firsts are of.
+    fn reads(&self, e: &Expr, slots: &HashSet<usize>) -> bool {
+        let such = |k: usize| slots.contains(&k);
+        let mut read = BTreeSet::new();
+        params_read(e, 0, &mut read);
+        reads_let(e, &such)
+            || (read.into_iter())
+                .filter_map(|k| self.firsts.get(k.checked_sub(self.base)?))
+                .any(|first| reads_let(&first.of, &such) || reads_let(&first.count, &such))
+    }
+
+    /// What is asked at the begin of `block`, where `after` is asked at its
+    /// end, and the guesses for the loops in it. `live`: what the slots have
+    /// before it.
+    fn back(&mut self, block: &'p [FnStmt], after: Vec<Expr>, live: &Live) -> Vec<Expr> {
+        let mut lives = Vec::new();
+        if has_loop(block) {
+            let mut live = live.clone();
+            for s in block {
+                lives.push(live.clone());
+                for inner in s.blocks() {
+                    live.extend(set_in(inner).into_iter().map(|k| (k, None)));
+                }
+                live.extend(s.sets().into_iter().map(|k| (k, None)));
+                if let FnStmt::Let { slot, value } = s {
+                    let own = reads_let(value, &|k| k == *slot);
+                    live.insert(*slot, (!own).then(|| value.without_places()));
+                }
+            }
+        }
+        let mut asked = after;
+        for (k, s) in block.iter().enumerate().rev() {
+            asked = self.step(s, asked, lives.get(k).unwrap_or(live));
+        }
+        asked
+    }
+
+    fn step(&mut self, s: &'p FnStmt, after: Vec<Expr>, live: &Live) -> Vec<Expr> {
+        let mut out = Vec::new();
+        match s {
+            FnStmt::Return(value) => {
+                let value = value.without_places();
+                let base = self.base;
+                let around = self.inside.last().and_then(|slot| self.kept.get(slot));
+                let kept = |end: &Expr| {
+                    around.is_some_and(|kept| {
+                        (kept.iter()).any(|kept| kept.of_returned() && kept.expr == *end)
+                    })
+                };
+                let ends = self.ends.iter().filter(|end| !kept(end)).cloned();
+                for end in ends.collect::<Vec<_>>() {
+                    let end = end.substitute(
+                        &|k| match k == base {
+                            true => value.clone(),
+                            false => Expr::Param(k),
+                        },
+                        &Expr::Let,
+                    );
+                    put(&mut out, end);
+                }
+            }
+            FnStmt::Let { slot, .. }
+            | FnStmt::Make { slot, .. }
+            | FnStmt::Identify { slot, .. } => {
+                let value = match s {
+                    FnStmt::Let { value, .. } | FnStmt::Make { value, .. } => {
+                        value.without_places()
+                    }
+                    FnStmt::Identify {
+                        source,
+                        aggregate,
+                        identity,
+                        ..
+                    } => self.identified(*source, aggregate, identity),
+                    _ => unreachable!("puts a value in a slot"),
+                };
+                for e in after {
+                    let e = self.substituted(&e, &|k| match k == *slot {
+                        true => value.clone(),
+                        false => Expr::Let(k),
+                    });
+                    put(&mut out, e);
+                }
+            }
+            FnStmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                let cond = cond.without_places();
+                let a = self.back(then, after.clone(), live);
+                let b = self.back(otherwise, after, live);
+                let not = Expr::Not(boxed(cond.clone()));
+                for (side, other, when) in [(&a, &b, &cond), (&b, &a, &not)] {
+                    for e in side {
+                        match other.contains(e) {
+                            true => put(&mut out, e.clone()),
+                            false => {
+                                put(
+                                    &mut out,
+                                    Expr::Implies(boxed(when.clone()), boxed(e.clone())),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            FnStmt::Match { arms, .. } => {
+                for arm in arms {
+                    for e in self.back(arm, after.clone(), live) {
+                        put(&mut out, e);
+                    }
+                }
+            }
+            FnStmt::For {
+                slot,
+                from,
+                to,
+                invariants,
+                body,
+                ..
+            } => {
+                let walk = self.walk(*slot, from, to, body);
+                let written: Vec<Expr> = (invariants.iter())
+                    .map(|i| i.expr.without_places())
+                    .collect();
+                out = self.through(&walk, after, &written, live);
+            }
+            FnStmt::Repeat { body } | FnStmt::Try { body, .. } => {
+                let sets = s.sets().into_iter().collect();
+                let after: Vec<Expr> = (after.into_iter())
+                    .filter(|e| !self.reads(e, &sets))
+                    .collect();
+                let after = match s {
+                    FnStmt::Try { .. } => after,
+                    _ => Vec::new(),
+                };
+                out = self.back(body, after, live);
+            }
+            FnStmt::Check { cond, .. } => {
+                out = after;
+                put(&mut out, self.of_parts(&cond.without_places()));
+            }
+            FnStmt::Fail { .. } | FnStmt::Stop => {}
+            FnStmt::Write(_)
+            | FnStmt::Defer(_)
+            | FnStmt::Ask { .. }
+            | FnStmt::Command { .. }
+            | FnStmt::Act { .. }
+            | FnStmt::Store { .. } => {
+                if let Some((callee, args, slot)) = At::called(self.program, s) {
+                    self.asked_of(callee, slot.map(Expr::Let).as_ref(), &args, &after);
+                    for rule in required(callee.function(self.program)) {
+                        put(&mut out, self.of_parts(&on(&rule, &args)));
+                    }
+                }
+                let sets = s.sets().into_iter().collect();
+                let after = after.into_iter().filter(|e| !self.reads(e, &sets));
+                after.for_each(|e| put(&mut out, e));
+            }
+        }
+        for e in s.exprs() {
+            if !matches!(s, FnStmt::For { .. }) {
+                self.needs(e, &mut out);
+            }
+        }
+        for e in &out {
+            self.asked_of_calls(e);
+        }
+        out
+    }
+
+    /// What the values made in `e` and the functions it calls need, outside of
+    /// what it does with each item.
+    fn needs(&self, e: &Expr, out: &mut Vec<Expr>) {
+        let of_value = |value: usize, fields: &[Expr], out: &mut Vec<Expr>| {
+            for rule in &self.program.invariants {
+                if !rule.refinement && rule.value == value {
+                    put(out, on(&rule.expr, fields));
+                }
+            }
+        };
+        match e {
+            Expr::Call { function, args, .. } => {
+                for rule in required(&self.program.functions[*function]) {
+                    put(out, self.of_parts(&on(&rule, args)));
+                }
+            }
+            Expr::Record { value, fields, .. } => of_value(*value, fields, out),
+            // All its fields: the others are those it had.
+            Expr::With {
+                base,
+                value,
+                fields: new,
+                ..
+            } => {
+                let many = self.program.values[*value].fields.len();
+                let field = |field: usize| match new.iter().find(|(k, _)| *k == field) {
+                    Some((_, new)) => new.clone(),
+                    None => Expr::Field {
+                        of: base.clone(),
+                        value: *value,
+                        field,
+                    },
+                };
+                of_value(*value, &(0..many).map(field).collect::<Vec<_>>(), out);
+            }
+            Expr::At { site, of } => {
+                let sites = &self.function.refined.sites;
+                if let Some((_, k)) = sites.iter().find(|(s, _)| s == site) {
+                    let name = self.program.refinements[*k].name.clone();
+                    let base = Box::new(Ty::Bool);
+                    for (_, rule) in self.program.rule_chain(&Ty::Refined { name, base }) {
+                        let rule = &self.program.invariants[rule].expr;
+                        put(out, on(rule, std::slice::from_ref(&**of)));
+                    }
+                }
+                if let Expr::ListAt { of, position, .. } = &**of {
+                    let (of, position) = (of.without_places(), position.without_places());
+                    let count = Expr::ListCount(boxed(of));
+                    put(
+                        out,
+                        order(OrderOp::Ge, false, position.clone(), Expr::Int(0)),
+                    );
+                    put(out, order(OrderOp::Lt, false, position, count));
+                }
+            }
+            _ => {}
+        }
+        for (part, own) in parts_of(e) {
+            if own == 0 {
+                self.needs(part, out);
+            }
+        }
+    }
+
+    /// Whether `body` calls one that something is asked of.
+    fn calls_a_loop(&self, body: &[FnStmt]) -> bool {
+        (calls_of(self.program, body).into_iter()).any(|at| self.is_asked(at))
+    }
+
+    /// Whether something is asked of the body `at`: where it has a loop, or calls one
+    /// that does, however many calls are between them.
+    fn is_asked(&self, at: At) -> bool {
+        if let Some(is) = self.asked.borrow().get(&at) {
+            return *is;
+        }
+        let mut seen = HashSet::from([at]);
+        let mut left = vec![at];
+        let mut is = false;
+        while let Some(next) = left.pop() {
+            let body = &next.function(self.program).body;
+            is = asked_about(body);
+            if is {
+                break;
+            }
+            let calls = calls_of(self.program, body).into_iter();
+            left.extend(calls.filter(|called| seen.insert(*called)));
+        }
+        self.asked.borrow_mut().insert(at, is);
+        is
+    }
+
+    /// Says to the functions that `e` calls what it asks of their results.
+    fn asked_of_calls(&mut self, e: &Expr) {
+        let mut calls = Vec::new();
+        fn outside<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
+            if let Expr::Call { .. } = e {
+                out.push(e);
+            }
+            for (part, own) in parts_of(e) {
+                if own == 0 {
+                    outside(part, out);
+                }
+            }
+        }
+        outside(e, &mut calls);
+        for call in calls {
+            let Expr::Call { function, args, .. } = call else {
+                unreachable!("a call");
+            };
+            if !self.is_asked(At::Function(*function)) || e == call {
+                continue;
+            }
+            self.asked_of(
+                At::Function(*function),
+                Some(call),
+                args,
+                std::slice::from_ref(e),
+            );
+        }
+    }
+
+    /// Says to the body `callee`, that is given `args` and gives `result`, or changes it
+    /// to that, what `asked` asks of it: each part of that which may hold on its own,
+    /// without what is not known there.
+    fn asked_of(&mut self, callee: At, result: Option<&Expr>, args: &[Expr], asked: &[Expr]) {
+        let Some(result) = result else { return };
+        if !self.is_asked(callee) {
+            return;
+        }
+        let mut parts = Vec::new();
+        asked.iter().for_each(|e| taken_apart(e, &mut parts));
+        let own = Expr::Param(RESULT + args.len());
+        // As it is written, and what that says.
+        let said: Vec<Expr> = parts.iter().map(|e| self.unfolded(e)).collect();
+        for e in said {
+            if !parts.contains(&e) {
+                taken_apart(&e, &mut parts);
+            }
+        }
+        for e in parts {
+            let mut of = with_for(&e, result, &own);
+            if of == e {
+                continue;
+            }
+            // What it is given is read there by its own names.
+            for (k, arg) in args.iter().enumerate() {
+                let written = matches!(
+                    arg,
+                    Expr::Int(_) | Expr::Bool(_) | Expr::Dec(_) | Expr::Text(_)
+                );
+                if !written && arg != result {
+                    of = with_for(&of, &arg.without_places(), &Expr::Param(RESULT + k));
+                }
+            }
+            let unknown = |e: &Expr, inside: usize| {
+                let mut read = BTreeSet::new();
+                params_read(e, inside, &mut read);
+                read.iter().any(|k| *k < RESULT) || reads_let(e, &|_| true)
+            };
+            let of = simple(&without_unknown(&of, 0, &unknown));
+            if unknown(&of, 0) {
+                continue;
+            }
+            let of = replaced(&of, 0, &mut |part, _| match part {
+                Expr::Param(k) if *k >= RESULT => Some(Expr::Param(k - RESULT)),
+                _ => None,
+            });
+            self.of_callees.push((callee, of));
+        }
+    }
+
+    /// `e` with what the calls in it say that work out one expression, or look for an
+    /// item for which something is so.
+    fn unfolded(&self, e: &Expr) -> Expr {
+        simple(&self.said(e, &mut { MOST_UNFOLDED }, &|_| true))
+    }
+
+    /// `e`, where what is asked of something with fields is asked of those of its fields
+    /// that it reads: the others may change.
+    fn of_parts(&self, e: &Expr) -> Expr {
+        fn has_fields(ty: &Ty) -> bool {
+            matches!(
+                ty.plain(),
+                Ty::EntityRef(_) | Ty::Aggregate(_) | Ty::ValueRef(_)
+            )
+        }
+        let functions = &self.program.functions;
+        let whole = |function: &Function| function.refined.params.iter().any(has_fields);
+        simple(&self.said(e, &mut { MOST_UNFOLDED }, &|function| {
+            whole(&functions[function])
+        }))
+    }
+
+    /// `e` with what the calls say that are `such`, of at most `left` calls: a function
+    /// may call itself.
+    fn said(&self, e: &Expr, left: &mut usize, such: &dyn Fn(usize) -> bool) -> Expr {
+        replaced(e, 0, &mut |part, _| {
+            let Expr::Call { function, args, .. } = part else {
+                return None;
+            };
+            if !such(*function) {
+                return None;
+            }
+            let body = &self.program.functions[*function].body;
+            let says = match body.as_slice() {
+                [FnStmt::Return(value)] => value.without_places(),
+                _ => looks_for(body)?,
+            };
+            *left = left.checked_sub(1)?;
+            let args: Vec<Expr> = (args.iter())
+                .map(|arg| self.said(arg, left, such))
+                .collect();
+            let says = on(&says, &args);
+            (!larger(&says, MOST_PARTS)).then(|| self.said(&says, left, such))
+        })
+    }
+
+    /// The aggregate in the slot `source` with its identity.
+    fn identified(&self, source: usize, aggregate: &str, identity: &Expr) -> Expr {
+        let of = self
+            .program
+            .aggregates
+            .iter()
+            .find(|a| a.name == *aggregate);
+        Expr::EntityWith {
+            of: boxed(Expr::Let(source)),
+            entity: aggregate.to_string(),
+            fields: (of.iter())
+                .map(|a| (a.key, identity.without_places()))
+                .collect(),
+            written: Default::default(),
+        }
+    }
+
+    fn walk<'a>(&self, slot: usize, from: &'a Expr, to: &'a Expr, body: &'a [FnStmt]) -> Walk<'a> {
+        let mut changed = set_in(body);
+        changed.insert(slot);
+        let mut walked: Vec<(Expr, Expr, Ty)> = Vec::new();
+        every_statement(body, &mut |s| {
+            for e in s.exprs() {
+                every_expr(e, &mut |e| {
+                    let Expr::ListAt {
+                        of,
+                        position,
+                        element,
+                        ..
+                    } = e
+                    else {
+                        return;
+                    };
+                    let position = position.without_places();
+                    let next = match &position {
+                        Expr::Let(k) => *k == slot,
+                        Expr::Arith {
+                            op: ArithOp::Add | ArithOp::Sub,
+                            dec: false,
+                            left,
+                            right,
+                            ..
+                        } => **left == Expr::Let(slot) && matches!(**right, Expr::Int(_)),
+                        _ => false,
+                    };
+                    let list = of.without_places();
+                    if next
+                        && !reads_let(&list, &|k| changed.contains(&k))
+                        && !walked.iter().any(|(of, ..)| *of == list)
+                    {
+                        let count = arith(ArithOp::Add, position, Expr::Int(1));
+                        walked.push((list, count, element.clone()));
+                    }
+                });
+            }
+        });
+        Walk {
+            slot,
+            from,
+            to,
+            body,
+            changed,
+            walked,
+        }
+    }
+
+    /// What `e`, asked after the loop, is said of the rounds so far: every way.
+    fn so_far(&mut self, walk: &Walk<'_>, live: &Live, e: &Expr) -> Vec<Expr> {
+        let mut out = vec![e.clone()];
+        let round = Expr::Let(walk.slot);
+        let to = walk.to.without_places();
+        let mut firsts = e.clone();
+        for (list, count, _) in &walk.walked {
+            let first = First {
+                of: list.clone(),
+                count: count.clone(),
+            };
+            let first = Expr::Param(self.first(first));
+            // How many there are, of what is said of those so far, is how many
+            // those are.
+            let mut called = vec![list.clone()];
+            // The list may have a name of its own, or be of something that has one, and
+            // what is asked say what that is.
+            while called.len() <= MOST_NAMES {
+                let last = called.last().expect("the list");
+                let is = last.substitute(&Expr::Param, &|k| match live.get(&k) {
+                    Some(Some(is)) => is.clone(),
+                    _ => Expr::Let(k),
+                });
+                if is == *last || reads_let(&is, &|k| walk.changed.contains(&k)) {
+                    break;
+                }
+                called.push(is);
+            }
+            for list in called {
+                let all = Expr::ListCount(boxed(list.clone()));
+                firsts = with_for(&with_for(&firsts, &all, count), &list, &first);
+            }
+        }
+        put(&mut out, firsts.clone());
+        // The number after the last one, too.
+        let mut ends = vec![(to.clone(), round.clone())];
+        if let Expr::Arith {
+            op: ArithOp::Sub,
+            dec: false,
+            left,
+            right,
+            ..
+        } = &to
+            && **right == Expr::Int(1)
+        {
+            ends.push((
+                (**left).clone(),
+                arith(ArithOp::Add, round.clone(), Expr::Int(1)),
+            ));
+        }
+        for e in [firsts, e.clone()] {
+            let mut e = e;
+            for (from, now) in &ends {
+                if !matches!(from, Expr::Int(_)) {
+                    e = with_for(&e, from, now);
+                }
+            }
+            put(&mut out, e);
+        }
+        out
+    }
+
+    /// The numbers and lists the rounds of a loop change, with whether they are
+    /// `Decimal`s, or `None` for a list: slots, and fields of what is in one.
+    fn changing(&self, walk: &Walk<'_>, live: &Live) -> Vec<(Expr, Option<bool>)> {
+        let mut out: Vec<(Expr, Option<bool>)> = Vec::new();
+        let kind = |ty: &Ty| match ty.plain() {
+            Ty::Int => Some(Some(false)),
+            Ty::Decimal => Some(Some(true)),
+            Ty::List(_) => Some(None),
+            _ => None,
+        };
+        let own = |k: usize| walk.changed.contains(&k) && live.contains_key(&k);
+        let mut add = |e: &Expr, ty: &Ty| {
+            let e = e.without_places();
+            if let Some(kind) = kind(ty)
+                && !out.iter().any(|(known, _)| *known == e)
+            {
+                out.push((e, kind));
+            }
+        };
+        let mut slots: Vec<usize> = walk.changed.iter().copied().filter(|k| own(*k)).collect();
+        slots.sort_unstable();
+        for k in slots {
+            add(&Expr::Let(k), &self.function.let_types[k]);
+        }
+        fn root(e: &Expr) -> Option<usize> {
+            match e {
+                Expr::Let(k) => Some(*k),
+                Expr::Field { of, .. }
+                | Expr::AggregateField { of, .. }
+                | Expr::EntityField { of, .. }
+                | Expr::At { of, .. } => root(of),
+                _ => None,
+            }
+        }
+        every_statement(walk.body, &mut |s| {
+            for e in s.exprs() {
+                every_expr(e, &mut |e| {
+                    let ty = match e {
+                        Expr::Field { value, field, .. } => self.program.field_type(*value, *field),
+                        Expr::AggregateField {
+                            aggregate: name,
+                            field,
+                            ..
+                        }
+                        | Expr::EntityField {
+                            entity: name,
+                            field,
+                            ..
+                        } => (self.program.aggregates.iter().map(|a| (&a.name, &a.fields)))
+                            .chain(self.program.entities.iter().map(|e| (&e.name, &e.fields)))
+                            .find(|(n, _)| *n == name)
+                            .map(|(_, fields)| &fields[*field].ty),
+                        _ => None,
+                    };
+                    if let Some(ty) = ty
+                        && root(e).is_some_and(own)
+                    {
+                        add(e, ty);
+                    }
+                });
+            }
+        });
+        out
+    }
+
+    /// What is asked before a loop, where `after` is asked after it, and the
+    /// guesses for it and the loops in it.
+    fn through(
+        &mut self,
+        walk: &Walk<'p>,
+        after: Vec<Expr>,
+        written: &[Expr],
+        live: &Live,
+    ) -> Vec<Expr> {
+        let mut apart = Vec::new();
+        for e in after.iter().chain(written) {
+            taken_apart(e, &mut apart);
+        }
+        let mut guesses: Vec<Expr> = Vec::new();
+        for e in &apart {
+            for e in self.so_far(walk, live, e) {
+                self.guess(walk, &mut guesses, e);
+            }
+        }
+        // What is asked holds after a round where the loops in it are asked for
+        // it; what is guessed of numbers they guess of their own.
+        let mut ends = guesses.clone();
+        for e in self.numbers(walk, live) {
+            self.guess(walk, &mut guesses, e);
+        }
+        let mut inside = live.clone();
+        inside.extend(
+            walk.changed
+                .iter()
+                .filter(|k| live.contains_key(k))
+                .map(|k| (*k, None)),
+        );
+        ends.extend(written.iter().cloned());
+        let all = ends.clone();
+        if let Some(kept) = self.kept.get(&walk.slot) {
+            ends.retain(|e| {
+                let (expr, firsts) = self.with_firsts(e);
+                !(kept.iter()).any(|kept| kept.expr == expr && kept.firsts == firsts)
+            });
+        }
+        ends.truncate(MOST_ASKED);
+        let asked = guesses.len();
+        let of_each = match (walk.body.iter()).any(|s| s.blocks().into_iter().any(has_loop))
+            || walk.body.iter().any(|s| matches!(s, FnStmt::For { .. }))
+        {
+            true => self.of_each_part(walk, &ends),
+            false => {
+                // A function called in a round is asked about its item, too.
+                let ends = self.of_each_part(walk, &ends);
+                if !ends.is_empty() && self.calls_a_loop(walk.body) {
+                    self.back(walk.body, ends, &inside);
+                }
+                Vec::new()
+            }
+        };
+        let mut inner = ends.clone();
+        inner.extend(of_each);
+        self.inside.push(walk.slot);
+        let begin = self.back(walk.body, inner, &inside);
+        self.inside.pop();
+        // What a round needs where it begins, the round before it is to leave.
+        let next = arith(ArithOp::Add, Expr::Let(walk.slot), Expr::Int(1));
+        let mut needed = Vec::new();
+        for e in &begin {
+            put(&mut needed, e.clone());
+            let mut only = e;
+            // Also where the round does not come to what needs it.
+            while let Expr::Implies(_, inner) = only {
+                only = inner;
+                put(&mut needed, only.clone());
+            }
+            taken_apart(only, &mut needed);
+        }
+        let mut before: Vec<Expr> = (after.iter())
+            .filter(|e| !self.reads(e, &walk.changed))
+            .cloned()
+            .collect();
+        for e in needed {
+            // What no round changes is so before the first.
+            if !self.reads(&e, &walk.changed) {
+                put(&mut before, e);
+                continue;
+            }
+            for (list, count, element) in &walk.walked {
+                if let Some(e) = self.of_all_items(walk, &e, list, count, element) {
+                    put(&mut before, e);
+                }
+            }
+            let e = self.substituted(&e, &|k| match k == walk.slot {
+                true => next.clone(),
+                false => Expr::Let(k),
+            });
+            // Where there is a next round.
+            let more = order(
+                OrderOp::Lt,
+                false,
+                Expr::Let(walk.slot),
+                walk.to.without_places(),
+            );
+            self.guess(walk, &mut guesses, Expr::Implies(boxed(more), boxed(e)));
+        }
+        // Before the first round nothing is walked.
+        let start = arith(ArithOp::Sub, walk.from.without_places(), Expr::Int(1));
+        for e in self.walked_nothing(&all) {
+            let e = self.substituted(&e, &|k| match k == walk.slot {
+                true => start.clone(),
+                false => Expr::Let(k),
+            });
+            put(&mut before, e);
+        }
+        let base = self.base;
+        let mut guesses: Vec<Guess> = (guesses.iter().enumerate())
+            .map(|(k, e)| {
+                let (expr, firsts) = self.with_firsts(e);
+                Guess {
+                    name: format!("guess {}", k + 1),
+                    expr,
+                    firsts,
+                    from: match k < asked {
+                        true => From::Asked,
+                        false => From::Needed,
+                    },
+                    proved: false,
+                }
+            })
+            .collect();
+        if returns(walk.body) {
+            for e in &self.ends {
+                let mut read = BTreeSet::new();
+                params_read(e, 0, &mut read);
+                if read.contains(&base) {
+                    guesses.push(Guess {
+                        name: format!("guess {}", guesses.len() + 1),
+                        expr: e.clone(),
+                        firsts: Vec::new(),
+                        from: From::Returned,
+                        proved: false,
+                    });
+                }
+            }
+        }
+        self.found.push((walk.slot, guesses));
+        before
+    }
+
+    /// `e` as a guess says it: with only the firsts that it reads.
+    fn with_firsts(&self, e: &Expr) -> (Expr, Vec<First>) {
+        let base = self.base;
+        let mut read = BTreeSet::new();
+        params_read(e, 0, &mut read);
+        let firsts: Vec<usize> = read.into_iter().filter(|k| *k >= base).collect();
+        let place = |k: usize| firsts.iter().position(|f| *f == k).map(|p| base + p);
+        (
+            e.map_params(&|k| place(k).unwrap_or(k)),
+            (firsts.iter())
+                .map(|k| self.firsts[k - base].clone())
+                .collect(),
+        )
+    }
+
+    /// What `ends` say of the items walked so far, said of those before the last
+    /// one and of the last one alone: a loop in a round is about that one.
+    fn of_each_part(&mut self, walk: &Walk<'_>, ends: &[Expr]) -> Vec<Expr> {
+        let mut out = Vec::new();
+        for e in ends {
+            let mut read = BTreeSet::new();
+            params_read(e, 0, &mut read);
+            let base = self.base;
+            for k in read.into_iter().filter(|k| *k >= base) {
+                let First { of, count } = self.firsts[k - self.base].clone();
+                let walked = (walk.walked.iter()).find(|(list, n, _)| *list == of && *n == count);
+                let Some((_, _, element)) = walked else {
+                    continue;
+                };
+                let before = arith(ArithOp::Sub, count, Expr::Int(1));
+                let last = Expr::List {
+                    element: element.clone(),
+                    items: vec![Expr::ListAt {
+                        element: element.clone(),
+                        of: boxed(of.clone()),
+                        position: boxed(before.clone()),
+                        written: Default::default(),
+                    }],
+                    written: Default::default(),
+                };
+                let before = Expr::Param(self.first(First { of, count: before }));
+                for part in [before, last] {
+                    put(&mut out, with_for(e, &Expr::Param(k), &part));
+                }
+            }
+        }
+        out
+    }
+
+    /// Those of `guesses` that say nothing of what is walked so far.
+    fn walked_nothing(&self, guesses: &[Expr]) -> Vec<Expr> {
+        let base = self.base;
+        let walks = |e: &Expr| {
+            let mut read = BTreeSet::new();
+            params_read(e, 0, &mut read);
+            read.into_iter().any(|k| k >= base)
+        };
+        guesses.iter().filter(|e| !walks(e)).cloned().collect()
+    }
+
+    /// Adds `e` to `guesses`, if it may say something of the rounds: it reads
+    /// what they change, or what they have walked.
+    fn guess(&self, walk: &Walk<'_>, guesses: &mut Vec<Expr>, e: Expr) {
+        let e = simple(&e);
+        let mut changed = walk.changed.clone();
+        changed.remove(&walk.slot);
+        // What only a round has is not there after it.
+        let mut read = BTreeSet::new();
+        params_read(&e, 0, &mut read);
+        let walks = (read
+            .iter()
+            .filter_map(|k| self.firsts.get(k.checked_sub(self.base)?)))
+        .any(|first| reads_let(&first.count, &|k| k == walk.slot));
+        if (walks || self.reads(&e, &changed))
+            && !matches!(e, Expr::Bool(_))
+            && guesses.len() < MOST
+            && !guesses.contains(&e)
+        {
+            guesses.push(e);
+        }
+    }
+
+    /// `e`, which a round needs of the next item of `list`, said of all of them:
+    /// where it reads nothing else that a round changes.
+    fn of_all_items(
+        &self,
+        walk: &Walk<'_>,
+        e: &Expr,
+        list: &Expr,
+        count: &Expr,
+        element: &Ty,
+    ) -> Option<Expr> {
+        let position = arith(ArithOp::Sub, count.clone(), Expr::Int(1));
+        let marker = RESULT;
+        let of = replaced(e, 0, &mut |part, inside| match part {
+            Expr::ListAt {
+                of, position: at, ..
+            } if **of == moved_in(list, inside) && **at == moved_in(&position, inside) => {
+                Some(Expr::Param(marker + inside))
+            }
+            _ => None,
+        });
+        if of == *e || self.reads(&of, &walk.changed) {
+            return None;
+        }
+        let item = of.map_params(&|k| match k == marker {
+            true => 0,
+            false => k + 1,
+        });
+        Some(Expr::ListAll {
+            element: element.erased(),
+            of: boxed(list.clone()),
+            item: boxed(item),
+        })
+    }
+
+    /// Guesses about the numbers the rounds change and how many items the lists
+    /// have: against what they were, how many rounds there were, and each other.
+    fn numbers(&self, walk: &Walk<'_>, live: &Live) -> Vec<Expr> {
+        let mut out = Vec::new();
+        let slot = Expr::Let(walk.slot);
+        // How many rounds there were.
+        let rounds = match walk.from.without_places() {
+            Expr::Int(from) => arith(ArithOp::Add, slot, Expr::Int(1 - from)),
+            from => arith(ArithOp::Add, arith(ArithOp::Sub, slot, from), Expr::Int(1)),
+        };
+        let at_start = |e: &Expr| -> Option<Expr> {
+            let Expr::Let(k) = e else { return None };
+            let start = live.get(k)?.clone()?;
+            (!reads_let(&start, &|k| walk.changed.contains(&k))).then_some(start)
+        };
+        let places = self.changing(walk, live);
+        let whole: Vec<Expr> = (places.iter())
+            .filter_map(|(e, kind)| match kind {
+                Some(true) => None,
+                Some(false) => Some(e.clone()),
+                None => Some(Expr::ListCount(boxed(e.clone()))),
+            })
+            .take(MOST_NUMBERS)
+            .collect();
+        let steps = steps_of(walk.body);
+        // `e` changes by at most a step in each round, or by one in every round.
+        let by_steps = |out: &mut Vec<Expr>, e: &Expr, start: &Expr, down: bool| {
+            for step in &steps {
+                let all = match step {
+                    1 => rounds.clone(),
+                    step => Expr::Arith {
+                        op: ArithOp::Mul,
+                        dec: false,
+                        left: boxed(Expr::Int(*step)),
+                        right: boxed(rounds.clone()),
+                        written: Default::default(),
+                    },
+                };
+                for (op, bound) in [(ArithOp::Add, OrderOp::Le), (ArithOp::Sub, OrderOp::Ge)] {
+                    if op == ArithOp::Sub && !down {
+                        continue;
+                    }
+                    let end = arith(op, start.clone(), all.clone());
+                    out.push(Expr::Equal {
+                        ty: Ty::Int,
+                        left: boxed(e.clone()),
+                        right: boxed(end.clone()),
+                    });
+                    out.push(order(bound, false, e.clone(), end));
+                }
+            }
+        };
+        for (e, kind) in &places {
+            let start = at_start(e);
+            let Some(dec) = *kind else {
+                let count = Expr::ListCount(boxed(e.clone()));
+                let start = match start {
+                    Some(Expr::List { items, .. }) => {
+                        Expr::Int(i64::try_from(items.len()).unwrap_or(0))
+                    }
+                    Some(start) => Expr::ListCount(boxed(start)),
+                    None => Expr::Int(0),
+                };
+                by_steps(&mut out, &count, &start, false);
+                out.push(order(OrderOp::Ge, false, count, start));
+                continue;
+            };
+            let zero = match dec {
+                true => Expr::Dec("0".to_string()),
+                false => Expr::Int(0),
+            };
+            out.push(order(OrderOp::Ge, dec, e.clone(), zero));
+            if let Some(start) = &start {
+                for op in [OrderOp::Ge, OrderOp::Le] {
+                    out.push(order(op, dec, e.clone(), start.clone()));
+                }
+            }
+            if !dec {
+                let start = start.unwrap_or(Expr::Int(0));
+                by_steps(&mut out, e, &start, true);
+            }
+        }
+        for a in &whole {
+            for b in &whole {
+                if a != b {
+                    out.push(order(OrderOp::Le, false, a.clone(), b.clone()));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// By how much a round may change a number: 1, and the first numbers written in
+/// `body`.
+fn steps_of(body: &[FnStmt]) -> Vec<i64> {
+    let mut out = vec![1];
+    every_statement(body, &mut |s| {
+        for e in s.exprs() {
+            every_expr(e, &mut |e| {
+                if let Expr::Int(k) = e
+                    && (2..=1000).contains(k)
+                    && out.len() < MOST_STEP_SIZES
+                    && !out.contains(k)
+                {
+                    out.push(*k);
+                }
+            });
+        }
+    });
+    out
+}
+
+/// What is asked at the end of a body that does not end with a `return`: of an
+/// action its rules, on what it changed (slot 0).
+fn ends_of_actions(at: At, ends: &[Expr], base: usize) -> Vec<Expr> {
+    match at {
+        At::Action(..) => (ends.iter())
+            .map(|e| {
+                e.substitute(
+                    &|k| match k == base {
+                        true => Expr::Let(0),
+                        false => Expr::Param(k),
+                    },
+                    &Expr::Let,
+                )
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Leaves out the guesses about the loops of `at` that some run shows are wrong.
+fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
+    let function = at.function(program.program);
+    let of = place_in_memory(function);
+    let mut wrong: HashMap<usize, Vec<bool>> = HashMap::new();
+    let mut guesses = Vec::new();
+    for ((_, slot), kept) in program.kept.iter().filter(|((f, _), _)| *f == of) {
+        let of_rounds = kept.iter().filter(|guess| !guess.of_returned());
+        guesses.extend(of_rounds.map(|guess| decided::tried::Guessed {
+            slot: *slot,
+            holds: &guess.expr,
+            firsts: (guess.firsts.iter()).map(|f| (&f.of, &f.count)).collect(),
+        }));
+    }
+    for (guess, is) in (guesses.iter()).zip(decided::tried::wrong(program, function, &guesses)) {
+        wrong.entry(guess.slot).or_default().push(is);
+    }
+    for (slot, wrong) in wrong {
+        let mut wrong = wrong.into_iter();
+        let kept = program.kept.get_mut(&(of, slot)).expect("one with guesses");
+        kept.retain(|guess| guess.of_returned() || !wrong.next().expect("one for each"));
+    }
+}
+
+/// Of the guesses for the loops of each body of `asked`, those that are proved
+/// to be kept, with what the rounds of the loops of `program` keep already, and
+/// what was proved.
+fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<certify::Proved>) {
+    let found: Vec<_> = (asked.iter())
+        .map(|_| std::sync::Mutex::new(None))
+        .collect();
+    let jobs: Vec<Run<'_>> = (asked.iter().zip(&found))
+        .map(|((at, (loops, asked)), found)| -> Run<'_> {
+            Box::new(move |_| {
+                let mut now = program.with(program.kept.clone());
+                let function = place_in_memory(at.function(program));
+                // What a round needs of the one before it only where what is
+                // asked is not proved without.
+                let mut tries = Tries::default();
+                let add = |now: &mut Proving<'_>, loops: &OfLoops, needed: bool| {
+                    for (slot, guesses) in loops {
+                        let kept = now.kept.entry((function, *slot)).or_default();
+                        kept.iter_mut().for_each(|kept| kept.proved = true);
+                        for guess in guesses {
+                            let known =
+                                |k: &Guess| k.expr == guess.expr && k.firsts == guess.firsts;
+                            if (needed || guess.from != From::Needed) && !kept.iter().any(known) {
+                                kept.push(guess.clone());
+                            }
+                        }
+                    }
+                };
+                for needed in [false, true] {
+                    let all = |now: &Proving<'_>| {
+                        (loops.iter())
+                            .map(|(slot, _)| now.kept[&(function, *slot)].len())
+                            .sum::<usize>()
+                    };
+                    match needed {
+                        false => add(&mut now, loops, false),
+                        true => {
+                            let mut more = Guesser::new(program, at.function(program));
+                            more.kept = (loops.iter())
+                                .map(|(slot, _)| (*slot, now.kept[&(function, *slot)].clone()))
+                                .collect();
+                            more.whole(*at, asked.clone());
+                            add(&mut now, &more.found, true);
+                        }
+                    }
+                    leave_out_wrong(&mut now, *at);
+                    let guessed = all(&now);
+                    while let Some(fewer) = drop_unkept(&now, *at, &mut tries) {
+                        now = now.with(fewer);
+                    }
+                    let needs = |(_, guesses): &(usize, Vec<Guess>)| {
+                        guesses.iter().any(|guess| guess.from == From::Needed)
+                    };
+                    if all(&now) == guessed || !loops.iter().any(needs) {
+                        break;
+                    }
+                }
+                now.kept.retain(|(of, _), _| *of == function);
+                *found.lock().expect("no proof panicked") = Some(now.kept);
+            })
+        })
+        .collect();
+    let outcomes = in_parallel(&jobs.iter().collect::<Vec<_>>(), &|| {});
+    drop(jobs);
+    let mut kept = program.kept.clone();
+    for found in found {
+        let found = found.into_inner().expect("no proof panicked");
+        kept.extend(found.expect("every proof ran"));
+    }
+    let proved = outcomes.into_iter().flat_map(|(_, proved)| proved);
+    (kept, proved.collect())
+}
+
+/// What the rounds keep of the loops of actions that call actions (SPEC.md
+/// §7.13.5): of the invariants of the aggregate those that are proved to be
+/// kept. With what was proved.
+pub(super) fn with_kept_rounds(program: &Program) -> (Proving<'_>, Vec<certify::Proved>) {
+    let mut asked = Vec::new();
+    for at in At::all(program) {
+        let function = at.function(program);
+        let mut loops = Vec::new();
+        every_statement(&function.body, &mut |s| {
+            if let FnStmt::For { slot, keeps, .. } = s
+                && !keeps.is_empty()
+            {
+                let guesses = keeps.iter().map(|rule| Guess {
+                    name: rule.name.clone(),
+                    expr: rule.expr.clone(),
+                    firsts: Vec::new(),
+                    from: From::Written,
+                    proved: false,
+                });
+                loops.push((*slot, guesses.collect()));
+            }
+        });
+        if !loops.is_empty() {
+            asked.push((at, (loops, Vec::new())));
+        }
+    }
+    let program = Proving::of(program);
+    if asked.is_empty() {
+        return (program, Vec::new());
+    }
+    let (kept, proved) = keep_proved(&program, asked);
+    (program.with(kept), proved)
+}
+
+/// How many steps the solver may take for the guesses of one body.
+const MOST_STEPS: u64 = BUDGET as u64;
+
+/// The proofs of guesses that were looked for.
+#[derive(Default)]
+struct Tries {
+    /// Whether what a script asks was proved: leaving out a guess that a proof
+    /// does not read leaves the script as it was.
+    known: HashMap<u64, Option<u32>>,
+    steps: u64,
+}
+
+impl Tries {
+    /// The proof of what `script` asks. Few tries with few steps each: most guesses
+    /// are wrong.
+    fn proved(&mut self, unit: &Unit<'_>, script: String) -> Option<(u32, String)> {
+        // Reading a long one takes time too, of which the solver counts nothing.
+        self.steps += (script.len() / 25) as u64;
+        let sums = &unit.sums;
+        let nearest = near::nearest(&script);
+        let scripts = [
+            (nearest.clone(), Models::None),
+            (sums.with_near_firsts(&script, false), Models::None),
+            (sums.with_near_firsts(&script, true), Models::None),
+            (sums.with_firsts_only(&script), Models::None),
+            (nearest, Models::Few),
+            (Some(script), Models::Few),
+        ];
+        for (script, models) in scripts {
+            let Some(script) = script else { continue };
+            let script = grounded(&script).unwrap_or(script);
+            let mut hasher = DefaultHasher::new();
+            (&script, models == Models::None).hash(&mut hasher);
+            let key = hasher.finish();
+            let found = match self.known.get(&key) {
+                Some(found) => *found,
+                None if self.steps > MOST_STEPS => return None,
+                None => {
+                    let (found, used) = solved_in(&script, BUDGET / 50, models);
+                    self.steps += u64::from(used);
+                    let found = matches!(found, Direct::Proved(_)).then_some(used);
+                    self.known.insert(key, found);
+                    found
+                }
+            };
+            if let Some(used) = found {
+                return Some((used, script));
+            }
+        }
+        None
+    }
+}
+
+/// What the rounds of the loops of `at` keep without the guesses that are not
+/// proved to be kept when all that are left are; `None` where all are.
+fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Rounds> {
+    let settled = Settled::default();
+    let subject = at.subject(program);
+    let (mut unit, mut env, assumed) = begun(Constants::Read, program, &subject, &settled);
+    let assumed = unit.requires(&env, &subject, assumed);
+    unit.keeping = Some(Vec::new());
+    unit.body(&mut env, &subject);
+    if let (false, Some(span)) = (unit.compares_none(), subject.sites.first()) {
+        unit.settle_merges(&|from| assumed.at(from), subject.path, *span);
+    }
+    let function = place_in_memory(at.function(program));
+    let guess = |slot: usize, k: usize| &program.kept[&(function, slot)][k];
+    // What is asked nowhere is not proved.
+    let asked = unit.keeping.take().expect("looked for");
+    let known: BTreeSet<(usize, usize)> = asked.iter().map(|(slot, k, _)| (*slot, *k)).collect();
+    let mut unkept: BTreeSet<(usize, usize)> = (program.kept.iter())
+        .filter(|((of, _), _)| *of == function)
+        .flat_map(|((_, slot), guesses)| (0..guesses.len()).map(|k| (*slot, k)))
+        .filter(|asked| !known.contains(asked))
+        .collect();
+    // The long ones go before anything is asked: what is taken to hold is in every
+    // question.
+    let long: Vec<_> = (asked.iter())
+        .filter(|(slot, k, index)| {
+            guess(*slot, *k).from != From::Written && unit.obligations[*index].term.len() > LONGEST
+        })
+        .map(|(slot, k, _)| (*slot, *k))
+        .collect();
+    let asked = if long.is_empty() { asked } else { Vec::new() };
+    unkept.extend(long);
+    let mut proofs = Vec::new();
+    for (slot, k, index) in asked {
+        if unkept.contains(&(slot, k)) || guess(slot, k).proved {
+            continue;
+        }
+        if guess(slot, k).from != From::Written && tries.steps > MOST_STEPS {
+            unkept.insert((slot, k));
+            continue;
+        }
+        let obligation = &unit.obligations[index];
+        let script = unit.script(index, assumed.at(index), obligation);
+        let proof = match guess(slot, k).from {
+            From::Written => match solve_lemma(&script, &unit.sums) {
+                Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
+                _ => unit.prove_focused(&script),
+            },
+            From::Asked | From::Needed | From::Returned => tries.proved(&unit, script),
+        };
+        match proof {
+            Some((used, script)) if !fragile(used) => proofs.push((obligation, script)),
+            _ => {
+                unkept.insert((slot, k));
+            }
+        }
+    }
+    if unkept.is_empty() {
+        for (obligation, script) in proofs {
+            let (Goal::Loop { name, .. }, Some(span)) = (&obligation.goal, subject.sites.first())
+            else {
+                continue;
+            };
+            let what = format!("the invariant `{name}` in the rounds of a loop");
+            certify::record(subject.path, *span, &what, None, &script);
+        }
+        return None;
+    }
+    let mut kept = program.kept.clone();
+    for ((of, slot), guesses) in &mut kept {
+        if *of == function {
+            let mut k = 0..;
+            guesses.retain(|_| !unkept.contains(&(*slot, k.next().expect("endless"))));
+        }
+    }
+    Some(kept)
+}

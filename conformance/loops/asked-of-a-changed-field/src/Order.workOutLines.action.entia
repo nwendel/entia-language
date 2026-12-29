@@ -1,0 +1,11 @@
+action Order.workOutLines() {
+    for each line in self.lines {
+        var highest := 0
+        for each price in line.prices {
+            if price > highest {
+                highest := price
+            }
+        }
+        line.highest := highest
+    }
+}

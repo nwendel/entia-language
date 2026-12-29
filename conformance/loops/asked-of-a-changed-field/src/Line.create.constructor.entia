@@ -1,0 +1,7 @@
+constructor Line.create(name: Identity<Line>) {
+    return Line {
+        name := name
+        prices := []
+        highest := 0
+    }
+}

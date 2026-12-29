@@ -1,0 +1,9 @@
+aggregate Basket {
+    identity key: Int
+    many: Int
+    dear: Int
+
+    invariants {
+        dearAmongMany: dear <= many
+    }
+}

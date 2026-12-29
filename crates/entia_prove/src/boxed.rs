@@ -8,7 +8,6 @@
 //! is only how the proofs hold them.
 
 use super::*;
-use entia_check::run::Boxed;
 use std::cell::OnceCell;
 use std::cmp::Ordering;
 
@@ -139,14 +138,6 @@ fn last_of(position: &str, count: &str) -> String {
     format!("(<= {position} (- {count} 1))")
 }
 
-/// The type of the one item of a part that is held as a list.
-pub(super) fn item_type(ty: &Ty) -> &Ty {
-    match ty {
-        Ty::List(of) => of,
-        other => unreachable!("a part that leads back, not {other:?}"),
-    }
-}
-
 /// `part` as the list of one item that a value holds it as.
 pub(super) fn as_one(part: Sym) -> Sym {
     Sym::List(Rc::new(vec![part]))
@@ -157,7 +148,7 @@ pub(super) fn as_one(part: Sym) -> Sym {
 pub(super) fn written<'s>(one: bool, ty: &'s Ty, held: &'s Sym) -> Option<(&'s Ty, &'s Sym)> {
     match held {
         _ if !one => Some((ty, held)),
-        Sym::List(items) => items.first().map(|item| (item_type(ty), item)),
+        Sym::List(items) => items.first().map(|item| (Boxed::item_type(ty), item)),
         _ => None,
     }
 }
@@ -189,7 +180,7 @@ impl Unit<'_> {
 
     /// The one item of `held`, of the type `ty` it is held as.
     pub(super) fn held_part(&mut self, ty: &Ty, held: &Sym) -> Sym {
-        let ty = item_type(ty);
+        let ty = Boxed::item_type(ty);
         match held {
             Sym::List(items) => match items.first() {
                 Some(item) => item.clone(),
@@ -207,7 +198,7 @@ impl Unit<'_> {
     pub(super) fn any_one(&mut self, ty: &Ty, name: &str, show: bool) -> Sym {
         if show && !self.in_one {
             self.in_one = true;
-            let part = self.any(item_type(ty), name, show);
+            let part = self.any(Boxed::item_type(ty), name, show);
             self.in_one = false;
             return as_one(part);
         }
@@ -230,7 +221,7 @@ impl Unit<'_> {
     /// `valid` of a part held as a list of the type `ty`. What is so of one
     /// that is not written out is only said where it is read ([`Self::tell`]).
     pub(super) fn valid_one(&mut self, ty: &Ty, held: &Sym, out: &mut Vec<String>) {
-        let ty = item_type(ty);
+        let ty = Boxed::item_type(ty);
         let list = match held {
             Sym::List(items) => {
                 let around = std::mem::take(&mut self.validating);
@@ -724,7 +715,7 @@ impl Unit<'_> {
                 for (k, (ty, held)) in types.iter().zip(held).enumerate() {
                     let boxed = self.program.boxed.field(*index, k);
                     let part = self.read_only(|unit| unit.read_field(*index, k, held));
-                    let ty = if boxed { item_type(ty) } else { ty };
+                    let ty = if boxed { Boxed::item_type(ty) } else { ty };
                     ends.push(self.ends_here(ty, &part, fields - 1)?);
                 }
                 Some(failing::all_of(&ends))

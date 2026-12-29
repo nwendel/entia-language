@@ -115,7 +115,7 @@ struct AmidChanges<'p> {
 }
 
 impl<'p> AmidChanges<'p> {
-    fn of(program: &'p Program) -> Self {
+    fn of(program: &'p Proving<'p>) -> Self {
         let mut functions: HashSet<usize> = HashSet::new();
         let mut bodies = HashSet::new();
         let mut read = Vec::new();
@@ -142,7 +142,7 @@ impl<'p> AmidChanges<'p> {
         AmidChanges { functions, bodies }
     }
 
-    fn has(&self, program: &Program, of: Of<'_>) -> bool {
+    fn has(&self, program: &Proving<'_>, of: Of<'_>) -> bool {
         match of {
             Of::Function(k) => self.functions.contains(&k),
             Of::Body(function, _) => self.has_body(program, function),
@@ -150,7 +150,7 @@ impl<'p> AmidChanges<'p> {
         }
     }
 
-    fn has_body(&self, program: &Program, function: &Function) -> bool {
+    fn has_body(&self, program: &Proving<'_>, function: &Function) -> bool {
         match function.makes() {
             Some(_) => {
                 (self.functions.iter()).any(|k| std::ptr::eq(&program.functions[*k], function))
@@ -214,6 +214,7 @@ fn same(a: &Rule, b: &Rule) -> bool {
 /// The rules of `program` that contradict each other (SPEC.md §7.64).
 pub fn contradictions(program: &Program) -> Contradictions {
     let program = &*boxed::boxed(program);
+    let program = &Proving::of(program);
     let mut all: Vec<Of<'_>> = (0..program.values.len()).map(Of::Value).collect();
     all.extend((0..program.refinements.len()).map(Of::Refinement));
     all.extend((0..program.entities.len() + program.aggregates.len()).map(Of::Owner));
@@ -248,8 +249,8 @@ pub fn contradictions(program: &Program) -> Contradictions {
     let uses: Vec<Of<'_>> = declared.values().flatten().copied().collect();
     let answers: Vec<_> = uses.iter().map(|_| std::sync::Mutex::new(None)).collect();
     let amid = std::sync::OnceLock::new();
-    let jobs: Vec<Job<'_>> = (uses.iter().zip(&answers))
-        .map(|(&of, answer)| -> Job<'_> {
+    let jobs: Vec<Run<'_>> = (uses.iter().zip(&answers))
+        .map(|(&of, answer)| -> Run<'_> {
             let amid = &amid;
             Box::new(move |_| {
                 let amid = || (amid.get_or_init(|| AmidChanges::of(program))).has(program, of);
@@ -257,7 +258,7 @@ pub fn contradictions(program: &Program) -> Contradictions {
             })
         })
         .collect();
-    in_parallel(&jobs, &|| {});
+    in_parallel(&jobs.iter().collect::<Vec<_>>(), &|| {});
     drop(jobs);
     let mut answers = (answers.into_iter())
         .map(|answer| answer.into_inner().expect("no proof panicked"))
@@ -333,7 +334,7 @@ fn diagnostic(of: Of<'_>, own: &[Named<'_>], others: &[Named<'_>]) -> Diagnostic
 }
 
 /// The rules `of` states itself, in the order they are written.
-fn own_rules<'p>(program: &'p Program, of: Of<'p>) -> Vec<(RuleId, Named<'p>)> {
+fn own_rules<'p>(program: &'p Proving<'p>, of: Of<'p>) -> Vec<(RuleId, Named<'p>)> {
     let ids: Vec<RuleId> = match of {
         Of::Value(_) | Of::Refinement(_) => (program.invariants.iter().enumerate())
             .filter(|(_, i)| !i.from_side && is_of(i, of))
@@ -362,7 +363,7 @@ fn is_of(i: &Invariant, of: Of<'_>) -> bool {
     }
 }
 
-fn named(program: &Program, id: RuleId) -> Named<'_> {
+fn named<'p>(program: &'p Proving<'p>, id: RuleId) -> Named<'p> {
     let invariant = |name: &str, of: &str| Rule {
         kind: "invariant",
         name: name.to_string(),
@@ -395,7 +396,7 @@ fn named(program: &Program, id: RuleId) -> Named<'_> {
 }
 
 /// The rules of the `requires` of `of`, a function or a body.
-fn required<'p>(program: &'p Program, of: Of<'p>) -> Vec<(&'p Expr, Named<'p>)> {
+fn required<'p>(program: &'p Proving<'p>, of: Of<'p>) -> Vec<(&'p Expr, Named<'p>)> {
     let named = |function: &'p Function, of: String, name: &str, at: Span| Named {
         rule: Rule {
             kind: "requires",
@@ -448,7 +449,7 @@ fn own_rule(s: &FnStmt) -> Option<(&Expr, &Need)> {
 
 /// What the rules of `of` say. `amid`: whether it may be given what is in the
 /// middle of a change.
-fn answered<'p>(program: &'p Program, of: Of<'p>, amid: &dyn Fn() -> bool) -> Answered<'p> {
+fn answered<'p>(program: &'p Proving<'p>, of: Of<'p>, amid: &dyn Fn() -> bool) -> Answered<'p> {
     let own = own_rules(program, of);
     let mut left_out = BTreeSet::new();
     let Some(mut found) = contradict(program, of, &left_out) else {
@@ -497,7 +498,7 @@ fn answered<'p>(program: &'p Program, of: Of<'p>, amid: &dyn Fn() -> bool) -> An
 
 /// The rules and promises that were stated, where it is proved that nothing keeps those of
 /// `of` and of what it reads, without those `left_out`.
-fn contradict(program: &Program, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Option<Rules> {
+fn contradict(program: &Proving<'_>, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Option<Rules> {
     let whole;
     let subject = match of {
         Of::Value(_) | Of::Refinement(_) => {
@@ -612,7 +613,7 @@ enum Line {
 /// that did not follow there. The lines from the obligation `reported` on rest on
 /// one that is an error of its own, so nothing is said of them.
 pub(super) fn never_given(
-    program: &Program,
+    program: &Proving<'_>,
     subject: &Subject<'_>,
     settled: &Settled,
     open: &BTreeSet<usize>,
@@ -666,7 +667,7 @@ struct Only {
 
 /// The lines of `never_given`, and the rules that were stated to find them.
 fn false_lines(
-    program: &Program,
+    program: &Proving<'_>,
     subject: &Subject<'_>,
     settled: &Settled,
     open: &BTreeSet<usize>,
@@ -834,7 +835,7 @@ fn never_true(subject: &Subject<'_>, site: usize, need: &Needs) -> Diagnostic {
 
 /// The functions that `function`, a use of one that takes functions, was made
 /// for: they are named after it (`twice<Int>(half)`, SPEC.md §7.39.5).
-fn given_to(program: &Program, function: &Function) -> Vec<usize> {
+fn given_to(program: &Proving<'_>, function: &Function) -> Vec<usize> {
     let mut depth = 0;
     let mut start = None;
     let mut names = Vec::new();

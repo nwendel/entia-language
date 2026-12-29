@@ -1,0 +1,3 @@
+function twoDown(): Int {
+    return down(Chain { size := 3, next := Chain { size := 2, next := Chain { size := 1, next := none } } }, 5).size
+}

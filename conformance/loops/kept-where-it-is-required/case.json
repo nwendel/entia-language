@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What an action requires holds in every run of it that is looked at to find what its rounds keep: a rule that only holds with what it requires, and with what the actions it calls require, is not left out.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

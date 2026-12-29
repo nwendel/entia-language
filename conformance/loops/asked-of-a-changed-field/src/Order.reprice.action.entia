@@ -1,0 +1,12 @@
+action Order.reprice(prices: List<Int>) {
+    var highest := 0
+    for each price in prices {
+        if price > highest {
+            highest := price
+        }
+    }
+    for each line in self.lines {
+        line.highest := highest
+        line.prices := prices
+    }
+}

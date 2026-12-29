@@ -376,7 +376,7 @@ pub(super) struct Lemma {
 /// Whether a value of type `ty` given to a call can be written by a
 /// command: an entity only as itself, made by a constructor (checked
 /// where it is made); none inside a list, an option or a value.
-fn plain(program: &Program, ty: &Ty, depth: usize) -> bool {
+fn plain(program: &Proving<'_>, ty: &Ty, depth: usize) -> bool {
     match ty {
         Ty::EntityRef(_) => false,
         Ty::List(inner) | Ty::Option(inner) => plain(program, inner, depth + 1),
@@ -399,7 +399,7 @@ fn plain(program: &Program, ty: &Ty, depth: usize) -> bool {
 /// `goal`, the shortest first: for each length, one formula that picks
 /// the constructor and the action at each place, so that every run of
 /// that length is looked at.
-pub(super) fn search(program: &Program, target: &Step<'_>, goal: &Kept<'_>) -> Search {
+pub(super) fn search(program: &Proving<'_>, target: &Step<'_>, goal: &Kept<'_>) -> Search {
     if !steps_of(program, target.owner).iter().any(|s| s.create) {
         // Nothing makes one yet: that no run gets there says nothing.
         return Search::None {
@@ -436,7 +436,7 @@ pub(super) fn search(program: &Program, target: &Step<'_>, goal: &Kept<'_>) -> S
 /// Looks for a run with `from` to `to` change actions before `target`,
 /// the shortest first; and whether none was left out.
 fn deepen(
-    program: &Program,
+    program: &Proving<'_>,
     target: &Step<'_>,
     goal: &Kept<'_>,
     from: usize,
@@ -510,7 +510,7 @@ const CALLS: usize = 300;
 /// invariant holding until the last call breaks the one of `goal`. When it is
 /// not, the next that the state checker finds without what no run can do.
 pub(super) fn replayed(
-    program: &Program,
+    program: &Proving<'_>,
     first: &Broken,
     target: &Step<'_>,
     goal: &Kept<'_>,
@@ -566,7 +566,11 @@ pub(super) fn replayed(
 
 /// The steps that may be called at each place of the run `names` before its
 /// last, which is `target`.
-fn places_of<'p>(program: &'p Program, names: &[String], target: &Step<'_>) -> Vec<Vec<Step<'p>>> {
+fn places_of<'p>(
+    program: &'p Proving<'p>,
+    names: &[String],
+    target: &Step<'_>,
+) -> Vec<Vec<Step<'p>>> {
     let owner = Owner::of(program, target.owner).name;
     let steps = steps_of(program, target.owner);
     let mut places: Vec<Vec<Step<'_>>> = (names.iter())
@@ -600,7 +604,7 @@ enum Replay {
 /// Without that it is not shown: [`Replay::Unknown`] where there is one. The
 /// calls that were read are added to `calls`.
 fn replay<'p>(
-    program: &'p Program,
+    program: &'p Proving<'p>,
     owner: usize,
     places: &[Vec<Step<'p>>],
     end: Option<(&Step<'p>, &Kept<'_>)>,
@@ -741,7 +745,7 @@ impl<'p> RunScript<'p> {
 /// aggregate `owner`, and then the step of `end`, which breaks its rule. What the
 /// calls are given is as `inputs` says; `texts` are those it may name.
 fn run_script<'p>(
-    program: &'p Program,
+    program: &'p Proving<'p>,
     owner: usize,
     before: &[&[Step<'p>]],
     end: Option<(&Step<'p>, &Kept<'_>)>,
@@ -1052,7 +1056,7 @@ enum Kind {
 
 /// The parts of a value of type `ty` that a model gives a number for which
 /// Entia writes something else.
-fn unwritten_in(program: &Program, ty: &Ty, sym: &Sym, out: &mut Vec<(Kind, String)>) {
+fn unwritten_in(program: &Proving<'_>, ty: &Ty, sym: &Sym, out: &mut Vec<(Kind, String)>) {
     match (ty, sym) {
         (Ty::String, Sym::Text(term)) => out.push((Kind::Text, term.clone())),
         (Ty::Date, Sym::Text(term)) => out.push((Kind::Date, term.clone())),
@@ -1388,7 +1392,7 @@ fn lower_first(name: &str) -> String {
 /// `name`, with a number where it is a word of the language, one of `used`,
 /// a part of `owner` or a function: a lambda parameter must not hide them
 /// (SPEC.md §7.17.2, §7.39).
-fn free_name(program: &Program, name: String, owner: &Owner<'_>, used: &[String]) -> String {
+fn free_name(program: &Proving<'_>, name: String, owner: &Owner<'_>, used: &[String]) -> String {
     let free = |name: &String| {
         !entia_check::names::is_keyword(name)
             && !used.contains(name)
@@ -1480,7 +1484,7 @@ fn in_states(owner: &Owner<'_>, dim: usize, states: &[usize]) -> Expr {
 
 impl States {
     /// What it says of `owner`, `depth` lists down, as parameter 0.
-    fn expr(&self, program: &Program, owner: usize, depth: usize) -> Expr {
+    fn expr(&self, program: &Proving<'_>, owner: usize, depth: usize) -> Expr {
         let here = Owner::of(program, owner);
         let holds = match self.path.get(depth) {
             None => in_states(&here, self.dim, &self.states),
@@ -1501,7 +1505,7 @@ impl States {
     /// As Entia writes it: `owner` is `ways`, one entity down each list,
     /// called by their names, the aggregate itself where there are none. `None`
     /// where it says that there is no such owner: no state is left for it.
-    fn text(&self, program: &Program, owner: usize, ways: &[String]) -> Option<String> {
+    fn text(&self, program: &Proving<'_>, owner: usize, ways: &[String]) -> Option<String> {
         let depth = ways.len();
         let name = ways.last().map(|n| format!("{n}.")).unwrap_or_default();
         let here = Owner::of(program, owner);
@@ -1551,7 +1555,7 @@ impl States {
 
     /// Every way of the form in which one state is ruled out: each step may
     /// keep some of them and not others.
-    fn all(program: &Program, owner: usize) -> Vec<States> {
+    fn all(program: &Proving<'_>, owner: usize) -> Vec<States> {
         let mut out = Vec::new();
         // Down each path of lists, what is on the way to its end.
         let mut ways: Vec<(Vec<usize>, Vec<usize>)> = vec![(Vec::new(), vec![owner])];
@@ -1764,7 +1768,7 @@ impl Candidate {
     }
 
     /// As Entia writes it.
-    fn text(&self, program: &Program, owner: usize, forms: &Forms) -> String {
+    fn text(&self, program: &Proving<'_>, owner: usize, forms: &Forms) -> String {
         let aggregate = &Owner::of(program, owner);
         let field = |f: usize| aggregate.fields[f].name.clone();
         let op = |op: &str| match op {
@@ -1917,7 +1921,7 @@ fn bare(e: &Expr) -> &Expr {
 }
 
 /// The type a term is, `Int` or `Bool`; `None` for others.
-fn term_type(program: &Program, e: &Expr) -> Option<bool> {
+fn term_type(program: &Proving<'_>, e: &Expr) -> Option<bool> {
     match bare(e) {
         Expr::ListCount(_) => Some(false),
         Expr::Arith { dec: false, .. } => Some(false),
@@ -1940,7 +1944,7 @@ fn rich(e: &Expr) -> bool {
 
 /// How Entia writes `e`, its parameters called `names`; `None` for what
 /// this does not write.
-fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
+fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String> {
     let inner = |e: &Expr| -> Option<String> {
         let text = expr_text(program, names, e)?;
         Some(match bare(e) {
@@ -2062,7 +2066,7 @@ fn expr_text(program: &Program, names: &[String], e: &Expr) -> Option<String> {
 /// invariants write and that read a list or call a function (`count(lines)`,
 /// `lines |> sum(lambda line => line.price)`, `lines |> all(...)`), and the
 /// count of each of its lists.
-fn written_terms(program: &Program, aggregate: &Owner<'_>) -> Vec<Term> {
+fn written_terms(program: &Proving<'_>, aggregate: &Owner<'_>) -> Vec<Term> {
     let names = vec![String::new()];
     let mut out: Vec<Term> = Vec::new();
     let mut push = |expr: &Expr| {
@@ -2104,7 +2108,7 @@ fn written_terms(program: &Program, aggregate: &Owner<'_>) -> Vec<Term> {
 }
 
 fn candidates(
-    program: &Program,
+    program: &Proving<'_>,
     aggregate: &Owner<'_>,
     goal: &Kept<'_>,
     forms: &Forms,
@@ -2221,7 +2225,7 @@ fn candidates(
 /// behind its literal, the `active` helpers, into a unit and the facts
 /// assumed.
 fn helper_unit<'p>(
-    program: &'p Program,
+    program: &'p Proving<'p>,
     step: &Step<'p>,
     forms: &Forms,
     cands: &[Candidate],
@@ -2296,7 +2300,7 @@ impl Asked {
     /// `step`, and with a `goal`, that it does not hold after the step. A
     /// helper that cannot be said of the step is no longer `active`.
     fn new(
-        program: &Program,
+        program: &Proving<'_>,
         step: &Step<'_>,
         forms: &Forms,
         cands: &[Candidate],
@@ -2553,7 +2557,7 @@ impl Helpers<'_> {
 /// forms tried, or none is found with the steps `left`. `lemmas`: what the
 /// solver found to rule the example out (§7.47.4).
 pub(super) fn helper(
-    program: &Program,
+    program: &Proving<'_>,
     target: &Step<'_>,
     goal: &Kept<'_>,
     lemmas: &[Lemma],
@@ -2567,7 +2571,7 @@ pub(super) fn helper(
 }
 
 fn helper_alone(
-    program: &Program,
+    program: &Proving<'_>,
     target: &Step<'_>,
     goal: &Kept<'_>,
     lemmas: &[Lemma],

@@ -1,0 +1,12 @@
+aggregate Basket {
+    identity key: Int
+    highest: Int
+    many: Int
+    dear: Int
+
+    invariants {
+        highestNotBelow: highest >= 0
+        dearNotBelow: dear >= 0
+        dearAmongMany: dear <= many
+    }
+}

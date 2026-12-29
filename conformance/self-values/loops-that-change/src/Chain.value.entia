@@ -1,0 +1,8 @@
+value Chain {
+    size: Int
+    next: Option<Chain>
+
+    invariants {
+        smaller: next is none or next.size < size
+    }
+}

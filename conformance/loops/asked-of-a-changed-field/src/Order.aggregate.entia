@@ -1,0 +1,12 @@
+aggregate Order {
+    identity number: Int
+    marks: List<Int>
+    highest: Int
+    lines: List<Line>
+    progress: Progress
+
+    invariants {
+        noMore: marks |> all(lambda mark => mark <= highest)
+        atMost: progress is Closed implies (marks |> all(lambda mark => mark <= progress.most))
+    }
+}

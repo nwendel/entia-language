@@ -1,0 +1,7 @@
+action Account.deposit(amount: Int) {
+    requires {
+        notBelow: amount >= 0
+    }
+
+    self.balance := self.balance + amount
+}

@@ -3,7 +3,7 @@
   "spec": [
     "7.46.15"
   ],
-  "description": "What is true and not proved is never said to be false (SPEC.md §7.46.15): that a `where` keeps a sorted list sorted, as a promise, for each row of a list, as the rule of a value and of an aggregate, as what a call needs, and as the invariant of a loop.",
+  "description": "What is true and not proved is never said to be false (SPEC.md §7.46.15): that a `where` keeps a sorted list sorted, as a promise, for each row of a list, as the rule of a value and of an aggregate, and as what a call needs.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -29,12 +29,6 @@
       "file": "rowsUp.function.List.Int.entia",
       "line": 6,
       "column": 9
-    },
-    {
-      "code": "E0311",
-      "file": "seenUp.function.List.entia",
-      "line": 9,
-      "column": 13
     },
     {
       "code": "E0311",

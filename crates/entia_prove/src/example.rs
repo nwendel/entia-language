@@ -678,7 +678,7 @@ impl<'r, 'p> Runs<'r, 'p> {
     }
 
     pub(super) fn of(
-        program: &'p Program,
+        program: &'p Proving<'p>,
         subject: &'r Subject<'p>,
         settled: &'p Settled,
         unit: &Unit<'p>,

@@ -1,0 +1,13 @@
+command longest(prices: List<Int>): Int {
+    ensures {
+        most: prices |> all(lambda price => price <= result)
+    }
+
+    var best := 0
+    for each price in prices {
+        if price > best {
+            best := price
+        }
+    }
+    return best
+}

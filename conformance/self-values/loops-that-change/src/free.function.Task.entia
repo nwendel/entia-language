@@ -1,0 +1,11 @@
+function free(task: Task): Task {
+    ensures {
+        asMany: count(result.parts) = count(task.parts)
+    }
+
+    var made := Task { price := task.price, parts := [] }
+    for each part in task.parts {
+        made := made with { parts := made.parts |> append(part with { price := 0 }) }
+    }
+    return made
+}

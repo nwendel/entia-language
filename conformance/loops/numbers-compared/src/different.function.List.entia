@@ -1,0 +1,16 @@
+function different(numbers: List<Int>): Int {
+    ensures {
+        notMore: result <= count(numbers)
+        notBelow: result >= 0
+    }
+
+    var seen: List<Int> := []
+    var many := 0
+    for each number in numbers {
+        if not (seen |> contains(number)) {
+            seen := seen |> append(number)
+            many := many + 1
+        }
+    }
+    return many
+}

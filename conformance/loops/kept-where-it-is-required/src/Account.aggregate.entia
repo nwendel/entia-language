@@ -1,0 +1,9 @@
+aggregate Account {
+    identity number: Int
+    least: Int
+    balance: Int
+
+    invariants {
+        enough: least <= balance
+    }
+}

@@ -72,10 +72,29 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Prove loops one step at a time" (3 below).
-- Last done: "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
+- "Prove loops one step at a time" (step 2 of the list work, Niklas 2026-12-27; G21, SPEC §7.46.16). The rule for the whole build: for every loop in every body the prover
+  guesses what stays true from round to round, from what is asked, proves each guess, and uses those that hold, with no name of a function in the prover; `invariants` are written only
+  where nobody can guess. In four pull requests:
+  1. Done: the guesses, for every loop in functions, commands, constructors, actions and deletions, in loops in loops, and in functions that are called: the highest of a list, running totals,
+     a sorted list that a `where`, an insert or `orderBy` leaves sorted, what a call in a round needs of the rounds before, what a round returns, how the numbers and lengths of lists
+     that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 136 of the 172 true promises of the trials about loops that
+     change what they read are accepted, was 87. The one way the prover had for an aggregate's invariants in an action's loop is the
+     same path. What is asked is read through fields that are changed (also of the lines of an order, a state, `with`), through conditions and sums around a call, into the
+     functions, actions and constructors that are called, however many calls are between. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4),
+     five to six for three loops in each other (0.8 to 4.9, 1.2 to 6), a third longer for a large program.
+  2. Open, next: a list built anew has the same items as another in a different order, or some of them, each once: `orderBy`, `reversed`, an item put in its place. With it the sum of a sorted list, changing orders
+     in a loop over `FileDb.all() |> orderBy(...)` (`E0303` today), and the counts of `countBy` that add up to the count of the list. Also here: a loop that reads its list in another way than one item after the other
+     (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today; and a loop over what `where` leaves of a list
+     (`for each mark in marks |> where(...)`) with a promise about all the `marks`.
+     And a call on known values with a list that every round makes twice as long (`count(doubled(20))`), for which the build does not end today: each round names every item of the list again.
+  3. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
+     takes 3 seconds, eight deep 30, and twelve deep did not end in a minute. The same for calls in calls, each given a list of what
+     the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
+  4. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
+     a loop that says which rule is missing.
+- "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22), all but its last piece. The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
-  One rule for a `List`, an `Option`, a choice and a state. In two pull requests:
+  One rule for a `List`, an `Option`, a choice and a state. In three pull requests:
   1. Done: whether a choice takes a value is asked of each choice once, in every place that asks. Before it, a choice that reaches itself
      (`value Own is Own or Int`) made `entia check` end with a stack overflow, and `entia run` in a folder with one crashed.
      Found on the way and fixed: a value that was of the choice expected already could change its case when it was given back (`value Basic is Bool or List<Basic> or List<Int>`,
@@ -84,11 +103,16 @@ Running:
   2. Done: the rule itself, in the checker, the run, the prover and Lean (SPEC §5.3, §7.65). Such a value works everywhere a value does: made, read, compared, in a
      constant, kept in an aggregate and in `db.json`. Values may be thousands of levels deep; one too deep for the memory of a run ends it with `TooDeep`, in place of a crash,
      and `db.json` takes 2,000 levels (it was 128).
+  3. Open: an entity that owns itself (`inner: List<Task>` in `Task`), which is refused (`E0900`), makes `entia check` end with a stack overflow
+     where a body needs its rules, as an action with a loop over them does.
   Left, each for good reason:
   - A type that is itself by what it *is*, not by what it holds, stays refused (`E0208`; `value Ping is Pong or Int` with `value Pong is Ping or String`): a limit there will
     always be, as `3` would be a `Ping` in as many ways as one likes.
   - What is so of every part of a tree, and any function that calls itself for each part: a big piece of its own, queued as "Let functions walk through trees" (13 below).
-- Before it: "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
+
+Done before it, the newest first:
+
+- "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
   the whole build: look for work that is done for nothing and take it out, so that `entia check` and `entia run` are faster too, and drop no test and no check. In
   three pull requests:
   1. Done: a run makes machine code only for what it uses. Of a small `entia run` two thirds of the work was making it for the whole program,
@@ -262,15 +286,7 @@ intrinsic.
 
 1. (Done, see above: "Know where a list's items come from".)
 2. (Done, see above: "Prove that the same call gives the same".)
-3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
-    what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
-    `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
-    `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
-    Also here: a list that some rounds make empty (`if d { lines := [] }`) never gets longer than it was, `count(result) <= count(items)`.
-    Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
-    deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
-    Also here (found by "Let values contain themselves", on main before it too): calls in calls, each given a list of what the one in it gives, take twice as long
-    to check for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
+3. (Running, see above: "Prove loops one step at a time".)
 4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
@@ -278,7 +294,7 @@ intrinsic.
     so "`pay.exp` is a number" on its own would accept wrong programs.
 5. (Done, see above: "Make an order loaded twice the same".)
 6. (Done, see above: "Change states with an assignment".)
-7. (Done, see above: "Let values contain themselves".)
+7. (Running, see above: "Let values contain themselves".)
 8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
 9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
@@ -2600,12 +2616,8 @@ step since 2026-12-08; one milestone each:
         minute. Not queued.
       - A list of values in a call that needs items is shown by its parameter's name, so that call cannot be
         pasted. Not queued.
-      - Correct code refused, not unsound: in a loop inside a loop over the same list
-        (`for each line in self.lines { for each other in self.lines { other.status: Picked to
-        Shipped } }`) the proofs lose what they knew of that list, so a rule on states of its entities is
-        `E0311` until the loops say it in their `invariants`
-        (`entities/loop-in-loop-same-list`). For rules on data it was so before (item 4,
-        limits). Not queued: the proofs could keep the parts that no round changes.
+      - Done with G21: a loop inside a loop over the same list keeps the rules on its entities, also on states
+        (`entities/loop-in-loop-same-list`). Before, the loops had to say it in their `invariants`.
       - An action of hundreds of lines with `if`s in a loop inside a loop can take minutes to
         prove (seen in random programs only; 14 `if`s take seconds).
       - No run longer than five calls is shown to an entity that breaks a rule on data (SPEC

@@ -1,0 +1,13 @@
+function inner(group: Group, steps: Int): Group {
+    ensures {
+        noSteps: steps <= 0 implies result = group
+    }
+
+    var at := group
+    for each step in 1 to steps {
+        if at.first is Group {
+            at := at.first
+        }
+    }
+    return at
+}

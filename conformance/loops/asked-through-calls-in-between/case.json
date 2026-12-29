@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What is asked of a result reaches the loop however many functions, constructors and actions are between: `highestPlusOne` asks `highestOrNone`, which asks `highest`; `fillTwice` asks `fill`, which asks `put`, which calls a function with the loop.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

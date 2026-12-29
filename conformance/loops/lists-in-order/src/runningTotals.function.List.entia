@@ -1,0 +1,14 @@
+function runningTotals(numbers: List<Positive>): List<Int> {
+    ensures {
+        up: isUp(result)
+        asMany: count(result) = count(numbers)
+    }
+
+    var totals: List<Int> := []
+    var total := 0
+    for each number in numbers {
+        total := total + number
+        totals := totals |> append(total)
+    }
+    return totals
+}

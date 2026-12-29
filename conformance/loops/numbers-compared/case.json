@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "How the numbers and lists that a round changes compare with each other, with where they began and with how many rounds there were (SPEC.md §7.46.16), by steps of one or of a number written in the body, and a list that some rounds make empty.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What a round returns is as promised, and so is what is returned after the loop (SPEC.md §7.46.16): of one loop, of a loop in a loop, and in what calls the function.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

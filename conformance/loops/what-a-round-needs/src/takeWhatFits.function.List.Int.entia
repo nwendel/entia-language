@@ -1,0 +1,13 @@
+function takeWhatFits(sizes: List<Int>, room: Int): Int {
+    requires {
+        some: room >= 0
+    }
+
+    var left := room
+    for each size in sizes {
+        if size <= left and size > 0 {
+            left := take(left, size)
+        }
+    }
+    return take(left, 0)
+}

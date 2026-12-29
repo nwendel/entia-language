@@ -1,0 +1,14 @@
+function dearest(prices: List<Decimal>): Decimal {
+    ensures {
+        oneOfThem: prices |> contains(result) or result = 0.0
+        most: prices |> all(lambda price => price <= result)
+    }
+
+    var best := 0.0
+    for each price in prices {
+        if best < price {
+            best := price
+        }
+    }
+    return best
+}

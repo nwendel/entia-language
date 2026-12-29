@@ -1,0 +1,8 @@
+function innerSize(): Int {
+    let deep := Group { first := Item { price := 7 }, rest := none }
+    let at := inner(Group { first := Group { first := deep, rest := none }, rest := none }, 2)
+    if at.first is Item {
+        return at.first.price
+    }
+    return 0
+}

@@ -1,0 +1,23 @@
+function putInPlace(numbers: List<Int>, item: Int): List<Int> {
+    requires {
+        up: isUp(numbers)
+    }
+
+    ensures {
+        stillUp: isUp(result)
+    }
+
+    var out: List<Int> := []
+    var done := false
+    for each number in numbers {
+        if not done and item < number {
+            out := out |> append(item)
+            done := true
+        }
+        out := out |> append(number)
+    }
+    if not done {
+        out := out |> append(item)
+    }
+    return out
+}

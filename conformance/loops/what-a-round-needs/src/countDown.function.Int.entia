@@ -1,0 +1,11 @@
+function countDown(rounds: Int): Int {
+    requires {
+        few: rounds <= 10
+    }
+
+    var left := 10
+    for each step in 1 to rounds {
+        left := take(left, 1)
+    }
+    return left
+}

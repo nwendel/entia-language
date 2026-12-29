@@ -21,7 +21,7 @@ pub(super) struct Step<'p> {
 }
 
 /// The constructors, then the change actions, of owner `index`.
-pub(super) fn steps_of(program: &Program, index: usize) -> Vec<Step<'_>> {
+pub(super) fn steps_of<'p>(program: &'p Proving<'p>, index: usize) -> Vec<Step<'p>> {
     let mut steps = all_steps(program, index);
     steps.retain(|s| s.site.is_some());
     steps
@@ -30,13 +30,13 @@ pub(super) fn steps_of(program: &Program, index: usize) -> Vec<Step<'_>> {
 /// What makes an aggregate or an entity that has no constructor yet, in
 /// every state it may start in: nothing calls it, but its rules over states
 /// are to hold there.
-pub(super) fn starts_of(program: &Program, index: usize) -> Vec<Step<'_>> {
+pub(super) fn starts_of<'p>(program: &'p Proving<'p>, index: usize) -> Vec<Step<'p>> {
     let mut steps = all_steps(program, index);
     steps.retain(|s| s.site.is_none());
     steps
 }
 
-fn all_steps(program: &Program, index: usize) -> Vec<Step<'_>> {
+fn all_steps<'p>(program: &'p Proving<'p>, index: usize) -> Vec<Step<'p>> {
     let Some(bodies) = Owner::of(program, index).bodies else {
         return Vec::new();
     };
@@ -72,8 +72,8 @@ impl Kept<'_> {
 }
 
 /// The invariants that hold of `owner` and all it owns.
-pub(super) fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
-    fn walk<'p>(program: &'p Program, at: usize, path: &[usize], out: &mut Vec<Kept<'p>>) {
+pub(super) fn kept_by<'p>(program: &'p Proving<'p>, owner: usize) -> Vec<Kept<'p>> {
+    fn walk<'p>(program: &'p Proving<'p>, at: usize, path: &[usize], out: &mut Vec<Kept<'p>>) {
         let owner = Owner::of(program, at);
         out.extend(owner.rules().iter().map(|rule| Kept {
             owner: at,
@@ -92,7 +92,7 @@ pub(super) fn kept_by(program: &Program, owner: usize) -> Vec<Kept<'_>> {
 }
 
 /// Whether anything is to be proved of the steps of `owner`.
-pub(super) fn has_rules(program: &Program, owner: usize) -> bool {
+pub(super) fn has_rules(program: &Proving<'_>, owner: usize) -> bool {
     !kept_by(program, owner).is_empty()
 }
 
@@ -234,7 +234,7 @@ impl<'p> Unit<'p> {
     /// after the step read as `read`.
     fn kept_goal(
         &mut self,
-        program: &Program,
+        program: &Proving<'_>,
         kept: &Kept<'_>,
         at: usize,
         read: &Read,
@@ -440,7 +440,7 @@ impl<'p> Unit<'p> {
 
 /// That `rule`, on parameter 0, holds of every entity down the lists `path`
 /// of owner `owner`; of the owner itself where there are none.
-pub(super) fn everywhere(program: &Program, owner: usize, path: &[usize], rule: &Expr) -> Expr {
+pub(super) fn everywhere(program: &Proving<'_>, owner: usize, path: &[usize], rule: &Expr) -> Expr {
     let Some((field, rest)) = path.split_first() else {
         return rule.clone();
     };
@@ -455,7 +455,7 @@ pub(super) fn everywhere(program: &Program, owner: usize, path: &[usize], rule: 
 
 /// That `holds`, on parameter 0, is true of every entity of the list
 /// `field` of owner `owner`, parameter 0.
-pub(super) fn every_item(program: &Program, owner: usize, field: usize, holds: Expr) -> Expr {
+pub(super) fn every_item(program: &Proving<'_>, owner: usize, field: usize, holds: Expr) -> Expr {
     let at = Owner::of(program, owner);
     let entity = Owner::of(program, at.list(program, field));
     let list = Expr::EntityField {
@@ -480,7 +480,7 @@ const MOST_SHOWN: usize = 6;
 /// not proved, and that a run breaks with this step, is `E0300` with that
 /// run (§7.8); else it is `E0310` with the values before the step that break
 /// it, or `E0311` when it is neither proved nor shown broken.
-pub(super) fn prove_step<'p>(program: &'p Program, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
+pub(super) fn prove_step<'p>(program: &'p Proving<'p>, step: &Step<'p>, out: &mut Vec<Diagnostic>) {
     let settled = settled_in(program, step);
     if settled.len() == kept_by(program, step.owner).len() {
         return;
@@ -518,7 +518,7 @@ fn calls_action(body: &[FnStmt]) -> bool {
 /// `prove_step` of the invariants that are not `settled`; `unkept` reads the actions called without that the
 /// invariants hold after them.
 fn prove_step_as<'p>(
-    program: &'p Program,
+    program: &'p Proving<'p>,
     step: &Step<'p>,
     settled: &[Kept<'_>],
     unkept: bool,
@@ -894,7 +894,7 @@ fn prove_step_as<'p>(
 /// The runs of `step`, whose texts are those of `unit`, on examples of what it
 /// is given.
 fn runs_of<'r, 'p>(
-    program: &'p Program,
+    program: &'p Proving<'p>,
     step: &'r Step<'p>,
     unkept: bool,
     unit: &Unit<'p>,
@@ -928,7 +928,7 @@ fn runs_of<'r, 'p>(
 
 /// The invariants that `step`, read as `read`, is to keep: not those of what
 /// it leaves or takes as it is.
-fn asked<'p>(program: &'p Program, step: &Step<'p>, read: &Read) -> Vec<Kept<'p>> {
+fn asked<'p>(program: &'p Proving<'p>, step: &Step<'p>, read: &Read) -> Vec<Kept<'p>> {
     let field_of = |whole: &Sym, field: usize| match whole {
         Sym::Entity { fields, .. } => fields[field].clone(),
         other => unreachable!("an aggregate, not {other:?}"),
@@ -953,7 +953,7 @@ fn asked<'p>(program: &'p Program, step: &Step<'p>, read: &Read) -> Vec<Kept<'p>
 
 /// The invariants that `step` is proved to keep by settling each `if` in it
 /// before the next (SPEC.md §7.19.8).
-fn settled_in<'p>(program: &'p Program, step: &Step<'p>) -> Vec<Kept<'p>> {
+fn settled_in<'p>(program: &'p Proving<'p>, step: &Step<'p>) -> Vec<Kept<'p>> {
     // What stands for a constructor is declared nowhere, and has no `if`s.
     let Some(site) = step.site else {
         return Vec::new();
@@ -1038,7 +1038,7 @@ fn described(states: &[String], values: Vec<ExampleValue>) -> (Vec<ExampleValue>
 
 /// `E0300` for a rule over states that `run` breaks (SPEC.md §7.8.1).
 fn violated(
-    program: &Program,
+    program: &Proving<'_>,
     step: &Step<'_>,
     kept: &Kept<'_>,
     rule: Rule,

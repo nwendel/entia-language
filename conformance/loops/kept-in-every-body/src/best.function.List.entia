@@ -1,0 +1,9 @@
+function best(prices: List<Int>): Int {
+    var best := 0
+    for each price in prices {
+        if price > best {
+            best := price
+        }
+    }
+    return best
+}

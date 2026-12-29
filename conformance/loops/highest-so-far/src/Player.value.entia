@@ -1,0 +1,4 @@
+value Player {
+    name: String
+    points: Int
+}

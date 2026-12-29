@@ -20,7 +20,7 @@ pub(super) struct Owner<'p> {
 
 impl<'p> Owner<'p> {
     /// Owner `index` of `program`: the entities, then the aggregates.
-    pub(super) fn of(program: &'p Program, index: usize) -> Owner<'p> {
+    pub(super) fn of(program: &'p Proving<'p>, index: usize) -> Owner<'p> {
         let entities = program.entities.len();
         let (name, fields, dims, key, refined) = match index.checked_sub(entities) {
             None => {
@@ -44,7 +44,7 @@ impl<'p> Owner<'p> {
         }
     }
 
-    pub(super) fn index(program: &Program, name: &str) -> usize {
+    pub(super) fn index(program: &Proving<'_>, name: &str) -> usize {
         (program.entities.iter().map(|e| &e.name))
             .chain(program.aggregates.iter().map(|a| &a.name))
             .position(|n| n == name)
@@ -92,7 +92,7 @@ impl<'p> Owner<'p> {
     }
 
     /// Its owned lists: the field of each, and the index of its entity.
-    pub(super) fn lists(&self, program: &Program) -> Vec<(usize, usize)> {
+    pub(super) fn lists(&self, program: &Proving<'_>) -> Vec<(usize, usize)> {
         (self.fields.iter().enumerate())
             .filter_map(|(k, f)| match &f.ty {
                 Ty::List(item) => match item.as_ref() {
@@ -105,7 +105,7 @@ impl<'p> Owner<'p> {
     }
 
     /// The index of the entity of its owned list `field`.
-    pub(super) fn list(&self, program: &Program, field: usize) -> usize {
+    pub(super) fn list(&self, program: &Proving<'_>, field: usize) -> usize {
         let lists = self.lists(program);
         let list = lists.iter().find(|(f, _)| *f == field);
         list.expect("an owned list").1
