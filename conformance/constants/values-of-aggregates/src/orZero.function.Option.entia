@@ -1,0 +1,6 @@
+function orZero(order: Option<Order>): Int {
+    if order is none {
+        return 0
+    }
+    return order.total
+}

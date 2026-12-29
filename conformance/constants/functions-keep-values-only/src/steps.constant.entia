@@ -1,0 +1,1 @@
+constant steps := [ofLines([Line.create(1)])]

@@ -446,6 +446,8 @@ struct Gen<'p> {
     /// name, with their index among the functions; empty in a module
     /// that is built or run.
     checked: HashMap<String, usize>,
+    /// Whether what a run gives is read back as a value (`compile_constants`).
+    read_back: bool,
     /// The checks made so far, by their number.
     checks: Vec<Check>,
     /// Per function and rule it requires, the function that tests it.
@@ -455,26 +457,33 @@ struct Gen<'p> {
 /// The module of `program` with an export for every command and function
 /// that can be run.
 pub fn compile(program: &Program) -> Vec<u8> {
-    compile_with(program, &[], None).0
+    compile_with(program, &[], None, false).0
 }
 
 /// The module of `program` to run the exports `run` only: it holds the functions
 /// those use, so machine code is made for no others.
 pub fn compile_to_run(program: &Program, run: &[&str]) -> Vec<u8> {
-    compile_with(program, &[], Some(run)).0
+    compile_with(program, &[], Some(run), false).0
+}
+
+/// As `compile_to_run`, for constants, whose values are read back (SPEC.md §7.42.6):
+/// an option that holds an option is written as a list of it, since `none` and
+/// an option that holds `none` are both `null` otherwise (§12.4).
+pub fn compile_constants(program: &Program, run: &[&str]) -> Vec<u8> {
+    compile_with(program, &[], Some(run), true).0
 }
 
 /// The module of `program` to run the functions `checked` only (constants, by
 /// index), in which the run of each checks, where its body gets to one of its places,
 /// the rule the proofs would prove there (SPEC.md §7.42.6.2). The first
 /// that is false ends the run: it fails with `BrokenRule` and the number
-/// of its check among those returned.
+/// of its check among those returned. Values are written as `compile_constants` does.
 pub fn compile_checked(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
     let run: Vec<String> = (checked.iter())
         .filter_map(|&k| export_name(&program.functions[k].name))
         .collect();
     let run: Vec<&str> = run.iter().map(String::as_str).collect();
-    compile_with(program, checked, Some(&run))
+    compile_with(program, checked, Some(&run), true)
 }
 
 /// With only the exports `run`, or all of them.
@@ -482,6 +491,7 @@ fn compile_with(
     program: &Program,
     checked: &[usize],
     run: Option<&[&str]>,
+    read_back: bool,
 ) -> (Vec<u8>, Vec<Check>) {
     let mut g = Gen {
         program,
@@ -513,6 +523,7 @@ fn compile_with(
             .map(|&k| (program.functions[k].name.clone(), k))
             .collect(),
         checks: Vec::new(),
+        read_back,
         requires_fns: HashMap::new(),
     };
     g.declare_types();
@@ -1179,9 +1190,17 @@ impl Gen<'_> {
             Ty::Option(inner) => {
                 f.ops([I::LocalGet(1), I::RefIsNull, I::If(BlockType::Empty)]);
                 self.put(&mut f, 0, "null");
-                f.ops([I::Else, I::LocalGet(0), I::LocalGet(1)]);
+                f.op(I::Else);
+                let listed = self.read_back && matches!(**inner, Ty::Option(_));
+                if listed {
+                    self.put(&mut f, 0, "[");
+                }
+                f.ops([I::LocalGet(0), I::LocalGet(1)]);
                 self.unwrap(&mut f, inner);
                 f.op(I::Call(self.json_fn(inner)));
+                if listed {
+                    self.put(&mut f, 0, "]");
+                }
                 f.op(I::End);
             }
             Ty::ValueRef(name) => {

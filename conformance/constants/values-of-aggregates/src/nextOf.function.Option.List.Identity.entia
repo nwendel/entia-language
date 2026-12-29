@@ -1,0 +1,3 @@
+function nextOf(order: Option<Order>, orders: List<Order>, id: Identity<Order>): function(Int): Int {
+    return lambda n => n + count(orders) + id.value + orZero(order)
+}

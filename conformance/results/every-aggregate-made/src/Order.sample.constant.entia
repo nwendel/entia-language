@@ -1,1 +1,1 @@
-constant Order.sample := Order.create(oid(9), 9)
+constant Order.sample := lambda number: Int => Order.create(oid(number), 9)

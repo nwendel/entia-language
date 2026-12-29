@@ -1,0 +1,3 @@
+value Box {
+    next: function(Int): Int
+}

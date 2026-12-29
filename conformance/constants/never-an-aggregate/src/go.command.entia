@@ -1,0 +1,5 @@
+command go() {
+    let order := aOrder
+    order.up()
+    let all: List<Order> := constantsOf()
+}

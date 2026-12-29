@@ -6,7 +6,6 @@ command inCommand() {
     Int.days.append(3)
     Int.days[0] := 3
     Int.days := []
-    first.change()
     box.items.append(3)
     Box.full.items.remove(3)
 }

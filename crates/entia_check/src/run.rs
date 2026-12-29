@@ -1079,6 +1079,24 @@ impl Program {
         called.iter().any(|k| self.functions[*k].makes().is_some())
     }
 
+    /// Whether the body of the function at `k` calls one of `functions`, itself or
+    /// through others.
+    pub fn uses(&self, k: usize, functions: &[usize]) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut called = Vec::new();
+        crate::functions::typed_block_calls(&self.functions[k].body, &mut called);
+        while let Some(function) = called.pop() {
+            if functions.contains(&function) {
+                return true;
+            }
+            if seen.insert(function) {
+                let body = &self.functions[function].body;
+                crate::functions::typed_block_calls(body, &mut called);
+            }
+        }
+        false
+    }
+
     /// Whether nothing but a proof tells that what the body of the function at `k`
     /// calls is given what it requires: that a function gives what a type asks
     /// for whatever it is given (SPEC.md §7.63.7).

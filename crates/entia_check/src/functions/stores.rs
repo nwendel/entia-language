@@ -86,27 +86,34 @@ impl<'a> Checker<'a> {
     /// function that it is or holds gives (SPEC.md §7.50.2: one may have read it
     /// where it was written).
     fn has_in(&self, ty: &Ty, is: &dyn Fn(&Ty) -> bool) -> bool {
+        self.found_in(ty, true, is).is_some()
+    }
+
+    /// The first type that `is` says something of, among `ty` and those of what a
+    /// value of it holds, and with `given` of what a function gives that it is or holds.
+    pub(super) fn found_in(&self, ty: &Ty, given: bool, is: &dyn Fn(&Ty) -> bool) -> Option<Ty> {
         fn within(
             checker: &Checker<'_>,
             ty: &Ty,
+            given: bool,
             is: &dyn Fn(&Ty) -> bool,
             seen: &mut Vec<String>,
-        ) -> bool {
+        ) -> Option<Ty> {
             match ty {
-                _ if is(ty) => true,
+                _ if is(ty) => Some(ty.clone()),
                 Ty::List(of) | Ty::Option(of) | Ty::Refined { base: of, .. } => {
-                    within(checker, of, is, seen)
+                    within(checker, of, given, is, seen)
                 }
-                Ty::Function { result, .. } => within(checker, result, is, seen),
+                Ty::Function { result, .. } if given => within(checker, result, given, is, seen),
                 Ty::ValueRef(name) | Ty::Choice(name) if !seen.contains(name) => {
                     seen.push(name.clone());
                     let held = checker.held_types(name);
-                    held.iter().any(|ty| within(checker, ty, is, seen))
+                    (held.iter()).find_map(|ty| within(checker, ty, given, is, seen))
                 }
-                _ => false,
+                _ => None,
             }
         }
-        within(self, ty, is, &mut Vec::new())
+        within(self, ty, given, is, &mut Vec::new())
     }
 
     /// Whether `name` is an aggregate of the program.

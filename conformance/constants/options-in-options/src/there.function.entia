@@ -1,0 +1,7 @@
+function there(): Bool {
+    ensures {
+        always: result
+    }
+
+    return deeper is not none and proved is not none
+}

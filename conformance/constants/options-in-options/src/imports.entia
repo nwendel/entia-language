@@ -1,0 +1,17 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function count(List, function)
+}
+
+import standard.entities {
+    type Identity
+}
+

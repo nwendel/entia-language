@@ -1,0 +1,16 @@
+{
+  "milestone": "G29",
+  "spec": [
+    "7.42.2",
+    "7.42.6"
+  ],
+  "description": "A constant may be an identity, a function that takes or gives an aggregate, and a value read from one that its expression makes; a use makes no aggregate (only the calls of `make` do).",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "6 6 5 2 2 5\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"id\":4,\"total\":6,\"lines\":[]},{\"aggregate\":\"Order\",\"id\":4,\"total\":5,\"lines\":[]}]}\n"
+    }
+  ]
+}

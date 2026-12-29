@@ -1,0 +1,5 @@
+aggregate Order {
+    identity id: Int
+    total: Int
+    lines: List<Line>
+}

@@ -91,9 +91,8 @@ pub enum Outcome {
 /// The JSON the reference reads: the program as the run form has it
 /// before its constants are worked out (`program`), and per constant
 /// that the compiled run checked, its function, the places of its
-/// expression that view a value as a refinement, and the value it gave
-/// (`None`: a value the run form cannot write as a literal).
-pub fn input(program: &Program, constants: &[(usize, Option<Expr>)]) -> Value {
+/// expression that view a value as a refinement, and the value it gave.
+pub fn input(program: &Program, constants: &[(usize, Expr)]) -> Value {
     json!({
         "values": program.values,
         "choices": program.choices,
@@ -151,7 +150,7 @@ pub fn file(input: &str) -> String {
 pub fn recheck(
     lean: &[String],
     program: &Program,
-    constants: &[(usize, Option<Expr>)],
+    constants: &[(usize, Expr)],
 ) -> Result<Vec<Outcome>, String> {
     run(
         lean,
@@ -465,10 +464,10 @@ mod tests {
                 constant("Bool.skipped", json!({ "and": [{ "bool": false }, at(call(3))] })),
             ],
             "constants": [
-                { "function": 1, "views": [], "value": null },
-                { "function": 2, "views": [], "value": null },
-                { "function": 3, "views": [], "value": null },
-                { "function": 4, "views": [[0, 0]], "value": null },
+                { "function": 1, "views": [], "value": { "record": { "value": 0, "fields": [int(-5)] } } },
+                { "function": 2, "views": [], "value": int(3) },
+                { "function": 3, "views": [], "value": int(2) },
+                { "function": 4, "views": [[0, 0]], "value": int(0) },
                 { "function": 5, "views": [], "value": int(4) },
                 { "function": 6, "views": [], "value": int(5) },
                 { "function": 7, "views": [], "value": { "bool": false } },

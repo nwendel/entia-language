@@ -1,0 +1,41 @@
+{
+  "milestone": "G29",
+  "spec": [
+    "7.42.2",
+    "7.42.6"
+  ],
+  "description": "A constant that is a function, or holds one, keeps no aggregate and no entity that the function read where it was written, through functions in functions too: its type does not say so, working it out does. Each constant that makes such a function is reported; one that uses such a constant only once that one is right.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0298",
+      "file": "box.constant.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0298",
+      "file": "fromFunction.constant.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0298",
+      "file": "next.constant.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0298",
+      "file": "second.constant.entia",
+      "line": 1,
+      "column": 10
+    },
+    {
+      "code": "E0232",
+      "file": "steps.constant.entia",
+      "line": 1,
+      "column": 10
+    }
+  ]
+}
