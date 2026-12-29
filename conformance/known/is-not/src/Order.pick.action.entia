@@ -1,0 +1,13 @@
+action Order.pick() {
+    requires {
+        open: self.status is not Closed
+    }
+
+    for each line in self.lines where line.st is not Picked {
+        if line.qty > 0 {
+            line.st := Picked {
+                by := line.qty
+            }
+        }
+    }
+}

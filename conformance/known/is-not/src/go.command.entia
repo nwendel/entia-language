@@ -1,0 +1,30 @@
+command go() {
+    uses {
+        Console
+    }
+
+    let card := Order.create(1, 4, Card {
+        digits := 44
+        expires := none
+    })
+    let cash := Order.create(2, none, Cash)
+    Console.write("{noted(card)} {noted(cash)} {digits(card.pay)} {digits(cash.pay)}")
+    Console.write("{neither(card.pay)} {neither(cash.pay)}")
+    Console.write("{found([1, none, 7])} {after([1, none, 7, none])}")
+    Console.write("{size(Size.big)} {size(Size.small)}")
+    let tried := try half(5)
+    if tried is not Odd {
+        Console.write("half {tried}")
+    }
+    let again := try half(6)
+    if again is not Odd {
+        Console.write("half {again}")
+    }
+    card.pick()
+    if card.pay is not Cash or Slip and card.status is not Closed {
+        card.close(noted(card))
+    }
+    if card.status is not Open or Held {
+        Console.write("closed {card.status.day}")
+    }
+}

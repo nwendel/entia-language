@@ -1,6 +1,6 @@
 function g(t: Tree): Tree {
     requires {
-        any: not (t.left is none)
+        any: t.left is not none
     }
 
     ensures {

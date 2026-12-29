@@ -1,0 +1,11 @@
+action Order.close(day: Int) {
+    requires {
+        paid: self.pay is not Cash or Slip
+        open: self.status is not Closed
+    }
+
+    self.note := self.pay.digits
+    self.status := Closed {
+        day := day
+    }
+}

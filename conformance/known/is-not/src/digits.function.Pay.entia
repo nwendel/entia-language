@@ -1,0 +1,10 @@
+function digits(pay: Pay): Int {
+    let other := pay is not Card
+    if other {
+        return 0
+    }
+    if pay.expires is not none and pay.expires > 3 {
+        return pay.expires
+    }
+    return pay.digits
+}

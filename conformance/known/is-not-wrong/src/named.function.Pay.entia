@@ -1,0 +1,3 @@
+function named(pay: Pay): Bool {
+    return pay is not Card or Card and pay is not Int
+}

@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: Int
+    note: Option<Int>
+    pay: Pay
+    lines: List<Line>
+    status: OrderStatus
+
+    invariants {
+        paid: status is not Open or Held implies pay is not Cash
+    }
+}

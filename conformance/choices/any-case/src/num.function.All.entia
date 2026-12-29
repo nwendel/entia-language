@@ -1,6 +1,6 @@
 function num(all: All): Int {
     ensures {
-        above: result > 0 or not (all is Positive or Size or Gold)
+        above: result > 0 or all is not Positive or Size or Gold
     }
 
     when all {

@@ -499,9 +499,9 @@ expression    = or_expr [ "implies" expression ]
               | "lambda" [ binding { "," binding } ] "=>" expression ;       (* §7.39.2 *)
 or_expr       = and_expr { "or" and_expr } ;
 and_expr      = not_expr { "and" not_expr } ;
-not_expr      = "not" not_expr | comparison ;
+not_expr      = "not" not_expr | comparison ;                      (* not a test with "is": E0104, §7.61.1 *)
 comparison    = fallback [ ( "=" | "/=" | "<" | "<=" | ">" | ">=" ) fallback
-                         | "is" patterns ] ;                       (* §7.61.1 *)
+                         | "is" [ "not" ] patterns ] ;             (* §7.61.1 *)
 fallback      = sum [ "else" fallback ] ;                          (* §7.12.3.2 *)
 sum           = product { ( "+" | "-" ) product } ;
 product       = negation { "*" negation } ;
@@ -2719,6 +2719,7 @@ function fibonacciLoop(n: Int): Int {
 | `a = b`, `a /= b` | equal, not equal (§12.3.1) |
 | `a < b`, `a <= b`, `a > b`, `a >= b` | order |
 | `a is none`, `a is Open or Picked` | whether an option holds nothing (§7.27.3); whether a dimension is in one of the states (§7.7) |
+| `a is not none`, `a is not Open or Picked` | the opposite: it holds something; it is in neither state (§7.61.1) |
 | `a else b` | the value an option holds, or `b` (§7.12.3.2); right-associative |
 | `a + b`, `a - b` | left-associative |
 | `a * b` | left-associative |
@@ -2736,7 +2737,8 @@ function fibonacciLoop(n: Int): Int {
 | `name`, a literal, `(a)` | a parameter or let, or a constant on its own (§7.42.3); `none`, `true`, `false`, numbers and strings as in §7.16.3 |
 
 A comparison does not chain: `a < b < c` and `a = b = c` are `E0100` at the
-second operator. `==` is `E0100` with a `fix` to `=`. `with` is a word
+second operator. `==` is `E0100` with a `fix` to `=`, and `not (a is B)` is `E0104`
+with one to `a is not B` (§7.61.1). `with` is a word
 with this meaning only after an expression and before `{` (it is not
 reserved). In an argument list and in a `[ ]` list the trailing comma is
 optional and the formatter drops it; a `Name { }` literal and a `with { }`
@@ -4678,7 +4680,7 @@ holds nothing.
 7.27.4 **What a test tells the rest.** Where `place` is known to hold something
 (§7.61.3), `place` has the type `T` and is the value the option holds: in the
 `else` of `if place is none`, after an `if place is none` whose block returns,
-in the block of `if not (place is none)`, in `amount > 3` of `not (amount is none)
+in the block of `if place is not none`, in `amount > 3` of `amount is not none
 and amount > 3`. So after the test no unwrapping is written. Where it is not
 known, `place` stays an `Option<T>`. In the proofs (§7.19.3), where `place` has
 the type `T` it is a valid `T`, and the conditions of the chain are facts as
@@ -8519,7 +8521,7 @@ alone or after `dimension is State implies`:
   `<=` or `=`;
 - a `Bool` field or `not` it;
 - a test of states, `dimension is State` with one or more states (2026-12-25);
-- `field is none` or `not (field is none)` for an option field (V4b);
+- `field is none` or `field is not none` for an option field (V4b);
 - a term the aggregate's invariants write over its fields that reads a
   list or calls a function, and the count of each list field (V4b): an
   `Int` one (`count(lines)`, `lines |> sum(lambda line => line.price)`)
@@ -10297,7 +10299,7 @@ what the answer tells.
 
 ```entia
 function owed(order: Order): Int {
-    if order.payment is Card or Invoice and not (order.discount is none) {
+    if order.payment is Card or Invoice and order.discount is not none {
         return order.total - order.discount
     }
     when order.status {
@@ -10328,6 +10330,19 @@ is (`E0206` for an unknown state), and so is one named twice in one `is`. `is` o
 something that is not one of a few is `E0226`, also where it is already known
 which it is, so that its type is that one's (7.61.3).
 
+**`is not` (2026-12-29, G26).** `e is not A or B` is the opposite of `e is A or B`, in every
+place and for everything that `is` asks about: true when `e` is none of those named. So
+`status is not Open or Picked` says that it is neither, `found is not none` that `found`
+holds something. `is not` is written as two words and binds as `is` does, what may stand after it is
+the same, and so is what is reported. Like `is` it is no operator, so nothing is
+imported for it.
+
+It is the only way to write it. A `not` whose operand is one test with `is` or `is not`
+and nothing more, in parentheses or not, is `E0104 not-before-test` at the `not`, with a `fix`
+where it stands on one line: `not (found is none)` is written `found is not none`, and
+`not (found is not none)` is written `found is none`. In front of anything else `not` stays:
+`not (a is Busy and b is Busy)`, `not (lines |> any(lambda line => line.status is Open))`.
+
 7.61.2 **`when`.** In every body:
 
 ```
@@ -10348,7 +10363,8 @@ when subject {
 - Each of the few is named in exactly one block, as after `is`: one that is named
   again is `E0283`, and a missing one `E0284 missing-case` at `when`, naming
   those that are missing in the order declared. The order of the blocks is free.
-  There is no `else`: a new case or state is so seen at every `when`.
+  There is no `else`: a new case or state is so seen at every `when`. For the same
+  reason a block names what it is for, and `is not` before one is `E0100`.
 - Exactly one block runs. A `when` returns (§7.17.2) when every block does;
   what follows a `when` runs when the block that ran did not return.
 - `when` is a statement, not an expression.
@@ -10363,7 +10379,7 @@ it was told, until something the expression reads is changed.
   is worked out, so what is known where it is written once is known where it is
   written the same again. A call in which a `lambda` is written, and what a
   command or an operation gives, are none: name that value with a `let`.
-- **Told** by an `is` that is true or false where the line is reached: in the
+- **Told** by an `is` or `is not` that is true or false where the line is reached: in the
   block of an `if` and in its `else` (and the `else if`s of it); after an `if`
   whose block returns or fails; on the right of `and` where the left is true, of
   `or` where it is false, of `implies` where it is true, in any expression;
@@ -11050,7 +11066,7 @@ errors.
   parameters or arguments (`Order.confirm(by: User)`,
   `lines.append(line)`, `pick(true)(3)`, `operator "+"(a: Money, b: Money)`).
   A `(` that groups an expression keeps its space after a marker word used
-  as a keyword, as `not` does (`not (a is B)`, `if (xs |> at(p)) = 3 {`,
+  as a keyword, as `not` does (`not (a and b)`, `if (xs |> at(p)) = 3 {`,
   `a else (b + 1)`, `1 to (n)`), and none inside `()`; `:=` has a space on both sides
   (`note := note`), and so has every binary operator of
   §7.17.3; a `-` that negates has no space after it; a `[` has no space
@@ -11206,6 +11222,7 @@ usage or I/O errors.
 | E0101 | missing-trailing-comma | 3 | retired 2026-12-09 |
 | E0102 | old-invariant-form | — | retired 2026-12-09 |
 | E0103 | comma-after-member | — | retired 2026-12-09 |
+| E0104 | not-before-test | 7.61.1 | G26 |
 | E0200 | duplicate-declaration | 1.5.4, 6.1 | E1 |
 | E0201 | unknown-type | 5.2 | E1 |
 | E0202 | duplicate-field | 6.1 | E1 |

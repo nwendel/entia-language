@@ -711,6 +711,8 @@ pub enum ValueExprKind {
     /// tested, and which ones it may be.
     Is {
         of: Box<ValueExpr>,
+        /// `is not`: it is none of them.
+        not: bool,
         cases: Vec<Pattern>,
     },
     /// `option else fallback` (SPEC.md §7.27.8).
@@ -2664,6 +2666,7 @@ impl Lower<'_> {
                             .find(|n| n.kind() != SyntaxKind::PatternSet)?,
                     )?,
                 ),
+                not: tokens(node).any(|t| t.text() == "not"),
                 cases: self.pattern_set(node)?,
             },
             SyntaxKind::ElseExpr => {
@@ -2674,6 +2677,18 @@ impl Lower<'_> {
             }
             SyntaxKind::UnaryExpr => {
                 let token = token()?;
+                let of = exprs()?.into_iter().next()?;
+                // Reported (`E0104`), and read as it is to be written.
+                if let ("not", ValueExprKind::Is { of, not, cases }) =
+                    (token.text(), &of.ungrouped().kind)
+                {
+                    let kind = ValueExprKind::Is {
+                        of: of.clone(),
+                        not: !not,
+                        cases: cases.clone(),
+                    };
+                    return Some(ValueExpr { kind, span });
+                }
                 ValueExprKind::Unary {
                     op: if token.kind() == SyntaxKind::Minus {
                         UnaryOp::Neg
@@ -2681,7 +2696,7 @@ impl Lower<'_> {
                         UnaryOp::Not
                     },
                     op_span: self.index.span(token.text_range()),
-                    of: Box::new(exprs()?.into_iter().next()?),
+                    of: Box::new(of),
                 }
             }
             SyntaxKind::TryExpr => ValueExprKind::Try {
@@ -2982,7 +2997,7 @@ mod tests {
     #[test]
     fn lowers_an_aggregate() {
         let file = lower_text(
-            "aggregate Order {\n    n: List<Int>\n    s: state { start A {}, B { x: Int } }\n    invariants { g: not (t is C) and true, ij: s is A implies false }\n}\n",
+            "aggregate Order {\n    n: List<Int>\n    s: state { start A {}, B { x: Int } }\n    invariants { g: not u and t is not C, ij: s is A implies false }\n}\n",
         );
         let decl = file.decl.unwrap();
         assert_eq!(decl.kind, DeclKind::Aggregate);
@@ -3005,8 +3020,12 @@ mod tests {
         ));
         assert!(matches!(
             binary(1),
-            (BinaryOp::Implies, ValueExprKind::Is { .. })
+            (BinaryOp::Implies, ValueExprKind::Is { not: false, .. })
         ));
+        let ValueExprKind::Binary { right, .. } = &decl.invariants[0].expr.kind else {
+            panic!("a binary expression");
+        };
+        assert!(matches!(&right.kind, ValueExprKind::Is { not: true, .. }));
         assert!(!decl.has_broken_members);
     }
 

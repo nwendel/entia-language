@@ -5,7 +5,7 @@ function down(chain: Chain, steps: Int): Chain {
 
     var at := chain
     for each step in 1 to steps {
-        if not (at.next is none) {
+        if at.next is not none {
             at := at.next
         }
     }

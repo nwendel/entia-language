@@ -1,0 +1,6 @@
+function size(of: Size): Int {
+    if of is not Size.small {
+        return 20
+    }
+    return 10
+}

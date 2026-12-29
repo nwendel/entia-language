@@ -8,7 +8,7 @@ function go(): List<Int> {
     }
     let found := wrapped(3)
     let one: Option<Pay> := last(Cash, Cash)
-    if nothing is none and not (one is none) {
+    if nothing is none and one is not none {
         return [
             count(options),
             count(lists),

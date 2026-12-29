@@ -1,0 +1,3 @@
+function twice(n: Option<Int>): Bool {
+    return not ((n is not none))
+}

@@ -1,6 +1,6 @@
 function kept(from: Option<Int>): Int {
     var number := from
-    let there := not (number is none)
+    let there := number is not none
     number := none
     if there {
         return number

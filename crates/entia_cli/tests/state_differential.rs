@@ -76,16 +76,17 @@ impl Gen<'_> {
     fn is(&mut self, place: Place) -> String {
         let (a, b) = (self.state(place.1), self.state(place.1));
         let dim = Self::dim(place);
+        let is = ["is", "is", "is", "is not"][self.0.below(4)];
         match a == b || self.0.chance(60) {
-            true => format!("{dim} is {a}"),
-            false => format!("{dim} is {a} or {b}"),
+            true => format!("{dim} {is} {a}"),
+            false => format!("{dim} {is} {a} or {b}"),
         }
     }
 
     fn rule(&mut self, place: Place) -> String {
         let (a, b) = (self.is(place), self.test(place));
         match self.0.below(4) {
-            0 => format!("not ({a}) or {b}"),
+            0 => format!("{a} or {b}"),
             1 => format!("({b}) implies {a}"),
             _ => format!("({a}) implies {b}"),
         }

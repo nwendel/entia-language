@@ -7,6 +7,6 @@ command read(key: Identity<Order>) {
     let order: Order := FileDb.get(key)
     let pay := digits(order.pay)
     let parts := order.parts |> sum(lambda part => digits(part))
-    let tipped := not (order.tip is none) and order.tip is Cash
+    let tipped := order.tip is not none and order.tip is Cash
     Console.write("{pay} {tipped} {parts}")
 }

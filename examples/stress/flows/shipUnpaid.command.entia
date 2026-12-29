@@ -14,7 +14,7 @@ command shipUnpaid(paid: Bool) {
         payment.capture()
         order.recordCapture()
     }
-    if not (order.billing is Paid) {
+    if order.billing is not Paid {
         fail NotPaid
     }
     let parcel := Shipment.prepare("TRK-6", order.number, "DHL")

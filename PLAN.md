@@ -72,15 +72,6 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Make the state check and proofs faster" (Niklas 2026-12-29: "it took a really long time to prove some things, also the state check took forever even in this tiny application"; G25, SPEC §7.46.18), put
-  before the queue. The rule: what costs time is looking for proofs that do not exist, so the prover first asks whether there plainly is none, wherever that is cheap to know. In one pull request, done:
-  - What an action needs and leaves to its callers (`self.status := Canceled` needs `Open`) is seen from the state and what is known of it alone, however much else the program says. Eight such actions
-    took 11.7 seconds and take 1.3 (a budget test). That rules can be kept is seen from a small example, what two loops have in common is proved in the order of how much it takes,
-    and examples of short lists are read in one way everywhere. The AUDIT and SDQ app: 23 seconds before, 8 after, on the same machine. More questionnaires do not make it slower, nor did the latest merges.
-  - The time that showed as "Checking the states" was mostly the look for contradicting rules; it has a line of its own now.
-  Left: where a rule goes through a loop that makes a list (`followQuestions` calls `askedQuestions`), what an action needs is still looked for with everything (`Sent.submit` in
-  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are about loops in loops, piece 4 of "Prove loops one step at a time" below.
-  Remembering proofs between builds belongs to the incremental build ("Noted for later").
 - "Prove loops one step at a time" (step 2 of the list work, Niklas 2026-12-27; G21, SPEC §7.46.16). The rule for the whole build: for every loop in every body the prover
   guesses what stays true from round to round, from what is asked, proves each guess, and uses those that hold, with no name of a function in the prover; `invariants` are written only
   where nobody can guess. In five pull requests:
@@ -107,6 +98,21 @@ Running:
 
 Done before it, the newest first:
 
+- "Write `is not` for what a value is not" (Niklas 2026-12-29: "Yes queue it"; G26, SPEC §7.61.1). The rule: `x is not y` is the opposite of `x is y`, in every place and for everything
+  that `is` asks about (`none`, what an option holds, a state, a case of a choice or an enumeration, what `try` gave), and the only way to write it. Done, in one pull request: `n is not none`,
+  `self.status is not Open`; with several names, `status is not Open or Picked`, it is none of them. What is known after it is what was known after `not (x is y)`, in both branches. The old form is
+  `E0104`, which says how to write it; the examples, the test programs, the specification and what the build suggests (`status is Held implies seat is not none`) went over. Nothing is
+  imported for it: `is` is no operator, so 30 programs lost an import of `not`. `not` stays in front of everything else. A `when` has no `is not`, since it names every case (SPEC §7.61.2; a rule, not a gap).
+  Not in this repository: the AUDIT and SDQ app, which goes over in "Rework the AUDIT console app".
+- "Make the state check and proofs faster" (Niklas 2026-12-29: "it took a really long time to prove some things, also the state check took forever even in this tiny application"; G25, SPEC §7.46.18), put
+  before the queue. The rule: what costs time is looking for proofs that do not exist, so the prover first asks whether there plainly is none, wherever that is cheap to know. In one pull request, done:
+  - What an action needs and leaves to its callers (`self.status := Canceled` needs `Open`) is seen from the state and what is known of it alone, however much else the program says. Eight such actions
+    took 11.7 seconds and take 1.3 (a budget test). That rules can be kept is seen from a small example, what two loops have in common is proved in the order of how much it takes,
+    and examples of short lists are read in one way everywhere. The AUDIT and SDQ app: 23 seconds before, 8 after, on the same machine. More questionnaires do not make it slower, nor did the latest merges.
+  - The time that showed as "Checking the states" was mostly the look for contradicting rules; it has a line of its own now.
+  Left: where a rule goes through a loop that makes a list (`followQuestions` calls `askedQuestions`), what an action needs is still looked for with everything (`Sent.submit` in
+  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are about loops in loops, piece 4 of "Prove loops one step at a time" above.
+  Remembering proofs between builds belongs to the incremental build ("Noted for later").
 - "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
   One rule for a `List`, an `Option`, a choice and a state. In three pull requests:
@@ -310,16 +316,16 @@ intrinsic.
 1. (Done, see above: "Know where a list's items come from".)
 2. (Done, see above: "Prove that the same call gives the same".)
 3. (Running, see above: "Prove loops one step at a time".)
-4. "Write `is not` for what a value is not" (Niklas 2026-12-29: "Yes queue it"): `x is not y` everywhere `is` works (`n is not none`, `status is not Open`, `pay is not Card`), in place of
-    `not (x is y)`. One form: `not (x is y)` in the examples, `standard` and the error messages goes over to it in the same work, and what is known after a test is the same.
+4. (Done, see above: "Write `is not` for what a value is not".)
 5. "Let the order of rules never matter" (Niklas 2026-12-29: "i think order should not matter", then "Yes"): in `requires` too, a rule that reads an `Option` says itself that the value is
     there, `big: n is not none implies n > 3`, and does not lean on the rule above it (SPEC §7.12.11, where it does today). The rules of one block mean the same in any order.
-6. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
+6. "Let constants hold only values" (Niklas 2026-12-29: "yes"): a constant holds a value or a function, also inside something else (a list, a field of a value), never an aggregate or an
+    entity: `constant firstOrder := Order.create(1)` builds today and gives a new order each time it is used. An `Identity<Order>` is a value, so it may be one.
+7. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-7. (Done, see above: "Make an order loaded twice the same".)
 8. (Done, see above: "Change states with an assignment".)
 9. (Done, see above: "Let values contain themselves".)
 10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
@@ -1399,7 +1405,7 @@ Noted for later, not queued (Niklas brings them up):
   (Niklas 2026-12-29: "not right now, just something to think about"). It would take away `Order.maxLines := 50`, and a shape could only ask for a constant of the type itself.
 - Decided, not to be built: a rule in `invariants` or `requires` does not count on the rules above it being true (Niklas 2026-12-29: "i think order should not matter"). A rule says itself
   when it applies, with `implies`. In one way the order does matter today: a rule may read what the rules above it say is there (SPEC §7.12.11), so with `n: Option<Int>` the rule `big: n > 3` is
-  right after `there: not (n is none)` and `E0226` before it. That goes too, in "Let the order of rules never matter" (5 above).
+  right after `there: n is not none` and `E0226` before it. That goes too, in "Let the order of rules never matter" (5 above).
 - A constant whose rule makes a list of 40,000 to 60,000 items one by one takes `entia check` over 50 seconds, while 30,000 and 200,000 are quick (found in the review of PR 116,
   2026-12-28; it was so before). The cause is not known.
 - Queries of a database and what a command has changed (Niklas 2026-12-28: "some of the loading stuff might get tricky when we start to do queries"). A query

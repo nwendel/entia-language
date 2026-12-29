@@ -5,7 +5,7 @@ function down(t: Tree): Int {
 
     var here := t
     for each i in 1 to 3 {
-        if not (here.left is none) {
+        if here.left is not none {
             here := here.left
         }
     }
