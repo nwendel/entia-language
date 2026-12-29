@@ -30,6 +30,17 @@ enum Few {
     State { owner: String, dim: usize },
     /// What a `try` gave.
     Tried(Vec<(Ty, usize)>),
+    /// None of a few, but a value of this type, of which a refinement is asked.
+    Value(Ty),
+}
+
+/// What a name after `is` or in a `when` means of what is asked.
+enum Named {
+    /// The one of the few with this number.
+    One(usize),
+    /// What keeps the rules of these refinements: all of it, or what it is
+    /// where it is the one with this number.
+    Kept(Option<usize>, Vec<usize>),
 }
 
 impl Few {
@@ -40,6 +51,7 @@ impl Few {
             Few::Choice(name) => Ty::Choice(name.clone()),
             Few::Enumeration(_, base) => base.clone(),
             Few::State { .. } | Few::Tried(_) => Ty::Int,
+            Few::Value(ty) => ty.clone(),
         }
     }
 }
@@ -47,6 +59,8 @@ impl Few {
 /// What an `is` or a `when` asks of.
 struct Asked {
     few: Few,
+    /// Its type with its refinements; `None` of a dimension and of what `try` gave.
+    ty: Option<Ty>,
     /// How the run form reads it; of a dimension the number of its state,
     /// of what `try` gave its tag.
     of: Option<Expr>,
@@ -117,6 +131,15 @@ fn pattern_text(pattern: &Pattern) -> String {
         Pattern::Named(ty) => type_text(ty),
         Pattern::Constant { owner, name } => format!("{}.{}", owner.text, name.text),
     }
+}
+
+/// How a report says that a refinement is asked with an `if`.
+fn ask_with_if(place: String, pattern: &Pattern) -> String {
+    let written = pattern_text(pattern);
+    format!(
+        "whether something keeps the rules of `{written}` is asked with `if {place} is {written} \
+         {{ ... }}`, since other rules may hold too"
+    )
 }
 
 fn quoted<'n>(names: impl IntoIterator<Item = &'n String>) -> String {
@@ -883,6 +906,7 @@ impl<'a> Checker<'a> {
                 states.iter().map(|s| s.name.text.clone()).collect()
             }
             Few::Tried(cases) => cases.iter().map(|(ty, _)| ty_text(ty)).collect(),
+            Few::Value(_) => Vec::new(),
         }
     }
 
@@ -960,6 +984,35 @@ impl<'a> Checker<'a> {
                 dim,
             }),
             few: Few::State { owner, dim },
+            ty: None,
+            text: called(of),
+        }))
+    }
+
+    /// Where `of` is a function, also one that has no type by itself, as a lambda
+    /// and the name of a function, and `cases` name a refinement of a function
+    /// type: it is read as one of that type. `None` where it is not so.
+    fn asked_function(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        of: &ValueExpr,
+        cases: &[&Pattern],
+        when: bool,
+    ) -> Option<Option<Asked>> {
+        let mut refined = cases.iter().filter_map(|c| self.refinement_named(c));
+        let ty = refined.find_map(|ty| match ty.plain() {
+            Ty::Function { .. } => Some(ty.plain().clone()),
+            _ => None,
+        })?;
+        if when || !matches!(self.peek(cx, scope, of), None | Some(Ty::Function { .. })) {
+            return None;
+        }
+        let of_type = self.check(cx, scope, of, &ty).expr;
+        Some(of_type.map(|read| Asked {
+            few: Few::Value(ty.clone()),
+            ty: Some(ty),
+            of: Some(read),
             text: called(of),
         }))
     }
@@ -974,6 +1027,9 @@ impl<'a> Checker<'a> {
         when: bool,
         quiet: bool,
     ) -> Option<Asked> {
+        if let Some(asked) = self.asked_function(cx, scope, of, cases, when) {
+            return asked;
+        }
         if let Some(asked) = self.asked_state(cx, scope, of, cases, quiet) {
             return asked;
         }
@@ -985,6 +1041,7 @@ impl<'a> Checker<'a> {
         if let Some(tag) = name.and_then(|name| self.is_tried(scope, name)) {
             return Some(Asked {
                 few: Few::Tried(scope.tried[&tag].clone()),
+                ty: None,
                 of: Some(Expr::Let(tag)),
                 text,
             });
@@ -1003,6 +1060,9 @@ impl<'a> Checker<'a> {
             }
             ty => match ty.plain() {
                 Ty::Choice(choice) => Few::Choice(choice.clone()),
+                _ if !when && cases.iter().any(|c| self.refinement_named(c).is_some()) => {
+                    Few::Value(ty.clone())
+                }
                 _ => {
                     self.not_a_few(scope, of, ty, read.as_ref(), cases, when);
                     return None;
@@ -1011,6 +1071,7 @@ impl<'a> Checker<'a> {
         };
         Some(Asked {
             few,
+            ty: Some(ty),
             of: read,
             text,
         })
@@ -1084,6 +1145,10 @@ impl<'a> Checker<'a> {
         };
         let found = format!("`{}`{known}", ty_text(ty));
         if when {
+            let kept = cases.iter().find(|c| self.refinement_named(c).is_some());
+            let ask = kept.map_or_else(String::new, |c| {
+                format!("; {}", ask_with_if(place_text(of), c))
+            });
             self.report(
                 Diagnostic::new(
                     Code::WhenNeedsChoice,
@@ -1091,7 +1156,7 @@ impl<'a> Checker<'a> {
                     of.span,
                     format!(
                         "`when` asks which of a few something is: of a choice, an enumeration, \
-                         an option or a state dimension; {text} has the type {found}"
+                         an option or a state dimension; {text} has the type {found}{ask}"
                     ),
                 )
                 .with_expected("a choice, an enumeration, an option or a state dimension")
@@ -1103,12 +1168,117 @@ impl<'a> Checker<'a> {
             [Pattern::None(_)] => "an option",
             _ => "a choice, an enumeration, an option or a state dimension",
         };
-        self.type_mismatch(scope, of, expected, &found);
+        let named = cases.iter().find_map(|c| match c {
+            Pattern::Named(name) => Some((type_text(name), self.resolve(name))),
+            _ => None,
+        });
+        let expected = match named {
+            Some((name, None)) => format!("{expected}, and there is no type `{name}`"),
+            Some((name, Some(_))) => format!(
+                "{expected}, or a type after `is` that refines `{}`, which `{name}` does not",
+                ty_text(ty)
+            ),
+            None => expected.to_string(),
+        };
+        self.type_mismatch(scope, of, &expected, &found);
+    }
+
+    /// The refinement that `pattern` names, where it names one.
+    fn refinement_named(&self, pattern: &Pattern) -> Option<Ty> {
+        let Pattern::Named(name) = pattern else {
+            return None;
+        };
+        self.resolve(name)
+            .filter(|ty| matches!(ty, Ty::Refined { .. }))
+    }
+
+    /// What `pattern` names of `asked` where it is a refinement of its type or of
+    /// one of the few it can be: of that which is refined in the fewest steps.
+    fn kept_of(&self, asked: &Asked, pattern: &Pattern) -> Option<Named> {
+        let asks = self.refinement_named(pattern)?;
+        let mut parts = vec![(None, asked.ty.clone())];
+        match &asked.few {
+            Few::Option(inner) => parts.push((Some(1), Some(inner.clone()))),
+            Few::Choice(choice) => {
+                let cases = self.choice_cases(choice).into_iter().enumerate();
+                parts.extend(cases.map(|(k, ty)| (Some(k), ty)));
+            }
+            Few::Tried(cases) => {
+                let cases = cases.iter().enumerate();
+                parts.extend(cases.map(|(k, (ty, _))| (Some(k), Some(ty.clone()))));
+            }
+            Few::Enumeration(..) | Few::State { .. } | Few::Value(_) => {}
+        }
+        // One that is itself one of the few is that one.
+        if parts.iter().any(|(_, ty)| ty.as_ref() == Some(&asks)) {
+            return None;
+        }
+        (parts.into_iter())
+            .filter_map(|(k, ty)| Some((k, self.narrowing(&ty?, &asks)?)))
+            .filter(|(_, steps)| !steps.is_empty())
+            .min_by_key(|(_, steps)| steps.len())
+            .map(|(k, steps)| Named::Kept(k, steps))
+    }
+
+    /// A report that `asked`, a value of type `ty`, cannot be asked whether it
+    /// is what `pattern` names.
+    fn not_a_refinement_of(
+        &mut self,
+        scope: &Scope<'_>,
+        asked: &Asked,
+        ty: &Ty,
+        pattern: &Pattern,
+    ) {
+        let (text, found) = (&asked.text, ty_text(ty));
+        let written = pattern_text(pattern);
+        let Some(Ty::Refined { base, .. }) = self.refinement_named(pattern) else {
+            self.report(
+                Diagnostic::new(
+                    Code::NotACase,
+                    scope.path,
+                    pattern.span(),
+                    format!(
+                        "{text} has the type `{found}`, so `is` asks whether it keeps the rules of \
+                         a type that refines `{found}`; `{written}` is no such type"
+                    ),
+                )
+                .with_expected(format!("a type that refines `{found}`"))
+                .with_found(written),
+            );
+            return;
+        };
+        let base = ty_text(&base);
+        let target = self.refinement_named(pattern).expect("found above");
+        let message = if self.narrowing(ty, &target).is_some() {
+            format!(
+                "{text} has the type `{found}`, so it is always `{written}`: leave the test out"
+            )
+        } else if ty.plain() == target.plain() && matches!(ty, Ty::Refined { .. }) {
+            format!(
+                "{text} has the type `{found}`, and `{written}` refines `{base}`: neither of the two \
+                 refines the other, so they do not mix; to ask it on purpose, name the value with \
+                 a `let` of the type `{base}` first"
+            )
+        } else {
+            format!(
+                "{text} has the type `{found}`, and `{written}` refines `{base}`: `is` asks about \
+                 the rules only, so the type must be one that `{written}` refines"
+            )
+        };
+        self.report(
+            Diagnostic::new(Code::TypeMismatch, scope.path, pattern.span(), message)
+                .with_expected(format!("a type that refines `{found}`"))
+                .with_found(written),
+        );
     }
 
     /// The number of what `pattern` names of `asked`, or a report.
     fn which(&mut self, scope: &Scope<'_>, asked: &Asked, pattern: &Pattern) -> Option<usize> {
         let written = pattern_text(pattern);
+        if let Few::Value(ty) = &asked.few {
+            self.not_a_refinement_of(scope, asked, ty, pattern);
+            return None;
+        }
         if let (Few::State { owner, dim }, Pattern::Named(ty)) = (&asked.few, pattern)
             && ty.args.is_none()
         {
@@ -1178,15 +1348,81 @@ impl<'a> Checker<'a> {
                     "`{written}` is not a case of this call; what it gives and can fail with: \
                      {all}"
                 ),
+                Few::Value(_) => unreachable!("reported above"),
             },
         };
         drop(made);
+        // One that `is` could ask here, in a `when`.
+        let message = match self.kept_of(asked, pattern) {
+            Some(_) => {
+                let place = asked.text.trim_matches('`').to_string();
+                format!("{message}; {}", ask_with_if(place, pattern))
+            }
+            None => match self.refinement_named(pattern) {
+                Some(Ty::Refined { base, .. }) => {
+                    format!("{message}; `{written}` refines `{}`", ty_text(&base))
+                }
+                _ => message,
+            },
+        };
         self.report(
             Diagnostic::new(Code::NotACase, scope.path, pattern.span(), message)
                 .with_expected(names.join(", "))
                 .with_found(written),
         );
         None
+    }
+
+    /// What `cases` name after an `is` of `asked`, each once.
+    fn all_named(
+        &mut self,
+        scope: &Scope<'_>,
+        asked: &Asked,
+        cases: &[Pattern],
+    ) -> Option<Vec<Named>> {
+        let mut numbers = vec![false; self.names_of(&asked.few).len()];
+        let mut kept: Vec<Ty> = Vec::new();
+        let mut found = Some(Vec::new());
+        for pattern in cases {
+            let one = match self.kept_of(asked, pattern) {
+                Some(named) => {
+                    let ty = self.refinement_named(pattern).expect("one that is kept");
+                    match kept.contains(&ty) {
+                        true => {
+                            self.named_already(scope, pattern, "is");
+                            None
+                        }
+                        false => {
+                            kept.push(ty);
+                            Some(named)
+                        }
+                    }
+                }
+                None => {
+                    let one = std::slice::from_ref(pattern);
+                    let number = self.whichever(scope, asked, one, &mut numbers, "is");
+                    number.map(|ks| Named::One(ks[0]))
+                }
+            };
+            found = found.zip(one).map(|(mut found, one)| {
+                found.push(one);
+                found
+            });
+        }
+        found
+    }
+
+    fn named_already(&mut self, scope: &Scope<'_>, pattern: &Pattern, place: &str) {
+        let written = pattern_text(pattern);
+        self.report(
+            Diagnostic::new(
+                Code::NotACase,
+                scope.path,
+                pattern.span(),
+                format!("`{written}` is named already in this `{place}`"),
+            )
+            .with_found(written),
+        );
     }
 
     /// The numbers of what `cases` name of `asked`, each once; `named` says
@@ -1206,16 +1442,7 @@ impl<'a> Checker<'a> {
                 continue;
             };
             if std::mem::replace(&mut named[k], true) {
-                let written = pattern_text(pattern);
-                self.report(
-                    Diagnostic::new(
-                        Code::NotACase,
-                        scope.path,
-                        pattern.span(),
-                        format!("`{written}` is named already in this `{place}`"),
-                    )
-                    .with_found(written),
-                );
+                self.named_already(scope, pattern, place);
                 found = None;
                 continue;
             }
@@ -1246,15 +1473,38 @@ impl<'a> Checker<'a> {
                 let value = &self.enumeration_cases(name)?[k].value;
                 equal(base.erased(), of, case_value(base, value)?)
             }
+            Few::Value(_) => return None,
         })
     }
 
-    fn asks_one_of(&self, asked: &Asked, ks: &[usize]) -> Option<Expr> {
+    /// Whether `of`, which `asked` reads, is what `named` says.
+    fn is_named(&mut self, few: &Few, of: &Expr, named: &Named) -> Option<Expr> {
+        let (k, refinements) = match named {
+            Named::One(k) => return self.is_number(few, of.clone(), *k),
+            Named::Kept(None, refinements) => return self.keeps_rules(refinements, of),
+            Named::Kept(Some(k), refinements) => (*k, refinements),
+        };
+        let held = match few {
+            Few::Option(_) => Expr::Held(Box::new(of.clone())),
+            Few::Choice(choice) => Expr::CaseOf {
+                of: Box::new(of.clone()),
+                choice: self.choice_index(choice),
+                case: k,
+            },
+            Few::Tried(cases) => Expr::Let(cases[k].1),
+            Few::Enumeration(..) | Few::State { .. } | Few::Value(_) => return None,
+        };
+        let is = self.is_number(few, of.clone(), k)?;
+        let keeps = self.keeps_rules(refinements, &held)?;
+        Some(Expr::And(Box::new(is), Box::new(keeps)))
+    }
+
+    fn asks_one_of(&mut self, asked: &Asked, named: &[Named]) -> Option<Expr> {
         let of = asked.of.as_ref()?;
         let mut tests = None;
         let asks = Expr::once(&asked.few.ty(), of.clone(), |of| {
-            tests = (ks.iter())
-                .map(|k| self.is_number(&asked.few, of.clone(), *k))
+            tests = (named.iter())
+                .map(|named| self.is_named(&asked.few, of, named))
                 .collect::<Option<Vec<_>>>();
             (tests.iter().flatten().cloned())
                 .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
@@ -1276,9 +1526,8 @@ impl<'a> Checker<'a> {
         let test = self
             .asked(cx, scope, of, &patterns, false, quiet)
             .and_then(|asked| {
-                let mut named = vec![false; self.names_of(&asked.few).len()];
-                let ks = self.whichever(scope, &asked, cases, &mut named, "is")?;
-                self.asks_one_of(&asked, &ks)
+                let named = self.all_named(scope, &asked, cases)?;
+                self.asks_one_of(&asked, &named)
             });
         Typed::of(Ty::Bool, test)
     }
@@ -1378,6 +1627,7 @@ impl<'a> Checker<'a> {
                 Few::Choice(name) | Few::Enumeration(name, _) => format!("every case of `{name}`"),
                 Few::State { .. } => "every state".to_string(),
                 Few::Tried(_) => "what the call gives and every value it can fail with".to_string(),
+                Few::Value(_) => unreachable!("no `when` asks it"),
             };
             let text = &asked.text;
             self.report(
@@ -1417,6 +1667,7 @@ impl<'a> Checker<'a> {
         let mut blocks = blocks.into_iter().rev();
         let (_, mut chain) = blocks.next()?;
         for (ks, then) in blocks {
+            let ks: Vec<Named> = ks.into_iter().map(Named::One).collect();
             chain = vec![Stmt::If {
                 cond: self.asks_one_of(&asked, &ks)?,
                 then,

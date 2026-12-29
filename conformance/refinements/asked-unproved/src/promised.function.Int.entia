@@ -1,0 +1,7 @@
+function promised(n: Int): Int {
+    ensures {
+        isBig: result is BigInt
+    }
+
+    return n
+}

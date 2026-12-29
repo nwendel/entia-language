@@ -1,0 +1,38 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.1",
+    "7.61.3",
+    "7.61.4",
+    "7.23.6"
+  ],
+  "description": "`e is R` asks the rules of a refinement, of a text, a number, a choice, an option, a function and what `try` gave, in every body and in rules, with `or`, `else if`, `is not` and a `let`; where it is true the value fits where an `R` is asked for, also as an item of what `where` leaves. An enumeration is a refinement too.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "12345",
+        "300"
+      ],
+      "stdout": "order 12345, 600, 600, 0\ntrue true true\n400 300 2\n0 300\nless 598\ntotal 300\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"12345\",\"total\":300}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "s",
+        "5"
+      ],
+      "stdout": "no order number, 11, 10, 1\ntrue false true\n5 5 2\n0 5\ntotal 5\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"s\",\"total\":5}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "l",
+        "-4"
+      ],
+      "stdout": "no order number, 0, -4, 2\ntrue false true\n-4 -4 1\n0 -4\ntotal 2\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":\"l\",\"total\":2}]}\n"
+    }
+  ]
+}

@@ -36,11 +36,13 @@ pub(crate) use fitting::{CalledAs, Fitted};
 use fitting::{Search, Way};
 pub(crate) use holding::Holds;
 pub(crate) use kept::{KeptCase, KeptRun, KeptType};
+pub(crate) use tested::Tested;
 pub(crate) use written::NamedFunction;
 mod seen;
 pub(crate) use seen::Seen;
 mod shapes;
 mod stores;
+mod tested;
 mod unmade;
 mod written;
 
@@ -968,6 +970,7 @@ struct Added {
     called_as: usize,
     fitted: usize,
     holding: usize,
+    tested: usize,
     agreements: usize,
     invariants: usize,
     given_as_limit: usize,
@@ -1922,6 +1925,7 @@ impl<'a> Checker<'a> {
         self.called_as.clear();
         self.fitted.clear();
         self.holding.clear();
+        self.tested.clear();
         self.unusable.clear();
         let mut signatures: HashMap<&'a str, Signature> = HashMap::new();
         for (index, (path, function)) in declared.iter().enumerate() {
@@ -2379,6 +2383,7 @@ impl<'a> Checker<'a> {
         // What a call of a field that keeps a function calls (SPEC.md
         // §7.50.5), now that every function kept so is known.
         self.kept_bodies(&mut out);
+        self.test_bodies(&mut out);
         self.operator_cycles(&declared, &signatures, &cyclic, &out);
         out
     }
@@ -3497,6 +3502,10 @@ impl<'a> Checker<'a> {
             if kept.is_none_or(|kept| self.takes_itself(&kept.ty)) {
                 typed_block_calls(&function.body, &mut targets);
             }
+            // Also where a rule is wrong and the function has no body.
+            let rules = self.called_by_rules(index);
+            let tested = rules.is_some();
+            targets.extend(rules.into_iter().flatten());
             // What is made into a value here may be called here; what is read
             // as another type was made before.
             if !matches!(function.role, Role::Reads { .. }) {
@@ -3507,6 +3516,7 @@ impl<'a> Checker<'a> {
             // uses itself, also not through `constantsOf()` (§7.42.9).
             // Neither does a constructor (§7.25.1).
             let itself = match index.checked_sub(plain) {
+                _ if tested => false,
                 Some(k) => self.instances[k].constructor.is_none(),
                 None => !is_constant(declared[index].1),
             };
@@ -3521,6 +3531,9 @@ impl<'a> Checker<'a> {
         }
         for component in strongly_connected(&edges) {
             let is_cycle = component.len() > 1 || edges[component[0]].contains(&component[0]);
+            if is_cycle && self.rules_cycle(&component) {
+                continue;
+            }
             if is_cycle && self.constructor_cycle(declared, &node, &component) {
                 continue;
             }
@@ -4040,6 +4053,7 @@ impl<'a> Checker<'a> {
             called_as: self.called_as.len(),
             fitted: self.fitted.len(),
             holding: self.holding.len(),
+            tested: self.tested.len(),
             agreements: self.agreements.len(),
             invariants: self.invariants.len(),
             given_as_limit: self.given_as_limit.len(),
@@ -4062,6 +4076,7 @@ impl<'a> Checker<'a> {
         self.called_as.truncate(saved.called_as);
         self.fitted.truncate(saved.fitted);
         self.holding.truncate(saved.holding);
+        self.tested.truncate(saved.tested);
         self.agreements.truncate(saved.agreements);
         self.invariants.truncate(saved.invariants);
         self.given_as_limit.truncate(saved.given_as_limit);

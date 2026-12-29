@@ -1,0 +1,3 @@
+function isUp(n: Int): Bool {
+    return n is Up
+}

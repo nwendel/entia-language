@@ -2585,6 +2585,17 @@ fn errors_of_an_action_point_within_budget() {
     assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
 }
 
+/// SPEC.md §7.61.4: a test of a refinement's rules is a function inside. What the build
+/// says of one is written as in the program.
+#[test]
+fn a_test_of_a_refinement_is_named_as_it_is_written() {
+    let dir = case_program("refinements/asked-in-a-loop");
+    let (code, out) = entia(&["check", dir.to_str().unwrap()]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("have to leave `sum is Even`"), "{out}");
+    assert!(out.contains("where(lambda n => n is Even)"), "{out}");
+}
+
 /// SPEC.md §7.46.22: the rule that a loop would have to keep is written as Entia. Put in
 /// the `invariants` of that loop, nothing is wrong with it but that it is not proved.
 #[test]

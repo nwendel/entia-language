@@ -1,0 +1,5 @@
+value Even refines Int {
+    invariants {
+        even: remainder(value, 2) = 0
+    }
+}

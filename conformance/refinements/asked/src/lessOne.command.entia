@@ -1,0 +1,6 @@
+command lessOne(n: Int): Int {
+    if n is not Small and n is not BigInt {
+        fail NotRight
+    }
+    return n - 1
+}

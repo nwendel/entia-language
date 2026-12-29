@@ -1,0 +1,8 @@
+function changed(n: Int): Int {
+    var m := n
+    if m is PositiveInt {
+        m := m - 1
+        return twice(m)
+    }
+    return 0
+}

@@ -1,0 +1,6 @@
+function another(n: Int): Int {
+    if n is Small {
+        return twice(n)
+    }
+    return 0
+}

@@ -1,0 +1,9 @@
+function paid(payment: Payment): Int {
+    if payment is GoldCard {
+        return gold(payment)
+    }
+    if payment is Card {
+        return payment.limit
+    }
+    return payment.amount
+}

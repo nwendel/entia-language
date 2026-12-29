@@ -1,0 +1,4 @@
+enumeration Size refines String {
+    small := "s"
+    large := "l"
+}

@@ -6245,3 +6245,21 @@ SPEC §7.46.22; the sixth and last piece of step 2 of the list work.
 - **What is said can be put in the loop as it is written** (one test puts every one there). So everything Entia can write is written, by the one writer that the rules named in an `E0310` use too (`expr_text`), and a name that is taken gets a number. Left out
   are only what goes over a list in another way than from its first item on, what only one caller knows, and what only a proof has: there are no words for them at that loop.
 - **A number of the items so far is that of the ones before and that of the last one together** (`of_each_part`): guessed of every call that gives a number, not only of `sum`; it is wrong of a highest and then dropped.
+
+## `is` asks a refinement's rules (G33, 2026-12-29)
+
+SPEC §7.61.1; asked for by Niklas ("queue it").
+
+- **One rule**: `e is R` is what the rules of `R` say of `e`, for everything that `R` refines. An enumeration is a refinement, so `text is AuditOption` came with it, and so did a refinement of one of the few
+  things that something can be (`found is PositiveInt` for an `Option<Int>`).
+- **Never a conversion, never a quiet `false`** (Niklas 2026-12-25, "perfect"): `n is PositiveInt` with a `String` is a build error, since no `String` can be one. For the same reason what is always true is one.
+- **The type stays** (Claude's pick): after `text is OrderNo`, `text` is still a `String`, of which it is proved that it fits an `OrderNo`. Had it become one, a value that is known to be of two refinements would need two types,
+  and `text = other` would be an error between siblings inside the `if` only.
+- **`when` takes no refinement**: it promises that exactly one block fits. Several refinements may fit, or none.
+- **A rule that overflows ends the run**, as it does written by hand; `false` would contradict the proofs, which read numbers without a limit.
+- **Inside, a function `is R`** for each refinement that is asked about, since the run form has no refinements. So the run, the proofs and Lean have no new form.
+
+## Proofs follow real programs (2026-12-29)
+
+Niklas: "I am worried that we are spending too much time on the guessing stuff for the rules", and "I don't mind us having to help with the guesses with invariants etc in loops". PLAN.md working rule 12. Three queued builds
+went to "Noted for later": sorted lists in order, two loops that give the same, more about loops in loops.

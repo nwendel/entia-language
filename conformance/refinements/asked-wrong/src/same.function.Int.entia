@@ -1,0 +1,3 @@
+function same(n: Int): Bool {
+    return n is PositiveInt or PositiveInt
+}

@@ -1963,6 +1963,14 @@ fn tested<'e>(program: &'e Proving<'_>, e: &'e Expr) -> Option<(&'e Expr, Vec<&'
             let name = &program.choices[*choice].names[*case];
             Some((bare(of), vec![name], true))
         }
+        Expr::Call { function, args, .. } => {
+            match (&program.functions[*function].role, &args[..]) {
+                (Role::Tests(refinement), [of]) => {
+                    Some((bare(of), vec![entia_diagnostics::written(refinement)], true))
+                }
+                _ => None,
+            }
+        }
         Expr::Not(of) => tested(program, of).map(|(of, names, is)| (of, names, !is)),
         Expr::Or(a, b) => match (tested(program, a)?, tested(program, b)?) {
             ((of, mut names, true), (other, more, true)) if of == other => {

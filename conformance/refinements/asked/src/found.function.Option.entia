@@ -1,0 +1,7 @@
+function found(n: Option<Int>): Int {
+    let there := n is PositiveInt
+    if there {
+        return twice(n)
+    }
+    return n else 0
+}

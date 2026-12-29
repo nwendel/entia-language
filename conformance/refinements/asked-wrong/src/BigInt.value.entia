@@ -1,0 +1,5 @@
+value BigInt refines PositiveInt {
+    invariants {
+        isBig: value >= 100
+    }
+}

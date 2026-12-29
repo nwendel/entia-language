@@ -1,0 +1,3 @@
+function sibling(n: Small): Bool {
+    return n is PositiveInt
+}

@@ -1267,6 +1267,26 @@ none`. With several names it is none of them: `order.status is not Open or Picke
 when it is neither. `not (order.status is Open)` is `E0104`; `not` is for everything
 else (`not (a and b)`, `not contains(xs, x)`). A `when` has no `is not`: it names every case.
 
+A refinement can be asked for too, of anything whose type it refines: `text is OrderNo` is
+true when `text` keeps the rules of `OrderNo`, and there `text` fits wherever an `OrderNo` is asked for:
+
+```
+function shown(text: String): String {
+    if text is OrderNo {
+        return label(text)
+    }
+    return "no order number"
+}
+```
+
+- `texts |> where(lambda text => text is OrderNo)` is a `List<OrderNo>`. With `found: Option<Int>`,
+  `found is PositiveInt` says that it holds one. An enumeration works too: `text is AuditOption`.
+- `text` itself stays a `String`: for a `when` over the cases, or to compare it with another `OrderNo`,
+  name it first: `let answer: AuditOption := text`.
+- Do not write the rules out again (`if length(text) >= 5`), and do not convert: a `PositiveInt` refines
+  `Int`, so of a `String` it is an error, and so it is of what is a `PositiveInt` already.
+- Several are asked with `if ... else if`, not with `when`: more than one may hold.
+
 ## Enumerations: a closed list of named values
 
 An **enumeration** is a refinement whose values are exactly its cases,

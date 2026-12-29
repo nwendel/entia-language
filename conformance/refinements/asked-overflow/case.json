@@ -1,0 +1,26 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.1"
+  ],
+  "description": "A rule with a number that does not fit ends the run, as the same rule written out does.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "near",
+      "arguments": [
+        "3"
+      ],
+      "stdout": ""
+    },
+    {
+      "command": "near",
+      "arguments": [
+        "9223372036854775807"
+      ],
+      "stdout": "{\"command\":\"near\",\"result\":\"failed\",\"failure\":{\"name\":\"Overflow\"},\"aggregates\":[]}\n",
+      "exit": 1
+    }
+  ]
+}

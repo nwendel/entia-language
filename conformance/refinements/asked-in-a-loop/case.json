@@ -1,0 +1,29 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.4",
+    "7.46.22"
+  ],
+  "description": "What a loop cannot be proved to keep is said with `sum is Even`, as the program writes it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "evens.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "evens.function.List.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "sevens.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "sevens.function.List.entia:9:14"
+      ]
+    }
+  ]
+}

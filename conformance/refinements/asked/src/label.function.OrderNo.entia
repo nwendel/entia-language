@@ -1,0 +1,3 @@
+function label(text: OrderNo): String {
+    return "order {text}"
+}

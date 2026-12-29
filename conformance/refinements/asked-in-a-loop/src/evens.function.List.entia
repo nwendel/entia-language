@@ -1,0 +1,17 @@
+function evens(ns: List<Int>): Int {
+    ensures {
+        p: result is Even
+    }
+
+    var sum := 0
+    var step := 2
+    var next := 4
+    for each n in ns {
+        if n > 0 {
+            sum := sum + step
+            step := next
+            next := 6
+        }
+    }
+    return sum
+}

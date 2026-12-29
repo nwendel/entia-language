@@ -223,7 +223,7 @@ pub fn contradictions(program: &Program) -> Contradictions {
         (program.functions.iter().enumerate()).filter_map(|(k, function)| match &function.role {
             Role::Plain => Some(Of::Function(k)),
             Role::Makes(owner) => Some(Of::Body(function, owner)),
-            Role::Asks { .. } | Role::Reads { .. } => None,
+            Role::Asks { .. } | Role::Reads { .. } | Role::Tests(_) => None,
         }),
     );
     for b in &program.bodies {

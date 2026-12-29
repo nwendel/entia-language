@@ -1,0 +1,5 @@
+value GoldCard refines Card {
+    invariants {
+        isGold: value.limit > 100
+    }
+}

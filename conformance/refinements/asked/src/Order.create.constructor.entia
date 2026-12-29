@@ -1,0 +1,10 @@
+constructor Order.create(number: Identity<Order>, total: Int) {
+    requires {
+        isSmall: total is Small
+    }
+
+    return Order {
+        number := number
+        total := total
+    }
+}
