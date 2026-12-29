@@ -8577,6 +8577,20 @@ function noneAbove(classes: List<List<Int>>): Bool {
 **[Lean: `sumRange_swap` (two sums in each other, either way round) and `sumRange_first` (what only the first of the rounds that keep something adds is added once, where one keeps it). That each script asks these is
 trusted, as for every proof (§7.19.4).]**
 
+7.46.21 **Loops in loops, and calls in calls (G31, 2026-12-29).** How deep loops are in each other changes what a proof has to say, not how often a body is read:
+
+- **The body of a loop is read once for all it leaves**, whatever number of names changes in it. Before, it was read once more for each, so a loop took as many times longer as names were changed, and a loop
+  in it that again: with one name for each loop, twelve in each other did not end. A name that a round gives something that has nothing to do with what was there is not asked what the rounds add to it.
+- **What is not known of one name takes nothing from the others.** What the rounds add up to is known for `steps := steps + 1` also where another name in the same loop is given what no sum says.
+- **A guess is read without the guesses of what it calls.** What is guessed about a loop (§7.46.16) may call a function with a loop. That loop is read there as it stands, and what was guessed about it is not
+  known in the guess. It is known everywhere else. Read there too, each guess would read all of those again, and each of them those of the calls in it.
+- **What was asked before and is not proved is not asked again**, where the same body is read for the next guesses.
+- The same holds of calls in each other, each given a list of what the one in it gives: `highest([highest([highest([mark])])])`.
+
+What is asked of loops deep in each other may still take a proof more than it may use (`E0311`), as anywhere.
+
+**[Lean: nothing new; the rules a proof uses are those of §7.46.8 to §7.46.20, read fewer times.]**
+
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
 assumes the invariants before it and proves them after it. An example

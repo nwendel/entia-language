@@ -30,6 +30,9 @@ pub(super) struct Proving<'a> {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Lemmas {
     unproved: std::sync::Arc<std::sync::Mutex<HashSet<String>>>,
+    /// The scripts, hashed, that gave no proof: a body is read again for each stage of
+    /// the guesses, and most of what its loops may have in common is asked as before.
+    asked: std::sync::Arc<std::sync::Mutex<HashSet<u64>>>,
     /// Whether something is guessed now: no more are kept.
     guessing: bool,
 }
@@ -40,11 +43,29 @@ impl Lemmas {
         self.guessing && (self.unproved.lock()).is_ok_and(|unproved| unproved.contains(goal))
     }
 
+    /// Whether `script` was asked before and not proved.
+    pub(super) fn tried(&self, script: &str) -> bool {
+        (self.asked.lock()).is_ok_and(|asked| asked.contains(&hashed(script)))
+    }
+
+    /// `script` was asked and is not proved.
+    pub(super) fn not_again(&self, script: &str) {
+        if let Ok(mut asked) = self.asked.lock() {
+            asked.insert(hashed(script));
+        }
+    }
+
     pub(super) fn fails(&self, goal: &str) {
         if let (false, Ok(mut unproved)) = (self.guessing, self.unproved.lock()) {
             unproved.insert(goal.to_string());
         }
     }
+}
+
+fn hashed(script: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    script.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The guesses for each loop of a body, by the slot of its name.
@@ -687,10 +708,9 @@ impl<'p> Unit<'p> {
 
     /// `e`, what a guess about a loop of the function that `env` is in says.
     pub(super) fn guess(&mut self, env: &Env<'p>, e: &Expr) -> String {
-        let function = env.function.expect("a loop is in a function");
-        self.guessing.push(place_in_memory(function));
+        let within = std::mem::replace(&mut self.guessing, true);
         let term = self.boolean(env, e, None);
-        self.guessing.pop();
+        self.guessing = within;
         term
     }
 
@@ -830,7 +850,7 @@ fn every_expr<'e>(e: &'e Expr, see: &mut dyn FnMut(&'e Expr)) {
     }
 }
 
-fn every_statement<'e>(block: &'e [FnStmt], see: &mut dyn FnMut(&'e FnStmt)) {
+pub(super) fn every_statement<'e>(block: &'e [FnStmt], see: &mut dyn FnMut(&'e FnStmt)) {
     for s in block {
         see(s);
         for inner in s.blocks() {
@@ -1225,7 +1245,7 @@ fn with_for(e: &Expr, from: &Expr, to: &Expr) -> Expr {
 }
 
 /// Whether `e` reads a slot that is `such`.
-fn reads_let(e: &Expr, such: &dyn Fn(usize) -> bool) -> bool {
+pub(super) fn reads_let(e: &Expr, such: &dyn Fn(usize) -> bool) -> bool {
     let mut found = false;
     every_expr(e, &mut |e| found |= matches!(e, Expr::Let(k) if such(*k)));
     found

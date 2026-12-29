@@ -1508,6 +1508,53 @@ fn loops_that_forget_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.21): what loops in each
+/// other leave is found by reading the inner ones once for each thing that is
+/// asked, not once more for each name that changes: sixteen deep, each passing on
+/// what the one around it set; and calls in each other, each given a list of what
+/// the one in it gives, fourteen deep.
+#[test]
+fn loops_in_each_other_stay_within_budget() {
+    let dir = scratch("loops-in-each-other");
+    let write = |name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
+    write(
+        "imports.entia",
+        "import standard {\n    value Bool\n    value Int\n    operator \">\"(Int, Int)\n    operator \"=\"(Item, \
+         Item)\n}\nimport standard.collections {\n    type List\n}\n"
+            .to_string(),
+    );
+    let names: String = (0..17).map(|k| format!("    var v{k} := {k}\n")).collect();
+    let mut deep = String::new();
+    for k in 0..16 {
+        deep += &format!("for each i{k} in 1 to n {{\n");
+    }
+    for k in 0..16 {
+        deep += &format!("v{k} := v{}\n}}\n", k + 1);
+    }
+    write(
+        "deep.function.Int.entia",
+        format!("function deep(n: Int): Int {{\n{names}{deep}    return v0\n}}\n"),
+    );
+    write(
+        "highest.function.List.entia",
+        "function highest(marks: List<Int>): Int {\n    var top := 0\n    for each mark in marks \
+         {\n        if mark > top {\n            top := mark\n        }\n    }\n    return \
+         top\n}\n"
+            .to_string(),
+    );
+    let calls = format!("{}3{}", "highest([".repeat(14), "])".repeat(14));
+    write(
+        "same.function.entia",
+        format!(
+            "function same(): Bool {{\n    ensures {{\n        so: result\n    }}\n\n    return {calls} = \
+             {calls}\n}}\n"
+        ),
+    );
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 0, "{out}");
+    assert!(took < std::time::Duration::from_secs(10), "{:?}", took);
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
 /// leaves grows with its length, not with the ways through it, also where
 /// every line reads what the one above it left.

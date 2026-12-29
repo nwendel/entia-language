@@ -1,0 +1,16 @@
+{
+  "milestone": "G31",
+  "spec": [
+    "7.46.21"
+  ],
+  "description": "A promise about eight loops in each other that is broken where no round runs is shown with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "lastOf.function.Int.entia",
+      "line": 41,
+      "column": 12
+    }
+  ]
+}

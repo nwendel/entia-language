@@ -93,14 +93,10 @@ Running:
      item that is `d` has as many items or one less; and a loop may put an item first in one round and last in the next. The same questions in a value's `invariants` and in the test of an `if` in a loop; keys that may be `none`; several tests in one loop.
      Fixed on the way: a false promise about how many items are equal to a `Decimal` was proved. 165 of the 172 trials' promises are accepted.
      Left, a limit there will always be: what the counts of a `countBy` written by hand with `contains` add up to, those of `joined(marks, others) |> countBy(...)` where no function in between promises them of its list, and that the highest of two lists that have the same items in another order is the same.
-  5. Open, next: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
-     takes 3 seconds, eight deep 30, and twelve deep did not end in a minute. The same for calls in calls, each given a list of what
-     the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
-     A random program with six loops, some in others, that is refused takes 25 seconds, was 7.5 before piece 2.
-     A list built in a loop in a loop by a function instead of `append` (`out := putFirst(out, mark)` for each mark of each class): that it has as many items as the classes together is `E0311`.
-     Three sums in each other of which two inner ones are swapped are `E0311`; two are done.
-     And what "Make the state check and proofs faster" left (above): a need that hangs on a rule through a loop that makes a list, and what the loops of a long command have in common.
-  6. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
+  5. Done (G31, SPEC §7.46.21): loops in loops and calls in calls are read once, not once more for each name that changes: twelve loops in each other, each passing on what the one around it set, take 0.3 seconds
+     (did not end in a minute), sixteen 1.7; `highest([highest([...])])` fourteen deep takes 1 (did not end in a minute). Two budget cases in one test. A random program with six loops that is refused takes 16 seconds, was over 60.
+     Left, a build of its own, queued as "Prove more about loops in loops" (19 below): lists built in a loop in a loop by a function of one's own, three sums in each other, and what the loops of one long command have in common.
+  6. Open, next: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.
 
 Done before it, the newest first:
@@ -137,7 +133,7 @@ Done before it, the newest first:
     and examples of short lists are read in one way everywhere. The AUDIT and SDQ app: 23 seconds before, 8 after, on the same machine. More questionnaires do not make it slower, nor did the latest merges.
   - The time that showed as "Checking the states" was mostly the look for contradicting rules; it has a line of its own now.
   Left: where a rule goes through a loop that makes a list (`followQuestions` calls `askedQuestions`), what an action needs is still looked for with everything (`Sent.submit` in
-  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are about loops in loops, piece 5 of "Prove loops one step at a time" above.
+  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are in "Prove more about loops in loops" (19 below).
   Remembering proofs between builds belongs to the incremental build ("Noted for later").
 - "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
@@ -378,6 +374,9 @@ intrinsic.
     (Niklas 2026-12-27); a program's own functions can too.
 18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
+19. "Prove more about loops in loops" (left by G31, 2026-12-29; waits until bigger builds start again, Niklas 2026-12-29). A list that a function of one's own builds in a loop in a loop
+    (`out := putFirst(out, mark)` for each mark of each class) has as many items as the classes together: it needs a guess about the first classes together with the first marks of the next. Three sums in each other
+    of which two inner ones are swapped; two are done. And what an action needs through a loop that makes a list, and what the loops of a long command have in common, each 5 to 6 seconds.
 
 To review with Niklas (nothing queued):
 
