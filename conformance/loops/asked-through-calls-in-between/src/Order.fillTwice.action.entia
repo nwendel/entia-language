@@ -1,0 +1,4 @@
+action Order.fillTwice(marks: List<Int>, more: List<Int>) {
+    self.fill(more)
+    self.fill(marks)
+}

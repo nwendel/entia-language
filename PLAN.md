@@ -80,7 +80,8 @@ Running:
      that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 136 of the 172 true promises of the trials about loops that
      change what they read are accepted, was 87. The one way the prover had for an aggregate's invariants in an action's loop is the
      same path. What is asked is read through fields that are changed (also of the lines of an order, a state, `with`), through conditions and sums around a call, into the
-     actions and constructors that a command calls. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4), a third longer for a large program.
+     functions, actions and constructors that are called, however many calls are between. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4),
+     five to six for three loops in each other (0.8 to 4.9, 1.2 to 6), a third longer for a large program.
   2. Open, next: a list built anew has the same items as another in a different order, or some of them, each once: `orderBy`, `reversed`, an item put in its place. With it the sum of a sorted list, changing orders
      in a loop over `FileDb.all() |> orderBy(...)` (`E0303` today), and the counts of `countBy` that add up to the count of the list. Also here: a loop that reads its list in another way than one item after the other
      (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today; and a loop over what `where` leaves of a list

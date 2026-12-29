@@ -626,6 +626,8 @@ struct Unit<'p> {
     /// The rounds of loops read one by one so far (SPEC.md §7.42.6), at
     /// most `UNROLLED`.
     unrolled: usize,
+    /// The items of lists read again after those rounds, at most `UNROLLED_ITEMS`.
+    unrolled_items: usize,
     /// The items of `ListDef::Rounded` lists named so far, by list and
     /// position, with whether reading them needed a value about which
     /// nothing is known.
@@ -913,6 +915,10 @@ fn made_by_loops(text: &str) -> bool {
 /// The most rounds of loops one proof reads one by one (SPEC.md §7.42.6):
 /// past that, a loop is read as for any numbers.
 const UNROLLED: usize = 100_000;
+
+/// The most items of lists that are read again after those rounds: a list that grows with
+/// every round makes each of them longer than the one before.
+const UNROLLED_ITEMS: usize = 5_000_000;
 
 /// The number an `Int` term is when it is a literal: `3`, `(- 3)`, or
 /// `+`, `-` and `*` of such.
@@ -2141,6 +2147,7 @@ impl<'p> Unit<'p> {
             definitions: Vec::new(),
             sums: sums::Sums::of(program),
             unrolled: 0,
+            unrolled_items: 0,
             rounded: HashMap::new(),
             named_ints: HashMap::new(),
             round_values: HashMap::new(),
@@ -2395,6 +2402,7 @@ impl<'p> Unit<'p> {
             named: after.named,
             fresh: after.fresh,
             unrolled: after.unrolled,
+            unrolled_items: after.unrolled_items,
             inside_themselves: after.inside_themselves,
             approximate: after.approximate,
             loose: after.loose,
@@ -9278,10 +9286,11 @@ impl<'p> Unit<'p> {
         // far apart the numbers are) read as for any numbers.
         let rounds = (i128::from(to) - i128::from(from) + 1).max(0);
         let rounds = usize::try_from(rounds).ok()?;
-        if rounds > UNROLLED - self.unrolled {
+        if rounds > UNROLLED - self.unrolled || self.unrolled_items > UNROLLED_ITEMS {
             return None;
         }
         self.unrolled += rounds;
+        let start = env.lets.clone();
         let before: Vec<bool> = env.lets.iter().map(Option::is_some).collect();
         let guards = self.guards.len();
         let mut earlier: Vec<Ret> = Vec::new();
@@ -9291,6 +9300,11 @@ impl<'p> Unit<'p> {
         for number in from..=to {
             if !self.reads_through() || self.is_over() {
                 break;
+            }
+            if self.unrolled_items > UNROLLED_ITEMS {
+                self.guards.truncate(guards);
+                env.lets = start;
+                return None;
             }
             env.lets[slot] = Some(Sym::Int(number.to_string()));
             let read = match number > least {
@@ -9447,6 +9461,7 @@ impl<'p> Unit<'p> {
             if let Some(sym) = env.lets[s].take() {
                 if let Sym::List(items) = &sym {
                     self.reading(items.len() / 16);
+                    self.unrolled_items += items.len();
                 }
                 env.lets[s] = Some(self.defined(sym));
             }

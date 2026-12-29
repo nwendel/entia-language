@@ -6734,7 +6734,9 @@ key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
 One proof reads at most 100,000 rounds this way (a list of 316 items
-counted inside `all` over it; 20,000 before Y2a); past that, when the numbers are too far
+counted inside `all` over it; 20,000 before Y2a), and reads lists of at most 5,000,000 items
+in all again after them (a list that every round makes twice as long; without this limit, until
+G21, such a build did not end); past that, when the numbers are too far
 apart for an `Int`, and inside a reading "for every position" (§7.43.5),
 a loop is read as before, which may be `E0311`. A position outside 0 to
 the count less one of a written-out list reads its last item, however it is
@@ -8304,7 +8306,7 @@ One rule, for every loop in every body (functions, commands, constructors, actio
 - **Where the guesses come from.** From what is asked: of the promises, of what a call after the loop or in it `requires`, of the rules of the value, entity or
   aggregate that is made or changed, and of what callers ask of the result. Each is read backwards from where it is asked to the end of the loop, and each part of it is a guess of its
   own. What says something of all the items of a list the loop walks is also said of the items walked so far, and what says something of the last number, or of how many items
-  there are, of the number of the round. What is asked of the result of a call, or of what an action changed, is asked of the body that is called, whatever is written around the call: each part
+  there are, of the number of the round. What is asked of the result of a call, or of what an action changed, is asked of the body that is called, whatever is written around the call and however many calls are between: each part
   of it there, without what that body does not know (`marks |> all(lambda mark => mark + bonus <= highest(marks) + bonus)` asks of `highest` that no mark is above what it gives). Of what a command gives, only
   what it promises is known (§7.52), so nothing is asked of it. With them how the numbers and the lengths of lists that a round changes compare with each other, with where they began and with the number of
   the round. Where that is not enough, also what a round needs of the one before it. And of a loop with a `return` in it, that what it returns is as asked.

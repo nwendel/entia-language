@@ -9,6 +9,7 @@
 
 use super::*;
 use entia_check::run::ArithOp;
+use std::cell::RefCell;
 
 /// A program that is proved, with what the rounds of its loops keep.
 pub(super) struct Proving<'a> {
@@ -344,6 +345,22 @@ fn asked_about(body: &[FnStmt]) -> bool {
     has_loop(body) && looks_for(body).is_none()
 }
 
+/// The bodies that `block` calls, in statements and in expressions.
+fn calls_of(program: &Program, block: &[FnStmt]) -> Vec<At> {
+    let mut calls = Vec::new();
+    every_statement(block, &mut |s| {
+        calls.extend(At::called(program, s).map(|(at, ..)| at));
+        for e in s.exprs() {
+            every_expr(e, &mut |e| {
+                if let Expr::Call { function, .. } = e {
+                    calls.push(At::Function(*function));
+                }
+            });
+        }
+    });
+    calls
+}
+
 /// `program` where the loops that the proofs `reads` read have guesses of their
 /// own, those that are proved to be kept; for each of the proofs whether it
 /// reads such a loop; what was proved of the guesses.
@@ -519,6 +536,8 @@ struct Guesser<'p> {
     kept: HashMap<usize, Vec<Guess>>,
     /// The loops around what is read, by their slots, the innermost last.
     inside: Vec<usize>,
+    /// Whether something is asked of a body that is called.
+    asked: RefCell<HashMap<At, bool>>,
 }
 
 fn boxed(e: Expr) -> Box<Expr> {
@@ -1169,6 +1188,7 @@ impl<'p> Guesser<'p> {
             ends: Vec::new(),
             kept: HashMap::new(),
             inside: Vec::new(),
+            asked: RefCell::default(),
         }
     }
 
@@ -1508,20 +1528,31 @@ impl<'p> Guesser<'p> {
         }
     }
 
-    /// Whether `body` calls a function with a loop that does more than look for an item.
+    /// Whether `body` calls one that something is asked of.
     fn calls_a_loop(&self, body: &[FnStmt]) -> bool {
-        let mut found = false;
-        every_statement(body, &mut |s| {
-            for e in s.exprs() {
-                every_expr(e, &mut |e| {
-                    if let Expr::Call { function, .. } = e {
-                        let body = &self.program.functions[*function].body;
-                        found |= asked_about(body);
-                    }
-                });
+        (calls_of(self.program, body).into_iter()).any(|at| self.is_asked(at))
+    }
+
+    /// Whether something is asked of the body `at`: where it has a loop, or calls one
+    /// that does, however many calls are between them.
+    fn is_asked(&self, at: At) -> bool {
+        if let Some(is) = self.asked.borrow().get(&at) {
+            return *is;
+        }
+        let mut seen = HashSet::from([at]);
+        let mut left = vec![at];
+        let mut is = false;
+        while let Some(next) = left.pop() {
+            let body = &next.function(self.program).body;
+            is = asked_about(body);
+            if is {
+                break;
             }
-        });
-        found
+            let calls = calls_of(self.program, body).into_iter();
+            left.extend(calls.filter(|called| seen.insert(*called)));
+        }
+        self.asked.borrow_mut().insert(at, is);
+        is
     }
 
     /// Says to the functions that `e` calls what it asks of their results.
@@ -1542,7 +1573,7 @@ impl<'p> Guesser<'p> {
             let Expr::Call { function, args, .. } = call else {
                 unreachable!("a call");
             };
-            if !asked_about(&self.program.functions[*function].body) || e == call {
+            if !self.is_asked(At::Function(*function)) || e == call {
                 continue;
             }
             self.asked_of(
@@ -1559,7 +1590,7 @@ impl<'p> Guesser<'p> {
     /// without what is not known there.
     fn asked_of(&mut self, callee: At, result: Option<&Expr>, args: &[Expr], asked: &[Expr]) {
         let Some(result) = result else { return };
-        if !asked_about(&callee.function(self.program).body) {
+        if !self.is_asked(callee) {
             return;
         }
         let mut parts = Vec::new();

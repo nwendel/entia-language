@@ -1,0 +1,3 @@
+action Order.fill(marks: List<Int>) {
+    self.put(marks)
+}

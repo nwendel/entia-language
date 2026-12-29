@@ -1,0 +1,7 @@
+function highestPlusOne(marks: List<Int>): Int {
+    ensures {
+        less: marks |> all(lambda mark => mark < result)
+    }
+
+    return highestOrZero(marks) + 1
+}

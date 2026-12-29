@@ -1,0 +1,4 @@
+action Order.put(marks: List<Int>) {
+    self.highest := highestOrZero(marks)
+    self.marks := marks
+}
