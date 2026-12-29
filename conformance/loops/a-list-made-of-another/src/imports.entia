@@ -1,15 +1,19 @@
 import standard {
     value Int
-    operator "*"(Int, Int)
+    operator ">="(Int, Int)
     operator "<="(Int, Int)
     operator ">"(Int, Int)
-    operator ">="(Int, Int)
     operator "implies"(Bool, Bool)
+    operator "<"(Int, Int)
+    operator "-"(Int, Int)
+    operator "*"(Int, Int)
 }
-
 import standard.collections {
     type List
     function all(List, function)
+    function append(List, Item)
+    function contains(List, Item)
+    function count(List)
     function orderBy(List, function)
     function select(List, function)
     function where(List, function)

@@ -2031,8 +2031,7 @@ struct Mark {
     round_facts: usize,
     ended: usize,
     consts: usize,
-    sums: usize,
-    points: usize,
+    sums: sums::Stated,
     shown: usize,
     extra: usize,
     found: usize,
@@ -2323,8 +2322,7 @@ impl<'p> Unit<'p> {
             round_facts: self.round_facts.len(),
             ended: self.ended.len(),
             consts: self.consts.list.len(),
-            sums: self.sums.facts.len(),
-            points: self.sums.points.len(),
+            sums: self.sums.stated(),
             shown: self.shown.len(),
             extra: self.extra.len(),
             found: self.found.len(),
@@ -2405,8 +2403,8 @@ impl<'p> Unit<'p> {
                 named.terms.remove(&term);
             }
         }
-        self.sums.facts.truncate(mark.sums);
-        self.sums.points.truncate(mark.points);
+        self.sums.facts.truncate(mark.sums.facts);
+        self.sums.points.truncate(mark.sums.points);
         self.approximate = mark.approximate;
         self.kept_called = mark.kept_called;
     }
@@ -2525,7 +2523,7 @@ impl<'p> Unit<'p> {
         (self.definitions).extend(since.into_iter().filter(|f| known(f)));
         let since = self.named_calls.split_off(mark.named_calls);
         (self.named_calls).extend(since.into_iter().filter(|call| known(&call.tie)));
-        self.sums.known_after(mark.sums, mark.points, &known);
+        self.sums.known_after(&mark.sums, &known);
     }
 
     /// A name for a position that a formula binds.

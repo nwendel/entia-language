@@ -105,6 +105,8 @@ pub(super) struct Guess {
     /// some order.
     pub(super) items: Option<SameItems>,
     from: From,
+    /// What is asked after the loop that it says of the rounds so far.
+    about: Option<Expr>,
     /// Whether it is proved to be kept where only others that are say so are
     /// taken to hold.
     proved: bool,
@@ -117,6 +119,8 @@ enum From {
     Written,
     /// It is asked after the loop, or of a number the rounds change.
     Asked,
+    /// It is asked, of a list that what is walked is made of.
+    Made,
     /// It is what one round needs of the one before it.
     Needed,
     /// It is asked of what a round returns, `Param(n)` after the `n` parameters.
@@ -130,6 +134,9 @@ enum Stage {
     Items,
     /// What is asked.
     Asked,
+    /// What is asked, of what is walked instead of a list that is made of, only where
+    /// nothing else that says it is proved.
+    Made,
     /// What a round needs of the one before it, only where what is asked is not
     /// proved without.
     Needed,
@@ -2218,6 +2225,7 @@ impl<'p> Guesser<'p> {
         }
         let mut guesses: Vec<Expr> = Vec::new();
         let mut made = Vec::new();
+        let mut abouts = Vec::new();
         let mut changes = walk.changed.clone();
         changes.remove(&walk.slot);
         for e in &apart {
@@ -2225,15 +2233,19 @@ impl<'p> Guesser<'p> {
             for e in so_far {
                 self.guess(walk, &mut guesses, e);
             }
+            abouts.resize(guesses.len(), e.clone());
             // Where the rounds change nothing of it, what each of them found is known
             // without.
             if self.reads(e, &changes) {
-                made.extend(of_made);
+                made.extend(of_made.into_iter().map(|made| (made, e.clone())));
             }
         }
-        for e in made {
+        let said = guesses.len();
+        for (e, about) in made {
             self.guess(walk, &mut guesses, e);
+            abouts.resize(guesses.len(), about);
         }
+        let of_made = said..guesses.len();
         // What is asked holds after a round where the loops in it are asked for
         // it; what is guessed of numbers they guess of their own.
         let mut ends = guesses.clone();
@@ -2335,10 +2347,12 @@ impl<'p> Guesser<'p> {
                     expr,
                     firsts,
                     items: None,
-                    from: match k < asked {
-                        true => From::Asked,
-                        false => From::Needed,
+                    from: match k {
+                        _ if of_made.contains(&k) => From::Made,
+                        _ if k < asked => From::Asked,
+                        _ => From::Needed,
                     },
+                    about: abouts.get(k).cloned(),
                     proved: false,
                 }
             })
@@ -2354,6 +2368,7 @@ impl<'p> Guesser<'p> {
                         firsts: Vec::new(),
                         items: None,
                         from: From::Returned,
+                        about: None,
                         proved: false,
                     });
                 }
@@ -2415,6 +2430,7 @@ impl<'p> Guesser<'p> {
                         more,
                     }),
                     from: From::Asked,
+                    about: None,
                     proved: false,
                 }));
             }
@@ -2747,6 +2763,12 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                     for (slot, guesses) in loops {
                         let kept = now.kept.entry((function, *slot)).or_default();
                         kept.iter_mut().for_each(|kept| kept.proved = true);
+                        let said: Vec<Expr> = (kept.iter())
+                            .filter_map(|kept| kept.about.clone())
+                            .collect();
+                        let said = |guess: &Guess| {
+                            (guess.about.as_ref()).is_some_and(|about| said.contains(about))
+                        };
                         for guess in guesses {
                             let known = |k: &Guess| {
                                 k.expr == guess.expr
@@ -2755,8 +2777,9 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                             };
                             let now = match stage {
                                 Stage::Items => guess.items.is_some(),
-                                Stage::Asked => guess.from != From::Needed,
-                                Stage::Needed => true,
+                                Stage::Asked => !matches!(guess.from, From::Made | From::Needed),
+                                Stage::Made => guess.from == From::Made && !said(guess),
+                                Stage::Needed => guess.from != From::Made || !said(guess),
                             };
                             if now && !kept.iter().any(known) {
                                 kept.push(guess.clone());
@@ -2764,14 +2787,18 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                         }
                     }
                 };
-                for stage in [Stage::Items, Stage::Asked, Stage::Needed] {
+                let mut settled = false;
+                for stage in [Stage::Items, Stage::Asked, Stage::Made, Stage::Needed] {
                     let all = |now: &Proving<'_>| {
                         (loops.iter())
-                            .map(|(slot, _)| now.kept[&(function, *slot)].len())
+                            .filter_map(|(slot, _)| now.kept.get(&(function, *slot)))
+                            .map(Vec::len)
                             .sum::<usize>()
                     };
+                    let before = all(&now);
                     match stage {
-                        Stage::Items | Stage::Asked => add(&mut now, loops, stage),
+                        Stage::Items | Stage::Asked | Stage::Made => add(&mut now, loops, stage),
+                        Stage::Needed if settled => break,
                         Stage::Needed => {
                             let mut more = Guesser::new(program, at.function(program));
                             more.kept = (loops.iter())
@@ -2781,7 +2808,12 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                             add(&mut now, &more.found, stage);
                         }
                     }
-                    if stage == Stage::Items && all(&now) == 0 {
+                    let added = match stage {
+                        Stage::Items => all(&now) > 0,
+                        Stage::Made => all(&now) > before,
+                        Stage::Asked | Stage::Needed => true,
+                    };
+                    if !added {
                         continue;
                     }
                     leave_out_wrong(&mut now, *at);
@@ -2792,9 +2824,8 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                     let needs = |(_, guesses): &(usize, Vec<Guess>)| {
                         guesses.iter().any(|guess| guess.from == From::Needed)
                     };
-                    if stage == Stage::Asked && (all(&now) == guessed || !loops.iter().any(needs)) {
-                        break;
-                    }
+                    settled = all(&now) == guessed && (settled || stage == Stage::Asked)
+                        || !loops.iter().any(needs);
                 }
                 now.kept.retain(|(of, _), _| *of == function);
                 *found.lock().expect("no proof panicked") = Some(now.kept);
@@ -2830,6 +2861,7 @@ pub(super) fn with_kept_rounds(program: &Program) -> (Proving<'_>, Vec<certify::
                     firsts: Vec::new(),
                     items: None,
                     from: From::Written,
+                    about: None,
                     proved: false,
                 });
                 loops.push((*slot, guesses.collect()));
@@ -2948,7 +2980,7 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
                 Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
                 _ => unit.prove_focused(&script),
             },
-            From::Asked | From::Needed | From::Returned => tries.proved(&unit, script),
+            From::Asked | From::Made | From::Needed | From::Returned => tries.proved(&unit, script),
         };
         match proof {
             Some((used, script)) if !fragile(used) => proofs.push((obligation, script)),

@@ -6122,7 +6122,7 @@ SPEC §7.46.17; the second piece of step 2 of the list work.
 - **Compared place by place it is nothing known** (`rounds.rs`): two lists of the same items are not equal. Every reader of made lists has to look at `any_order`.
 - **What is promised of a list is tried on every list between it and the one that is walked**, not on lists that are known to have the same items: which list is made of which is read from the calls, so it works for `where` and `select`
   too, and a wrong guess (the highest of what `where` leaves is not that of all) is dropped when it is run on small values. Only where the rounds change something of what is promised: else a round that ends the loop says it already, and one
-  fact more lost a proof.
+  fact more lost a proof. And only where nothing else that is guessed says what is promised: false ones that no small run shows wrong used up the steps that the right one needed.
 - **The list after a loop is the other one where the loop is reached**; that it is reached is not said in the list again (`(ite (not up) ...)`): a list made of that list was then not seen to be made of the first one.
 - **A list that a loop gives an item more gets the item, not a copy of itself**, when known values are read round by round. Every place that held on to the list for later (an `if` that is decided already, what an `if` may have to settle) made a
   copy in every round.

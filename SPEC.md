@@ -8402,9 +8402,11 @@ is accepted now, as for every loop that builds such a list, whatever it is calle
 - **What is known then.** The list is the other one with its items at other places, each at one. So everything that does not hang on the order is the same: its count, its sums, `count` with a test, `all`,
   `any`, `contains`, and the same of what `where` or `select` makes of it. In no order that is known: that the first item is still the first is `E0310`. What is known of its order comes
   from other rules (§7.46.16).
-- **What is asked of a list is asked of what is made of it.** A loop over `marks |> orderBy(...)`, `marks |> where(...)`, `marks |> select(...)` or any call that is given `marks`, itself or through others,
-  is asked what is promised about all the `marks`: said of the items walked so far, or of those of a list in between. That is a guess like the others, so it is used where it is proved, and
-  what is known of how the one list is made of the other says it of all the `marks`. So the highest of a sorted list is the highest of the list, also where a function that is called walks it.
+- **What is asked of a list is asked of what a call makes of it.** A loop over `marks |> orderBy(...)`, `marks |> where(...)`, `marks |> select(...)` or any call that is given `marks`, itself or through others,
+  is asked what is promised about all the `marks`: said of the items walked so far, or of those of a list in between. That is a guess like the others, so it is used where it is proved, only where nothing else that is
+  guessed says it, and what is known of how the one list is made of the other says it of all the `marks`. So the highest of a sorted list is the highest of the list, also where a function that is called walks it.
+  Which list is made of which is read from the calls, also through a name that `let` gives: not yet from a loop or an `if` in the same body that made the list, nor from a `var` that is set again, nor of two lists
+  at once (`joined(marks, others) |> orderBy(...)`), nor in a loop in a loop (`E0311`; the next piece, PLAN "Now and next").
 - **Items are the same** when all their fields are, also a `Decimal`'s number of digits. A list inside an item counts as the list it is.
 - **Orders of a store** (§7.28.3): a list with the same orders in another order has each once, so a loop over `FileDb.all() |> orderBy(...)` may change and save them. It was `E0303`.
 

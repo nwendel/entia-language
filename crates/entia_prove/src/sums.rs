@@ -1416,6 +1416,16 @@ struct Whole {
     given: Vec<String>,
 }
 
+/// How much was known of the sums at some place ([`Sums::stated`]).
+#[derive(Debug, Clone)]
+pub struct Stated {
+    pub facts: usize,
+    pub points: usize,
+    counted: usize,
+    over: usize,
+    wholes: usize,
+}
+
 /// Whether `s` is `of` with a term for each of its names `holes`, the ones `is`
 /// says where it says one already.
 pub(super) fn matched(of: &S, s: &S, holes: &[String], is: &mut Vec<Option<S>>) -> bool {
@@ -2237,23 +2247,37 @@ impl Sums {
         }
     }
 
-    /// Forgets what was worked out of a round, since there were `facts` and
-    /// `points`, that names what is not `known` after its loop.
-    pub fn known_after(&mut self, facts: usize, points: usize, known: &dyn Fn(&str) -> bool) {
-        let since = self.facts.split_off(facts);
-        self.facts.extend(since.into_iter().filter(|f| known(f)));
+    /// How much is known of the sums so far.
+    pub fn stated(&self) -> Stated {
+        Stated {
+            facts: self.facts.len(),
+            points: self.points.len(),
+            counted: self.counted.len(),
+            over: self.over.len(),
+            wholes: self.wholes.len(),
+        }
+    }
+
+    /// Forgets what was worked out of a round, since there was only what `since` says,
+    /// that names what is not `known` after its loop.
+    pub fn known_after(&mut self, since: &Stated, known: &dyn Fn(&str) -> bool) {
+        fn keep<T>(all: &mut Vec<T>, from: usize, kept: impl Fn(&T) -> bool) {
+            let since = all.split_off(from.min(all.len()));
+            all.extend(since.into_iter().filter(kept));
+        }
+        keep(&mut self.facts, since.facts, |f| known(f));
         // A point is named by its place among them.
-        for (_, t) in &mut self.points[points..] {
+        for (_, t) in &mut self.points[since.points..] {
             if !known(t) {
                 *t = "0".to_string();
             }
         }
-        self.counted.retain(|(_, fact)| known(fact));
-        self.over.retain(|over| {
+        keep(&mut self.counted, since.counted, |(_, fact)| known(fact));
+        keep(&mut self.over, since.over, |over| {
             let texts = [&over.last, &over.text, &over.sum];
             texts.into_iter().chain(&over.leans).all(|t| known(t))
         });
-        self.wholes.retain(|whole| {
+        keep(&mut self.wholes, since.wholes, |whole| {
             let texts = [&whole.lo, &whole.hi, &whole.term, &whole.sum];
             texts.into_iter().all(|t| known(t)) && whole.given.iter().all(|t| known(t))
         });

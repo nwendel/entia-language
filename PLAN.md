@@ -87,6 +87,8 @@ Running:
      values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
   3. Open, next: only some of the items of a list, each once; the counts of `countBy` that add up to the count of the list; a loop that reads its list in another way than one item after the other
      (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today.
+     And which list is made of which is read from what the body has made so far, not only from the calls: a sorted copy or a `where` written out as a loop in the same body, a `var` that is set twice
+     (`use := orderBy(marks)`, then `use := reversed(use)`), a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, and a loop over `marks |> orderBy(...)` inside another loop.
   4. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute.
   5. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
