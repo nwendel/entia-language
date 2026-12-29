@@ -1,0 +1,21 @@
+function putIn(ordered: List<Decimal>, price: Decimal): List<Decimal> {
+    ensures {
+        oneMore: count(result) = count(ordered) + 1
+        added: result |> sum(lambda one => one) = (ordered |> sum(lambda one => one)) + price
+        noOther: result |> all(lambda one => ordered |> contains(one) or one = price)
+    }
+
+    var next: List<Decimal> := []
+    var placed := false
+    for each before in ordered {
+        if not placed and price < before {
+            next := next |> append(price)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if not placed {
+        next := next |> append(price)
+    }
+    return next
+}

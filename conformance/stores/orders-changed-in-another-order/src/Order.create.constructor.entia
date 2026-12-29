@@ -1,0 +1,7 @@
+constructor Order.create(number: Identity<Order>, priority: Int) {
+    return Order {
+        number := number
+        priority := priority
+        progress := Open
+    }
+}

@@ -1,0 +1,7 @@
+function orderedNames(lines: List<Line>): List<String> {
+    ensures {
+        asMany: count(result) = count(lines)
+    }
+
+    return lines |> orderBy(lambda line => line.name) |> select(lambda line => line.name)
+}

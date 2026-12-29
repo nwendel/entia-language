@@ -14,6 +14,25 @@ pub struct Guessed<'p> {
     pub holds: &'p Expr,
     /// Lists, and how many of their first items are meant.
     pub firsts: Vec<(&'p Expr, &'p Expr)>,
+    /// That a list has the items of the first of `firsts`, in some order.
+    pub items: Option<&'p SameItems>,
+}
+
+/// That a list has the same items as another, each as often, in some order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SameItems {
+    pub list: Expr,
+    pub element: Ty,
+    /// What the one has that the other has not.
+    pub more: Vec<More>,
+}
+
+/// One item more, or less, where `when` holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct More {
+    pub when: Expr,
+    pub item: Expr,
+    pub less: bool,
 }
 
 /// How many times a body is run at most.
@@ -352,7 +371,7 @@ impl<'p> Run<'p> {
     }
 
     fn is_wrong_here(&mut self, guess: &'p Guessed<'p>, names: &mut Names) -> Got<bool> {
-        let mut firsts = Vec::new();
+        let mut firsts: Vec<Val> = Vec::new();
         for (list, count) in &guess.firsts {
             let list = self.expr(list, names, NOWHERE)?;
             let count = self.expr(count, names, NOWHERE)?;
@@ -366,8 +385,50 @@ impl<'p> Run<'p> {
             };
             firsts.push(Val::of(What::List(Rc::new(some.to_vec())), By::default()));
         }
+        if let Some(same) = guess.items {
+            return self.has_other_items(same, &firsts[0], names);
+        }
         names.params.extend(firsts);
         let holds = self.expr(guess.holds, names, NOWHERE)?;
         Ok(matches!(holds.what, What::Bool(false)))
+    }
+
+    fn has_other_items(&mut self, same: &'p SameItems, of: &Val, names: &mut Names) -> Got<bool> {
+        let list = self.expr(&same.list, names, NOWHERE)?;
+        let (mut has, mut should) = (self.items(&list)?.to_vec(), self.items(of)?.to_vec());
+        for more in &same.more {
+            let when = self.expr(&more.when, names, NOWHERE)?;
+            match when.what {
+                What::Bool(true) => {}
+                What::Bool(false) => continue,
+                _ => return Err(Stop::Unknown),
+            }
+            let item = self.expr(&more.item, names, NOWHERE)?;
+            match more.less {
+                true => has.push(item),
+                false => should.push(item),
+            }
+        }
+        if has.len() != should.len() {
+            return Ok(true);
+        }
+        for item in &has {
+            let mut at = None;
+            for (k, other) in should.iter().enumerate() {
+                match self.equal(item, other)?.0 {
+                    Some(true) => {
+                        at = Some(k);
+                        break;
+                    }
+                    Some(false) => {}
+                    None => return Err(Stop::Unknown),
+                }
+            }
+            match at {
+                Some(k) => should.swap_remove(k),
+                None => return Ok(true),
+            };
+        }
+        Ok(false)
     }
 }

@@ -1,0 +1,8 @@
+function long(): Int {
+    ensures {
+        exact: result = 10000
+        last: (build(10000) |> at(9999)) = 7
+    }
+
+    return count(build(10000))
+}

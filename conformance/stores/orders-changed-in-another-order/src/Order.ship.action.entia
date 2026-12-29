@@ -1,0 +1,7 @@
+action Order.ship(rank: Int) {
+    if self.progress is Open {
+        self.progress := Shipped {
+            rank := rank
+        }
+    }
+}

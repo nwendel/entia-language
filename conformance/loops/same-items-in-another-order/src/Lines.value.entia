@@ -1,0 +1,9 @@
+value Lines {
+    lines: List<Line>
+    total: Int
+
+    invariants {
+        above: lines |> all(lambda line => line.amount > 0)
+        added: total = lines |> sum(lambda line => line.amount)
+    }
+}

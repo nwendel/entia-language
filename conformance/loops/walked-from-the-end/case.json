@@ -1,0 +1,16 @@
+{
+  "milestone": "G21",
+  "spec": [
+    "7.46.16"
+  ],
+  "description": "What a loop has read so far of a list that it walks from the end is not guessed (SPEC.md §7.46.16): true, and `E0311`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "fromTheEnd.function.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

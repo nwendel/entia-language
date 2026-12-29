@@ -1,0 +1,28 @@
+{
+  "milestone": "G24",
+  "spec": [
+    "7.42.6"
+  ],
+  "description": "A list that grows with every round and is not the same in each, in an example that breaks a promise: the example is run as long as its lists are not too long, and the build ends within seconds.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "f.function.List.Int.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "f.function.List.Int.entia",
+      "line": 35,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "f.function.List.Int.entia",
+      "line": 35,
+      "column": 12
+    }
+  ]
+}

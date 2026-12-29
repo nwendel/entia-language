@@ -74,7 +74,7 @@ Running:
 
 - "Prove loops one step at a time" (step 2 of the list work, Niklas 2026-12-27; G21, SPEC §7.46.16). The rule for the whole build: for every loop in every body the prover
   guesses what stays true from round to round, from what is asked, proves each guess, and uses those that hold, with no name of a function in the prover; `invariants` are written only
-  where nobody can guess. In four pull requests:
+  where nobody can guess. In five pull requests:
   1. Done: the guesses, for every loop in functions, commands, constructors, actions and deletions, in loops in loops, and in functions that are called: the highest of a list, running totals,
      a sorted list that a `where`, an insert or `orderBy` leaves sorted, what a call in a round needs of the rounds before, what a round returns, how the numbers and lengths of lists
      that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 136 of the 172 true promises of the trials about loops that
@@ -82,15 +82,17 @@ Running:
      same path. What is asked is read through fields that are changed (also of the lines of an order, a state, `with`), through conditions and sums around a call, into the
      functions, actions and constructors that are called, however many calls are between. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4),
      five to six for three loops in each other (0.8 to 4.9, 1.2 to 6), a third longer for a large program.
-  2. Open, next: a list built anew has the same items as another in a different order, or some of them, each once: `orderBy`, `reversed`, an item put in its place. With it the sum of a sorted list, changing orders
-     in a loop over `FileDb.all() |> orderBy(...)` (`E0303` today), and the counts of `countBy` that add up to the count of the list. Also here: a loop that reads its list in another way than one item after the other
-     (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today; and a loop over what `where` leaves of a list
-     (`for each mark in marks |> where(...)`) with a promise about all the `marks`.
-     And a call on known values with a list that every round makes twice as long (`count(doubled(20))`), for which the build does not end today: each round names every item of the list again.
-  3. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
+  2. Done (G24, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
+     sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
+     values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
+  3. Open, next: only some of the items of a list, each once; the counts of `countBy` that add up to the count of the list; a loop that reads its list in another way than one item after the other
+     (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today.
+     And which list is made of which is read from what the body has made so far, not only from the calls: a sorted copy or a `where` written out as a loop in the same body, a `var` that is set twice
+     (`use := orderBy(marks)`, then `use := reversed(use)`), a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, and a loop over `marks |> orderBy(...)` inside another loop.
+  4. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute. The same for calls in calls, each given a list of what
      the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
-  4. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
+  5. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.
 
 Done before it, the newest first:
@@ -225,8 +227,7 @@ Done before it, the newest first:
      as items of one list or of a list divided in two. What a called command changes is read from its body. What is known of an order stays known when it is loaded
      again, by the command or by one it calls, also where another order was changed on the way. Time: 40 names of orders, or 500 calls that each change one, take under two
      seconds (a budget test); past 1,000 calls for one call it is `E0303` at once. A `db.json` written by hand with one identity twice is `BrokenDatabase` where it is read (`all_apart`).
-  Left: the items of a list in another order (`orderBy`) are not known to be different orders, so changing them in a loop is `E0303`: that `orderBy` gives each item
-  once is step 2 of the list work ("Prove loops one step at a time"). The test has to come before the change, since that is where the build asks (a rule, not a gap).
+  Changing the items of a list in another order (`orderBy`) in a loop was `E0303` until G24 (SPEC §7.46.17). The test has to come before the change, since that is where the build asks (a rule, not a gap).
 - Before that: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:
   `FileDb.save(order)` is the only way a change is kept, for both stores and wherever the order comes from (a loop, a list, an option, another command); an action changes
   what its name holds and no store. A command that changes a store names it in its `uses`, always. `save` replaces the order the store has with that identity and fails with `NotFound` where
@@ -630,9 +631,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     function is given, is not proved: such a `Tree<Int>` is no `Tree<Positive>` (`E0311`). Nor can a `requires` say it: a function that
     calls itself for the children of a tree is refused, as it is not known to end (`E0312`). One written out is proved to
     the last leaf, up to 1,000 parts in one proof; one whose children a `select` makes is not. A big piece of its own, queued as "Let functions walk through trees".
-  - `xs |> orderBy(lambda n => n)` of a `List<Int>` whose items are known to be above 0 is no `List<Positive>` (`E0311`): `orderBy`
-    is for items of any type and cannot promise that it gives only those it was given. `let ps: List<Positive> := xs` first, and
-    `ps |> orderBy(...)` is one. A big piece of its own, queued as "Know where a list's items come from" and "Prove loops one step at a time".
+  - `xs |> orderBy(lambda n => n)` of a `List<Int>` whose items are known to be above 0 was no `List<Positive>` (`E0311`);
+    it is one since the items of a list are followed (SPEC §7.46.16, §7.46.17).
   - A list of functions that nobody knows is no list of narrower ones (`E0311`): a limit there will always be, as
     nothing can be said in a `requires` about whatever a function is given.
   - An `n: Int` does not fit a limit (`<Item: Counted>`) that asks for `n: Positive`: a limit speaks of a type, not of a value.
@@ -697,8 +697,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     may hold the same aggregate for all the build knows after the first
     round, so `a.add(1)` puts `b` out of date (`E0303`).
   - A list put in another order (`orders |> orderBy(...)`) and then walked by a
-    loop that changes the items is `E0303`: that `orderBy` gives each item once
-    is not known (step 2 of the list work). The loop can walk `orders` itself.
+    loop that changes the items was `E0303`; it is accepted since G24.
   - (Closed 2026-12-28 by "Save changed orders explicitly": a command that changes a store
     names it in its `uses` block, and a command that only calls actions on an order it is given cannot fail with `NotFound`.)
   Left by 3a-1 (rule 9):
@@ -1354,7 +1353,7 @@ named here):
   2. Three new intrinsics, `<` on `String`, `Date` and `Instant`, for the review of
      the intrinsics ("Left by 3b-2").
 - What still cannot be done, stores and lists of aggregates ("Left by 3a-2"):
-  a loop that changes the items of a list sorted with `orderBy`; one part of a
+  one part of a
   divided list after the other was changed; `orders |> at(1)` after a change of
   `orders |> at(0)`, and a list after a loop changed its items; two `var`s that trade
   places in a loop.

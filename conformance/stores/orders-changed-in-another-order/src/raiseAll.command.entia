@@ -1,0 +1,11 @@
+command raiseAll() {
+    uses {
+        FileDb
+    }
+
+    let orders: List<Order> := FileDb.all()
+    for each order in orders |> orderBy(lambda one => one.priority) {
+        order.raise(1)
+        FileDb.save(order)
+    }
+}

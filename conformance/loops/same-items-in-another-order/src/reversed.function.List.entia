@@ -1,0 +1,18 @@
+function reversed(numbers: List<Int>): List<Int> {
+    ensures {
+        asMany: count(result) = count(numbers)
+        sameSum: result |> sum(lambda number => number) = numbers |> sum(lambda number => number)
+        hasAll: numbers |> all(lambda number => result |> contains(number))
+        noOther: result |> all(lambda number => numbers |> contains(number))
+    }
+
+    var reversed: List<Int> := []
+    for each number in numbers {
+        var next := [number]
+        for each before in reversed {
+            next := next |> append(before)
+        }
+        reversed := next
+    }
+    return reversed
+}

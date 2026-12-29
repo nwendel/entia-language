@@ -6129,3 +6129,20 @@ A menu with submenus could be written through a `List`, but a tree with `left: O
   10,000 levels work everywhere. The result is written before anything is saved, so a result that is too deep saves nothing either.
 - **`db.json` holds 2,000 levels, not 128** (Claude): a fixed number, so that what one run saves every other can read. A program that saves more fails with `TooDeep` when it saves.
   Lean's reference has the same limit and says the same.
+
+## The same items in another order (G24, 2026-12-29)
+
+SPEC §7.46.17; the second piece of step 2 of the list work.
+
+- **"The same items" is said with a weight nobody knows.** Counting each item asks for a value to count, for every item of either list, and the solver finds none of it. A sum of `w(item)` for a function `w` of which nothing
+  is known is one number, and the rules for sums that were there already do the rest: what a round appends adds one `w`. What is proved for a `w` that is not known is so for each.
+- **After the loop the list is the other one through two functions that undo each other** (where each item went, where it came from). So sums, counts, `all`, `any` and `where` read it with the rules for lists made of other lists; no
+  promise in `standard` and no name of a function is needed.
+- **Tried first and alone**, before what is asked is guessed: it needs nearly nothing of the others, and with them the steps ran out before it was proved.
+- **Compared place by place it is nothing known** (`rounds.rs`): two lists of the same items are not equal. Every reader of made lists has to look at `any_order`.
+- **What is promised of a list is tried on every list between it and the one that is walked**, not on lists that are known to have the same items: which list is made of which is read from the calls, so it works for `where` and `select`
+  too, and a wrong guess (the highest of what `where` leaves is not that of all) is dropped when it is run on small values. Only where the rounds change something of what is promised: else a round that ends the loop says it already, and one
+  fact more lost a proof. And only where nothing else that is guessed says what is promised: false ones that no small run shows wrong used up the steps that the right one needed.
+- **The list after a loop is the other one where the loop is reached**; that it is reached is not said in the list again (`(ite (not up) ...)`): a list made of that list was then not seen to be made of the first one.
+- **A list that a loop gives an item more gets the item, not a copy of itself**, when known values are read round by round. Every place that held on to the list for later (an `if` that is decided already, what an `if` may have to settle) made a
+  copy in every round.

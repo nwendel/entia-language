@@ -112,6 +112,18 @@ pub(super) fn print(s: &S) -> String {
     }
 }
 
+/// `s` with what `by` says for each name in it.
+pub(super) fn put_for(s: &S, by: &HashMap<&str, S>) -> S {
+    match s {
+        S::Atom(a) => by.get(a.as_str()).unwrap_or(s).clone(),
+        S::List(items) => S::List(items.iter().map(|i| put_for(i, by)).collect()),
+    }
+}
+
+/// How the name begins of what an item counts for, of which nothing is known: what
+/// it is given need not be told apart, so it is one in a sum, whatever is in it.
+pub(super) const WEIGHT: &str = "what one counts for of ";
+
 /// The sort of the numbers summed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Sort {
@@ -292,8 +304,11 @@ fn norm_inner(s: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
         _ => return Some(Poly::atom(Atom::Term(print(s)))),
     };
     let args = &items[1..];
-    let arith = matches!(head, "+" | "-" | "*" | "/" | "ite");
-    if !arith && let Some(lifted) = lift(s, round) {
+    let whole = matches!(head, "+" | "-" | "*" | "/" | "ite")
+        || head
+            .strip_prefix('|')
+            .is_some_and(|h| h.starts_with(WEIGHT));
+    if !whole && let Some(lifted) = lift(s, round) {
         *lifts = lifts.checked_sub(1)?;
         return norm(&lifted, round, lifts);
     }
@@ -1381,6 +1396,8 @@ pub struct Made {
     /// How many did, as it is written and by the name in it.
     pub added: String,
     pub name: String,
+    /// Whether nothing is known of the order: `rank` gives each round once.
+    pub any_order: bool,
 }
 
 /// A sum and what it is of: it is at most another over the same rounds where
@@ -1397,6 +1414,16 @@ struct Whole {
     sum: String,
     /// What must hold for it to be that sum ([`Sums::leaned`]).
     given: Vec<String>,
+}
+
+/// How much was known of the sums at some place ([`Sums::stated`]).
+#[derive(Debug, Clone)]
+pub struct Stated {
+    pub facts: usize,
+    pub points: usize,
+    counted: usize,
+    over: usize,
+    wholes: usize,
 }
 
 /// Whether `s` is `of` with a term for each of its names `holes`, the ones `is`
@@ -1518,6 +1545,12 @@ impl Whole {
         for_every(where_all(&given, said))
     }
 
+    /// It, where all of `also` holds too.
+    fn where_also(mut self, also: Vec<String>) -> Whole {
+        self.given.extend(also);
+        self
+    }
+
     /// The positions around it that it reads.
     fn outer(&self) -> Vec<String> {
         let given = self.given.join(" ");
@@ -1619,7 +1652,15 @@ struct Added<'a> {
     times: Vec<Rat>,
 }
 
-impl Added<'_> {
+impl<'a> Added<'a> {
+    fn none(of: &'a Alike<'a>, names: &'a Names<'a>) -> Self {
+        Added {
+            names,
+            of,
+            is: vec![None; of.holes.len()],
+            times: vec![Rat::int(0); of.written.len()],
+        }
+    }
     /// Adds what `text` has of each, `times` times, with what else it adds left
     /// out.
     fn add(&mut self, text: &S, times: Rat) -> Option<()> {
@@ -1669,21 +1710,151 @@ fn added_up(goal: &S, kept: &[Alike<'_>], names: &Names<'_>, out: &mut Vec<Whole
     if let [S::Atom(op), l, r] = items.as_slice()
         && matches!(op.as_str(), "=" | "<=" | ">=" | "<" | ">")
     {
-        out.extend(kept.iter().filter_map(|alike| together(l, r, alike, names)));
+        for alike in kept {
+            for (l, r, when) in in_each_case(l, r, alike, names) {
+                out.extend(together(&l, &r, alike, names).map(|whole| whole.where_also(when)));
+            }
+        }
     }
     items.iter().for_each(|i| added_up(i, kept, names, out));
+}
+
+/// The same for what is left of a comparison in `goal` where a sum in it is what one of
+/// `equal` says it is.
+fn added_up_with(
+    goal: &S,
+    equal: &[(S, S)],
+    kept: &[Alike<'_>],
+    names: &Names<'_>,
+    out: &mut Vec<Whole>,
+) {
+    let S::List(items) = goal else { return };
+    let added = |l: &S, r: &S, of| {
+        let mut added = Added::none(of, names);
+        added.add(l, Rat::int(1))?;
+        added.add(r, Rat::int(-1))?;
+        Some(added.times)
+    };
+    let and = |a: &S, b: &S| S::List(vec![S::Atom("+".to_string()), a.clone(), b.clone()]);
+    if let [S::Atom(op), l, r] = items.as_slice()
+        && matches!(op.as_str(), "=" | "<=" | ">=" | "<" | ">")
+    {
+        for of in kept {
+            for (l, r, when) in in_each_case(l, r, of, names) {
+                let Some(asked) = added(&l, &r, of) else {
+                    continue;
+                };
+                for (a, b) in equal {
+                    let Some(known) = added(a, b, of) else {
+                        continue;
+                    };
+                    // Once more or once less: so that the sum is gone.
+                    let gone = |by: i128| {
+                        asked.iter().zip(&known).take(of.sums.len()).any(|(x, y)| {
+                            !x.is_zero() && y.mul(Rat::int(by)).is_some_and(|y| y == *x)
+                        })
+                    };
+                    let (l, r) = match (gone(1), gone(-1)) {
+                        (true, _) => (and(&l, b), and(&r, a)),
+                        (_, true) => (and(&l, a), and(&r, b)),
+                        _ => continue,
+                    };
+                    for of in kept {
+                        for (l, r, also) in in_each_case(&l, &r, of, names) {
+                            let whole = together(&l, &r, of, names);
+                            out.extend(whole.map(|w| w.where_also([&when[..], &also].concat())));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    items
+        .iter()
+        .for_each(|i| added_up_with(i, equal, kept, names, out));
+}
+
+/// The equalities that `script` says of what `is` says it is about.
+fn equalities(script: &str, is: &dyn Fn(&S) -> bool) -> Vec<(S, S)> {
+    fn of(s: &S, is: &dyn Fn(&S) -> bool, out: &mut Vec<(S, S)>) {
+        let S::List(items) = s else { return };
+        match items.as_slice() {
+            [S::Atom(op), a, b] if op == "=" && is(a) && is(b) => out.push((a.clone(), b.clone())),
+            [S::Atom(op), _, said] if op == "=>" => of(said, is, out),
+            [S::Atom(op), all @ ..] if op == "and" => all.iter().for_each(|s| of(s, is, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for line in script.lines() {
+        if let Some(said) = line
+            .strip_prefix("(assert ")
+            .and_then(|l| l.strip_suffix(')'))
+            && !said.starts_with("(= (- (|sum ")
+            && let Some(said) = parse(said)
+        {
+            of(&said, is, &mut out);
+        }
+    }
+    out
+}
+
+/// How many tests of a comparison are read both ways.
+const MOST_CASES: usize = 3;
+
+/// `l` and `r` for each way that the tests around the sums they add up come out, with
+/// how those do.
+fn in_each_case(l: &S, r: &S, of: &Alike<'_>, names: &Names<'_>) -> Vec<(S, S, Vec<String>)> {
+    /// The first test around what `text` adds up, a sum of `of` being one.
+    fn test(text: &S, of: &Alike<'_>, names: &Names<'_>) -> Option<S> {
+        let one = |sum: &S| matched(sum, text, &of.holes, &mut vec![None; of.holes.len()]);
+        if of.written.iter().any(one) {
+            return None;
+        }
+        if let S::Atom(own) = text {
+            let (_, is) = names.is.iter().find(|(name, _)| name == own)?;
+            return test(&parse(is)?, of, names);
+        }
+        match text {
+            S::List(items) => match items.as_slice() {
+                [S::Atom(op), c, a, b] if op == "ite" => {
+                    let sum = |sum: &S| is_in(sum, a, &of.holes) || is_in(sum, b, &of.holes);
+                    let around = of.written.iter().any(sum) && outer(&print(c)).is_empty();
+                    around.then(|| c.clone())
+                }
+                [S::Atom(op), all @ ..] if matches!(op.as_str(), "+" | "-" | "*" | "to_real") => {
+                    all.iter().find_map(|x| test(x, of, names))
+                }
+                _ => None,
+            },
+            S::Atom(_) => None,
+        }
+    }
+    let mut out = vec![(l.clone(), r.clone(), Vec::new())];
+    for _ in 0..MOST_CASES {
+        let Some(c) =
+            (out.iter()).find_map(|(l, r, _)| test(l, of, names).or_else(|| test(r, of, names)))
+        else {
+            break;
+        };
+        let written = print(&c);
+        out = (out.iter())
+            .flat_map(|(l, r, when)| {
+                [(true, written.clone()), (false, format!("(not {written})"))].map(|(is, said)| {
+                    let when = [&when[..], &[said]].concat();
+                    (given(l, &c, is), given(r, &c, is), when)
+                })
+            })
+            .collect();
+    }
+    out
 }
 
 /// `l` less `r` as one sum over the rounds of `of`; `None` where it is one of
 /// them, or the difference of two, which are compared as they are.
 fn together(l: &S, r: &S, of: &Alike<'_>, names: &Names<'_>) -> Option<Whole> {
     let sums = &of.sums;
-    let mut added = Added {
-        names,
-        of,
-        is: vec![None; of.holes.len()],
-        times: vec![Rat::int(0); of.written.len()],
-    };
+    let mut added = Added::none(of, names);
     added.add(l, Rat::int(1))?;
     added.add(r, Rat::int(-1))?;
     let mut times = added.times;
@@ -2076,23 +2247,37 @@ impl Sums {
         }
     }
 
-    /// Forgets what was worked out of a round, since there were `facts` and
-    /// `points`, that names what is not `known` after its loop.
-    pub fn known_after(&mut self, facts: usize, points: usize, known: &dyn Fn(&str) -> bool) {
-        let since = self.facts.split_off(facts);
-        self.facts.extend(since.into_iter().filter(|f| known(f)));
+    /// How much is known of the sums so far.
+    pub fn stated(&self) -> Stated {
+        Stated {
+            facts: self.facts.len(),
+            points: self.points.len(),
+            counted: self.counted.len(),
+            over: self.over.len(),
+            wholes: self.wholes.len(),
+        }
+    }
+
+    /// Forgets what was worked out of a round, since there was only what `since` says,
+    /// that names what is not `known` after its loop.
+    pub fn known_after(&mut self, since: &Stated, known: &dyn Fn(&str) -> bool) {
+        fn keep<T>(all: &mut Vec<T>, from: usize, kept: impl Fn(&T) -> bool) {
+            let since = all.split_off(from.min(all.len()));
+            all.extend(since.into_iter().filter(kept));
+        }
+        keep(&mut self.facts, since.facts, |f| known(f));
         // A point is named by its place among them.
-        for (_, t) in &mut self.points[points..] {
+        for (_, t) in &mut self.points[since.points..] {
             if !known(t) {
                 *t = "0".to_string();
             }
         }
-        self.counted.retain(|(_, fact)| known(fact));
-        self.over.retain(|over| {
+        keep(&mut self.counted, since.counted, |(_, fact)| known(fact));
+        keep(&mut self.over, since.over, |over| {
             let texts = [&over.last, &over.text, &over.sum];
             texts.into_iter().chain(&over.leans).all(|t| known(t))
         });
-        self.wholes.retain(|whole| {
+        keep(&mut self.wholes, since.wholes, |whole| {
             let texts = [&whole.lo, &whole.hi, &whole.term, &whole.sum];
             texts.into_iter().all(|t| known(t)) && whole.given.iter().all(|t| known(t))
         });
@@ -2340,7 +2525,12 @@ impl Sums {
             counts: &self.counts,
         };
         let mut together = Vec::new();
-        added_up(&goal, &alike(&kept, &named)?, &named, &mut together);
+        let groups = alike(&kept, &named)?;
+        added_up(&goal, &groups, &named, &mut together);
+        let sums: Vec<S> = kept.iter().filter_map(|w| parse(&w.sum)).collect();
+        let of_sums = |s: &S| sums.iter().any(|sum| is_in(sum, s, &[]));
+        let equal = equalities(&body[..start], &of_sums);
+        added_up_with(&goal, &equal, &groups, &named, &mut together);
         together.truncate(MOST_COMPARED);
         said.extend(together.iter().map(Whole::alone));
         said.extend(
@@ -3795,6 +3985,7 @@ mod tests {
             cond: Some(cond.to_string()),
             added: "|appended 1|".to_string(),
             name: "|appended 1|".to_string(),
+            any_order: false,
         }
     }
 

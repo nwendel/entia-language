@@ -47,6 +47,8 @@ the integers and for the numbers the prover reads decimals as):
   an item removed from a list, which takes its term away (SPEC.md §7.46);
 - `prefix_step_every`: a `P x t` with those steps for every `x` exists
   (a count read for every position of an outer reading, SPEC.md §7.46.6);
+- `same_items`, `same_items_placed`, `same_items_sum`: a list with the items of
+  another in some order (SPEC.md §7.46.17);
 - `steps_stay`: a count is 0 up to a number unless some term up to it is
   1 (for the integers).
 
@@ -1194,3 +1196,88 @@ theorem iterate_adds (round : List Value → Int → Except Failure Flow) (s : N
         congr 2; grind
 
 end Entia.Run
+
+namespace Entia.Sums
+
+/-- **The same total whatever each item counts for is the same items (SPEC
+§7.46.17).** What is proved of a function nothing is known of holds of every
+function `w`; so two lists that then always count for the same have the same items,
+each as often, in some order. -/
+theorem same_items {α : Type} (xs ys : List α)
+    (h : ∀ w : α → Int, (xs.map w).sum = (ys.map w).sum) : xs.Perm ys := by
+  classical
+  rw [List.perm_iff_count]
+  intro a
+  have key : ∀ l : List α, (l.map fun x => if x = a then (1:Int) else 0).sum = l.count a := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons x l ih =>
+      by_cases hx : x = a
+      · simp [ih, hx]; omega
+      · simp [ih, hx]
+  have := h fun x => if x = a then 1 else 0
+  rw [key, key] at this
+  omega
+
+/-- **Items in some order are at other places, each at one (SPEC §7.46.17).** Of
+such a list the proofs say that much and no more: `place` gives where in `ys` an item
+of `xs` is, `rank` where in `xs` one of `ys` is, and each undoes the other. -/
+theorem same_items_placed {α : Type} {xs ys : List α} (h : xs.Perm ys) :
+    xs.length = ys.length ∧ ∃ place rank : Nat → Nat,
+      (∀ i, i < xs.length → place i < xs.length ∧ rank (place i) = i ∧
+        ys[place i]? = xs[i]?) ∧
+      ∀ j, j < xs.length → rank j < xs.length ∧ place (rank j) = j := by
+  induction h with
+  | nil => exact ⟨rfl, id, id, by simp, by simp⟩
+  | @cons x xs ys _ ih =>
+    obtain ⟨same, place, rank, there, back⟩ := ih
+    refine ⟨by simp [same], fun i => match i with | 0 => 0 | i + 1 => place i + 1,
+      fun j => match j with | 0 => 0 | j + 1 => rank j + 1, ?_, ?_⟩
+    · intro i hi
+      cases i with
+      | zero => simp
+      | succ i => simpa using there i (by simpa using hi)
+    · intro j hj
+      cases j with
+      | zero => simp
+      | succ j => simpa using back j (by simpa using hj)
+  | swap x y l =>
+    let turn : Nat → Nat := fun i => match i with | 0 => 1 | 1 => 0 | i + 2 => i + 2
+    refine ⟨by simp, turn, turn, ?_, ?_⟩
+    · intro i hi
+      match i with
+      | 0 => simp [turn]
+      | 1 => simp [turn]
+      | i + 2 => simpa [turn] using hi
+    · intro j hj
+      match j with
+      | 0 => simp [turn]
+      | 1 => simp [turn]
+      | j + 2 => simpa [turn] using hj
+  | trans _ _ one two =>
+    obtain ⟨same, place, rank, there, back⟩ := one
+    obtain ⟨same', place', rank', there', back'⟩ := two
+    refine ⟨same.trans same', place' ∘ place, rank ∘ rank', ?_, ?_⟩
+    · intro i hi
+      obtain ⟨a, b, c⟩ := there i hi
+      obtain ⟨a', b', c'⟩ := there' (place i) (same ▸ a)
+      exact ⟨same ▸ a', by simp [b', b], by simp [c', c]⟩
+    · intro j hj
+      obtain ⟨a, b⟩ := back' j (same ▸ hj)
+      obtain ⟨c, d⟩ := back (rank' j) (same ▸ a)
+      exact ⟨c, by simp [d, b]⟩
+
+/-- And what is added up over such a list is the same, in any numbers that are added
+up (SPEC §7.46.17). -/
+theorem same_items_sum {α β : Type} (add : β → β → β) (zero : β)
+    (comm : ∀ a b c, add a (add b c) = add b (add a c)) (f : α → β) {xs ys : List α}
+    (h : xs.Perm ys) :
+    (xs.map f).foldr add zero = (ys.map f).foldr add zero := by
+  induction h with
+  | nil => rfl
+  | cons x _ ih => simp [ih]
+  | swap x y l => simp [comm (f x)]
+  | trans _ _ one two => exact one.trans two
+
+end Entia.Sums

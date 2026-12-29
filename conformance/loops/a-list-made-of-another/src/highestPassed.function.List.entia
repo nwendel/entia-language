@@ -1,0 +1,14 @@
+function highestPassed(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark >= 50 implies mark <= result)
+    }
+
+    let passed := marks |> where(lambda mark => mark >= 50)
+    var best := 0
+    for each mark in passed {
+        if mark > best {
+            best := mark
+        }
+    }
+    return best
+}

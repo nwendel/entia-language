@@ -1,0 +1,13 @@
+function highest(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var best := 0
+    for each mark in marks |> orderBy(lambda mark => mark) {
+        if mark > best {
+            best := mark
+        }
+    }
+    return best
+}
