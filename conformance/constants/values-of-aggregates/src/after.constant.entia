@@ -1,0 +1,1 @@
+constant after := nextAfter(Order.create(1))

@@ -1,0 +1,3 @@
+function ofLines(lines: List<Line>): function(Int): Int {
+    return lambda n => n + count(lines)
+}

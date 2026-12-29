@@ -84,6 +84,79 @@ impl<'a> Checker<'a> {
         self.type_ref(path, &ty);
     }
 
+    /// What §7.42.2 asks of the type `ty` of a constant, or of one that a shape
+    /// asks for: a value of it holds no aggregate and no entity. A function
+    /// may give one, since it makes it anew. `at` is where the type is told.
+    pub(super) fn constant_type(&mut self, path: &str, at: Span, ty: &Ty) {
+        let Some(own) = self.never_constant(ty) else {
+            return;
+        };
+        let written = ty_text(ty);
+        let (code, is) = match &own {
+            Ty::EntityRef(name) => (Code::MisplacedEntity, format!("`{name}` is an entity")),
+            Ty::ValueRef(name) => {
+                let kind = match self.kind_miss(&own, "Aggregate") {
+                    None => (Code::MisplacedAggregate, "an aggregate"),
+                    Some(_) => (Code::MisplacedEntity, "an entity"),
+                };
+                (kind.0, format!("`{name}` stands for {}", kind.1))
+            }
+            Ty::Aggregate(name) => (
+                Code::MisplacedAggregate,
+                format!("`{name}` is an aggregate"),
+            ),
+            _ => (
+                Code::MisplacedAggregate,
+                format!("`{}` is an aggregate", ty_text(&own)),
+            ),
+        };
+        self.report(
+            Diagnostic::new(
+                code,
+                path,
+                at,
+                format!(
+                    "a constant holds a value or a function, and never changes; {is}, which has \
+                     an identity and changes: make one where it is used, or keep its values in \
+                     the constant"
+                ),
+            )
+            .with_expected("a value or a function")
+            .with_found(format!("`{written}`")),
+        );
+    }
+
+    /// The aggregate or entity that a value of type `ty` may have in it, which
+    /// no constant has (SPEC.md §7.42.2).
+    fn never_constant(&self, ty: &Ty) -> Option<Ty> {
+        self.found_in(ty, false, &|ty| match ty {
+            Ty::Aggregate(_) | Ty::Unidentified(_) | Ty::Deleted(_) | Ty::EntityRef(_) => true,
+            // A type parameter that stands for one.
+            Ty::ValueRef(name) => {
+                self.limits.contains_key(name) && self.kind_miss(ty, "Entity").is_none()
+            }
+            _ => false,
+        })
+    }
+
+    /// The part of the written type `ty` that names what is no constant.
+    pub(super) fn constant_type_written(&mut self, path: &str, ty: &TypeRef) {
+        let Some(whole) = self.resolve(ty) else {
+            return;
+        };
+        let mut at = ty;
+        while let Some(inner) = (at.args.iter().flatten()).find(|inner| {
+            let inner = self.resolve(inner);
+            inner.is_some_and(|inner| self.never_constant(&inner).is_some())
+        }) && at.name.text != "function"
+            && at.name.text != "Unidentified"
+            && at.name.text != "Deleted"
+        {
+            at = inner;
+        }
+        self.constant_type(path, at.name.span, &whole);
+    }
+
     /// What §7.42.5 asks of the constants a shape asks for: each belongs
     /// to the shape's type parameter, once per name. Its type may be written with that
     /// one, which is known here where it is right, `entered`.
@@ -130,7 +203,11 @@ impl<'a> Checker<'a> {
             }
             seen.push(&constant.name.text);
             if entered || !mentions(&constant.ty, &constant.owner.text) {
+                let before = self.out.len();
                 self.type_ref(path, &constant.ty);
+                if self.out.len() == before {
+                    self.constant_type_written(path, &constant.ty);
+                }
             }
         }
     }
@@ -433,6 +510,22 @@ impl<'a> Checker<'a> {
                     format!(
                         "`{owner}` has no constants: a constant belongs to a type that takes no \
                          type (§7.42.1)"
+                    ),
+                )
+                .with_expected("a `List` of a type that has constants")
+                .with_found(format!("List<{owner}>")),
+            );
+            return Typed::failed();
+        }
+        if self.never_constant(&element).is_some() {
+            self.report(
+                Diagnostic::new(
+                    Code::TypeMismatch,
+                    scope.path,
+                    e.span,
+                    format!(
+                        "no constant is of the type `{owner}`: a constant holds a value or a \
+                         function (§7.42.2)"
                     ),
                 )
                 .with_expected("a `List` of a type that has constants")

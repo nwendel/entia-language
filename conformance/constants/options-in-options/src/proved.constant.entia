@@ -1,0 +1,1 @@
+constant proved := noneIn(Order.create(1).total)

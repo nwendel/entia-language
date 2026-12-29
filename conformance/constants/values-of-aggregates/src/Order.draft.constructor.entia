@@ -1,0 +1,6 @@
+constructor Order.draft(total: Int) {
+    return Unidentified<Order> {
+        total := total
+        lines := []
+    }
+}

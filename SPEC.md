@@ -6694,7 +6694,21 @@ library in the files that do not see that one (§1.5.3.1).
 names: a constant has no parameters and no lets (a name is `E0240`).
 It may use literals, values, other constants, operators, functions and
 lambdas; there are no effects in an expression (§7.26). Its type must be
-the declared type, when one is written (`E0226`). Like the body of a
+the declared type, when one is written (`E0226`).
+
+**A constant holds a value or a function (Niklas 2026-12-29: "not sure if we should allow
+non-value constants tbh"; G29).** It is no aggregate and no entity, and holds none, however deep: an aggregate has an
+identity and changes, a constant does neither. So a constant whose type is one, or has one in it
+(`Order`, `List<Order>`, `Option<OrderLine>`, `Unidentified<Order>`), is `E0298`, and `E0232` for an entity, at the type
+where it is written and else at the value; `none` and `[]` of such a type too. An
+`Identity<Order>` is a value and may be one. So may a function that takes or gives an aggregate, since it makes it anew at each
+call (`constant sample := lambda number: Int => Order.create(number)`). What a function
+has read where it was written (§7.50.2) is in the constant with it, so that may not be an aggregate or an entity either;
+the type of the function does not say so, and it is found when the constant is worked
+out (§7.42.6): the same error, at the constant that makes the function; one that uses such a constant is reported only once that one is right. The expression may make an aggregate to read a value of it:
+`constant five := Order.create(1).total` is `5`.
+
+Like the body of a
 function, its rules must hold: the invariants of the values it makes and
 the `requires` of what it calls; since its value is known, they are
 checked by running it (§7.42.6.2), and one that is false is `E0310`. A constant that uses itself, directly or
@@ -6725,7 +6739,7 @@ the aggregate is written `self.total`, `total` is the constant; where the file s
 constant, it is `E0225` with that as the `fix` (§7.12.11).
 
 A constant never changes: a line that gives it, or a field or an item of it, a new value, or that calls
-`append`, `remove` or an action on it, is `E0252`.
+`append` or `remove` on it, is `E0252`.
 One that is a function (`constant small := lambda n: Int => n < 3`,
 `constant Int.small := ...`) is called as any value that is one (§7.50.3), `small(2)` and
 `Int.small(2)`, and given where a function is expected; one that is none is `E0226`
@@ -6749,7 +6763,8 @@ import standard {
 7.42.5 **Shapes ask for constants.** A shape with a type parameter may
 ask for a constant of it: `constant Item.zero: Item`, without a value
 (`E0100` with one). Its type is any type, `Item` in it or not: `constant Item.all: List<Item>`,
-`constant Item.next: function(Item): Item`, which is called as `Item.next(item)`. Any other type before the dot is `E0226`; a name
+`constant Item.next: function(Item): Item`, which is called as `Item.next(item)`. As for the type of any constant,
+no aggregate and no entity is in it (§7.42.2), and `Item` is one where the shape is for `Entity` or `Aggregate`. Any other type before the dot is `E0226`; a name
 asked for twice is `E0200`. A type fits the shape only when it has every
 constant the shape asks for, of the type asked for with the type in
 place of `Item` (§7.24.3, `E0226` naming what is missing). In a function
@@ -6786,10 +6801,9 @@ for `Order.maxDiscount`. A run that fails (an `Int` that overflows,
 §7.17.3) is `E0296 constant-fails`, at the constant, naming the
 failure. Functions are total (§7.19), so working out a constant always
 ends. `entia run <folder> Int.zero`, or `entia run <folder> workingDays`, runs a constant as a function
-(§12.8). A value the run form cannot write as a literal (an entity)
-stays a body that runs at each use; the proofs then read the body. So a
-constant that holds an aggregate makes one at each use (§12.4.1), and one that
-only read an aggregate to get a number makes none.
+(§12.8). Every constant is worked out so: it holds values only (§7.42.2), which the run form writes as literals, a
+function as the case it is with the values it read (§7.50.5). No use of a constant makes an aggregate (§12.4.1), also where its expression made one to
+read a number of it.
 
 7.42.6.1 **Loops whose numbers are known (N4, 2026-12-14).** Since the
 value of a constant is known, a rule on it may call functions whose loops
@@ -7032,8 +7046,8 @@ they are written, and only they (§7.53.4). A type with no constants gives the e
   (`let languages := constantsOf()`, an argument of a generic function),
   it is `E0249 type-not-known` at the name, saying to write the type. A
   place that is no `List` is `E0226`, and so is a `List` of a type that
-  takes types, which never has constants (`List<List<Int>>`,
-  `List<Option<Int>>`, §7.42.1). An argument is `E0230`.
+  takes types, or of an aggregate or an entity, which never has constants (`List<List<Int>>`,
+  `List<Option<Int>>`, §7.42.1; `List<Order>`, §7.42.2). An argument is `E0230`.
   In a generic function, a `List<Item>` of its type parameter is `E0900`,
   construct `constants of a type parameter`: which constants a use gives
   is not known in the check for every type (§7.22.3).
@@ -8525,7 +8539,7 @@ function without(marks: List<Int>, gone: Int): List<Int> {
 another is at most it, where each of its terms is and the other rounds are not below 0), `every_back` and `every_move` (what is so of
 each place read from the end, or from another number on, is so of each of the places). That each script asks these is trusted, as for every proof (§7.19.4).]**
 
-7.46.20 **Counts by key add up, and what a loop gives is known for every item (G29, 2026-12-29).** All of these were `E0311`:
+7.46.20 **Counts by key add up, and what a loop gives is known for every item (G30, 2026-12-29).** All of these were `E0311`:
 
 ```entia
 function counted(words: List<Word>): Int {
@@ -10025,7 +10039,7 @@ aggregate is `E0298 misplaced-aggregate`, at the name, with a `fix` that
 writes the reference `Identity<Order>` in its place: a field of an
 aggregate, an entity, a value, a state case or a shape (also inside
 `List`, `Option` or a value with type parameters, `Counted<Order>`), a
-parameter of a constructor or an action, a
+parameter of a constructor or an action, a constant (without the `fix`, §7.42.2), a
 function kept in a field of a value (`function(Order): Bool` there).
 (An entity in those places is `E0232`.) Nothing reads the older
 form (no migrations, Niklas 2026-12-09).
@@ -11372,7 +11386,7 @@ usage or I/O errors.
 | E0229 | calls-public-action | — | retired 2026-12-26 (§7.13.2) |
 | E0230 | argument-count | 7.13.2 | E4 |
 | E0231 | recursive-action | 7.13.4 | E4 |
-| E0232 | misplaced-entity | 7.14.1 | E5 |
+| E0232 | misplaced-entity | 7.14.1, 7.42.2 | E5 |
 | E0233 | invalid-key | 7.14.1, 7.33.1 | E5 |
 | E0234 | several-entities-addressed | — | retired 2026-12-23 (§7.12.11) |
 | E0235 | not-allowed-in-for-each | 7.14.4 | E5 |
@@ -11437,7 +11451,7 @@ usage or I/O errors.
 | E0295 | unknown-constant | 7.42.3, 7.42.5 | N1 |
 | E0296 | constant-fails | 7.42.6 | N1 |
 | E0297 | invalid-enumeration | 7.53.1 | N8 |
-| E0298 | misplaced-aggregate | 7.58.1, 7.34.4, 7.28.3 | step 3 (2026-12-23) |
+| E0298 | misplaced-aggregate | 7.58.1, 7.34.4, 7.28.3, 7.42.2 | step 3 (2026-12-23) |
 | E0299 | store-deletion | 7.16.2, 7.28.3 | 2026-12-23 |
 | E0300 | invariant-violated | 7.8 | E2 |
 | E0301 | entity-not-new | 7.14.3, 7.16.2 | G1 |
@@ -12014,9 +12028,8 @@ lowercase hex digits, and every other character as itself.
 12.4.1 **What a run made (2026-12-25).** A run makes an aggregate where a
 constructor gives it, wherever that call is written: in a `let`, a `var`, a
 list, an `Option` or a choice, an argument, a condition, a lambda, a loop at
-any depth, a function, an action's body, a constant that holds one (it is
-made at each use; every other constant is a value worked out when the program
-was built, §7.42.6), and in every command the run calls (§7.52). So:
+any depth, a function, an action's body, and in every command the run calls
+(§7.52). A constant holds none (§7.42.2). So:
 
 - What holds the aggregate afterwards does not matter, nor does whether
   anything does: one of an earlier round, one in a list, one that a called

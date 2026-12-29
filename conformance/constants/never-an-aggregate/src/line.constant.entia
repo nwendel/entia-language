@@ -1,0 +1,1 @@
+constant line := Line.create(1)

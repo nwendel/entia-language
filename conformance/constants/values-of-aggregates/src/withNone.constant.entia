@@ -1,0 +1,1 @@
+constant withNone := nextOf(none, [], firstId)

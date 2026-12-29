@@ -1,0 +1,1 @@
+constant nested: List<Option<Option<Int>>> := [none, some(none), some(1)]

@@ -35,9 +35,11 @@ pub struct Folded {
     /// all their inputs, so the proofs find it).
     pub trapped: Vec<(usize, String)>,
     /// The constants whose run ended well, each with the value it gave as
-    /// a literal (`None`: a value the run form cannot write so, whose body
-    /// stays).
-    pub worked_out: Vec<(usize, Option<Expr>)>,
+    /// a literal.
+    pub worked_out: Vec<(usize, Expr)>,
+    /// The constants whose value has an aggregate or an entity in it, each with
+    /// its error (SPEC.md §7.42.2). Of these `where_kept` picks.
+    pub own: Vec<(usize, Diagnostic)>,
     /// The constants among `worked_out` whose run checked at least one
     /// rule: their rules are checked by running them, not proved (SPEC.md
     /// §7.42.6.2, §7.59.2).
@@ -73,6 +75,7 @@ pub fn fold(
     let mut as_written = Vec::new();
     let mut trapped = Vec::new();
     let mut values = Vec::new();
+    let mut own = Vec::new();
     let mut worked_out = Vec::new();
     let mut ran_rules = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
@@ -129,13 +132,20 @@ pub fn fold(
         if checks.iter().any(|check| check.function == index) {
             ran_rules.push(index);
         }
-        let Some(literal) = literal(program, &function.result, &json["value"]) else {
-            // A value the run form cannot write as a literal: the body
-            // stays, and every use runs it.
-            worked_out.push((index, None));
-            continue;
+        let literal = match literal(program, &function.result, &json["value"]) {
+            Ok(literal) => literal,
+            Err(Unwritten::Own(ty)) => {
+                own.push((index, holds_own(function, span_of(&function.name), &ty)));
+                continue;
+            }
+            Err(Unwritten::Unread) => {
+                return Err(format!(
+                    "the run of `{}` gave no value of its type",
+                    function.name
+                ));
+            }
         };
-        worked_out.push((index, Some(literal.clone())));
+        worked_out.push((index, literal.clone()));
         values.push((index, literal));
     }
     for (index, literal) in values {
@@ -148,6 +158,7 @@ pub fn fold(
         diagnostics: out,
         as_written,
         trapped,
+        own,
         worked_out,
         ran_rules,
     })
@@ -199,63 +210,134 @@ fn broken(program: &Program, check: &Check) -> Diagnostic {
     .with_rule(rule, Vec::new())
 }
 
+/// The errors of the constants that keep an aggregate or an entity themselves: one
+/// that uses another of them, itself or through functions, has it from there.
+/// `left` are constants that were not worked out, for an error of their own.
+pub fn where_kept(
+    program: &Program,
+    own: Vec<(usize, Diagnostic)>,
+    left: &[usize],
+) -> Vec<Diagnostic> {
+    let kept: Vec<usize> = (own.iter().map(|(k, _)| *k))
+        .chain(left.iter().copied())
+        .collect();
+    own.into_iter()
+        .filter(|(k, _)| !program.uses(*k, &kept))
+        .map(|(_, diagnostic)| diagnostic)
+        .collect()
+}
+
+/// The error of a constant whose value has an aggregate or an entity in it
+/// (SPEC.md §7.42.2). Its type does not say so, or the checker had: a function
+/// that it is or holds read one where it was written.
+fn holds_own(function: &Function, span: Span, own: &Ty) -> Diagnostic {
+    let (code, is, name) = match own {
+        Ty::EntityRef(name) => (Code::MisplacedEntity, "entity", name.clone()),
+        _ => (Code::MisplacedAggregate, "aggregate", own.text()),
+    };
+    Diagnostic::new(
+        code,
+        function.path.clone(),
+        span,
+        format!(
+            "a constant holds a value or a function, and never changes; a function in `{}` keeps \
+             the {is} `{name}`: give it the values that it reads",
+            constant_text(&function.name)
+        ),
+    )
+    .with_expected("a function that keeps values only")
+    .with_found(format!("a function that keeps the {is} `{name}`"))
+}
+
+/// Why a value has no literal.
+enum Unwritten {
+    /// It has an aggregate or an entity of this type in it.
+    Own(Ty),
+    /// The JSON is of no value of its type.
+    Unread,
+}
+
 /// The literal of the run form for a value of type `ty` as a run wrote
-/// it in JSON (SPEC.md §12.5).
-fn literal(program: &Program, ty: &Ty, json: &Value) -> Option<Expr> {
-    Some(match ty {
-        Ty::Bool => Expr::Bool(json.as_bool()?),
-        Ty::Int => Expr::Int(json.as_i64()?),
-        Ty::Decimal => Expr::Dec(json.as_str()?.to_string()),
-        Ty::String | Ty::Date | Ty::Instant => Expr::Text(json.as_str()?.to_string()),
+/// it in JSON (SPEC.md §12.5, and `entia_codegen::compile_constants`).
+fn literal(program: &Program, ty: &Ty, json: &Value) -> Result<Expr, Unwritten> {
+    use Unwritten::Unread;
+    Ok(match ty {
+        Ty::Bool => Expr::Bool(json.as_bool().ok_or(Unread)?),
+        Ty::Int => Expr::Int(json.as_i64().ok_or(Unread)?),
+        Ty::Decimal => Expr::Dec(json.as_str().ok_or(Unread)?.to_string()),
+        Ty::String | Ty::Date | Ty::Instant => Expr::Text(json.as_str().ok_or(Unread)?.to_string()),
         Ty::Option(inner) => match json {
             Value::Null => Expr::None {
                 of: (**inner).clone(),
             },
-            _ => Expr::Some(Box::new(literal(program, inner, json)?)),
+            // An option in an option is written in a list
+            // (`entia_codegen::compile_constants`).
+            _ => {
+                let held = match **inner {
+                    Ty::Option(_) => json.get(0).ok_or(Unread)?,
+                    _ => json,
+                };
+                Expr::Some(Box::new(literal(program, inner, held)?))
+            }
         },
         Ty::List(element) => Expr::List {
             element: (**element).clone(),
             items: json
-                .as_array()?
+                .as_array()
+                .ok_or(Unread)?
                 .iter()
                 .map(|item| literal(program, element, item))
-                .collect::<Option<_>>()?,
+                .collect::<Result<_, _>>()?,
             written: Default::default(),
         },
         Ty::ValueRef(name) => {
-            let value = program.values.iter().position(|v| &v.name == name)?;
-            let object = json.as_object()?;
+            let value = program
+                .values
+                .iter()
+                .position(|v| &v.name == name)
+                .ok_or(Unread)?;
+            let object = json.as_object().ok_or(Unread)?;
             Expr::Record {
                 value,
                 fields: program.values[value]
                     .fields
                     .iter()
-                    .map(|field| literal(program, &field.ty, object.get(&field.name)?))
-                    .collect::<Option<_>>()?,
+                    .map(|field| {
+                        literal(program, &field.ty, object.get(&field.name).ok_or(Unread)?)
+                    })
+                    .collect::<Result<_, _>>()?,
                 written: Default::default(),
             }
         }
         // `{"Case": value}` (SPEC.md §7.29.6).
         Ty::Choice(name) => {
-            let choice = program.choices.iter().position(|c| &c.name == name)?;
+            let choice = program
+                .choices
+                .iter()
+                .position(|c| &c.name == name)
+                .ok_or(Unread)?;
             let cases = &program.choices[choice].cases;
             // A state is written as an aggregate writes the one it is in.
             if let Some(state) = json.get("state").and_then(|state| state.as_str()) {
-                let case = (cases.iter()).position(|c| state_of_case(c) == Some(state))?;
+                let case = (cases.iter())
+                    .position(|c| state_of_case(c) == Some(state))
+                    .ok_or(Unread)?;
                 let of = Box::new(literal(program, &cases[case], json)?);
-                return Some(Expr::Case { choice, case, of });
+                return Ok(Expr::Case { choice, case, of });
             }
-            let (case_name_written, of) = json.as_object()?.iter().next()?;
+            let (case_name_written, of) =
+                (json.as_object().and_then(|of| of.iter().next())).ok_or(Unread)?;
             let names = &program.choices[choice].names;
             let case = names
                 .iter()
-                .position(|name| unmarked(name) == *case_name_written)?;
+                .position(|name| unmarked(name) == *case_name_written)
+                .ok_or(Unread)?;
             Expr::Case {
                 choice,
                 case,
                 of: Box::new(literal(program, &cases[case], of)?),
             }
         }
-        _ => return None,
+        _ => return Err(Unwritten::Own(ty.clone())),
     })
 }

@@ -1,0 +1,3 @@
+function made(id: Int): function(Int): Int {
+    return nextAfter(Order.create(Identity<Order> { value := id }))
+}

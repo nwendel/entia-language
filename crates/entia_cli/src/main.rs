@@ -1183,15 +1183,21 @@ fn check_program(
         }
         // A constant whose rules its run did not check is proved as
         // written, and then worked out (SPEC.md §7.42.6.2).
+        let mut own = folded.own;
+        let mut left: &[usize] = &folded.as_written;
         if failed.is_empty() && !front.has_errors() && !folded.as_written.is_empty() {
             let (found, all) = prove(&program, Part::Only(&folded.as_written))?;
             proved.extend(all);
             let errors = errors_of(&found);
             front.diagnostics.extend(found);
             if !errors {
-                failed = work_out_constants(&front, &mut program, Some(&folded.as_written))?;
+                let more = work_out_constants(&front, &mut program, &folded.as_written)?;
+                failed = more.diagnostics;
+                own.extend(more.own);
+                left = &[];
             }
         }
+        failed.extend(constants::where_kept(&program, own, left));
         if failed.is_empty() && !front.has_errors() {
             let (found, all) = prove(&program, Part::Except(&constants))?;
             front.diagnostics.extend(found);
@@ -1283,6 +1289,7 @@ fn check_constants(
             diagnostics: Vec::new(),
             as_written: Vec::new(),
             trapped: Vec::new(),
+            own: Vec::new(),
             worked_out: Vec::new(),
             ran_rules: Vec::new(),
         });
@@ -1321,29 +1328,26 @@ fn check_constants(
     )
 }
 
-/// Works out the constants `only` names, or every constant, of an
+/// Works out the constants `only` names (at least one) of an
 /// accepted program, and puts the value of each in its body (SPEC.md
 /// §7.42.6); what fails is reported.
 fn work_out_constants(
     front: &FrontEnd,
     program: &mut entia_check::run::Program,
-    only: Option<&[usize]>,
-) -> Result<Vec<Diagnostic>, String> {
+    only: &[usize],
+) -> Result<constants::Folded, String> {
     let run: Vec<String> = (constants::indices(program).into_iter())
-        .filter(|k| only.is_none_or(|only| only.contains(k)))
+        .filter(|k| only.contains(k))
         .map(|k| run_name(&program.functions[k].name))
         .collect();
-    if run.is_empty() {
-        return Ok(Vec::new());
-    }
     let run: Vec<&str> = run.iter().map(String::as_str).collect();
-    let module = entia_codegen::compile_to_run(program, &run);
+    let module = entia_codegen::compile_constants(program, &run);
     let runner =
         Runner::new(&module).map_err(|e| format!("cannot work out the constants: {e:?}"))?;
     let spans = constant_spans(front);
     constants::fold(
         program,
-        only,
+        Some(only),
         &[],
         |name| match runner.run(&run_name(name)) {
             Ok(output) => constants::Run::Output(output),
@@ -1351,9 +1355,9 @@ fn work_out_constants(
         },
         |name| span_of(&spans, name),
     )
-    .and_then(|folded| match folded.trapped.into_iter().next() {
-        Some((_, message)) => Err(message),
-        None => Ok(folded.diagnostics),
+    .and_then(|folded| match folded.trapped.first() {
+        Some((_, message)) => Err(message.clone()),
+        None => Ok(folded),
     })
 }
 
@@ -1483,7 +1487,7 @@ fn recheck(proved: Vec<Proved>) -> Result<Vec<Diagnostic>, String> {
 #[cfg(feature = "prover")]
 fn recheck_constants(
     program: &entia_check::run::Program,
-    constants: &[(usize, Option<entia_check::run::Expr>)],
+    constants: &[(usize, entia_check::run::Expr)],
     spans: &[(String, entia_diagnostics::Span)],
 ) -> Result<Vec<Diagnostic>, String> {
     use entia_prove::{certify, constants as reference};
@@ -1509,7 +1513,7 @@ fn recheck_constants(
 #[cfg(not(feature = "prover"))]
 fn recheck_constants(
     _: &entia_check::run::Program,
-    _: &[(usize, Option<entia_check::run::Expr>)],
+    _: &[(usize, entia_check::run::Expr)],
     _: &[(String, entia_diagnostics::Span)],
 ) -> Result<Vec<Diagnostic>, String> {
     Err("--certify needs the prover, and this `entia` was built without it".into())

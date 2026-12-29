@@ -1,0 +1,1 @@
+constant Int.lines: Option<List<Line>> := [Line.create(1)]
