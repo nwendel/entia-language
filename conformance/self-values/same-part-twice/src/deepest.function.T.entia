@@ -7,4 +7,3 @@ function deepest(t: T): Int {
     }
     return at.n
 }
-

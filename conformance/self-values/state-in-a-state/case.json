@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.61.3",
+    "7.65"
+  ],
+  "description": "What a state in a field of a state was set to is known, as it is of a value in a value.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "inStates",
+      "stdout": "{\"function\":\"inStates\",\"result\":\"ok\",\"value\":0}\n"
+    }
+  ]
+}

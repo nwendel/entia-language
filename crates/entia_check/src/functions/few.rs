@@ -194,6 +194,17 @@ impl<'a> Checker<'a> {
                 },
                 _ => None,
             },
+            // It is read in one way already: no option holds an option.
+            Expr::Some(of) => match &**of {
+                Expr::Some(held)
+                    if matches!(&**held, Expr::StateField { .. })
+                        || matches!(&**held, Expr::Field { of, .. }
+                            if matches!(**of, Expr::CaseOf { .. })) =>
+                {
+                    Some((**of).clone())
+                }
+                _ => None,
+            },
             Expr::Field { of, value, field } => match &**of {
                 Expr::CaseOf { of, choice, .. } => self.field_of_cases(of, *choice, *value, *field),
                 _ => None,

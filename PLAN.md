@@ -110,6 +110,7 @@ Done before it, the newest first:
      where a body needed its rules, as an action with a loop over them does. The rules of the entities in an entity are gone into once for each type.
      And a value that holds the same one twice, and that one another twice (`let b := Tree { left := a, right := a }`), took three times as long to check for each level,
      ten levels 20 seconds; now ten take 1, sixteen 6.
+     Found on the way: which state a state in a field of a state is, was not known from what it was set to (`a2.inner.inner` after three `let`s); it is now.
   Left, each for good reason:
   - A type that is itself by what it *is*, not by what it holds, stays refused (`E0208`; `value Ping is Pong or Int` with `value Pong is Ping or String`): a limit there will
     always be, as `3` would be a `Ping` in as many ways as one likes.

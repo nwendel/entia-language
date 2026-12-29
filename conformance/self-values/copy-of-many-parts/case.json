@@ -3,7 +3,7 @@
   "spec": [
     "7.61.3"
   ],
-  "description": "Of a copy all is known up to three fields deep, however much it is: sixteen parts with sixteen fields each.",
+  "description": "Of a copy all is known up to three steps deep, however much it is: sixteen parts with sixteen fields each.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [

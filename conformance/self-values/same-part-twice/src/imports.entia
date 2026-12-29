@@ -2,4 +2,9 @@ import standard {
     value Int
     type Option
     operator "not"(Bool)
+    operator "+"(Int, Int)
+}
+import standard.collections {
+    type List
+    function count(List)
 }

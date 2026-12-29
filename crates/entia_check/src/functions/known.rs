@@ -85,13 +85,13 @@ pub(super) enum Step {
 }
 
 /// How much is known at most of a copy of a value, but for what is up to
-/// [`FIELDS_COPIED`] fields deep in it. Where nothing is shared, each is written
+/// [`STEPS_COPIED`] steps deep in it. Where nothing is shared, each is written
 /// somewhere; but a value with another in it twice, and that one with a third in it
 /// twice, has twice as many for each.
 const MOST_COPIED: usize = 1000;
 
-/// How deep in fields all is known of a copy.
-const FIELDS_COPIED: usize = 3;
+/// How many steps into a copy ([`is_step`]) all is known of it.
+const STEPS_COPIED: usize = 3;
 
 /// The part that `e` is read of, where it is a part.
 fn part_of(e: &Expr) -> Option<&Expr> {
@@ -107,43 +107,65 @@ fn part_of(e: &Expr) -> Option<&Expr> {
     }
 }
 
+/// What `e` is read of, where it is a part or an item of a list.
+fn inside(e: &Expr) -> Option<&Expr> {
+    match e {
+        // A field of a state is read as an option where not each state has it.
+        Expr::ListAt { of, .. } | Expr::Some(of) => Some(of),
+        e => part_of(e),
+    }
+}
+
+/// `place`, what it is inside, and so on.
+fn around(place: &Expr) -> impl Iterator<Item = &Expr> {
+    std::iter::successors(Some(place), |e| inside(e))
+}
+
+/// Whether `e` goes a step into a value: a field, whatever has it, or an item.
+fn is_step(e: &Expr) -> bool {
+    matches!(
+        e,
+        Expr::Field { .. }
+            | Expr::AggregateField { .. }
+            | Expr::EntityField { .. }
+            | Expr::StateField { .. }
+            | Expr::ListAt { .. }
+    )
+}
+
 /// `of`, which reads a part of `from`, as it is read of `to`; `Err` where that is not
 /// to be seen from the parts alone.
 fn moved(of: &Expr, from: &Expr, to: &Expr) -> Result<Option<Expr>, ()> {
-    let mut around = 0;
-    let mut e = of;
-    while e != from {
-        match part_of(e) {
-            Some(inner) => {
-                around += 1;
-                e = inner;
+    let mut steps = 0;
+    for e in around(of) {
+        match e {
+            e if e == from => {
+                let mut out = of.clone();
+                let mut place = &mut out;
+                for _ in 0..steps {
+                    place = place.children_mut().swap_remove(0);
+                }
+                place.clone_from(to);
+                return Ok(Some(out));
             }
-            None if matches!(e, Expr::Param(_) | Expr::Let(_)) => return Ok(None),
-            None => return Err(()),
+            // The position may read it too.
+            Expr::ListAt { position, .. } if !matches!(**position, Expr::Int(_)) => break,
+            Expr::Param(_) | Expr::Let(_) => return Ok(None),
+            _ => steps += 1,
         }
     }
-    let mut out = of.clone();
-    let mut place = &mut out;
-    for _ in 0..around {
-        place = place.children_mut().pop().expect("what it is a part of");
-    }
-    place.clone_from(to);
-    Ok(Some(out))
+    Err(())
 }
 
 /// Of `facts` those of the parts that are least deep.
 fn nearest(mut facts: Facts) -> Facts {
     if facts.len() > MOST_COPIED {
-        let places = |f: &Fact| {
-            let places = std::iter::successors(Some(&f.of), |e| part_of(e));
-            places.map(|e| matches!(e, Expr::Field { .. })).collect()
-        };
         let depth = |f: &Fact| {
-            let places: Vec<bool> = places(f);
-            (places.iter().filter(|field| **field).count(), places.len())
+            let steps = around(&f.of).filter(|e| is_step(e)).count();
+            (steps, around(&f.of).count())
         };
         facts.sort_by_cached_key(depth);
-        let near = facts.partition_point(|f| depth(f).0 <= FIELDS_COPIED);
+        let near = facts.partition_point(|f| depth(f).0 <= STEPS_COPIED);
         facts.truncate(near.max(MOST_COPIED));
     }
     facts
@@ -163,18 +185,30 @@ impl ByPlace {
 
     /// A number that is the same for the same place.
     fn key(place: &Expr) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        for e in std::iter::successors(Some(place), |e| part_of(e)) {
-            std::mem::discriminant(e).hash(&mut hasher);
-            match e {
-                Expr::Param(k) | Expr::Let(k) => k.hash(&mut hasher),
-                Expr::Field { field, .. }
-                | Expr::AggregateField { field, .. }
-                | Expr::EntityField { field, .. } => field.hash(&mut hasher),
-                Expr::CaseOf { case, .. } => case.hash(&mut hasher),
-                _ => {}
+        fn put(place: &Expr, hasher: &mut DefaultHasher) {
+            for e in around(place) {
+                std::mem::discriminant(e).hash(hasher);
+                match e {
+                    Expr::Param(k) | Expr::Let(k) => k.hash(hasher),
+                    Expr::Int(k) => k.hash(hasher),
+                    Expr::Field { field, .. }
+                    | Expr::AggregateField { field, .. }
+                    | Expr::EntityField { field, .. } => field.hash(hasher),
+                    Expr::EntityState { dim, .. } => dim.hash(hasher),
+                    Expr::StateField {
+                        dim, state, index, ..
+                    } => (dim, state, index).hash(hasher),
+                    Expr::CaseOf { case, .. } => case.hash(hasher),
+                    Expr::ListAt { position, .. } => put(position, hasher),
+                    e if inside(e).is_none() => {
+                        e.children().into_iter().for_each(|e| put(e, hasher));
+                    }
+                    _ => {}
+                }
             }
         }
+        let mut hasher = DefaultHasher::new();
+        put(place, &mut hasher);
         hasher.finish()
     }
 

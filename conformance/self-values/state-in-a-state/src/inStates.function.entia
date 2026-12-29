@@ -1,0 +1,7 @@
+function inStates(): Int {
+    let a0: Life := On { a := none, n := 0 }
+    let a1: Life := On { a := a0, n := 1 }
+    let a2: Life := On { a := a1, n := 2 }
+    return a2.a.a.n
+}
+
