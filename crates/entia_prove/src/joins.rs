@@ -1065,6 +1065,9 @@ impl<'p> Unit<'p> {
         }
         let script = self.script(index, assumed, obligation);
         if let Constants::Values(_) = self.constants {
+            if self.is_open(obligation, &script) {
+                return None;
+            }
             let first = self.proved_first(index, &script, &[assumed, &obligation.path]);
             let proved = first.map(|(_, script)| script).or_else(|| {
                 match solve_lemma(&script, &self.sums) {

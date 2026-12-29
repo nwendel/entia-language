@@ -44,6 +44,16 @@ impl Inputs {
         matches!(self, Inputs::Given(_))
     }
 
+    /// Those that were asked for, where every list has `n` items.
+    pub(super) fn counted(&self, n: usize) -> Inputs {
+        let Inputs::Asked(asked) = self else {
+            unreachable!("the inputs are asked for")
+        };
+        let mut counts = Values::new();
+        (asked.iter()).for_each(|input| input.counted(n, &mut counts));
+        Inputs::Given(Rc::new(counts))
+    }
+
     /// The model of a script that has these inputs, with the values given.
     pub(super) fn told(&self, model: &str) -> String {
         match self {
@@ -517,7 +527,8 @@ impl Solved {
         z3::with_z3_config(&z3::Config::new(), || {
             let solver = z3::Solver::new();
             solver.set_params(&limits_of(budget)).ok()?;
-            load(&solver, script.to_string()).then_some(())?;
+            let asked = grounded(script).unwrap_or_else(|| script.to_string());
+            load(&solver, asked).then_some(())?;
             if solver.check() != z3::SatResult::Sat {
                 return None;
             }

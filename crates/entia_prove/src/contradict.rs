@@ -6,6 +6,7 @@
 //! Where it is not found the rules stay as they are: whether they can be kept
 //! is not known then, which is no mistake.
 
+use super::example::{Inputs, SHORT};
 use super::*;
 
 /// One rule of the program, or of the body that is asked about.
@@ -498,6 +499,10 @@ fn answered<'p>(program: &'p Proving<'p>, of: Of<'p>, amid: &dyn Fn() -> bool) -
 
 /// The rules and promises that were stated, where it is proved that nothing keeps those of
 /// `of` and of what it reads, without those `left_out`.
+///
+/// A small value that keeps them is looked for first: most rules have one, and
+/// where they do the proof that nothing keeps them is not found but by running out of
+/// steps.
 fn contradict(program: &Proving<'_>, of: Of<'_>, left_out: &BTreeSet<RuleId>) -> Option<Rules> {
     let whole;
     let subject = match of {
@@ -522,7 +527,6 @@ fn contradict(program: &Proving<'_>, of: Of<'_>, left_out: &BTreeSet<RuleId>) ->
         ..Rules::default()
     };
     let settled = Settled::default();
-    let (mut unit, mut env, mut assumed) = begun_with(rules, program, &subject, &settled);
     let exprs: Vec<(RuleId, &Expr)> = match of {
         Of::Value(_) | Of::Refinement(_) => (program.invariants.iter().enumerate())
             .filter(|(_, i)| is_of(i, of))
@@ -535,12 +539,53 @@ fn contradict(program: &Proving<'_>, of: Of<'_>, left_out: &BTreeSet<RuleId>) ->
             .map(|(k, (expr, _))| (RuleId::Requires(k), *expr))
             .collect(),
     };
+    let nothing = Obligation {
+        site: 0,
+        goal: Goal::Ends(0),
+        path: Vec::new(),
+        term: "false".to_string(),
+        approximate: true,
+    };
+    let read = |inputs| {
+        let (rules, texts) = (rules.clone(), BTreeMap::new());
+        let read = Constants::Read;
+        let begun = begun_given(rules, read, program, &subject, &settled, inputs, texts);
+        let (unit, assumed) = kept_by(of, &exprs, begun);
+        let script = unit.script(usize::MAX, &assumed, &nothing);
+        (unit, script)
+    };
+    let given = read(Inputs::Asked(Vec::new())).0.inputs;
+    let mut short = SHORT.iter().map(|n| read(given.counted(*n)));
+    if short.any(|(unit, script)| unit.is_kept(&script)) {
+        return None;
+    }
+    let (unit, script) = read(Inputs::Any);
+    let proved = match solve_lemma(&script, &unit.sums) {
+        Answer::Proved(..) => true,
+        // What is known of sums is told apart from the rest only there.
+        _ if !unit.sums.prefixes.is_empty() => {
+            matches!(
+                solve_for(&script, &unit.sums, Want::Quick),
+                Answer::Proved(..)
+            )
+        }
+        _ => false,
+    };
+    proved.then_some(unit.rules)
+}
+
+/// What is known where the rules `exprs` of `of` hold, of what was `begun` with.
+fn kept_by<'p>(
+    of: Of<'p>,
+    exprs: &[(RuleId, &'p Expr)],
+    (mut unit, mut env, mut assumed): (Unit<'p>, Env<'p>, Vec<String>),
+) -> (Unit<'p>, Vec<String>) {
     // What a body changes is in a `let`, and what its rules read may be.
     let mut before = match of {
         Of::Body(function, _) => function.body.as_slice(),
         _ => &[],
     };
-    for (id, expr) in exprs {
+    for &(id, expr) in exprs {
         while let Some((s, rest)) = before.split_first() {
             before = rest;
             match s {
@@ -556,26 +601,7 @@ fn contradict(program: &Proving<'_>, of: Of<'_>, left_out: &BTreeSet<RuleId>) ->
         }
     }
     env.params.iter().for_each(|p| in_ranges(p, &mut assumed));
-    let nothing = Obligation {
-        site: 0,
-        goal: Goal::Ends(0),
-        path: Vec::new(),
-        term: "false".to_string(),
-        approximate: true,
-    };
-    let script = unit.script(usize::MAX, &assumed, &nothing);
-    let proved = match solve_lemma(&script, &unit.sums) {
-        Answer::Proved(..) => true,
-        // What is known of sums is told apart from the rest only there.
-        _ if !unit.sums.prefixes.is_empty() => {
-            matches!(
-                solve_for(&script, &unit.sums, Want::Quick),
-                Answer::Proved(..)
-            )
-        }
-        _ => false,
-    };
-    proved.then_some(unit.rules)
+    (unit, assumed)
 }
 
 /// A line of a body that never does what it says: what it needs is false on

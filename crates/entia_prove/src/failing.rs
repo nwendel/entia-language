@@ -975,10 +975,10 @@ impl Unit<'_> {
         let obligations = &self.obligations;
         // Those before this one are left when it has stopped too often.
         let left = z3::with_z3_config(&z3::Config::new(), || {
-            let script = grounded(&script).unwrap_or(script);
             // One of short lists is enough, and found far sooner. What needs longer ones is
             // asked again, for lists of any length, before anything is said of it.
             let script = short_lists(&script).unwrap_or(script);
+            let script = grounded(&script).unwrap_or(script);
             // So few steps take a tenth of a second.
             let mut limits = looking(QUICK);
             limits.set_u32("timeout", TIMEOUT_MS / 20);

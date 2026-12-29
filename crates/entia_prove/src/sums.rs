@@ -51,6 +51,36 @@ pub(super) enum S {
     List(Vec<S>),
 }
 
+/// Whether something `holds`, as a script says it.
+pub(super) fn sure(holds: bool) -> S {
+    S::Atom(holds.to_string())
+}
+
+pub(super) fn word(word: &str) -> S {
+    S::Atom(word.to_string())
+}
+
+/// All of `parts`, or where not `every` one of them any.
+pub(super) fn joined(parts: Vec<S>, every: bool) -> S {
+    if parts.contains(&sure(!every)) {
+        return sure(!every);
+    }
+    let mut parts: Vec<S> = parts.into_iter().filter(|p| *p != sure(every)).collect();
+    match parts.len() {
+        0 => sure(every),
+        1 => parts.pop().expect("one"),
+        _ => {
+            let op = word(if every { "and" } else { "or" });
+            S::List([op].into_iter().chain(parts).collect())
+        }
+    }
+}
+
+/// The name of the point `i` that a sum is taken to.
+fn point_name(i: usize) -> String {
+    format!("|sum at {i}|")
+}
+
 pub(super) fn parse(text: &str) -> Option<S> {
     let chars: Vec<char> = text.chars().collect();
     let mut at = 0;
@@ -494,7 +524,7 @@ fn sum_text(parts: Vec<String>, sort: Sort) -> String {
 }
 
 /// `a` with `from` replaced by `to` wherever it is a whole token.
-fn replace_token(text: &str, from: &str, to: &str) -> String {
+pub(super) fn replace_token(text: &str, from: &str, to: &str) -> String {
     text.replace(from, to)
 }
 
@@ -2018,6 +2048,14 @@ impl Sums {
         }
     }
 
+    /// All that [`Sums::script`] may say, without the `assert` around it: what defines
+    /// the sums, whatever their terms are.
+    pub fn defining(&self) -> impl Iterator<Item = String> {
+        let points = (self.points.iter().enumerate())
+            .map(|(i, (_, t))| format!("(= {} {t})", point_name(i)));
+        self.facts.iter().cloned().chain(points)
+    }
+
     /// The declarations and facts of a script about `text`: the functions
     /// `P` that `text` reads (or a fact about one of those does), what
     /// holds of them, and a constant for every number one is applied to.
@@ -2065,8 +2103,9 @@ impl Sums {
         }
         for (i, (k, t)) in self.points.iter().enumerate() {
             if used[*k] && outer(t).is_empty() {
-                let _ = writeln!(out, "(declare-const |sum at {i}| Int)");
-                let _ = writeln!(out, "(assert (= |sum at {i}| {t}))");
+                let name = point_name(i);
+                let _ = writeln!(out, "(declare-const {name} Int)");
+                let _ = writeln!(out, "(assert (= {name} {t}))");
             }
         }
         for (fact, read) in self.facts.iter().zip(&read) {
@@ -2764,7 +2803,7 @@ impl Sums {
                 continue;
             }
             let point = match outer(t).is_empty() {
-                true => format!("|sum at {i}|"),
+                true => point_name(i),
                 false => t.clone(),
             };
             out.push_str(&format!(
@@ -3134,7 +3173,7 @@ impl Sums {
                 let end = (self.points.iter()).position(|(j, t)| *j == k && *t == hi);
                 let read = match end {
                     Some(i) if hi.contains("(ite ") && outer(&hi).is_empty() => {
-                        top.replace(&hi, &format!("|sum at {i}|"))
+                        top.replace(&hi, &point_name(i))
                     }
                     _ => top.clone(),
                 };
