@@ -1,0 +1,14 @@
+function sizeOf(text: String): Int {
+    if text is Size {
+        let size: Size := text
+        when size {
+            is Size.small {
+                return 1
+            }
+            is Size.large {
+                return 2
+            }
+        }
+    }
+    return 0
+}

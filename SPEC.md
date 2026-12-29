@@ -2777,7 +2777,8 @@ A function may call itself in its body (X4); it is then proved to end
 and a function must not call itself in its own `requires`: each such
 cycle is reported once, as `E0248 recursive-function`, at the name of the
 function in the cycle whose file comes first in path order (§10.1), with
-the other functions of the cycle in `related`.
+the other functions of the cycle in `related`. A refinement whose rules ask with `is` for
+itself (§7.61.1) is in such a cycle too, also when it is alone in it.
 
 7.17.5 **Types.** Every expression has one type. Where the place of an
 expression says which type it must have (the result against the result
@@ -3792,7 +3793,8 @@ facts, as the invariants of a value are.
 7.23.6 **When the program runs** a refinement is its base. The
 run form (§11.3) has the base wherever a refinement is named, and
 nothing is checked at run time: the rules are proved when the program is
-checked.
+checked. They are worked out in a run only where the program asks for it, with `is` (§7.61.1), and
+of what comes from outside (§7.23.9).
 
 7.23.7 **`length`.** The standard library declares the function
 `length(text: String): Int`, the number of characters (Unicode scalar
@@ -10483,7 +10485,8 @@ Some things are one of a few: an option is `none` or what it holds (§7.27), a
 choice one of its cases (§7.29), an enumeration one of its cases (§7.53), a
 dimension in one of its states (§7.1), and what `try` gave is what the call gives
 or one of its failures (§7.60.4). There is one way to ask which, and one rule for
-what the answer tells.
+what the answer tells. In the same way it is asked whether a value is one of a
+refinement (§7.23), that is, whether it keeps the refinement's rules.
 
 ```entia
 function owed(order: Order): Int {
@@ -10511,12 +10514,54 @@ named, for
 - an enumeration: a case as it is written elsewhere (`answer is
   AuditOption.never`);
 - a dimension: a state (`order.status is Draft`);
-- what `try` gave: the type the call gives, or a failure.
+- what `try` gave: the type the call gives, or a failure;
+- a refinement of what `e` is, or of one of the few it can be: see below.
 
 Anything else after `is` is `E0283 not-a-case`, at that name, listing what there
 is (`E0206` for an unknown state), and so is one named twice in one `is`. `is` on
 something that is not one of a few is `E0226`, also where it is already known
 which it is, so that its type is that one's (7.61.3).
+
+**A refinement (2026-12-29, G33).** `e is R` may be asked wherever a call that takes an `R` takes `e`
+if something is proved of it (§7.23.3, §7.63.1), and it asks just that: it is true when `e` keeps every rule that it
+would be an obligation to keep. Mostly the type of `e` is one that `R` refines, directly or
+through other refinements, and the rules are those of each refinement from `R` up to the type of `e`.
+
+```entia
+function shown(text: String): String {
+    if text is OrderNo {
+        return label(text)
+    }
+    return "no order number"
+}
+```
+
+- This holds of every refinement: of a built-in type, of a value, a choice or a function type, of one
+  with no rules of its own (then it is true), and of an enumeration, which is one of its base
+  (§7.53.2): `text is AuditOption` is true when `text` is the value of one of its cases.
+- It holds of all that becomes what `R` refines: with `value BigPay refines Payment`, a `Card` is asked `card is BigPay`,
+  and so is a `payment` that is known to be a `Card`; a combination is asked for one of its sides (`employee is Adult` with
+  `value Adult refines Person`); a dimension for a refinement of its `state`; and what is inside is asked too: of a
+  `List<Int>` that would be a `List<PositiveInt>`, every item.
+- What `e` can be is asked at the same time. Where `e` itself does not become an `R`, but some of the few that it can be do,
+  it is true when `e` is one of those and that one keeps the rules: with `found: Option<Int>`, `found is PositiveInt` is true when
+  `found` holds something and that keeps the rules; with `value GoldCard refines Card`, `payment is
+  GoldCard` when it is a `Card` that keeps them; the same of what `try` gave.
+- Several may be named with `or`, also beside the few: `found is none or PositiveInt`,
+  `n is Small or Large`. It is true when one of them is.
+- The rules are asked in the order they are written, those of the base first, and the first that is
+  false ends it: a rule may need those before it (§7.37.1). `e` is worked out once. A rule
+  that ends in a failure, as with a number that does not fit, ends the run with it, as the
+  same rule written out does.
+- Nothing is converted. Where no call takes `e`, nor one of the few it can be, as an `R`, no value of `e` can be one,
+  and it is an error (`E0283`, or `E0226` where `e` is not one of a few), which says
+  what `R` refines and what `e` is: `n is PositiveInt` with a `String`. So it is
+  where `e` is an `R` by its type, since it always is one (`E0226`), and where `e` is of another
+  refinement of the same base (a sibling, §7.23.3): it is viewed as the base first, by a `let`
+  of that type. Where a rule would have to hold of all that a function gives, whatever it is
+  given (a `function(Int): Int` as a `function(Int): PositiveInt`), no run can ask it: `E0226`.
+- A rule of `R` that asks whether something is an `R`, itself or through what it calls or the
+  rules of another refinement, would never be answered: `E0248`, at `R`.
 
 **`is not` (2026-12-29, G26).** `e is not A or B` is the opposite of `e is A or B`, in every
 place and for everything that `is` asks about: true when `e` is none of those named. So
@@ -10547,7 +10592,8 @@ when subject {
 ```
 
 - `subject` is any expression that is one of a few (`E0282
-  when-needs-a-choice`, at the subject, for anything else). It is worked out
+  when-needs-a-choice`, at the subject, for anything else, also where a refinement is asked for: a value may keep
+  the rules of several refinements or of none, so they are asked with `if`; one named in a block is `E0283`). It is worked out
   once, before the blocks, so a block that changes it does not change which
   block runs.
 - Each of the few is named in exactly one block, as after `is`: one that is named
@@ -10618,6 +10664,14 @@ it was told, until something the expression reads is changed.
   states that are left is: as itself where all have it, as an option where one
   has none or has an option, and not (`E0224`) where two have it with different
   types.
+- **Of a refinement (2026-12-29, G33)** the test tells its rules, and nothing more. Where `text is OrderNo` is known to be
+  true, `text` still is a `String`, and it fits wherever an `OrderNo` is asked for: that is an
+  obligation (§7.23.3), and the test proves it. So one value can be known to be of several
+  refinements, none in the way of another, and what the rules say (`length(text) >= 5`) is known as if they were
+  written there. Where `R` is one of several of the few, the type stays too, and which of them it is, is asked first. This holds wherever the proofs know what a test told, so also for each item of `texts |> where(lambda text => text is
+  OrderNo)`, which is a `List<OrderNo>`. Where the test is false, a rule is broken, and `text` is as much a `String` as
+  before. Of one of the few, `found is PositiveInt` tells which it is too, so `found` reads as
+  an `Int`; where it is false, that is not known (`found` may hold `-3`).
 - **Until it is changed**: by an assignment to the place, to what it is a
   part of or to a part of it, by an action, a deletion or an
   action called that may change it. A change of another part changes nothing here: `self.total :=
@@ -10650,7 +10704,11 @@ function last(notes: List<Option<Int>>): Int {
 
 7.61.4 **Running, proofs and Lean.** `is` runs as a test: of the reference for
 an option (§12.5), of the index for a choice, a dimension and a `try`, of the
-value for an enumeration. A `when` over a choice with one case per block is the
+value for an enumeration, and of its rules for a refinement: the run form has no refinements (§7.23.6), so each one that
+is asked about is a function there, `is OrderNo`, with one parameter of the base's type that gives whether
+the refinement's own rules hold, and `e is R` calls those that `e` has to keep, with `and`, what is
+inside `e` first. The
+proofs and Lean read it as they read any function. A `when` over a choice with one case per block is the
 statement `Match` (§7.29.8), any other a chain of `if`s with those tests, the last
 block as its `else`. What is known only picks how a place is read (`Held`,
 `CaseOf`, `StateField`, §11.3); in the proofs and in Lean each of those is
@@ -11462,7 +11520,7 @@ usage or I/O errors.
 | E0245 | invalid-literal | 7.16.3 | W1 |
 | E0246 | duplicate-key | — | retired 2026-12-24 (`E0310`, §7.15.1) |
 | E0247 | unknown-function | 7.17.4 | X1 |
-| E0248 | recursive-function | 7.17.4, 7.52.4 | X1 |
+| E0248 | recursive-function | 7.17.4, 7.52.4, 7.61.1 | X1 |
 | E0249 | type-not-known | 7.17.5 | X1 |
 | E0250 | misplaced-shape | 7.18.2 | X2 |
 | E0251 | requires-without-parameters | 7.19.2 | X3 |

@@ -1,0 +1,22 @@
+command go(text: String, n: Int) {
+    uses {
+        Console
+    }
+
+    Console.write("{shown(text)}, {kind(n)}, {found(n)}, {sizeOf(text)}")
+    Console.write("{either(n)} {noneOrBig(n)} {noneOrBig(none)}")
+    let card := Card {
+        limit := n
+    }
+    Console.write("{paid(card)} {paid(Cash { amount := n })} {count(positives([n, -1, 0, 5]))}")
+    Console.write("{atZero(lambda x => x * n)} {atZero(lambda x => x + n)}")
+    let less := try lessOne(n)
+    if less is BigInt {
+        Console.write("less {twice(less)}")
+    }
+    let order := Order.create(Identity<Order> {
+        value := text
+    }, 2)
+    order.setTotal(n)
+    Console.write("total {order.total}")
+}

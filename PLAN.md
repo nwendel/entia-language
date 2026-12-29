@@ -63,6 +63,14 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
        means, never because of where it is written.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
+12. The proofs are improved when a real program runs into something, such as the questionnaire app,
+    not because a test program did (Niklas 2026-12-29: "I am worried that we are spending
+    too much time on the guessing stuff for the rules"). This is about proving more programs that are right; a
+    false promise that builds, or a crash, is still fixed at once. A loop that cannot be proved first gets the
+    rule that is missing written by hand in its `invariants` (Niklas: "I don't mind us
+    having to help with the guesses with invariants etc in loops"). The prover is changed only
+    where that does not help, or where the same rule has to be written again and again (this last
+    sentence is Claude's).
 
 ## Now and next (kept current; last updated 2026-12-29)
 
@@ -95,7 +103,7 @@ Running:
      Left, a limit there will always be: what the counts of a `countBy` written by hand with `contains` add up to, those of `joined(marks, others) |> countBy(...)` where no function in between promises them of its list, and that the highest of two lists that have the same items in another order is the same.
   5. Done (G31, SPEC §7.46.21): loops in loops and calls in calls are read once, not once more for each name that changes: twelve loops in each other, each passing on what the one around it set, take 0.3 seconds
      (did not end in a minute), sixteen 1.7; `highest([highest([...])])` fourteen deep takes 1 (did not end in a minute). Two budget cases in one test. A random program with six loops that is refused takes 16 seconds, was over 60.
-     Left, a build of its own, queued as "Prove more about loops in loops" (19 below): three sums in each other, and what the loops of one long command have in common.
+     Left, a build of its own, "Prove more about loops in loops" ("Noted for later"): three sums in each other, and what the loops of one long command have in common.
   6. Done (G32, SPEC §7.46.22): `take` in `standard`, written in Entia, so that a written rule says "the items so far": `marks |> take(i + 1) |> all(...)`; and an `E0311` that says, at the loop, what each of its rounds would
      have to leave. The rule can be put in the loop as it is written. Also a list that a function of the program builds in loops in loops
      (`out := putFirst(out, mark)`, tried up to five deep), with no rule written.
@@ -103,6 +111,12 @@ Running:
 
 Done before it, the newest first:
 
+- "Test a value's rules with `is`" (Niklas 2026-12-25: "queue it"; G33, SPEC §7.61.1). The rule: `e is R` asks whether `e` keeps the rules of the refinement `R`, for everything that `R` refines
+  and in every place where `is` can be written, and where it is true `e` counts as an `R`. Done, in one pull request: `if text is OrderNo { ... }`, `n is not PositiveInt`, `n is Small or Large`, an enumeration
+  (`text is AuditOption`), a refinement of a value, a choice, a state or a function type, a `Card` asked for a refinement of `Payment`, an `Employee` for one of `Person`, and one of the few things that something can be (`found is PositiveInt` for an `Option<Int>`, a `GoldCard` that refines a case, what `try` gave). It works in
+  rules, tests, lambdas and loops of every body; `texts |> where(lambda text => text is OrderNo)` is a `List<OrderNo>`. Nothing is converted: `n is PositiveInt` with a text is an error (Niklas: "perfect").
+  The prover and Lean needed nothing new for it: such a test is a function of the program there.
+  Limits there will always be: `when` does not take refinements, since a value may keep the rules of several or of none; and a refinement whose rules ask for itself is `E0248`; and what a function gives for everything it can be given cannot be asked in a run.
 - "Let constants hold only values" (Niklas 2026-12-29: "not sure if we should allow non-value constants tbh", then "yes"; G29, SPEC §7.42.2). The rule: a constant is a value or a function and holds
   nothing else, however deep; never an aggregate or an entity. Done, in one pull request, for a constant on its own, of a type, with its type written or not, and one that a shape asks for:
   `constant firstOrder := Order.create(1)` and `constant all: List<Order> := []` are `E0298` (`E0232` for an entity). `Identity<Order>`, functions that take or give an order, and `Order.create(1).total` stay allowed.
@@ -135,7 +149,7 @@ Done before it, the newest first:
     and examples of short lists are read in one way everywhere. The AUDIT and SDQ app: 23 seconds before, 8 after, on the same machine. More questionnaires do not make it slower, nor did the latest merges.
   - The time that showed as "Checking the states" was mostly the look for contradicting rules; it has a line of its own now.
   Left: where a rule goes through a loop that makes a list (`followQuestions` calls `askedQuestions`), what an action needs is still looked for with everything (`Sent.submit` in
-  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are in "Prove more about loops in loops" (19 below).
+  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are in "Prove more about loops in loops" ("Noted for later").
   Remembering proofs between builds belongs to the incremental build ("Noted for later").
 - "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
@@ -332,7 +346,7 @@ Done before it, the newest first:
 
 Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
 
-Steps 1 to 3 and 15 to 18 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
+Steps 1 to 3, 15 and 16 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
 time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 1 to 3,
 before saving and changing states. In a trial steps 1 and 3 had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
 intrinsic.
@@ -352,8 +366,7 @@ intrinsic.
 9. (Done, see above: "Let values contain themselves".)
 10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-11. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
-    and the value counts as an `OrderNo` where they hold.
+11. (Done, see above: "Test a value's rules with `is`".)
 12. "Allow type parameters on every value".
 13. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
     proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
@@ -370,15 +383,6 @@ intrinsic.
 16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
     one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
     sure: comparing a command's loop with a function's, which the questionnaire uses.
-17. "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
-    invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
-    forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
-    (Niklas 2026-12-27); a program's own functions can too.
-18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
-    before the talk about failures, the AUDIT console rework and the web demo).
-19. "Prove more about loops in loops" (left by G31, 2026-12-29; waits until bigger builds start again, Niklas 2026-12-29). Three sums in each other of which two inner ones are swapped; two are done.
-    And what an action needs through a loop that makes a list, and what the loops of a long command have in common, each 5 to 6 seconds.
-    And the budget test `unproved_calls_on_many_lists` (limit 35 seconds, SPEC §7.43.5): 28 to 42 seconds on a slow machine, before G32 as well, so there it may fail by chance. To be made faster, not given a higher limit.
 
 To review with Niklas (nothing queued):
 
@@ -1426,6 +1430,17 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- Three builds that prove more about loops, taken out of the queue (Niklas 2026-12-29: "I am worried that we are spending too much time on the
+  guessing stuff for the rules"; working rule 12 says when such work comes up again). Their scope as it was:
+  - "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five
+    invariants on the loops, for numbers only, and Lean did not finish re-checking it. `standard` gets a plain function for it in two
+    forms, `isOrdered(items)` and `isOrdered(items, of)` with a `lambda` as `orderBy` takes, and `orderBy` promises it in its `ensures`
+    (Niklas 2026-12-27); a program's own functions can too.
+  - "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
+    before the talk about failures, the AUDIT console rework and the web demo).
+  - "Prove more about loops in loops" (left by G31, 2026-12-29). Three sums in each other of which two inner ones are swapped; two are done.
+    And what an action needs through a loop that makes a list, and what the loops of a long command have in common, each 5 to 6 seconds.
+    And the budget test `unproved_calls_on_many_lists` (limit 35 seconds, SPEC §7.43.5): 28 to 42 seconds on a slow machine, before G32 as well, so there it may fail by chance. To be made faster, not given a higher limit.
 - Should a constant on a type always be of that type (`Language.english` a `Language`), now that one can stand on its own (`maxOrderLines` in place of `Order.maxLines`)? Open
   (Niklas 2026-12-29: "not right now, just something to think about"). It would take away `Order.maxLines := 50`, and a shape could only ask for a constant of the type itself.
 - A constant whose rule makes a list of 40,000 to 60,000 items one by one takes `entia check` over 50 seconds, while 30,000 and 200,000 are quick (found in the review of PR 116,

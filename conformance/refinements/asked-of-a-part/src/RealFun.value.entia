@@ -1,0 +1,5 @@
+value RealFun refines Fun {
+    invariants {
+        fun: value is String implies value = "a"
+    }
+}

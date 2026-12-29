@@ -1,0 +1,1 @@
+value Fun is function(Int): Int or String

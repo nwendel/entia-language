@@ -544,6 +544,37 @@ impl Expr {
         }
     }
 
+    /// Makes every place in it, by its number, the one `by` places further on: it
+    /// is put in a body whose places have others in front.
+    pub(crate) fn move_sites(&mut self, by: usize) {
+        let own = match self {
+            Expr::At { site, .. } => std::slice::from_mut(site),
+            Expr::List { written, .. }
+            | Expr::Record { written, .. }
+            | Expr::With { written, .. }
+            | Expr::Call { written, .. }
+            | Expr::ListAt { written, .. }
+            | Expr::ListAppend { written, .. }
+            | Expr::ListRemoveAt { written, .. }
+            | Expr::Entity { written, .. }
+            | Expr::EntityWith { written, .. }
+            | Expr::EntityMove { written, .. }
+            | Expr::State { written, .. }
+            | Expr::Remainder(.., written)
+            | Expr::ToInt(_, written) => &mut written.0,
+            Expr::Neg { written, .. }
+            | Expr::Arith { written, .. }
+            | Expr::Order { written, .. } => written.0.as_mut_slice(),
+            _ => &mut [],
+        };
+        for site in own {
+            *site += by;
+        }
+        for part in self.children_mut() {
+            part.move_sites(by);
+        }
+    }
+
     /// The states that one of the `start` of an [`Expr::Entity`] may be.
     pub(crate) fn states(&self) -> Vec<usize> {
         match self {
@@ -1726,6 +1757,8 @@ pub enum Role {
         /// type it gives, by its place among the functions.
         call: usize,
     },
+    /// Whether a value keeps the own rules of this refinement (SPEC.md §7.61.1).
+    Tests(String),
 }
 
 /// The state that a case of a choice is, where the choice is a declared

@@ -1,0 +1,6 @@
+function notOne(n: Int): Int {
+    if n is not PositiveInt {
+        return twice(n)
+    }
+    return 0
+}

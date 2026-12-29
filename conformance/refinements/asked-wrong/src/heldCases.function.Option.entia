@@ -1,0 +1,10 @@
+function heldCases(n: Option<Int>): Int {
+    when n {
+        is none {
+            return 1
+        }
+        is PositiveInt {
+            return 2
+        }
+    }
+}

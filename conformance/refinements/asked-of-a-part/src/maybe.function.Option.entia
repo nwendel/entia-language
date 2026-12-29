@@ -1,0 +1,6 @@
+function maybe(c: Option<Card>): Int {
+    if c is BigPay {
+        return big(c)
+    }
+    return 0
+}

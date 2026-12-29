@@ -1,0 +1,3 @@
+function big(p: BigPay): Int {
+    return 1
+}

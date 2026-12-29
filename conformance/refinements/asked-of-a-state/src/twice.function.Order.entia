@@ -1,0 +1,9 @@
+function twice(o: Order): Int {
+    if o.life is Open and o.life is LateLife {
+        return late(o.life) + o.life.by
+    }
+    if o.life is LateLife {
+        return late(o.life) + o.life.by
+    }
+    return 0
+}

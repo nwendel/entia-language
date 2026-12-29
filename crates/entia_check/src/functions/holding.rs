@@ -16,9 +16,29 @@ use entia_diagnostics::Span;
 pub(crate) struct Holds {
     found: Ty,
     target: Ty,
-    /// The rule, among the invariants of the program.
-    rule: usize,
+    asks: Asks,
     function: usize,
+}
+
+/// What is asked of a value that becomes another type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Asks {
+    /// One rule, by its place among the invariants of the program, of the
+    /// refinement with this index.
+    One { rule: usize, refinement: usize },
+    /// Every rule of every refinement, as `is` does (SPEC.md §7.61.1): those of
+    /// what is inside first, as a rule is proved to work for a sound value only.
+    All,
+}
+
+impl Asks {
+    /// Whether it asks something of what becomes one of these refinements.
+    fn of(self, rules: &[usize]) -> bool {
+        match self {
+            Asks::One { refinement, .. } => rules.contains(&refinement),
+            Asks::All => !rules.is_empty(),
+        }
+    }
 }
 
 fn boxed(e: Expr) -> Box<Expr> {
@@ -51,7 +71,10 @@ impl<'a> Checker<'a> {
                 refinement, value, ..
             } = self.invariants[rule];
             let holds = match refinement {
-                true => self.holds(&way, (rule, value), Expr::Param(0)),
+                true => {
+                    let refinement = value;
+                    self.holds(&way, Asks::One { rule, refinement }, Expr::Param(0))
+                }
                 false => None,
             };
             if let Some(expr) = holds {
@@ -66,34 +89,45 @@ impl<'a> Checker<'a> {
         out
     }
 
-    /// Whether the rule `rule`, of the refinement with this index, holds of all
-    /// that has to be one of it where `of` becomes another as `way` says; `None`
-    /// where nothing has to.
-    fn holds(&mut self, way: &Way, rule: (usize, usize), of: Expr) -> Option<Expr> {
+    /// Whether what is asked holds of all that has to keep it where `of` becomes
+    /// another as `way` says; `None` where nothing has to.
+    pub(super) fn holds(&mut self, way: &Way, asks: Asks, of: Expr) -> Option<Expr> {
         match way {
             Way::Same => None,
             Way::Proved { way, rules } => {
-                let inside = self.holds(way, rule, of.clone());
-                let own = rules.contains(&rule.1).then(|| {
-                    let of = self.follow(nowhere(), way, of);
-                    let invariant = &self.invariants[rule.0];
-                    // Its own calls are proved where it is declared.
-                    Expr::Once {
-                        ty: self
-                            .refined_base(self.refinement_order[rule.1])
-                            .expect("a refinement")
-                            .erased(),
+                let inside = self.holds(way, asks, of.clone());
+                if !asks.of(rules) {
+                    return inside;
+                }
+                let of = self.follow(nowhere(), way, of);
+                let refinement = match asks {
+                    Asks::One { refinement, .. } => refinement,
+                    Asks::All => rules[0],
+                };
+                let base = self.refined_base(self.refinement_order[refinement]);
+                let own = match asks {
+                    Asks::One { rule, .. } => Some(Expr::Once {
+                        ty: base.expect("a refinement").erased(),
                         of: boxed(of),
-                        item: boxed(invariant.expr.without_places()),
+                        // Its own calls are proved where it is declared.
+                        item: boxed(self.invariants[rule].expr.without_places()),
+                    }),
+                    Asks::All => {
+                        let mut keeps = None;
+                        let own = Expr::once(&base?.clone(), of, |of| {
+                            keeps = self.keeps_rules(rules, of);
+                            keeps.clone().unwrap_or(Expr::Bool(true))
+                        });
+                        keeps.map(|_| own)
                     }
-                });
+                };
                 both(inside, own)
             }
-            Way::Side { takes, way } => self.holds(way, rule, super::take_sides(of, takes.clone())),
-            Way::Case { held, .. } | Way::Some(held) => self.holds(held, rule, of),
+            Way::Side { takes, way } => self.holds(way, asks, super::take_sides(of, takes.clone())),
+            Way::Case { held, .. } | Way::Some(held) => self.holds(held, asks, of),
             Way::Option { from, held, .. } => {
                 let option = || boxed(Expr::Param(0));
-                let held = self.holds(held, rule, Expr::Held(option()))?;
+                let held = self.holds(held, asks, Expr::Held(option()))?;
                 Some(Expr::Once {
                     ty: Ty::Option(Box::new(from.erased())),
                     of: boxed(of),
@@ -102,11 +136,11 @@ impl<'a> Checker<'a> {
             }
             Way::List { from, item, .. } => Some(Expr::ListAll {
                 element: from.erased(),
-                item: boxed(self.holds(item, rule, Expr::Param(0))?),
+                item: boxed(self.holds(item, asks, Expr::Param(0))?),
                 of: boxed(of),
             }),
             Way::Remade { found, target } => {
-                let function = self.holds_in(found, target, rule)?;
+                let function = self.holds_in(found, target, asks)?;
                 Some(Expr::Call {
                     function,
                     args: vec![of],
@@ -116,39 +150,40 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The function that says whether the rule holds in a `found` that becomes a
+    /// The function that says whether what is asked holds in a `found` that becomes a
     /// `target`, made the first time.
-    fn holds_in(&mut self, found: &Ty, target: &Ty, rule: (usize, usize)) -> Option<usize> {
+    fn holds_in(&mut self, found: &Ty, target: &Ty, asks: Asks) -> Option<usize> {
         let known = (self.holding.iter())
-            .find(|h| h.rule == rule.0 && h.found == *found && h.target == *target);
+            .find(|h| h.asks == asks && h.found == *found && h.target == *target);
         if let Some(known) = known {
             return Some(known.function);
         }
-        let asks = |way: &Way| matches!(way, Way::Proved { rules, .. } if rules.contains(&rule.1));
+        let such = |way: &Way| matches!(way, Way::Proved { rules, .. } if asks.of(rules));
         let way = Way::Remade {
             found: found.clone(),
             target: target.clone(),
         };
-        if !self.any_way(&way, &asks, &mut Vec::new()) {
+        if !self.any_way(&way, &such, &mut Vec::new()) {
             return None;
         }
-        let name = format!(
-            "{} of {} in {} as {}",
-            self.invariants[rule.0].name,
-            self.refinement_order[rule.1],
-            found.text(),
-            target.text()
-        );
+        let what = match asks {
+            Asks::One { rule, refinement } => format!(
+                "{} of {}",
+                self.invariants[rule].name, self.refinement_order[refinement]
+            ),
+            Asks::All => "the rules".to_string(),
+        };
+        let name = format!("{what} in {} as {}", found.text(), target.text());
         let function = self.make(name, &[("value".to_string(), found.clone())], &Ty::Bool);
         self.holding.push(Holds {
             found: found.clone(),
             target: target.clone(),
-            rule: rule.0,
+            asks,
             function,
         });
         let parts = self.parts(found, target).expect("what fits");
         self.body_of_made("", function, |c| {
-            (c.holds_of_parts(found, target, &parts, rule)).expect("one of them asks it")
+            (c.holds_of_parts(found, target, &parts, asks)).expect("one of them asks it")
         });
         Some(function)
     }
@@ -159,7 +194,7 @@ impl<'a> Checker<'a> {
         found: &Ty,
         target: &Ty,
         parts: &Parts,
-        rule: (usize, usize),
+        asks: Asks,
     ) -> Option<Expr> {
         let own = || boxed(Expr::Param(0));
         match (parts, found, target) {
@@ -176,7 +211,7 @@ impl<'a> Checker<'a> {
                         value,
                         field,
                     };
-                    all = both(all, self.holds(way, rule, of));
+                    all = both(all, self.holds(way, asks, of));
                 }
                 all
             }
@@ -194,7 +229,7 @@ impl<'a> Checker<'a> {
                         case,
                         of: own(),
                     };
-                    let this = (self.holds(way, rule, of))
+                    let this = (self.holds(way, asks, of))
                         .map(|holds| Expr::Implies(boxed(is), boxed(holds)));
                     all = both(all, this);
                 }
@@ -207,7 +242,7 @@ impl<'a> Checker<'a> {
                 let mut all = None;
                 let mut args = Vec::new();
                 for (k, way) in params.iter().enumerate() {
-                    all = both(all, self.holds(way, rule, Expr::Param(k)));
+                    all = both(all, self.holds(way, asks, Expr::Param(k)));
                     args.push(self.follow(nowhere(), way, Expr::Param(k)));
                 }
                 args.push(Expr::Param(count));
@@ -217,7 +252,7 @@ impl<'a> Checker<'a> {
                     args,
                     written: Places::default(),
                 };
-                let all = both(all, self.holds(result, rule, call))?;
+                let all = both(all, self.holds(result, asks, call))?;
                 Some(Expr::ForEvery {
                     params: given.iter().map(Ty::kept).collect(),
                     item: boxed(all),

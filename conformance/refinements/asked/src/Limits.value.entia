@@ -1,0 +1,8 @@
+value Limits {
+    low: Int
+    high: Int
+
+    invariants {
+        inOrder: low is PositiveInt implies high is PositiveInt and high >= low
+    }
+}

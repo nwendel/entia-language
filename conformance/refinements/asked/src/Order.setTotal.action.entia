@@ -1,0 +1,6 @@
+action Order.setTotal(total: Int) {
+    if total is not PositiveInt {
+        return
+    }
+    self.total := total
+}

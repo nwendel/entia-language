@@ -1,0 +1,7 @@
+function gold(card: GoldCard): Int {
+    ensures {
+        isMore: result > 200
+    }
+
+    return card.limit + 100
+}

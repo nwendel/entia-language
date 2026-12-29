@@ -1,0 +1,23 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.3",
+    "7.23.3"
+  ],
+  "description": "Where the test is false the part does not fit, and nothing is known of it but that a rule is broken.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "another.function.Payment.entia",
+      "line": 3,
+      "column": 20
+    },
+    {
+      "code": "E0310",
+      "file": "inside.function.Int.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

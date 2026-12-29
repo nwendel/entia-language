@@ -1,0 +1,6 @@
+function atZero(change: function(Int): Int): Int {
+    if change is KeepsZero {
+        return 0
+    }
+    return change(0)
+}

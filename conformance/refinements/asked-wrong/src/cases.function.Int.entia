@@ -1,0 +1,7 @@
+function cases(n: Int): Int {
+    when n {
+        is PositiveInt {
+            return 1
+        }
+    }
+}

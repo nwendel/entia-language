@@ -1,0 +1,8 @@
+aggregate Order {
+    identity number: String
+    total: Int
+
+    invariants {
+        isRight: total is PositiveInt or Small
+    }
+}

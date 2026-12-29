@@ -1,0 +1,3 @@
+function heldText(text: Option<String>): Bool {
+    return text is PositiveInt
+}

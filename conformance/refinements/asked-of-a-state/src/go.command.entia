@@ -1,0 +1,12 @@
+command go(by: Int, day: Int) {
+    uses {
+        Console
+    }
+
+    let order := Order.create(1, by)
+    Console.write("{isLate(order)} {twice(order)}")
+    order.close(day)
+    Console.write(
+        "{isLate(order)} {twice(order)} {count(order.lines |> where(lambda line => line.life is LateLife))}"
+    )
+}

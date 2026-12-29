@@ -1,0 +1,3 @@
+function late(life: LateLife): Int {
+    return 4
+}

@@ -1,0 +1,12 @@
+constructor Line.create(code: Identity<Line>, by: Int) {
+    requires {
+        late: by > 3
+    }
+
+    return Line {
+        code := code
+        life := Open {
+            by := by
+        }
+    }
+}

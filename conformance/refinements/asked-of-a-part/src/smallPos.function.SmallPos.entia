@@ -1,0 +1,3 @@
+function smallPos(p: SmallPos): Int {
+    return 7
+}

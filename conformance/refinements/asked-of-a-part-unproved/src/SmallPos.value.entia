@@ -1,0 +1,5 @@
+value SmallPos refines Pos {
+    invariants {
+        small: value is PositiveInt implies value < 10
+    }
+}

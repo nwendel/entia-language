@@ -1,0 +1,13 @@
+state Life {
+    start Open {
+        by: Int
+    }
+    Closed {
+        by: Int
+        day: Int
+    }
+
+    transitions {
+        Open to Closed
+    }
+}

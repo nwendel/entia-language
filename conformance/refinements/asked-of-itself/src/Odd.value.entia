@@ -1,0 +1,5 @@
+value Odd refines Int {
+    invariants {
+        isOdd: value /= 0 and (value = 1 or value - 2 is Odd)
+    }
+}

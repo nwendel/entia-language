@@ -1,0 +1,6 @@
+function shown(text: String): String {
+    if text is OrderNo {
+        return label(text)
+    }
+    return "no order number"
+}

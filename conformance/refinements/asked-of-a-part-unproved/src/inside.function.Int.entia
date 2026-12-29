@@ -1,0 +1,7 @@
+function inside(n: Int): Bool {
+    ensures {
+        k: n > 0 or n = 0
+    }
+
+    return n is SmallPos
+}

@@ -1,0 +1,59 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.1",
+    "7.61.2"
+  ],
+  "description": "Nothing is converted by `is`: what `PositiveInt` does not refine can be none, which is an error that says what it refines, also for what an option holds. So it is where the type says it already, for a sibling, for a type that is no refinement and for one named twice. `when` takes no refinement.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "aText.function.String.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "already.function.BigInt.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0282",
+      "file": "cases.function.Int.entia",
+      "line": 2,
+      "column": 10
+    },
+    {
+      "code": "E0283",
+      "file": "heldCases.function.Option.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "heldText.function.Option.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "plain.function.Int.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "same.function.Int.entia",
+      "line": 2,
+      "column": 32
+    },
+    {
+      "code": "E0226",
+      "file": "sibling.function.Small.entia",
+      "line": 2,
+      "column": 17
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+function ageOf(e: Employee): Int {
+    if e is Adult {
+        return old(e)
+    }
+    return 0
+}

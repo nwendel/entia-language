@@ -1,0 +1,3 @@
+function positives(ns: List<Int>): List<PositiveInt> {
+    return ns |> where(lambda n => n is PositiveInt)
+}

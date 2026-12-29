@@ -1,0 +1,5 @@
+value Near refines Int {
+    invariants {
+        isNear: value * value < 100
+    }
+}

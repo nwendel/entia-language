@@ -1,0 +1,3 @@
+function twice(n: PositiveInt): Int {
+    return n * 2
+}

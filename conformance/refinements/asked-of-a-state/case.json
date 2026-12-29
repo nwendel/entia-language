@@ -1,0 +1,43 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.1",
+    "7.12.3"
+  ],
+  "description": "A dimension of an aggregate or an entity is asked for a refinement of its `state`, alone and beside a state, in rules, an action and a lambda, and fits it then.",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 5,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "3",
+        "3"
+      ],
+      "stdout": "false 0\nfalse 0 1\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"lines\":[{\"code\":1,\"life\":{\"state\":\"Open\",\"by\":7}}],\"life\":{\"state\":\"Open\",\"by\":3}}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "5",
+        "3"
+      ],
+      "stdout": "true 9\nfalse 0 1\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"lines\":[{\"code\":1,\"life\":{\"state\":\"Open\",\"by\":7}}],\"life\":{\"state\":\"Closed\",\"by\":4,\"day\":3}}]}\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "5",
+        "5"
+      ],
+      "stdout": "true 9\ntrue 8 1\n{\"command\":\"go\",\"result\":\"ok\",\"aggregates\":[{\"aggregate\":\"Order\",\"number\":1,\"lines\":[{\"code\":1,\"life\":{\"state\":\"Open\",\"by\":7}}],\"life\":{\"state\":\"Closed\",\"by\":4,\"day\":5}}]}\n"
+    }
+  ]
+}

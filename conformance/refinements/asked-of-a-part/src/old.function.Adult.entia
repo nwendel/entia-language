@@ -1,0 +1,7 @@
+function old(p: Adult): Int {
+    ensures {
+        a: result >= 18
+    }
+
+    return p.age
+}

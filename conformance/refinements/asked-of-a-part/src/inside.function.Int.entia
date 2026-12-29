@@ -1,0 +1,6 @@
+function inside(n: Int): Int {
+    if n is SmallPos {
+        return smallPos(n) + need(n)
+    }
+    return 0
+}

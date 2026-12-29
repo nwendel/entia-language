@@ -1,0 +1,3 @@
+function fun(f: RealFun): Int {
+    return 4
+}

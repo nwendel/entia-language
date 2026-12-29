@@ -116,6 +116,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         called_as: Vec::new(),
         fitted: Vec::new(),
         holding: Vec::new(),
+        tested: Vec::new(),
         hidden: Vec::new(),
         standard: false,
         choices: Choices::new(),
@@ -631,6 +632,8 @@ struct Checker<'a> {
     fitted: Vec<functions::Fitted>,
     /// The functions that say whether a rule holds of what they are made of.
     holding: Vec<functions::Holds>,
+    /// The functions that say whether the rules of a refinement hold.
+    tested: Vec<functions::Tested>,
     /// The types of the program that the type parameters of a function
     /// of the standard library hide while it is checked.
     hidden: Vec<(&'a str, Declared<'a>)>,

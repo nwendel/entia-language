@@ -1,0 +1,8 @@
+command half(n: Int): Card {
+    if n = 3 {
+        fail Odd
+    }
+    return Card {
+        number := n
+    }
+}

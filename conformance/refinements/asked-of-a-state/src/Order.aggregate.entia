@@ -1,0 +1,5 @@
+aggregate Order {
+    identity number: Int
+    life: Life
+    lines: List<Line>
+}

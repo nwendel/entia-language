@@ -1,0 +1,16 @@
+function cases(p: Payment): Int {
+    when p {
+        is Card {
+            if p is BigPay {
+                return big(p)
+            }
+            return 2
+        }
+        is Cash {
+            if p is not BigPay {
+                return 3
+            }
+            return big(p) + 10
+        }
+    }
+}

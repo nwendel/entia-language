@@ -1,0 +1,8 @@
+function kind(n: Int): Int {
+    if n is BigInt {
+        return twice(n)
+    } else if n is not PositiveInt {
+        return 0
+    }
+    return twice(n) + 1
+}

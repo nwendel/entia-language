@@ -1,0 +1,41 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.3",
+    "7.23.3"
+  ],
+  "description": "A value fits a refinement by a test only where the test is true, only that refinement, and only until the value changes.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "another.function.Int.entia",
+      "line": 3,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "changed.function.Int.entia",
+      "line": 5,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "notOne.function.Int.entia",
+      "line": 3,
+      "column": 22
+    },
+    {
+      "code": "E0310",
+      "file": "promised.function.Int.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "some.function.List.entia",
+      "line": 2,
+      "column": 18
+    }
+  ]
+}

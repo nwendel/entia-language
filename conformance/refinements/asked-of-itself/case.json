@@ -1,0 +1,23 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.1",
+    "7.17.4"
+  ],
+  "description": "A refinement whose rules ask with `is` for itself, directly or through another one and a function, is `E0248`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0248",
+      "file": "Down.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0248",
+      "file": "Odd.value.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

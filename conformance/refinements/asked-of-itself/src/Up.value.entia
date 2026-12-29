@@ -1,0 +1,5 @@
+value Up refines Int {
+    invariants {
+        up: value is not Down
+    }
+}

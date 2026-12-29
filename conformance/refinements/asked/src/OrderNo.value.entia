@@ -1,0 +1,6 @@
+value OrderNo refines String {
+    invariants {
+        isLong: length(value) >= 5
+        isTrimmed: trim(value) = value
+    }
+}
