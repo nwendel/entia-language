@@ -6705,7 +6705,7 @@ where it is written and else at the value; `none` and `[]` of such a type too. A
 call (`constant sample := lambda number: Int => Order.create(number)`). What a function
 has read where it was written (§7.50.2) is in the constant with it, so that may not be an aggregate or an entity either;
 the type of the function does not say so, and it is found when the constant is worked
-out (§7.42.6): the same error, at the constant that makes the function; one that only uses such a constant has no error of its own. The expression may make an aggregate to read a value of it:
+out (§7.42.6): the same error, at the constant that makes the function; one that uses such a constant is reported only once that one is right. The expression may make an aggregate to read a value of it:
 `constant five := Order.create(1).total` is `5`.
 
 Like the body of a

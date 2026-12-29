@@ -4,7 +4,7 @@
     "7.42.2",
     "7.42.6"
   ],
-  "description": "A constant that is a function, or holds one, keeps no aggregate and no entity that the function read where it was written, through functions in functions too: its type does not say so, working it out does. Each constant that makes such a function is reported, and none that only uses one of those.",
+  "description": "A constant that is a function, or holds one, keeps no aggregate and no entity that the function read where it was written, through functions in functions too: its type does not say so, working it out does. Each constant that makes such a function is reported; one that uses such a constant only once that one is right.",
   "verdict": "rejected",
   "diagnostics": [
     {
