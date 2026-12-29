@@ -3,13 +3,25 @@
   "spec": [
     "7.46.19"
   ],
-  "description": "What is known of a list with some of the items is known only where the loop that makes it is reached and its rounds are the places of the other list: with fewer rounds than none, or in an `if` that is not so, nothing follows from it. The sum of cubes is so for some list, which nobody finds, so it is no E0310.",
+  "description": "What is known of a list with some of the items is known only where the loop that makes it is reached and its rounds are the places of the other list: with fewer rounds than none, or in an `if` that is not so, nothing follows from it, nor from what a function that is called says of the items walked so far. The sum of cubes is so for some list, which nobody finds, so it is no E0310.",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0311",
       "file": "firstPassed.function.List.Int.entia",
       "line": 8,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "firstSeen.function.List.Int.entia",
+      "line": 4,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "laterSeen.function.List.Int.entia",
+      "line": 4,
       "column": 9
     },
     {

@@ -8465,7 +8465,7 @@ function without(marks: List<Int>, gone: Int): List<Int> {
   that it has at most as many items, and that they count for at most as much together *whatever an item counts for*, where no item counts for less than 0. Known then: the list is some items of the other one
   at other places. So it has at most as many, a `count` with a test is at most that of the other list, a sum is too where no item is below 0, what is so of every item of the other is so of each of its
   items, and an item that comes once there comes at most once here. All of this is known only where the loop is reached and where its rounds are places of the other list: of a loop that is in an `if`
-  that is not so, or that would have fewer rounds than none, nothing is known by it. Where the rounds are read exactly (§7.46.5), which items they are is known already and nothing of this is guessed.
+  that is not so, or that would have fewer rounds than none, nothing is known by it, nor of what a function says of the items walked so far. Where the rounds are read exactly (§7.46.5), which items they are is known already and nothing of this is guessed.
 - **Fewer rounds than items.** A sum of what is never below 0 is at most the sum of the same over more rounds. So the first `many` items, or the last ones, are some of the items of the whole list too.
 - **Walked in another way.** A loop reads the items at a place that is worked out from the number of the round and from nothing else that the rounds change: from the end, from another number on, every second
   one, two lists at once, by a place that has a name. The items walked so far are those at the places of the rounds so far. What is asked of all items is said of those, proved from round to round, and says

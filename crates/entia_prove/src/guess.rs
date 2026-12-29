@@ -378,9 +378,16 @@ impl<'p> Unit<'p> {
             unreachable!("a place is an Int");
         };
         let item = self.each_item(of, &first.element, &sums::simplest(&place))?;
-        let read = self.derived(count.clone(), ListDef::Walked { round, item, since });
         let there = format!("(<= 0 {count})");
+        let walked = ListDef::Walked { round, item, since };
+        let read = self.derived(Self::so_many(&there, &count), walked);
         Some((read, count, there))
+    }
+
+    /// `count`, where a list has so many, and none elsewhere: what a function says of a
+    /// list is said of every one it is given, and none has fewer than none.
+    fn so_many(there: &str, count: &str) -> String {
+        format!("(ite {there} {count} 0)")
     }
 
     /// The item of `list` at `position`, a name that stands for every place of it; `None`
@@ -710,7 +717,7 @@ impl<'p> Unit<'p> {
             };
             inside.params.push(match of {
                 None => list,
-                Some(of) => self.derived(count, ListDef::First(of)),
+                Some(of) => self.derived(Self::so_many(&there, &count), ListDef::First(of)),
             });
         }
         let term = self.guess(&inside, &kept.expr);
