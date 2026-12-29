@@ -313,6 +313,7 @@ fn whether_in(
                 to,
                 invariants,
                 keeps,
+                written,
                 body,
             } => FnStmt::For {
                 slot: *slot,
@@ -320,6 +321,7 @@ fn whether_in(
                 to: to.without_places(),
                 invariants: invariants.clone(),
                 keeps: keeps.clone(),
+                written: written.clone(),
                 body: block(body, true),
             },
             FnStmt::Match { of, arms } => FnStmt::Match {

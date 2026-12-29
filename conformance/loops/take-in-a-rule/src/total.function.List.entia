@@ -1,0 +1,15 @@
+function total(marks: List<Int>): Int {
+    ensures {
+        total: result = marks |> sum(lambda mark => mark)
+    }
+
+    var top := 0
+    for each i in 0 to count(marks) - 1 {
+        invariants {
+            sofar: top = marks |> take(i + 1) |> sum(lambda mark => mark)
+        }
+
+        top := top + (marks |> at(i))
+    }
+    return top
+}

@@ -1,0 +1,5 @@
+operator "+"(a: Word, b: Word): Word {
+    return Word {
+        size := a.size + b.size
+    }
+}

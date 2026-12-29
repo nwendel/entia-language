@@ -1,0 +1,13 @@
+function joined(classes: List<List<Int>>): List<Int> {
+    ensures {
+        asMany: count(result) = classes |> sum(lambda class => count(class))
+    }
+
+    var out: List<Int> := []
+    for each marks in classes {
+        for each mark in marks {
+            out := putFirst(out, mark)
+        }
+    }
+    return out
+}

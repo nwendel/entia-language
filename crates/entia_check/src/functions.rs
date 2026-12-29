@@ -5,7 +5,7 @@
 use crate::core::Ty;
 use crate::dates::{is_date, is_instant, one_way};
 use crate::run::{
-    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Near, Places,
+    ArithOp, Expr, FnStmt as Stmt, Function as RunFunction, LoopInvariant, Looped, Near, Places,
     Requires as RunRequires, Role, Written, is_one_word,
 };
 use crate::standard::Intrinsic;
@@ -616,6 +616,16 @@ impl Scope<'_> {
             fields: self.fields,
             acting: self.acting.clone(),
             functions: self.functions.clone(),
+        }
+    }
+
+    /// How a loop here is written whose name `name` is in `slot`.
+    fn looped(&self, name: &Name, slot: usize) -> Looped {
+        let mut names: Vec<String> = self.lets.iter().map(|(n, _)| (*n).to_string()).collect();
+        names[slot].clone_from(&name.text);
+        Looped {
+            at: Some(name.span),
+            names,
         }
     }
 
@@ -5307,6 +5317,7 @@ impl<'a> Checker<'a> {
                                 },
                                 invariants: kept?,
                                 keeps: Vec::new(),
+                                written: scope.looped(name, slot),
                                 body: rounds,
                             })
                         })(),
@@ -5440,6 +5451,7 @@ impl<'a> Checker<'a> {
                                 to: to?,
                                 invariants: kept?,
                                 keeps: Vec::new(),
+                                written: scope.looped(name, slot),
                                 body: body?,
                             })
                         })(),

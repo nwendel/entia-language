@@ -1,0 +1,19 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "The same where a round leaves out an item of each list.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "joined.function.List.entia",
+      "line": 14,
+      "column": 12,
+      "related": [
+        "joined.function.List.entia:3:9"
+      ]
+    }
+  ]
+}

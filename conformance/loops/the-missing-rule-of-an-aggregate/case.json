@@ -1,0 +1,28 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "What a loop in an action or a constructor would have to keep for an invariant of the aggregate is said at the loop.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "Board.score.action.entia",
+      "line": 1,
+      "column": 14,
+      "related": [
+        "Board.score.action.entia:5:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "Board.scored.constructor.entia",
+      "line": 1,
+      "column": 19,
+      "related": [
+        "Board.scored.constructor.entia:5:14"
+      ]
+    }
+  ]
+}

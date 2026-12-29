@@ -1,0 +1,18 @@
+function graded(grades: List<Grade>): Int {
+    ensures {
+        limited: result <= (grades |> count(lambda grade => grade = Grade.passed)) * 4
+    }
+
+    var total := 0
+    var step := 1
+    var next := 2
+    for each grade in grades {
+        if grade = Grade.passed {
+            total := total + step
+            step := next
+        } else {
+            next := 3
+        }
+    }
+    return total
+}

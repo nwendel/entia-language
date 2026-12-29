@@ -6234,3 +6234,14 @@ SPEC §7.46.21; the fifth piece of step 2 of the list work.
 - **Knowing more made an example cost more**: with numbers known of loops in loops, a run on an example that is too long for its rounds read each of the loops left over again and again. It is given up now (`NOT_RUN`).
 - **A question that found no proof is remembered** (`Lemmas::asked`), and only that: a found proof says its facts by names that may mean something else the next time a body is read.
 - **Left for a build of its own**: a list that a function of one's own builds in a loop in a loop. It needs a guess about the first `i` lists of the outer loop together with the first `j` items of the inner, which is not a matter of time.
+
+## `take`, and the rule that is missing (G32, 2026-12-29)
+
+SPEC §7.46.22; the sixth and last piece of step 2 of the list work.
+
+- **`take` walks positions up to the smaller of the two**, not all items with a test on how many there are: a loop that adds one item in each round is read exactly, and then everything asked of `take` in the trials is proved in half a second.
+- **The error says what was guessed and not proved**, found again from the one rule that is not proved (`missing.rs`), so it takes no proof more and changes none. That it would be enough is not claimed.
+- **Not said**: a guess that some run shows to be wrong, since writing it would not help anyone.
+- **What is said can be put in the loop as it is written** (one test puts every one there). So everything Entia can write is written, by the one writer that the rules named in an `E0310` use too (`expr_text`), and a name that is taken gets a number. Left out
+  are only what goes over a list in another way than from its first item on, what only one caller knows, and what only a proof has: there are no words for them at that loop.
+- **A number of the items so far is that of the ones before and that of the last one together** (`of_each_part`): guessed of every call that gives a number, not only of `sum`; it is wrong of a highest and then dropped.

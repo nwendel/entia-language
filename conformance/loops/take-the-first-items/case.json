@@ -1,0 +1,9 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "`take` gives the first items of a list: all of them where there are fewer, none for 0 or less.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

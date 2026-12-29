@@ -1,0 +1,15 @@
+function copied(marks: List<Int>): List<Int> {
+    ensures {
+        same: result = marks
+    }
+
+    var top: List<Int> := []
+    for each i in 0 to count(marks) - 1 {
+        invariants {
+            sofar: top = marks |> take(i + 1)
+        }
+
+        top := top |> append(marks |> at(i))
+    }
+    return top
+}

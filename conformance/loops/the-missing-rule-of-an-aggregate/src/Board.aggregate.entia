@@ -1,0 +1,9 @@
+aggregate Board {
+    identity key: String
+    marks: List<Int>
+    total: Int
+
+    invariants {
+        few: total <= count(marks) * 4
+    }
+}

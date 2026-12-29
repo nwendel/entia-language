@@ -1389,22 +1389,27 @@ fn lower_first(name: &str) -> String {
     }
 }
 
-/// `name`, with a number where it is a word of the language, one of `used`,
-/// a part of `owner` or a function: a lambda parameter must not hide them
-/// (SPEC.md §7.17.2, §7.39).
-fn free_name(program: &Proving<'_>, name: String, owner: &Owner<'_>, used: &[String]) -> String {
+/// `name`, with a number where it is a word of the language, one of `used` or a
+/// function: a name of a lambda must not hide them (SPEC.md §7.17.2, §7.39).
+pub(super) fn free_name(program: &Program, name: &str, used: &[String]) -> String {
     let free = |name: &String| {
         !entia_check::names::is_keyword(name)
             && !used.contains(name)
-            && !owner.fields.iter().any(|f| f.name == *name)
-            && !owner.dims.iter().any(|d| d.name == *name)
             && !(program.functions.iter())
                 .any(|f| f.name.split(['.', '<', '(']).next() == Some(name))
     };
     let numbered = (2..).map(|n| format!("{name}{n}"));
-    (std::iter::once(name.clone()).chain(numbered))
+    (std::iter::once(name.to_string()).chain(numbered))
         .find(free)
         .expect("a number that is free")
+}
+
+/// What is a name in the bodies and rules of `owner`: its fields and its states.
+pub(super) fn names_of(owner: &Owner<'_>) -> Vec<String> {
+    let fields = owner.fields.iter().map(|f| f.name.clone());
+    fields
+        .chain(owner.dims.iter().map(|d| d.name.clone()))
+        .collect()
 }
 
 /// The value a model gives a constant (`|name|` or a plain name); `None`
@@ -1532,7 +1537,11 @@ impl States {
                 let list = &here.fields[*field].name;
                 let entity = here.list(program, *field);
                 let entity_name = Owner::of(program, entity).name;
-                let item = free_name(program, lower_first(entity_name), &here, ways);
+                let item = free_name(
+                    program,
+                    &lower_first(entity_name),
+                    &[ways, &names_of(&here)].concat(),
+                );
                 let inner = self.text(
                     program,
                     entity,
@@ -1966,9 +1975,25 @@ fn tested<'e>(program: &'e Proving<'_>, e: &'e Expr) -> Option<(&'e Expr, Vec<&'
     }
 }
 
-/// How Entia writes `e`, its parameters called `names`; `None` for what
+/// What the parameters and the let slots of an expression are called.
+#[derive(Default)]
+pub(super) struct Called<'a> {
+    pub(super) params: &'a [String],
+    /// Empty for one without a name.
+    pub(super) lets: &'a [String],
+    /// What else is a name there.
+    pub(super) others: &'a [String],
+}
+
+impl Called<'_> {
+    fn all(&self) -> Vec<String> {
+        [self.params, self.lets, self.others].concat()
+    }
+}
+
+/// How Entia writes `e`, whose parameters and slots are called `names`; `None` for what
 /// this does not write.
-fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String> {
+pub(super) fn expr_text(program: &Proving<'_>, names: &Called<'_>, e: &Expr) -> Option<String> {
     let inner = |e: &Expr| -> Option<String> {
         let text = expr_text(program, names, e)?;
         Some(match bare(e) {
@@ -1981,21 +2006,127 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
             | Expr::Implies(..)
             | Expr::Not(_)
             | Expr::IsNone(_)
-            | Expr::IsCase { .. } => format!("({text})"),
+            | Expr::IsCase { .. }
+            | Expr::Else { .. }
+            | Expr::With { .. } => format!("({text})"),
+            Expr::Call { function, .. }
+                if program.functions[*function].path.contains(".operator.") =>
+            {
+                format!("({text})")
+            }
             _ => text,
         })
+    };
+    // Where what is read of it is written after it.
+    let whole = |e: &Expr| -> Option<String> {
+        let text = inner(e)?;
+        Some(match text.contains("|>") && !text.starts_with('(') {
+            true => format!("({text})"),
+            false => text,
+        })
+    };
+    let texts = |all: &mut dyn Iterator<Item = &Expr>| -> Option<Vec<String>> {
+        all.map(|e| expr_text(program, names, e)).collect()
+    };
+    let set = |of: &[entia_check::core::Field],
+               fields: &mut dyn Iterator<Item = (usize, &Expr)>| {
+        let fields = fields.map(|(k, e)| {
+            let value = expr_text(program, names, e)?;
+            Some(format!("{} := {value}", of.get(k)?.name))
+        });
+        fields.collect::<Option<Vec<_>>>().map(|f| f.join(", "))
     };
     // One test with `is` or `is not` (SPEC.md §7.61.1).
     if let Some((of, names, is)) = tested(program, e) {
         let is = if is { "is" } else { "is not" };
         return Some(format!("{} {is} {}", inner(of)?, names.join(" or ")));
     }
+    if let Expr::Equal { left, right, .. } = bare(e)
+        && let (Expr::EntityState { of, entity, dim }, Expr::Int(state)) = (bare(left), bare(right))
+    {
+        let owner = Owner::of(program, Owner::index(program, entity));
+        let dim = owner.dims.get(*dim)?;
+        let state = &dim.states.get(usize::try_from(*state).ok()?)?.name;
+        return Some(match whole(of)?.as_str() {
+            "" => format!("{} is {state}", dim.name),
+            of => format!("{of}.{} is {state}", dim.name),
+        });
+    }
     Some(match bare(e) {
         Expr::Bool(b) => b.to_string(),
         Expr::Int(n) => n.to_string(),
         Expr::Dec(d) => d.clone(),
-        Expr::Param(k) => names.get(*k)?.clone(),
-        Expr::Neg { of, .. } => format!("-{}", inner(of)?),
+        Expr::Text(text) => entia_check::texts::literal(text),
+        Expr::None { .. } => "none".to_string(),
+        // An option is read as what it holds, where a test told that it holds something,
+        // and is written as that; so is a choice, and what fits a shape.
+        Expr::Some(of) | Expr::Held(of) | Expr::Case { of, .. } | Expr::CaseOf { of, .. } => {
+            expr_text(program, names, of)?
+        }
+        Expr::Shape { of, .. } => expr_text(program, names, of)?,
+        Expr::Length(of) => format!("length({})", expr_text(program, names, of)?),
+        Expr::Trim(of) => format!("trim({})", expr_text(program, names, of)?),
+        Expr::IsInt(of) => format!("isInt({})", expr_text(program, names, of)?),
+        Expr::ToInt(of, _) => format!("toInt({})", expr_text(program, names, of)?),
+        Expr::Remainder(a, b, _) => {
+            format!(
+                "remainder({})",
+                texts(&mut [&**a, &**b].into_iter())?.join(", ")
+            )
+        }
+        Expr::Else { of, otherwise, .. } => format!("{} else {}", inner(of)?, inner(otherwise)?),
+        Expr::List { items, .. } => format!("[{}]", texts(&mut items.iter())?.join(", ")),
+        Expr::ListAppend { of, item, .. } => {
+            let item = expr_text(program, names, item)?;
+            format!("{} |> append({item})", inner(of)?)
+        }
+        // What `all` says, read as that of each item.
+        Expr::ListAll { of, item, .. } => {
+            let mut around = names.all();
+            let name = free_name(program, "item", &around);
+            around.push(name.clone());
+            let within: Vec<String> = std::iter::once(&name)
+                .chain(names.params)
+                .cloned()
+                .collect();
+            let named = Called {
+                params: &within,
+                lets: names.lets,
+                others: &around,
+            };
+            let item = expr_text(program, &named, item)?;
+            format!("{} |> all(lambda {name} => {item})", inner(of)?)
+        }
+        Expr::Record { value, fields, .. } => {
+            let value = program.values.get(*value)?;
+            // One that is made for a use of a type with others inside is not written so.
+            if value.name.contains(['<', '.']) {
+                return None;
+            }
+            let fields = set(&value.fields, &mut fields.iter().enumerate())?;
+            format!("{} {{ {fields} }}", value.name)
+        }
+        Expr::With {
+            base,
+            value,
+            fields,
+            ..
+        } => {
+            let of = &program.values.get(*value)?.fields;
+            let fields = set(of, &mut fields.iter().map(|(k, e)| (*k, e)))?;
+            format!("{} with {{ {fields} }}", whole(base)?)
+        }
+        Expr::Field { of, value, field } => {
+            let name = &program.values.get(*value)?.fields.get(*field)?.name;
+            format!("{}.{name}", whole(of)?)
+        }
+        Expr::Param(k) => names.params.get(*k)?.clone(),
+        Expr::Let(k) => names.lets.get(*k).filter(|name| !name.is_empty())?.clone(),
+        Expr::ListAt { of, position, .. } => {
+            let position = expr_text(program, names, position)?;
+            format!("{} |> at({position})", inner(of)?)
+        }
+        Expr::Neg { of, .. } => format!("-{}", whole(of)?),
         Expr::Arith {
             op, left, right, ..
         } => {
@@ -2039,50 +2170,137 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
             let owner = Owner::of(program, Owner::index(program, owner));
             let name = &owner.fields.get(*field)?.name;
             // The fields of the aggregate itself are read by their names.
-            match inner(of)?.as_str() {
+            match whole(of)?.as_str() {
                 "" => name.clone(),
                 of => format!("{of}.{name}"),
             }
         }
-        Expr::Call { function, args, .. } => {
-            let callee = &program.functions[*function];
-            let name = &callee.name;
-            // As a call writes it: `describe` for `describe.function.Money`.
-            let whole = name.split(['<', '(']).next().unwrap_or(name);
-            let (base, kind) = whole.split_once('.').unwrap_or((whole, "function"));
-            if !base.starts_with(char::is_lowercase) || !kind.starts_with("function") {
-                return None;
-            }
-            // `sum<CartLine, Int>(Cart.aggregate.lambda1)`: a function
-            // given a lambda, written `list |> sum(lambda line => ...)`.
-            if let Some(open) = name.rfind(">(") {
-                let given = name.get(open + 2..name.len() - 1)?;
-                let lambda = program.functions.iter().find(|f| f.name == given)?;
-                let ([list], [param], [FnStmt::Return(body)]) = (
-                    args.as_slice(),
-                    lambda.params.as_slice(),
-                    lambda.body.as_slice(),
-                ) else {
-                    return None;
-                };
-                let body = expr_text(program, std::slice::from_ref(&param.name), body)?;
-                format!(
-                    "{} |> {base}(lambda {} => {body})",
-                    expr_text(program, names, list)?,
-                    param.name
-                )
-            } else if name.contains('(') {
-                return None;
-            } else {
-                let args: Vec<String> = args
-                    .iter()
-                    .map(|a| expr_text(program, names, a))
-                    .collect::<Option<_>>()?;
-                format!("{base}({})", args.join(", "))
-            }
-        }
+        Expr::Call { function, args, .. } => call_text(program, names, *function, args)?,
         _ => return None,
     })
+}
+
+/// How Entia writes the call of `function` with `args`: `describe(price)`,
+/// `list |> sum(lambda line => ...)`, `price + price`, `Money.zero`.
+fn call_text(
+    program: &Proving<'_>,
+    names: &Called<'_>,
+    function: usize,
+    args: &[Expr],
+) -> Option<String> {
+    let callee = &program.functions[function];
+    let name = &callee.name;
+    // The name of its file: `describe.function.Money.entia`.
+    let file = callee.path.rsplit('/').next()?.strip_suffix(".entia")?;
+    // A constant, also a case of an enumeration.
+    if args.is_empty() && !file.contains(".function") {
+        return Some(name.clone());
+    }
+    if let Some((word, _)) = file.split_once(".operator.") {
+        let (symbol, _) = entia_check::names::operator_of_word(word)?;
+        let of = |e: &Expr| {
+            let text = expr_text(program, names, e)?;
+            Some(match text.contains(' ') {
+                true => format!("({text})"),
+                false => text,
+            })
+        };
+        return Some(match args {
+            [one] if symbol == "-" => format!("-{}", of(one)?),
+            [one] => format!("{symbol} {}", of(one)?),
+            [left, right] => format!("{} {symbol} {}", of(left)?, of(right)?),
+            _ => return None,
+        });
+    }
+    let (base, kinds) = file.split_once(".function")?;
+    if !base.starts_with(char::is_lowercase) || base.contains('.') {
+        return None;
+    }
+    // `sum<CartLine, Int>(Cart.aggregate.lambda1)`: what is given for its parameters that
+    // take a function; what those read of what is around them is given last.
+    let mut given = match name.rfind(">(").map(|k| k + 1).or(name.find('(')) {
+        Some(open) => name.get(open + 1..name.len() - 1)?.split(", ").collect(),
+        None => Vec::new(),
+    }
+    .into_iter();
+    // Those are called `test.price`, for the parameter `test`.
+    let held: Vec<(&str, &str)> = (callee.params.iter())
+        .filter_map(|p| p.name.split_once('.'))
+        .collect();
+    let (own, around) = args.split_at(args.len().checked_sub(held.len())?);
+    let mut held: Vec<_> = held.into_iter().zip(around).collect();
+    let mut own = own.iter();
+    let mut out = Vec::new();
+    for kind in kinds.split('.').skip(1) {
+        out.push(match kind {
+            "function" => function_text(program, names, given.next()?, &mut held)?,
+            _ => expr_text(program, names, own.next()?)?,
+        });
+    }
+    if own.next().is_some() || given.next().is_some() || !held.is_empty() {
+        return None;
+    }
+    let lambda = kinds.split('.').position(|kind| kind == "function");
+    Some(match lambda {
+        Some(2..) => format!("{} |> {base}({})", out[0], out[1..].join(", ")),
+        _ => format!("{base}({})", out.join(", ")),
+    })
+}
+
+/// How Entia writes the function `given`, a lambda or one with a name. What it reads of
+/// what is around it is taken from the start of `held`.
+fn function_text(
+    program: &Proving<'_>,
+    names: &Called<'_>,
+    given: &str,
+    held: &mut Vec<((&str, &str), &Expr)>,
+) -> Option<String> {
+    if !given.contains(".lambda") {
+        return (!given.contains(['.', '<', '('])).then(|| given.to_string());
+    }
+    let lambda = program.functions.iter().find(|f| f.name == given)?;
+    let [FnStmt::Return(body)] = lambda.body.as_slice() else {
+        return None;
+    };
+    // After its own names it has those.
+    let of = held.first().map(|((of, _), _)| *of);
+    let many = (held.iter())
+        .take_while(|((other, _), _)| Some(*other) == of)
+        .count();
+    let own = lambda.params.len().checked_sub(many).filter(|own| {
+        let last = lambda.params[*own..].iter().map(|p| p.name.as_str());
+        last.eq(held[..many].iter().map(|((_, name), _)| *name))
+    });
+    let (own, many) = match own {
+        Some(own) => (own, many),
+        None => (lambda.params.len(), 0),
+    };
+    let mut around = names.all();
+    let mut within = Vec::new();
+    for param in &lambda.params[..own] {
+        let name = free_name(program, &param.name, &around);
+        around.push(name.clone());
+        within.push(name);
+    }
+    let own: String = within
+        .iter()
+        .map(|name| format!(" {name}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    for (_, e) in held.drain(..many) {
+        let text = expr_text(program, names, e)?;
+        within.push(match text.contains(' ') {
+            true => format!("({text})"),
+            false => text,
+        });
+    }
+    let named = Called {
+        params: &within,
+        lets: &[],
+        others: &around,
+    };
+    let body = expr_text(program, &named, body)?;
+    Some(format!("lambda{own} => {body}"))
 }
 
 /// The `Int` and `Bool` terms over the aggregate's fields that its
@@ -2090,10 +2308,14 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
 /// `lines |> sum(lambda line => line.price)`, `lines |> all(...)`), and the
 /// count of each of its lists.
 fn written_terms(program: &Proving<'_>, aggregate: &Owner<'_>) -> Vec<Term> {
-    let names = vec![String::new()];
+    let named = Called {
+        params: &[String::new()],
+        lets: &[],
+        others: &names_of(aggregate),
+    };
     let mut out: Vec<Term> = Vec::new();
     let mut push = |expr: &Expr| {
-        let Some(text) = expr_text(program, &names, expr) else {
+        let Some(text) = expr_text(program, &named, expr) else {
             return;
         };
         if !out.iter().any(|t| t.text == text) {
@@ -2284,6 +2506,10 @@ fn helper_unit<'p>(
 /// one does not hold after it.
 struct Asked {
     solver: z3::Solver,
+    /// What it has read, where that says something of all positions: one that was stopped
+    /// while it looked at such rules may crash when it is used again (Z3 5.4.1), so the
+    /// next question gets a new one.
+    script: Option<String>,
     /// Per helper, those before the step with which it was found kept.
     with: Vec<Option<Vec<usize>>>,
     /// Nothing was found for all helpers at once: a `FEW` are asked about at
@@ -2362,9 +2588,11 @@ impl Asked {
         };
         let solver = z3::Solver::new();
         let script = unit.script(usize::MAX, &assumed, &obligation);
+        let again = script.contains("(forall ").then(|| script.clone());
         crate::load(&solver, script).then_some(())?;
         Some(Asked {
             solver,
+            script: again,
             with: vec![None; cands.len()],
             hard: false,
         })
@@ -2376,7 +2604,7 @@ impl Asked {
     /// makes up, which finds more both ways and, where it finds nothing,
     /// takes all it may.
     fn ask(
-        &self,
+        &mut self,
         before: &[usize],
         broken: &[usize],
         examples: bool,
@@ -2424,7 +2652,13 @@ impl Asked {
 
         let took = crate::steps(&self.solver).saturating_sub(start);
         left.0 = left.0.saturating_sub(took + QUESTION);
-        self.solver.pop(1).ok()?;
+        match (&said, &self.script) {
+            (Said::Unknown, Some(script)) => {
+                self.solver = z3::Solver::new();
+                crate::load(&self.solver, script.clone()).then_some(())?;
+            }
+            _ => self.solver.pop(1).ok()?,
+        }
         Some(said)
     }
 

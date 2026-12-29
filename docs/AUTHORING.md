@@ -795,8 +795,8 @@ function demoMoney(): Money {
   each item), `any`, `all`, `sum` (of anything with `+` and a `zero`: `Int`, `Decimal`, your
   own), `min`, `max` (the list must be shown not to be empty),
   `minOrNone`, `maxOrNone`, `orderBy`, `contains`, `count` with a test and
-  `firstOrNone`, and `first` (there must be such an item: test `any`
-  with the same test first). Written
+  `firstOrNone`, `first` (there must be such an item: test `any`
+  with the same test first), and `take(items, 3)`, the first 3 (all where there are fewer). Written
   as a chain: `lines |> where(lambda line => line.quantity > 0) |>
   sum(lambda line => line.price)`. A program may have its own function of
   one of these names for other parameter types (`sum(a: Money, b:
@@ -845,11 +845,15 @@ function demoMoney(): Money {
   `for each position in 0 to count(items) - 1` (import `-`). A loop's
   invariants cannot read the item (they are checked before the first
   round too).
-- The proofs do not run a loop. After it, they know nothing about the
-  `var`s it assigns except what its invariants say. So when a value built
-  after a loop must satisfy a rule, state what every round keeps true,
-  first in the loop:
-  `invariants { tracks: left = stock.count - each * step }`. It must hold
+- The proofs do not run a loop. What its rounds keep true they find by
+  themselves where they can (sums, counts, the highest so far, a list in
+  order), so write a loop without `invariants` first. Where that is not
+  enough, `E0311` says at the loop what each round would have to leave;
+  state then in the loop, first, what else every round keeps true:
+  `invariants { tracks: left = stock.count - each * step }`. What is so
+  of the items so far is said with `take`: `invariants { highest: marks
+  |> take(i + 1) |> all(lambda mark => mark <= top) }` in `for each i in
+  0 to count(marks) - 1`. It must hold
   before the first round (with `step` one below the first number) and
   after every round; after the loop it is known with `step` being the
   last number. See `examples/stock`.

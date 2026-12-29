@@ -1,0 +1,9 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "A written rule of a loop says what is so of the items so far with `take`, in the words it is promised of all of them.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

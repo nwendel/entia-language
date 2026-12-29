@@ -39,6 +39,7 @@ mod example;
 mod failing;
 mod guess;
 mod joins;
+mod missing;
 mod near;
 mod open;
 mod owners;
@@ -12915,11 +12916,19 @@ fn proved_with_guesses(
     for open in &mut left {
         open.retain(|_| helps.next().expect("one for each proof"));
     }
+    let say_missing = |outcomes: &mut [Vec<Outcome>]| {
+        for (jobs, outcomes) in turns.iter().zip(outcomes) {
+            for (job, (diagnostics, _)) in jobs.iter().zip(outcomes) {
+                missing::said(&program, &job.reads, diagnostics);
+            }
+        }
+    };
     if left.iter().all(Vec::is_empty) {
+        say_missing(outcomes);
         return proved;
     }
-    let turns = proofs(&program, part, settled);
-    for ((jobs, open), outcomes) in turns.iter().zip(left).zip(outcomes) {
+    let again = proofs(&program, part, settled);
+    for ((jobs, open), outcomes) in again.iter().zip(left).zip(&mut *outcomes) {
         let runs: Vec<&Run<'_>> = open.iter().map(|k| &jobs[*k].run).collect();
         for (k, again) in open.into_iter().zip(in_parallel(&runs, &|| {})) {
             if not_proved(&again.0) < not_proved(&outcomes[k].0) {
@@ -12928,6 +12937,7 @@ fn proved_with_guesses(
             }
         }
     }
+    say_missing(outcomes);
     proved
 }
 

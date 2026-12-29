@@ -1,0 +1,17 @@
+function highest(marks: List<Int>): Int {
+    ensures {
+        above: marks |> all(lambda mark => mark <= result)
+    }
+
+    var top := 0
+    for each i in 0 to count(marks) - 1 {
+        invariants {
+            highest: marks |> take(i + 1) |> all(lambda mark => mark <= top)
+        }
+
+        if marks |> at(i) > top {
+            top := marks |> at(i)
+        }
+    }
+    return top
+}

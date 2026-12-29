@@ -178,12 +178,12 @@ enum Stage {
 /// The first `count` items of `of`, or those that so many rounds read.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct First {
-    of: Expr,
+    pub(super) of: Expr,
     element: Ty,
-    count: Expr,
+    pub(super) count: Expr,
     /// Where a round reads another than the next one: the place of the item that a
     /// round reads, whose number from 0 is the parameter after those of the function.
-    at: Option<Expr>,
+    pub(super) at: Option<Expr>,
 }
 
 impl First {
@@ -219,6 +219,21 @@ impl Walked {
 }
 
 impl Guess {
+    /// Whether it is asked after the loop.
+    pub(super) fn is_asked(&self) -> bool {
+        self.from == From::Asked && self.about.is_some()
+    }
+
+    /// Whether it and `other` say the same thing asked after the loop, each in its way.
+    pub(super) fn asks_as(&self, other: &Guess) -> bool {
+        self.about == other.about
+    }
+
+    /// Whether it says what `other` says.
+    pub(super) fn says(&self, other: &Guess) -> bool {
+        self.expr == other.expr && self.firsts == other.firsts && self.items == other.items
+    }
+
     /// Whether it is about what a round returns, not what it leaves.
     pub(super) fn of_returned(&self) -> bool {
         self.from == From::Returned
@@ -798,6 +813,11 @@ impl At {
         }
     }
 
+    pub(super) fn of(program: &Program, function: &Function) -> Option<At> {
+        let same = |at: &At| std::ptr::eq(at.function(program), function);
+        At::all(program).into_iter().find(same)
+    }
+
     pub(super) fn subject<'p>(self, program: &'p Proving<'p>) -> Subject<'p> {
         let function = self.function(program);
         match self {
@@ -1105,17 +1125,17 @@ impl<'p> Found<'p> {
 type Live = HashMap<usize, Option<Expr>>;
 
 /// Reads what is asked of a body back to its loops.
-struct Guesser<'p> {
+pub(super) struct Guesser<'p> {
     program: &'p Program,
     function: &'p Function,
     /// How many parameters the function has.
     base: usize,
     firsts: Vec<First>,
     /// For each loop, by its slot.
-    found: OfLoops,
+    pub(super) found: OfLoops,
     /// What is asked of the results of functions that are called: on
     /// `Param(n)` for the result of one with `n` parameters.
-    of_callees: Vec<(At, Expr)>,
+    pub(super) of_callees: Vec<(At, Expr)>,
     /// What holds at every end, on `Param(base)` for what is returned.
     ends: Vec<Expr>,
     /// What is proved already of each loop, by its slot: what a round needs of
@@ -1128,6 +1148,17 @@ struct Guesser<'p> {
     asked: RefCell<HashMap<At, bool>>,
     /// What the lists in the slots are made of ([`made_in`]).
     made: HashMap<usize, Made>,
+    /// Where only one thing is asked of the body: what is needed at that place, if any.
+    alone: Option<Option<Span>>,
+}
+
+/// The one thing that is asked of a body.
+#[derive(Clone)]
+pub(super) enum Only {
+    /// Of what it gives, on `Param(n)` after the `n` parameters.
+    Ends(Vec<Expr>),
+    /// What is needed at a place in it, or the invariant of a loop whose name is there.
+    At(Span),
 }
 
 fn boxed(e: Expr) -> Box<Expr> {
@@ -1905,7 +1936,7 @@ struct Walk<'a> {
 }
 
 impl<'p> Guesser<'p> {
-    fn new(program: &'p Program, function: &'p Function) -> Self {
+    pub(super) fn new(program: &'p Program, function: &'p Function) -> Self {
         let mut made = HashMap::new();
         if has_loop(&function.body) {
             made_in(
@@ -1927,7 +1958,20 @@ impl<'p> Guesser<'p> {
             kept: HashMap::new(),
             inside: Vec::new(),
             asked: RefCell::default(),
+            alone: None,
         }
+    }
+
+    /// Reads the body, of which only `only` is asked.
+    pub(super) fn only(&mut self, at: At, only: Only) {
+        self.alone = Some(match only {
+            Only::Ends(ends) => {
+                self.ends = ends;
+                None
+            }
+            Only::At(span) => Some(span),
+        });
+        self.back_from_ends(at);
     }
 
     /// Reads the whole body, of whose result a caller asks `asked`.
@@ -1941,6 +1985,12 @@ impl<'p> Guesser<'p> {
         } else if let Role::Makes(owner) = &function.role {
             self.ends.extend(self.own_rules(owner));
         }
+        self.back_from_ends(at);
+    }
+
+    /// Reads the body from its ends back, where `ends` is asked.
+    fn back_from_ends(&mut self, at: At) {
+        let function = self.function;
         self.ends = (self.ends.iter())
             .map(|e| self.of_parts(&e.without_places()))
             .collect();
@@ -2176,6 +2226,7 @@ impl<'p> Guesser<'p> {
             } => {
                 let walk = self.walk(*slot, from, to, body);
                 let written: Vec<Expr> = (invariants.iter())
+                    .filter(|i| self.alone.is_none() || self.is_at(i.site))
                     .map(|i| i.expr.without_places())
                     .collect();
                 out = self.through(&walk, after, &written, live);
@@ -2193,7 +2244,9 @@ impl<'p> Guesser<'p> {
             }
             FnStmt::Check { cond, .. } => {
                 out = after;
-                put(&mut out, self.of_parts(&cond.without_places()));
+                if self.alone.is_none() || self.asks_here(cond) {
+                    put(&mut out, self.of_parts(&cond.without_places()));
+                }
             }
             FnStmt::Fail { .. } | FnStmt::Stop => {}
             FnStmt::Write(_)
@@ -2204,7 +2257,8 @@ impl<'p> Guesser<'p> {
             | FnStmt::Store { .. } => {
                 if let Some((callee, args, slot)) = At::called(self.program, s) {
                     self.asked_of(callee, slot.map(Expr::Let).as_ref(), &args, &after);
-                    for rule in required(callee.function(self.program)) {
+                    let needs = required(callee.function(self.program));
+                    for rule in needs.into_iter().filter(|_| self.alone.is_none()) {
                         put(&mut out, self.of_parts(&on(&rule, &args)));
                     }
                 }
@@ -2215,7 +2269,7 @@ impl<'p> Guesser<'p> {
         }
         for e in s.exprs() {
             if !matches!(s, FnStmt::For { .. }) {
-                self.needs(e, &mut out);
+                self.needs(e, self.alone.is_none(), &mut out);
             }
         }
         for e in &out {
@@ -2225,8 +2279,10 @@ impl<'p> Guesser<'p> {
     }
 
     /// What the values made in `e` and the functions it calls need, outside of
-    /// what it does with each item.
-    fn needs(&self, e: &Expr, out: &mut Vec<Expr>) {
+    /// what it does with each item. Not `here`: only of what is at the place that is asked
+    /// about.
+    fn needs(&self, e: &Expr, here: bool, out: &mut Vec<Expr>) {
+        let here = here || self.is_place(e);
         let of_value = |value: usize, fields: &[Expr], out: &mut Vec<Expr>| {
             for rule in &self.program.invariants {
                 if !rule.refinement && rule.value == value {
@@ -2235,6 +2291,7 @@ impl<'p> Guesser<'p> {
             }
         };
         match e {
+            _ if !here => {}
             Expr::Call { function, args, .. } => {
                 for rule in required(&self.program.functions[*function]) {
                     put(out, self.of_parts(&on(&rule, args)));
@@ -2283,9 +2340,26 @@ impl<'p> Guesser<'p> {
         }
         for (part, own) in parts_of(e) {
             if own == 0 {
-                self.needs(part, out);
+                self.needs(part, here, out);
             }
         }
+    }
+
+    /// Whether `e` is at the place that is asked about.
+    fn is_place(&self, e: &Expr) -> bool {
+        matches!(e, Expr::At { site, .. } if self.is_at(*site))
+    }
+
+    fn is_at(&self, site: usize) -> bool {
+        let span = self.function.sites.get(site);
+        matches!(self.alone, Some(Some(asked)) if span == Some(&asked))
+    }
+
+    /// Whether something in `e` is.
+    fn asks_here(&self, e: &Expr) -> bool {
+        let mut is = false;
+        every_expr(e, &mut |e| is |= self.is_place(e));
+        is
     }
 
     /// Whether `body` calls one that something is asked of.
@@ -3162,12 +3236,43 @@ impl<'p> Guesser<'p> {
                     written: Default::default(),
                 };
                 let before = Expr::Param(self.first(first));
-                for part in [before, last] {
-                    put(&mut out, with_for(e, &Expr::Param(k), &part));
+                // A number that a call gives of all may be that of the ones before and
+                // that of the last one together, as a sum is; also of a list with those
+                // in it, as what a loop around this one walks so far.
+                let together = replaced(e, 0, &mut |part, inside| {
+                    let all = Expr::Param(k + inside);
+                    let number = match part {
+                        Expr::ListCount(of) => **of == all,
+                        Expr::Call { function, args, .. } => {
+                            let gives = self.program.functions[*function].result.plain();
+                            matches!(gives, Ty::Int | Ty::Decimal)
+                                && args
+                                    .iter()
+                                    .any(|arg| with_for(arg, &all, &Expr::Int(0)) != *arg)
+                        }
+                        _ => false,
+                    };
+                    let of = |some: &Expr| with_for(part, &all, &moved_in(some, inside));
+                    number.then(|| Expr::Arith {
+                        op: ArithOp::Add,
+                        dec: self.is_decimal(part),
+                        left: boxed(of(&before)),
+                        right: boxed(of(&last)),
+                        written: Default::default(),
+                    })
+                });
+                put(&mut out, together);
+                for part in [&before, &last] {
+                    put(&mut out, with_for(e, &Expr::Param(k), part));
                 }
             }
         }
         out
+    }
+
+    fn is_decimal(&self, number: &Expr) -> bool {
+        matches!(number, Expr::Call { function, .. }
+            if *self.program.functions[*function].result.plain() == Ty::Decimal)
     }
 
     /// Those of `guesses` that say nothing of what is walked so far.
@@ -3424,7 +3529,7 @@ fn ends_of_actions(at: At, ends: &[Expr], base: usize) -> Vec<Expr> {
 }
 
 /// Leaves out the guesses about the loops of `at` that some run shows are wrong.
-fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
+pub(super) fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
     let function = at.function(program.program);
     let of = place_in_memory(function);
     let mut wrong: HashMap<usize, Vec<bool>> = HashMap::new();
@@ -3476,11 +3581,7 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                             (guess.about.as_ref()).is_some_and(|about| said.contains(about))
                         };
                         for guess in guesses {
-                            let known = |k: &Guess| {
-                                k.expr == guess.expr
-                                    && k.firsts == guess.firsts
-                                    && k.items == guess.items
-                            };
+                            let known = |k: &Guess| k.says(guess);
                             // Some of the items is said already where it is all of them.
                             let only_some = (guess.items.as_ref()).is_some_and(|some| {
                                 let all = |k: &Guess| {

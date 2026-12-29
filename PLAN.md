@@ -95,9 +95,11 @@ Running:
      Left, a limit there will always be: what the counts of a `countBy` written by hand with `contains` add up to, those of `joined(marks, others) |> countBy(...)` where no function in between promises them of its list, and that the highest of two lists that have the same items in another order is the same.
   5. Done (G31, SPEC §7.46.21): loops in loops and calls in calls are read once, not once more for each name that changes: twelve loops in each other, each passing on what the one around it set, take 0.3 seconds
      (did not end in a minute), sixteen 1.7; `highest([highest([...])])` fourteen deep takes 1 (did not end in a minute). Two budget cases in one test. A random program with six loops that is refused takes 16 seconds, was over 60.
-     Left, a build of its own, queued as "Prove more about loops in loops" (19 below): lists built in a loop in a loop by a function of one's own, three sums in each other, and what the loops of one long command have in common.
-  6. Open, next: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
-     a loop that says which rule is missing.
+     Left, a build of its own, queued as "Prove more about loops in loops" (19 below): three sums in each other, and what the loops of one long command have in common.
+  6. Done (G32, SPEC §7.46.22): `take` in `standard`, written in Entia, so that a written rule says "the items so far": `marks |> take(i + 1) |> all(...)`; and an `E0311` that says, at the loop, what each of its rounds would
+     have to leave. The rule can be put in the loop as it is written. Also a list that a function of the program builds in loops in loops
+     (`out := putFirst(out, mark)`, tried up to five deep), with no rule written.
+     The build is done with this piece. No bigger build starts before Niklas says so (2026-12-29: "we need to hold on bigger changes").
 
 Done before it, the newest first:
 
@@ -374,9 +376,9 @@ intrinsic.
     (Niklas 2026-12-27); a program's own functions can too.
 18. "Prove that two loops give the same", in general: two loops written in different ways give the same result (the last language build,
     before the talk about failures, the AUDIT console rework and the web demo).
-19. "Prove more about loops in loops" (left by G31, 2026-12-29; waits until bigger builds start again, Niklas 2026-12-29). A list that a function of one's own builds in a loop in a loop
-    (`out := putFirst(out, mark)` for each mark of each class) has as many items as the classes together: it needs a guess about the first classes together with the first marks of the next. Three sums in each other
-    of which two inner ones are swapped; two are done. And what an action needs through a loop that makes a list, and what the loops of a long command have in common, each 5 to 6 seconds.
+19. "Prove more about loops in loops" (left by G31, 2026-12-29; waits until bigger builds start again, Niklas 2026-12-29). Three sums in each other of which two inner ones are swapped; two are done.
+    And what an action needs through a loop that makes a list, and what the loops of a long command have in common, each 5 to 6 seconds.
+    And the budget test `unproved_calls_on_many_lists` (limit 35 seconds, SPEC §7.43.5): 28 to 42 seconds on a slow machine, before G32 as well, so there it may fail by chance. To be made faster, not given a higher limit.
 
 To review with Niklas (nothing queued):
 

@@ -1,0 +1,7 @@
+function called(marks: List<Int>): Int {
+    ensures {
+        limited: result <= count(marks) * 4
+    }
+
+    return counted(marks)
+}

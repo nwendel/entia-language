@@ -1,0 +1,7 @@
+constructor Board.create(key: Identity<Board>) {
+    return Board {
+        key := key
+        marks := []
+        total := 0
+    }
+}

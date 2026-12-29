@@ -1,0 +1,7 @@
+function putFirst(items: List<Int>, item: Int): List<Int> {
+    var next: List<Int> := [item]
+    for each x in items {
+        next := next |> append(x)
+    }
+    return next
+}

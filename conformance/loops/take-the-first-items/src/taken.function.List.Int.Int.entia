@@ -1,0 +1,14 @@
+function taken(marks: List<Int>, many: Int, more: Int): Bool {
+    ensures {
+        so: result
+    }
+
+    let some := marks |> take(many)
+    let asMany := count(some) <= count(marks) and (many >= 0 and many <= count(marks) implies count(some) = many)
+    let all := many >= count(marks) implies some = marks
+    let nothing := many <= 0 implies some = []
+    let twice := many <= more implies (marks |> take(more) |> take(many)) = some
+    let next := many >= 0 and many < count(marks) implies (marks |> take(many + 1)) = (some |> append(marks |> at(many)))
+    let ofThem := some |> all(lambda mark => marks |> contains(mark))
+    return asMany and all and nothing and twice and next and ofThem
+}

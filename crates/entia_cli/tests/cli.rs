@@ -2584,3 +2584,63 @@ fn errors_of_an_action_point_within_budget() {
     assert_eq!(out.matches("Codes.add.action.entia:").count(), 8, "{out}");
     assert!(took < std::time::Duration::from_secs(20), "{:?}", took);
 }
+
+/// SPEC.md §7.46.22: the rule that a loop would have to keep is written as Entia. Put in
+/// the `invariants` of that loop, nothing is wrong with it but that it is not proved.
+#[test]
+fn a_missing_rule_can_be_written_in_its_loop() {
+    let dir = case_program("loops/the-missing-rule-in-words");
+    let errors = |dir: &std::path::Path| -> Vec<serde_json::Value> {
+        let (_, out) = entia(&["check", dir.to_str().unwrap(), "--format", "json"]);
+        let out: serde_json::Value = serde_json::from_str(&out).expect("JSON");
+        out["diagnostics"].as_array().expect("a list").clone()
+    };
+    let mut rules = Vec::new();
+    for error in errors(&dir) {
+        for place in error["related"].as_array().into_iter().flatten() {
+            let message = place["message"].as_str().unwrap();
+            let (_, rest) = message.split_once("have to leave `").expect(message);
+            let (rule, rest) = rest.split_once("`, w").expect(message);
+            let position = (rest.strip_prefix("ith `")).map(|rest| rest.split('`').next().unwrap());
+            let line = place["span"]["start"]["line"].as_u64().unwrap() as usize;
+            rules.push((
+                place["file"].as_str().unwrap().to_string(),
+                line,
+                rule.to_string(),
+                position.map(str::to_string),
+            ));
+        }
+    }
+    assert_eq!(rules.len(), 10, "{rules:?}");
+    // The last one first: the lines before it stay where they are.
+    rules.sort_by(|a, b| b.cmp(a));
+    for (file, line, rule, position) in rules {
+        let path = dir.join(&file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let keeps = format!("invariants {{\n    named: {rule}\n}}\n");
+        let head = lines[line - 1].trim().to_string();
+        lines[line - 1] = match position {
+            None => format!("{head}\n{keeps}"),
+            Some(i) => {
+                let head = head.strip_prefix("for each ").unwrap();
+                let (item, list) = head.strip_suffix(" {").unwrap().split_once(" in ").unwrap();
+                format!(
+                    "for each {i} in 0 to count({list}) - 1 {{\n{keeps}\nlet {item} := {list} |> at({i})"
+                )
+            }
+        };
+        std::fs::write(&path, lines.join("\n") + "\n").unwrap();
+    }
+    // What only the rules use is imported, too.
+    let imports = dir.join("imports.entia");
+    let text = std::fs::read_to_string(&imports).unwrap();
+    let list = "    type List\n";
+    let more = format!("{list}    function at(List, Int)\n    function take(List, Int)\n");
+    std::fs::write(&imports, text.replace(list, &more)).unwrap();
+    let errors = errors(&dir);
+    assert!(!errors.is_empty());
+    for error in errors {
+        assert_eq!(error["code"], "E0311", "{error}");
+    }
+}

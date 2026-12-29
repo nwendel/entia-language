@@ -58,7 +58,7 @@ What is here:
   other list functions are to be written with, in Entia;
 - the list functions `where`, `select`, `any`, `all`, `sum`, `min`,
   `max`, `minOrNone`, `maxOrNone`, `orderBy`, `contains`, `count` with a
-  test, `firstOrNone` and `first` (SPEC.md §7.41, §7.43.6), written in Entia with those three and a
+  test, `firstOrNone`, `first` and `take` (SPEC.md §7.41, §7.43.6, §7.46.22), written in Entia with those three and a
   parameter that takes a function: a program has them as if they were
   its own files;
 - `countBy(items, of)` and the value `Counted<Key>` (`key`, `count`) it

@@ -300,6 +300,7 @@ fn to_the_end(body: Vec<Stmt>, ended: usize) -> (Vec<Stmt>, bool, bool) {
                 to,
                 invariants,
                 keeps,
+                written,
                 body,
             } => {
                 let (mut body, _, some) = to_the_end(body, ended);
@@ -312,6 +313,7 @@ fn to_the_end(body: Vec<Stmt>, ended: usize) -> (Vec<Stmt>, bool, bool) {
                     to,
                     invariants,
                     keeps,
+                    written,
                     body,
                 };
                 (statement, false, some)
@@ -2581,6 +2583,7 @@ impl<'a> Checker<'a> {
                 },
                 invariants: kept,
                 keeps: Vec::new(),
+                written: scope.looped(name, slot),
                 body: rounds,
             });
             out
