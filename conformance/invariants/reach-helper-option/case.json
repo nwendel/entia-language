@@ -3,7 +3,7 @@
   "spec": [
     "7.47.2"
   ],
-  "description": "`confirm` would break `confirmedHasSeat` for a held booking without a seat, which no run makes: `hold` always sets the seat. The helpers include whether an option field holds something: E0311 names `status is Held implies not (seat is none)`.",
+  "description": "`confirm` would break `confirmedHasSeat` for a held booking without a seat, which no run makes: `hold` always sets the seat. The helpers include whether an option field holds something: E0311 names `status is Held implies seat is not none`.",
   "verdict": "rejected",
   "diagnostics": [
     {
@@ -11,7 +11,7 @@
       "file": "Booking.confirm.action.entia",
       "line": 1,
       "suggested": [
-        "status is Held implies not (seat is none)"
+        "status is Held implies seat is not none"
       ]
     }
   ]

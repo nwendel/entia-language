@@ -1,6 +1,5 @@
 import standard {
     value String
-    operator "not"(Bool)
 }
 
 import standard.entities {

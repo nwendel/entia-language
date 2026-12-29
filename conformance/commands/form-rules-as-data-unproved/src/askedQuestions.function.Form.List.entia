@@ -9,7 +9,7 @@ function askedQuestions(form: Form, answers: List<Answer>): List<Question> {
             asked := asked |> append(question)
         }
         let toIt := answers |> firstOrNone(lambda answer => answer.question = question.key)
-        if not (toIt is none) {
+        if toIt is not none {
             earlier := earlier |> append(toIt)
         }
     }

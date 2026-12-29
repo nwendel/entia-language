@@ -1,6 +1,6 @@
 action Order.reset() {
     requires {
-        noted: not (self.note is none)
+        noted: self.note is not none
     }
 
     self.forget()

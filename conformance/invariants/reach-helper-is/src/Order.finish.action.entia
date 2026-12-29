@@ -1,0 +1,3 @@
+action Order.finish() {
+    self.status := Done
+}

@@ -6,7 +6,7 @@ function best(trees: List<Tree>): Int {
     var sum := 0
     for each t in trees {
         sum := sum + t.number
-        if not (t.left is none) {
+        if t.left is not none {
             sum := sum + t.left.number
         }
     }

@@ -3,7 +3,7 @@ command overdraw(closed: Bool, amount: Int) {
     if closed {
         account.close()
     }
-    if not (account.status is Open) {
+    if account.status is not Open {
         fail AccountClosed
     }
     if account.balance < amount + fee(amount) {

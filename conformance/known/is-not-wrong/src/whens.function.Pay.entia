@@ -1,0 +1,10 @@
+function whens(pay: Pay): Int {
+    when pay {
+        is Card {
+            return 1
+        }
+        is not Card {
+            return 2
+        }
+    }
+}

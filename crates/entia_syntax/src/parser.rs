@@ -49,6 +49,7 @@ pub fn parse(file: &str, tokens: &[Token], truncated: bool) -> Parse {
         out: Vec::new(),
         last_end: Position { line: 1, column: 1 },
         eof,
+        test: None,
         nesting: 0,
         texts: Vec::new(),
         header: None,
@@ -184,6 +185,16 @@ fn keyword_text(kind: TokenKind, text: &str) -> String {
     }
 }
 
+/// A test with `is` that was parsed: places in the tokens, each end the one
+/// after the last.
+struct Test {
+    /// With the parentheses around it.
+    all: (usize, usize),
+    inner: (usize, usize),
+    is: usize,
+    not: Option<usize>,
+}
+
 struct Parser<'a> {
     file: &'a str,
     tokens: &'a [Token],
@@ -193,6 +204,8 @@ struct Parser<'a> {
     out: Vec<Diagnostic>,
     last_end: Position,
     eof: Position,
+    /// The last test with `is`.
+    test: Option<Test>,
     /// Open `(` and `[` of the argument being parsed (SPEC.md §7.16.3), so
     /// that recovery skips the whole broken member.
     nesting: usize,
@@ -2822,6 +2835,9 @@ fn when_statement(p: &mut Parser<'_>) -> SyntaxKind {
             }
             p.start_node(SyntaxKind::WhenArm);
             p.bump(); // is
+            if p.at_keyword(Keyword::Not) {
+                p.error_unexpected("a case (a `when` names each in the block that runs for it)");
+            }
             // Only patterns stand before the block.
             pattern_set(p, |_| true);
             if p.expect(TokenKind::LeftBrace, "`{`") {
@@ -2917,12 +2933,59 @@ fn value_and(p: &mut Parser<'_>) {
 fn value_not(p: &mut Parser<'_>) {
     if p.at_keyword(Keyword::Not) {
         p.start_node(SyntaxKind::UnaryExpr);
+        let not = p.pos;
         p.bump();
+        p.skip_trivia();
+        let start = p.pos;
         value_not(p);
         p.finish_node();
+        if let Some(test) = p.test.take_if(|t| t.all == (start, p.pos)) {
+            not_before_a_test(p, not, &test);
+        }
     } else {
         comparison(p);
     }
+}
+
+/// `not (a is B)`: what a value is not is written in one way, `a is not B`
+/// (SPEC.md §7.61.1).
+fn not_before_a_test(p: &mut Parser<'_>, not: usize, test: &Test) {
+    if p.failed() {
+        return;
+    }
+    let text = |from: usize, to: usize| -> String {
+        p.tokens[from..to].iter().map(|t| t.text.as_str()).collect()
+    };
+    let at = p.tokens[not].span;
+    let end = p.tokens[test.all.1 - 1].span.end;
+    // The `not` goes over to the `is`, or away with the one that is there.
+    let (word, after) = match test.not {
+        Some(not) => ("is", not + 1),
+        None => ("is not", test.is + 1),
+    };
+    let (from, to) = test.inner;
+    let mut wanted = format!("{}{word}{}", text(from, test.is), text(after, to));
+    // What follows would be read as one more of the names after the `is`.
+    if p.at_keyword(Keyword::Or) && pattern_ahead(p) {
+        wanted = format!("({wanted})");
+    }
+    let mut message = "`not` does not stand before a test with `is`".to_string();
+    // On several lines the parentheses may be what holds them together.
+    let fix = (at.start.line == end.line).then(|| {
+        message += &format!(": write `{wanted}`");
+        Fix::replace(
+            Span {
+                start: at.start,
+                end,
+            },
+            wanted,
+        )
+    });
+    let diagnostic = Diagnostic::new(Code::NotBeforeTest, p.file, at, message)
+        .with_expected(format!("`{word}`"))
+        .with_found("`not`")
+        .with_fix(fix);
+    p.push(diagnostic);
 }
 
 fn at_comparison(p: &Parser<'_>) -> bool {
@@ -2956,11 +3019,18 @@ fn else_expr(p: &mut Parser<'_>) {
 
 fn comparison(p: &mut Parser<'_>) {
     let checkpoint = p.checkpoint();
+    let start = p.pos;
     else_expr(p);
     // `status is Draft or Placed`, `name is none` (SPEC.md §7.61): binds as
     // a comparison does.
     if p.at_keyword(Keyword::Is) {
+        p.skip_trivia();
+        let is = p.pos;
         p.bump();
+        let not = p.at_keyword(Keyword::Not).then(|| {
+            p.bump();
+            p.pos - 1
+        });
         if !(p.at_keyword(Keyword::None)
             || p.at_keyword(Keyword::Function)
             || p.at(TokenKind::UpperName))
@@ -2973,6 +3043,13 @@ fn comparison(p: &mut Parser<'_>) {
         }
         pattern_set(p, pattern_ahead);
         p.wrap(checkpoint, SyntaxKind::IsExpr);
+        let all = (start, p.pos);
+        p.test = Some(Test {
+            all,
+            inner: all,
+            is,
+            not,
+        });
         if at_comparison(p) || p.at_keyword(Keyword::Is) {
             p.error_unexpected(
                 "`and`, `or` or the end of the expression (comparisons do not chain)",
@@ -3267,10 +3344,18 @@ fn primary(p: &mut Parser<'_>) {
         }
         Some(TokenKind::LeftParen) => {
             p.start_node(SyntaxKind::GroupExpr);
+            let open = p.pos;
             p.bump();
             p.nesting += 1;
+            p.skip_trivia();
+            let inside = p.pos;
             value_expr(p);
+            let to = p.pos;
             if p.expect(TokenKind::RightParen, "`)`") {
+                let end = p.pos;
+                if let Some(test) = p.test.as_mut().filter(|t| t.all == (inside, to)) {
+                    test.all = (open, end);
+                }
                 p.nesting -= 1;
             }
             p.finish_node();
@@ -3408,6 +3493,111 @@ mod tests {
         );
     }
 
+    /// `not` before one test with `is` is written `is not` (SPEC.md §7.61.1).
+    #[test]
+    fn not_before_a_test_with_is() {
+        let fixed = |e: &str| {
+            let text = format!("function f(a: Int): Bool {{\n    return {e}\n}}");
+            let (_, diagnostics) = parse_text(&text);
+            let fixes = diagnostics.iter().map(|d| {
+                assert_eq!(d.code, "E0104", "{e}: {}", d.message);
+                d.fix.as_ref().map(|f| f.edits[0].text.clone())
+            });
+            fixes.collect::<Vec<_>>()
+        };
+        let to = |text: &str| vec![Some(text.to_string())];
+        assert_eq!(fixed("not (a is none)"), to("a is not none"));
+        assert_eq!(fixed("not a is none"), to("a is not none"));
+        assert_eq!(fixed("not ((a is B or C)) and b"), to("a is not B or C"));
+        assert_eq!(fixed("not (a is not none)"), to("a is none"));
+        assert_eq!(fixed("not ((a + 1) is B)"), to("(a + 1) is not B"));
+        assert_eq!(
+            fixed("a |> any(lambda b => not (b is C))"),
+            to("b is not C")
+        );
+        assert_eq!(fixed("not not (a is B)"), to("a is not B"));
+        assert_eq!(
+            fixed("not (a |> any(lambda b => b is C) is D)"),
+            to("a |> any(lambda b => b is C) is not D")
+        );
+        // What follows is not to become one of the names of the test.
+        assert_eq!(fixed("not (a is B) or C.d"), to("(a is not B)"));
+        assert_eq!(fixed("not (a is not B) or C.d"), to("(a is B)"));
+        assert_eq!(fixed("not ((a is none)) or C"), to("(a is not none)"));
+        assert_eq!(fixed("(not (a is B)) or C.d"), to("a is not B"));
+        assert_eq!(fixed("not (a is B) or C.d > 1"), to("a is not B"));
+        assert_eq!(fixed("not (a is B) or c"), to("a is not B"));
+        assert_eq!(fixed("not (a is B) and C.d"), to("a is not B"));
+        // Over several lines the parentheses may be needed.
+        assert_eq!(fixed("not (a\n        is none)"), [None]);
+        for e in [
+            "not (a is B and b is C)",
+            "not (a is B) = b",
+            "not (a |> any(lambda b => b is C))",
+            "not (a implies b is C)",
+            "not f(a is B)",
+            "not [a is B]",
+            "not (a = b)",
+            "(a is B) and not b",
+        ] {
+            assert_eq!(fixed(e), [], "{e}");
+        }
+    }
+
+    /// The text with the fix of `E0104` means the opposite of the test that
+    /// the `not` stood before, and the rest stays what it was.
+    #[test]
+    fn the_fix_of_not_before_a_test_keeps_the_meaning() {
+        use crate::ast::{Statement, ValueExpr, ValueExprKind, lower};
+        let read = |text: &str| -> (ValueExpr, Vec<Diagnostic>) {
+            let (root, diagnostics) = parse_text(text);
+            let function = lower(&root, text).function.expect("a function");
+            let Statement::Return(value) = &function.body[0] else {
+                panic!("a return");
+            };
+            (value.clone(), diagnostics)
+        };
+        // Whether it is a test, not of a group, with `is`, and of how many.
+        fn shape(e: &ValueExpr) -> String {
+            match &e.ungrouped().kind {
+                ValueExprKind::Is { not, cases, .. } => format!("{not} {}", cases.len()),
+                ValueExprKind::Binary {
+                    op, left, right, ..
+                } => {
+                    format!("({} {op:?} {})", shape(left), shape(right))
+                }
+                _ => "other".to_string(),
+            }
+        }
+        for test in ["a is B", "a is not B", "a is B or C", "(a is not none)"] {
+            for after in [
+                "",
+                " or C.d",
+                " or C",
+                " or c",
+                " or C.d > 1",
+                " and C.d",
+                " implies C.d",
+            ] {
+                let text =
+                    format!("function f(a: Int): Bool {{\n    return not ({test}){after}\n}}");
+                let (old, diagnostics) = read(&text);
+                let edit = &diagnostics[0].fix.as_ref().expect("a fix").edits[0];
+                let line = text.lines().nth(1).expect("a line");
+                let (from, to) = (edit.span.start.column, edit.span.end.column);
+                let new = format!(
+                    "function f(a: Int): Bool {{\n{}{}{}\n}}",
+                    &line[..from as usize - 1],
+                    edit.text,
+                    &line[to as usize - 1..]
+                );
+                let (new, diagnostics) = read(&new);
+                assert!(diagnostics.is_empty(), "{text}");
+                assert_eq!(shape(&old), shape(&new), "{text}");
+            }
+        }
+    }
+
     #[test]
     fn chains() {
         let body = |e: &str| format!("function f(a: Int): Int {{\n    return {e}\n}}");
@@ -3496,7 +3686,11 @@ mod tests {
     fn is_none_in_a_function() {
         let body = |e: &str| format!("function f(a: Option<Int>): Bool {{\n    return {e}\n}}");
         assert_eq!(codes(&body("a is none")), []);
-        assert_eq!(codes(&body("not (a is none) or a is none")), []);
+        assert_eq!(codes(&body("a is not none or a is none")), []);
+        assert_eq!(codes(&body("a is not B or C or b is not D and c")), []);
+        assert_eq!(codes(&body("a is not")), [("E0100", 2, 20)]);
+        assert_eq!(codes(&body("a is not not none")), [("E0100", 2, 21)]);
+        assert_eq!(codes(&body("a is not none = true")), [("E0100", 2, 26)]);
         // `none` or states follow `is` (SPEC.md §7.27.3, §7.7).
         assert_eq!(codes(&body("a is some")), [("E0100", 2, 17)]);
         // A state after `is` parses (SPEC.md §7.7); the checker says

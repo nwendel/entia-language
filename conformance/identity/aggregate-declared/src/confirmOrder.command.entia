@@ -5,7 +5,7 @@ command confirmOrder(number: Identity<Order>) {
     }
 
     let order := FileDb.get(number)
-    if not (order.status is Draft) {
+    if order.status is not Draft {
         return
     }
     order.confirm()

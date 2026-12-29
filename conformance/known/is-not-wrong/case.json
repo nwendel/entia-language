@@ -1,0 +1,59 @@
+{
+  "milestone": "G26",
+  "spec": [
+    "7.61.1",
+    "7.61.2"
+  ],
+  "description": "A `not` before one test with `is` or `is not`, in parentheses or not, is `E0104`: it is written `is not`, or `is` (`group`, `bare`, `twice`). What may follow `is not` is what may follow `is` (`E0283`, `named`). After `is not Card or Slip` two are left, not one (`E0226`, `known`). A `when` names each case where it runs, so `is not` before a block is `E0100` (`whens`).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0104",
+      "file": "bare.function.Pay.entia",
+      "line": 2,
+      "column": 21
+    },
+    {
+      "code": "E0104",
+      "file": "group.function.Pay.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "known.function.Pay.entia",
+      "line": 5,
+      "column": 12
+    },
+    {
+      "code": "E0283",
+      "file": "named.function.Pay.entia",
+      "line": 2,
+      "column": 31
+    },
+    {
+      "code": "E0283",
+      "file": "named.function.Pay.entia",
+      "line": 2,
+      "column": 51
+    },
+    {
+      "code": "E0104",
+      "file": "twice.function.Option.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0100",
+      "file": "whens.function.Pay.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0100",
+      "file": "whens.function.Pay.entia",
+      "line": 10,
+      "column": 1
+    }
+  ]
+}

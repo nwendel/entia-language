@@ -3,6 +3,5 @@ import standard {
     value Int
     operator "<"(Int, Int)
     operator ">"(Int, Int)
-    operator "not"(Bool)
     operator "or"(Bool, Bool)
 }

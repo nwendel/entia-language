@@ -656,12 +656,19 @@ fn top_pipes(tokens: &[Tok]) -> Vec<usize> {
 /// Whether an operator (`+`, `=`, `and`, ...) is outside any brackets.
 fn top_operator(tokens: &[Tok]) -> bool {
     let mut depth = 0usize;
+    // The `not` of `is not` is no operator, as the `is` is none.
+    let mut after_is = false;
     for token in tokens {
+        let of_test = std::mem::replace(
+            &mut after_is,
+            token.kind == SyntaxKind::Keyword && token.text == "is",
+        );
         if opens(token) {
             depth += 1;
         } else if closes(token) {
             depth = depth.saturating_sub(1);
         } else if depth == 0
+            && !of_test
             && token.kind != SyntaxKind::PipeArrow
             && token.kind != SyntaxKind::ColonEquals
             && (token.operator
@@ -1366,7 +1373,7 @@ mod tests {
 
     #[test]
     fn canonical_layout() {
-        let input = "aggregate  Order{invariants{ab:not(s is A or B)}\ns :S,n:String\nt: T}";
+        let input = "aggregate  Order{invariants{ab:s is not A or B}\ns :S,n:String\nt: T}";
         let expected = "\
 aggregate Order {
     s: S
@@ -1374,7 +1381,7 @@ aggregate Order {
     t: T
 
     invariants {
-        ab: not (s is A or B)
+        ab: s is not A or B
     }
 }
 ";
@@ -1725,8 +1732,8 @@ action Order.confirm(by: User, n: List<Int>) {
         assert_eq!(fmt(input), expected);
         assert_eq!(fmt(expected), expected);
         assert_eq!(
-            fmt("deletion O.purge( ){requires{gone:not(s is A)}}"),
-            "deletion O.purge() {\n    requires {\n        gone: not (s is A)\n    }\n}\n"
+            fmt("deletion O.purge( ){requires{gone:s is not A}}"),
+            "deletion O.purge() {\n    requires {\n        gone: s is not A\n    }\n}\n"
         );
         assert_eq!(
             fmt("constructor O.place(c:C){return O{c:=c,s:=A{x:=c},t:=B}}"),
@@ -1821,9 +1828,9 @@ action Order.ship(id: String) {
     fn is_none_is_spaced_as_words() {
         assert_eq!(
             fmt(
-                "function f(a: Option<Int>): Bool {\n    return not  (a  is  none) or a is none\n}\n"
+                "function f(a: Option<Int>): Bool {\n    return a  is  not  none or a is none\n}\n"
             ),
-            "function f(a: Option<Int>): Bool {\n    return not (a is none) or a is none\n}\n"
+            "function f(a: Option<Int>): Bool {\n    return a is not none or a is none\n}\n"
         );
     }
 

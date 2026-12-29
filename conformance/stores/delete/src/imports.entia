@@ -1,6 +1,5 @@
 import standard {
     operator ">="(Int, Int)
-    operator "not"(Bool)
     operator "or"(Bool, Bool)
     operator "and"(Bool, Bool)
     value Int

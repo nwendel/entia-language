@@ -1,0 +1,3 @@
+function group(pay: Pay): Bool {
+    return not (pay is Card or Slip)
+}

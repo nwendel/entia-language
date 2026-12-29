@@ -5,7 +5,7 @@ function first(order: Order): Option<Int> {
     }
 
     ensures {
-        above: not (result is none) implies result > 3
+        above: result is not none implies result > 3
     }
 
     return order.pay.digits

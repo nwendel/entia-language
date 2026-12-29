@@ -1,0 +1,3 @@
+function bare(pay: Pay): Bool {
+    return true and not pay is Cash
+}

@@ -4,12 +4,12 @@ command purgeThenConfirm(id: Identity<Order>, by: String) {
     }
 
     let first := FileDb.get(id)
-    if not (first.status is Draft) or first.quantity >= 10 {
+    if first.status is not Draft or first.quantity >= 10 {
         return
     }
     FileDb.delete(first.purge())
     let second := FileDb.get(id)
-    if not (second.status is Draft) {
+    if second.status is not Draft {
         return
     }
     second.confirm(by)

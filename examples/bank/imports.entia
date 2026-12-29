@@ -7,7 +7,6 @@ import standard {
     operator "<"(Int, Int)
     operator ">"(Int, Int)
     operator ">="(Int, Int)
-    operator "not"(Bool)
 }
 
 import standard.entities {

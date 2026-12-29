@@ -1,0 +1,6 @@
+function known(pay: Pay): Int {
+    if pay is not Card or Slip {
+        return 1
+    }
+    return pay.digits
+}

@@ -1,0 +1,13 @@
+state Step {
+    start New {
+    }
+    Mid {
+    }
+    Done {
+    }
+
+    transitions {
+        New to Mid
+        Mid to Done
+    }
+}

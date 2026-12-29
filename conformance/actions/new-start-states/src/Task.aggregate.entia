@@ -3,6 +3,6 @@ aggregate Task {
     lifecycle: TaskLifecycle
 
     invariants {
-        neverDone: not (lifecycle is Done)
+        neverDone: lifecycle is not Done
     }
 }

@@ -1,0 +1,5 @@
+action Order.start() {
+    self.pay := Cash
+    self.lines.append(4)
+    self.status := Mid
+}

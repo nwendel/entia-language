@@ -1,7 +1,7 @@
 function runAll(all: List<Option<Loops>>): Int {
     var n := 0
     for each one in all {
-        if not (one is none) {
+        if one is not none {
             n := one.go([one])
         }
     }

@@ -2,5 +2,5 @@ function noneVar(flag: Bool): Bool {
     var current := pick(flag)
     let before := current is none
     current := pick(true)
-    return before and not (current is none)
+    return before and current is not none
 }

@@ -1,0 +1,10 @@
+aggregate Order {
+    identity number: Int
+    lines: List<Int>
+    pay: Pay
+    status: Step
+
+    invariants {
+        fine: status is Done implies okay(pay is not Card or Bill, count(lines))
+    }
+}

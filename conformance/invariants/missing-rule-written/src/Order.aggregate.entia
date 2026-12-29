@@ -5,7 +5,7 @@ aggregate Order {
     sending: Sending
 
     invariants {
-        missing: not (phase is Draft) implies payment is Paid
+        missing: phase is not Draft implies payment is Paid
         sentIsPaid: sending is Sent implies payment is Paid
     }
 }

@@ -7778,7 +7778,13 @@ impl<'a> Checker<'a> {
                 }
             }
             // `status is Draft`, `name is none` (SPEC.md §7.61.1).
-            ValueExprKind::Is { of, cases } => self.is_test(cx, scope, of, cases, quiet),
+            ValueExprKind::Is { of, not, cases } => {
+                let mut test = self.is_test(cx, scope, of, cases, quiet);
+                if *not {
+                    test.expr = test.expr.map(|test| Expr::Not(Box::new(test)));
+                }
+                test
+            }
             ValueExprKind::Name(name) => {
                 if let Some((_, Some(Ty::Deleted(of)))) = scope.named(name)
                     && !steps::is_made(name)

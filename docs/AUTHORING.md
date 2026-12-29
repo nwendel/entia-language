@@ -646,8 +646,8 @@ command play(seed: Int) {
   `E0311`.
 - An option (`Option<Int>`) is tested with `number is none`. Wherever that
   is known to be false, `number` is the `Int` itself: nothing is unwrapped. So
-  in the `else` block, after an `if` whose block returns, in `if not (number is
-  none) { ... }`, in `number is none or number > 3`. It works for a name, a
+  in the `else` block, after an `if` whose block returns, in `if number is not
+  none { ... }`, in `number is none or number > 3`. It works for a name, a
   `var` and a field (`order.note`), until the place is changed (SPEC.md §7.61);
   and for any other expression that is written the same again (`last(order)`),
   until something it reads is changed. What a command or an operation gives is
@@ -1249,6 +1249,11 @@ Open`. A command can `fail` with one; `is OrderStatus` handles it.
 §7.61): a choice, an enumeration (`answer is AuditOption.never`), a state
 dimension (`when order.status { is Draft { ... } is Placed or Shipped { ... } }`), an
 option (`is none`, `is Int`), and what `try` gave.
+
+What something is not is written `is not`: `order.status is not Open`, `found is not
+none`. With several names it is none of them: `order.status is not Open or Picked` is true
+when it is neither. `not (order.status is Open)` is `E0104`; `not` is for everything
+else (`not (a and b)`, `not contains(xs, x)`). A `when` has no `is not`: it names every case.
 
 ## Enumerations: a closed list of named values
 
