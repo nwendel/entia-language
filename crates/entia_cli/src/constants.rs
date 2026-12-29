@@ -37,6 +37,9 @@ pub struct Folded {
     /// The constants whose run ended well, each with the value it gave as
     /// a literal.
     pub worked_out: Vec<(usize, Expr)>,
+    /// The constants whose value has an aggregate or an entity in it, each with
+    /// its error (SPEC.md §7.42.2). Of these `where_kept` picks.
+    pub own: Vec<(usize, Diagnostic)>,
     /// The constants among `worked_out` whose run checked at least one
     /// rule: their rules are checked by running them, not proved (SPEC.md
     /// §7.42.6.2, §7.59.2).
@@ -72,6 +75,7 @@ pub fn fold(
     let mut as_written = Vec::new();
     let mut trapped = Vec::new();
     let mut values = Vec::new();
+    let mut own = Vec::new();
     let mut worked_out = Vec::new();
     let mut ran_rules = Vec::new();
     for (index, function) in program.functions.iter().enumerate() {
@@ -131,7 +135,7 @@ pub fn fold(
         let literal = match literal(program, &function.result, &json["value"]) {
             Ok(literal) => literal,
             Err(Unwritten::Own(ty)) => {
-                out.push(holds_own(function, span_of(&function.name), &ty));
+                own.push((index, holds_own(function, span_of(&function.name), &ty)));
                 continue;
             }
             Err(Unwritten::Unread) => {
@@ -154,6 +158,7 @@ pub fn fold(
         diagnostics: out,
         as_written,
         trapped,
+        own,
         worked_out,
         ran_rules,
     })
@@ -203,6 +208,23 @@ fn broken(program: &Program, check: &Check) -> Diagnostic {
         &mut steps,
     )
     .with_rule(rule, Vec::new())
+}
+
+/// The errors of the constants that keep an aggregate or an entity themselves: one
+/// that uses another of them, itself or through functions, has it from there.
+/// `left` are constants that were not worked out, for an error of their own.
+pub fn where_kept(
+    program: &Program,
+    own: Vec<(usize, Diagnostic)>,
+    left: &[usize],
+) -> Vec<Diagnostic> {
+    let kept: Vec<usize> = (own.iter().map(|(k, _)| *k))
+        .chain(left.iter().copied())
+        .collect();
+    own.into_iter()
+        .filter(|(k, _)| !program.uses(*k, &kept))
+        .map(|(_, diagnostic)| diagnostic)
+        .collect()
 }
 
 /// The error of a constant whose value has an aggregate or an entity in it

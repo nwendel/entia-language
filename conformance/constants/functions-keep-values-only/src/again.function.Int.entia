@@ -1,0 +1,3 @@
+function again(n: Int): function(Int): Int {
+    return next
+}
