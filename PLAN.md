@@ -378,6 +378,7 @@ intrinsic.
     before the talk about failures, the AUDIT console rework and the web demo).
 19. "Prove more about loops in loops" (left by G31, 2026-12-29; waits until bigger builds start again, Niklas 2026-12-29). Three sums in each other of which two inner ones are swapped; two are done.
     And what an action needs through a loop that makes a list, and what the loops of a long command have in common, each 5 to 6 seconds.
+    And the budget test `unproved_calls_on_many_lists` (limit 35 seconds, SPEC §7.43.5): 28 to 42 seconds on a slow machine, before G32 as well, so there it may fail by chance. To be made faster, not given a higher limit.
 
 To review with Niklas (nothing queued):
 
