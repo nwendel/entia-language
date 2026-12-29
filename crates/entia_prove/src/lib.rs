@@ -186,6 +186,54 @@ struct Follows {
     /// The places that never have what is needed there: it is reported where it
     /// is written, and not again of those that call the action (SPEC.md §7.64.6).
     never: HashSet<(String, String)>,
+    /// What was reported of each thing that a body needs or promises, where that is
+    /// more than that it cannot be proved ([`Answered`]).
+    answered: HashMap<AnswerOf, (usize, Vec<Diagnostic>)>,
+}
+
+/// One thing that is asked of a body: the body, what is asked, and which of those
+/// that ask the same.
+type AnswerOf = (usize, String, usize);
+
+/// What is known already of what is asked of a body, where it is read again with
+/// guesses: only what could not be proved is asked again.
+struct Answered {
+    body: usize,
+    /// How often each is asked.
+    all: HashMap<String, usize>,
+    /// How often it was asked up to here.
+    so_far: HashMap<String, usize>,
+}
+
+impl Answered {
+    fn of(subject: &Subject<'_>, program: &Program, obligations: &[Obligation]) -> Self {
+        let body = match subject.body {
+            Body::Expr(e) | Body::Rule(e) | Body::Agrees { expr: e, .. } => {
+                std::ptr::from_ref(e) as usize
+            }
+            Body::Function(k) => guess::place_in_memory(&program.functions[k]),
+            Body::Command(k) => guess::place_in_memory(&program.commands[k]),
+            Body::Action(function) => guess::place_in_memory(function),
+        };
+        let mut all = HashMap::new();
+        for obligation in obligations {
+            *all.entry(joins::goal_key(obligation)).or_default() += 1;
+        }
+        Answered {
+            body,
+            all,
+            so_far: HashMap::new(),
+        }
+    }
+
+    /// Which one `obligation` is, the next one, and how many ask the same.
+    fn next(&mut self, obligation: &Obligation) -> (AnswerOf, usize) {
+        let key = joins::goal_key(obligation);
+        let k = self.so_far.entry(key.clone()).or_default();
+        *k += 1;
+        let all = self.all[&key];
+        ((self.body, key, *k), all)
+    }
 }
 
 /// `need`, one of those of the action `function`, as one that calls the action
@@ -419,6 +467,9 @@ struct Unit<'p> {
     /// While what the rounds of an action's loops keep is looked for: each
     /// obligation about it, with the loop's slot and which invariant.
     keeping: Option<Vec<(usize, usize, usize)>>,
+    /// The functions about whose loops a guess is being read: read in it, they are
+    /// read without their guesses, which may call them again.
+    guessing: Vec<usize>,
     /// Whether what the invariants say after the actions a body calls is not
     /// read: an example is found more easily without it.
     unkept: bool,
@@ -2030,6 +2081,7 @@ impl<'p> Unit<'p> {
             told: HashMap::new(),
             tries: false,
             keeping: None,
+            guessing: Vec::new(),
             unkept: false,
             known: Vec::new(),
             unsaid: false,
@@ -8816,14 +8868,8 @@ impl<'p> Unit<'p> {
                 let read = self.unroll(env, parts, &from, &to, None);
                 self.unkept = unkept;
                 if let Some(ret) = read {
-                    let keeps = self.rounds_kept(parts.keeps);
-                    self.kept_after(
-                        env,
-                        slot,
-                        (&from, &to),
-                        keeps,
-                        ret.as_ref().map(|ret| &ret.cond),
-                    );
+                    let keeps = self.rounds_kept(env, parts.keeps);
+                    self.kept_after(env, slot, (&from, &to), keeps, ret.as_ref());
                     return ret;
                 }
             }
@@ -8852,7 +8898,7 @@ impl<'p> Unit<'p> {
             body,
             ..
         } = *parts;
-        let keeps = self.rounds_kept(keeps);
+        let keeps = self.rounds_kept(env, keeps);
         let function = env.function.expect("a loop is in a function");
         let changes = self.changes(env, parts);
         let range = (from, to);
@@ -8897,7 +8943,7 @@ impl<'p> Unit<'p> {
             }
             env.lets[slot] = None;
             self.passed.extend(passes);
-            self.kept_after(env, slot, range, keeps, ended.as_ref().map(|ret| &ret.cond));
+            self.kept_after(env, slot, range, keeps, ended.as_ref());
             return ended;
         }
         let read = self.ended.len();
@@ -8928,7 +8974,7 @@ impl<'p> Unit<'p> {
                 });
             }
         }
-        self.rounds_keep(env, parts, path);
+        self.rounds_keep(env, parts, path, None);
         let before = env.lets.clone();
         let mut named = Vec::new();
         for (k, cell) in changes.cells.iter().enumerate() {
@@ -8957,7 +9003,7 @@ impl<'p> Unit<'p> {
         let mut each = Vec::new();
         if !keeps.is_empty() {
             let kept = self.constant(&format!("kept before {name}"), "Bool", None);
-            for keeps in keeps {
+            for keeps in keeps.iter().filter(|kept| !kept.of_returned()) {
                 let term = self.quietly(|unit| unit.guessed(env, keeps));
                 each.push(term);
             }
@@ -8976,6 +9022,7 @@ impl<'p> Unit<'p> {
         // A round that does not return keeps them.
         if let Some(mut facts) = facts {
             if let Some(ret) = &returned {
+                self.rounds_keep(env, parts, Some(&facts), Some(ret));
                 facts.push(format!("(not {})", ret.cond));
             }
             let mut above = facts.clone();
@@ -8994,7 +9041,7 @@ impl<'p> Unit<'p> {
                     approximate: true,
                 });
             }
-            self.rounds_keep(env, parts, Some(&facts));
+            self.rounds_keep(env, parts, Some(&facts), None);
         }
         self.guards.truncate(self.guards.len() - round.len());
         env.lets = before;
@@ -9008,10 +9055,22 @@ impl<'p> Unit<'p> {
             self.put(env, cell, value);
         }
         self.again(env, &changes);
-        // Where a round may return, and which is not known: some do.
-        let returns = match &ended {
-            Some(ended) => ended.as_ref().map(|ret| ret.cond.clone()),
-            None => (returned.as_ref()).map(|_| and(&ran, &self.unknown("Bool"))),
+        // Where a round may return, and which is not known: some do, and give some
+        // valid value.
+        let returned = match (ended, returned) {
+            (Some(ended), _) => ended,
+            (None, None) => None,
+            (None, Some(_)) => {
+                let cond = and(&ran, &self.unknown("Bool"));
+                let result = function.refined.result.as_ref();
+                let result = result.unwrap_or(&function.result);
+                let value = self.opaque(result, "returned in the loop");
+                let failed = self.unknown("Int");
+                Some(Ret {
+                    cond,
+                    value: self.ending(env, value, &failed),
+                })
+            }
         };
         // After the last round they hold, with the loop's name the last
         // number: said of values about which nothing else is known, since
@@ -9019,8 +9078,8 @@ impl<'p> Unit<'p> {
         // A round that returned need not have kept them.
         env.lets[slot] = Some(Sym::Int(to.to_string()));
         let mut reached = and(&format!("(and true {})", self.guards.join(" ")), &ran);
-        if let Some(returns) = &returns {
-            reached = and(&reached, &self.not_ended(returns));
+        if let Some(returned) = &returned {
+            reached = and(&reached, &self.not_ended(&returned.cond));
         }
         for invariant in invariants {
             let term = self.quietly(|unit| unit.boolean(env, &invariant.expr, None));
@@ -9043,7 +9102,7 @@ impl<'p> Unit<'p> {
                 self.learn(format!("(=> {reached} {term})"));
             }
         }
-        self.kept_after(env, slot, (&from, &to), keeps, returns.as_ref());
+        self.kept_after(env, slot, (&from, &to), keeps, returned.as_ref());
         env.lets[slot] = None;
         if all {
             self.approximate = approximate;
@@ -9066,32 +9125,29 @@ impl<'p> Unit<'p> {
             }
         }
         self.passed.extend(passes);
-        if let Some(ended) = ended {
-            return ended;
-        }
-        // A `return` in the body: the loop may return, some valid value.
-        returns.map(|cond| {
-            let value = self.opaque(
-                function.refined.result.as_ref().unwrap_or(&function.result),
-                "returned in the loop",
-            );
-            let failed = self.unknown("Int");
-            Ret {
-                cond,
-                value: self.ending(env, value, &failed),
-            }
-        })
+        returned
     }
 
     /// While what rounds keep is looked for: that the invariants `keeps` of
-    /// a loop hold here, before its first round or after one.
-    fn rounds_keep(&mut self, env: &Env<'p>, parts: &Loop<'_>, path: Option<&[String]>) {
+    /// a loop hold here, before its first round or after one, or those of what
+    /// is `returned`, of what a round returns.
+    fn rounds_keep(
+        &mut self,
+        env: &Env<'p>,
+        parts: &Loop<'_>,
+        path: Option<&[String]>,
+        returned: Option<&Ret>,
+    ) {
         let (Some(facts), Some(_)) = (path, &self.keeping) else {
             return;
         };
         let function = env.function.expect("a loop is in a function");
         for (k, kept) in parts.keeps.iter().enumerate() {
-            let term = self.guessed(env, kept);
+            let term = match (returned, kept.of_returned()) {
+                (None, false) => self.guessed(env, kept),
+                (Some(returned), true) => self.of_returned(env, kept, returned),
+                _ => continue,
+            };
             let about = (parts.slot, k, self.obligations.len());
             self.keeping.as_mut().expect("looked for").push(about);
             self.obligations.push(Obligation {
@@ -9108,19 +9164,47 @@ impl<'p> Unit<'p> {
         }
     }
 
+    /// States of what a loop `returned` what its rounds keep of that.
+    fn returned_kept(&mut self, env: &Env<'p>, keeps: &[Guess], returned: &Ret) {
+        for kept in keeps.iter().filter(|kept| kept.of_returned()) {
+            let term = self.quietly(|unit| unit.of_returned(env, kept, returned));
+            let here = self.guards.join(" ");
+            self.learn(format!("(=> (and true {here}) {term})"));
+        }
+    }
+
+    /// What `kept` says of what a round returns, said of `returned`.
+    fn of_returned(&mut self, env: &Env<'p>, kept: &Guess, returned: &Ret) -> String {
+        let mut when = returned.cond.clone();
+        // A run that failed gave nothing.
+        let value = match &returned.value {
+            Sym::Choice { tag, cases } if Self::tells_failing(env.function) => {
+                when = and(&when, &format!("(= {tag} 0)"));
+                cases[0].clone()
+            }
+            value => value.clone(),
+        };
+        let mut inner = env.copy();
+        inner.params.push(value);
+        let term = self.guess(&inner, &kept.expr);
+        format!("(=> {when} {term})")
+    }
+
     /// Those of the invariants `keeps` of a loop that are taken to hold in its
     /// rounds and after it. What always fails is found without what is proved;
     /// and they are proved from the invariants as the body begins, so they are
     /// not known where those are not.
-    fn rounds_kept<'a>(&self, keeps: &'a [Guess]) -> &'a [Guess] {
-        match self.failing.is_some() || self.rules.not_begun {
+    fn rounds_kept<'a>(&self, env: &Env<'p>, keeps: &'a [Guess]) -> &'a [Guess] {
+        let guessing =
+            (env.function).is_some_and(|f| self.guessing.contains(&guess::place_in_memory(f)));
+        match guessing || self.failing.is_some() || self.rules.not_begun {
             true => &[],
             false => keeps,
         }
     }
 
-    /// States after a loop what its rounds keep, `keeps`; `returns` says when it
-    /// returned. What says something of the number of the round, or of the items
+    /// States after a loop what its rounds keep, `keeps`; `returned` is what it
+    /// returned, and when. What says something of the number of the round, or of the items
     /// walked so far, is about the last one, `to`: where no round ran there is
     /// none, and what the loop changes is what it was.
     fn kept_after(
@@ -9129,18 +9213,19 @@ impl<'p> Unit<'p> {
         slot: usize,
         (from, to): (&str, &str),
         keeps: &[Guess],
-        returns: Option<&String>,
+        returned: Option<&Ret>,
     ) {
         if keeps.is_empty() {
             return;
         }
         let mut here = format!("(and true {})", self.guards.join(" "));
-        if let Some(returns) = returns {
-            here = and(&here, &self.not_ended(returns));
+        if let Some(returned) = returned {
+            self.returned_kept(env, keeps, returned);
+            here = and(&here, &self.not_ended(&returned.cond));
         }
         let ran = and(&here, &format!("(<= {from} {to})"));
         let name = env.lets[slot].replace(Sym::Int(to.to_string()));
-        for kept in keeps {
+        for kept in keeps.iter().filter(|kept| !kept.of_returned()) {
             let term = self.quietly(|unit| unit.guessed(env, kept));
             let where_known = match kept.says_the_round(slot) {
                 true => &ran,
@@ -11555,7 +11640,10 @@ fn prove_subject(
         proved,
         resting,
         all,
-    } = joins::proved_in_rows(program, subject, settled, &mut compared);
+    } = match program.again {
+        true => joins::InRows::default(),
+        false => joins::proved_in_rows(program, subject, settled, &mut compared),
+    };
     if let Some(needs) = all {
         follow(program, subject, settled, needs);
         return;
@@ -11583,7 +11671,9 @@ fn prove_subject(
     let mut steps = decided::STEPS;
     // The first obligation that is reported.
     let mut reported = usize::MAX;
+    let mut answered = Answered::of(subject, program, &unit.obligations);
     for (index, obligation) in unit.obligations.iter().enumerate() {
+        let (answer_of, alike) = answered.next(obligation);
         if let Body::Action(function) = subject.body
             && follows_from_call(&unit, function, obligation, &keep)
         {
@@ -11762,6 +11852,18 @@ fn prove_subject(
             Goal::Needs(need) => (&*need.holds, &*need.fails, need.tried, Some(&need.written)),
             _ => ("holds", "does not hold", None, None),
         };
+        if program.again && tried.is_none() {
+            let settled = settled.lock().expect("no proof panicked");
+            if let Some((as_many, said)) = settled.answered.get(&answer_of)
+                && *as_many == alike
+            {
+                if said.iter().any(|d| d.severity == Severity::Error) {
+                    reported = reported.min(index);
+                }
+                out.extend(said.iter().cloned());
+                continue;
+            }
+        }
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
         let span = subject.sites[obligation.site];
@@ -11890,9 +11992,12 @@ fn prove_subject(
             false => format!("{what} {fails} here when {example}"),
         };
         let before = out.len();
+        // What rests on what is reported is asked again with that.
+        let mut open = matches!(answer, Answer::Unknown) && !never;
         match answer {
             Answer::Proved(used, _) => {
                 if fragile(used) {
+                    open = true;
                     out.push(fragile_warning(file, span, used, rule));
                 }
             }
@@ -12035,6 +12140,11 @@ fn prove_subject(
                     *d = d.clone().with_related(&file, at, decided::TOGETHER);
                 }
             }
+        }
+        if !open && !program.again {
+            let mut settled = settled.lock().expect("no proof panicked");
+            let said = out[before..].to_vec();
+            settled.answered.insert(answer_of, (alike, said));
         }
     }
     // What it leaves to its callers, and no call can give it.
@@ -12287,7 +12397,8 @@ fn proved_with_guesses(
         let runs: Vec<&Run<'_>> = open.iter().map(|k| &jobs[*k].run).collect();
         for (k, again) in open.into_iter().zip(in_parallel(&runs, &|| {})) {
             if not_proved(&again.0) < not_proved(&outcomes[k].0) {
-                outcomes[k] = again;
+                let first = std::mem::replace(&mut outcomes[k], again);
+                outcomes[k].1.extend(first.1);
             }
         }
     }

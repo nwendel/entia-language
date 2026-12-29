@@ -22,6 +22,9 @@ pub(super) struct Proving<'a> {
 /// The guesses for each loop of a body, by the slot of its name.
 type OfLoops = Vec<(usize, Vec<Guess>)>;
 
+/// The guesses for the loops of a body, and what its callers ask of what it gives.
+type OfBody = (OfLoops, Vec<Expr>);
+
 /// What the rounds of the loops keep that are proved to: by the function a
 /// loop is in and the slot of its name.
 pub(super) type Rounds = HashMap<(usize, usize), Vec<Guess>>;
@@ -58,7 +61,7 @@ impl std::ops::Deref for Proving<'_> {
     }
 }
 
-fn place_in_memory(function: &Function) -> usize {
+pub(super) fn place_in_memory(function: &Function) -> usize {
     std::ptr::from_ref(function) as usize
 }
 
@@ -85,6 +88,8 @@ enum From {
     Asked,
     /// It is what one round needs of the one before it.
     Needed,
+    /// It is asked of what a round returns, `Param(n)` after the `n` parameters.
+    Returned,
 }
 
 /// The first `count` items of `of`.
@@ -95,6 +100,11 @@ pub(super) struct First {
 }
 
 impl Guess {
+    /// Whether it is about what a round returns, not what it leaves.
+    pub(super) fn of_returned(&self) -> bool {
+        self.from == From::Returned
+    }
+
     /// Whether it reads the number of the round, `slot`, also by the items walked
     /// so far.
     pub(super) fn says_the_round(&self, slot: usize) -> bool {
@@ -123,10 +133,19 @@ const MOST_NUMBERS: usize = 6;
 const RESULT: usize = 1 << 40;
 
 impl<'p> Unit<'p> {
+    /// `e`, what a guess about a loop of the function that `env` is in says.
+    pub(super) fn guess(&mut self, env: &Env<'p>, e: &Expr) -> String {
+        let function = env.function.expect("a loop is in a function");
+        self.guessing.push(place_in_memory(function));
+        let term = self.boolean(env, e, None);
+        self.guessing.pop();
+        term
+    }
+
     /// Whether `kept` holds here, as a term.
     pub(super) fn guessed(&mut self, env: &Env<'p>, kept: &Guess) -> String {
         if kept.firsts.is_empty() {
-            return self.boolean(env, &kept.expr, None);
+            return self.guess(env, &kept.expr);
         }
         let mut inside = env.copy();
         let mut within = "true".to_string();
@@ -149,7 +168,7 @@ impl<'p> Unit<'p> {
                 }
             });
         }
-        let term = self.boolean(&inside, &kept.expr, None);
+        let term = self.guess(&inside, &kept.expr);
         match within.as_str() {
             "true" => term,
             _ => format!("(=> {within} {term})"),
@@ -237,6 +256,12 @@ fn every_statement<'e>(block: &'e [FnStmt], see: &mut dyn FnMut(&'e FnStmt)) {
     }
 }
 
+fn returns(block: &[FnStmt]) -> bool {
+    let mut found = false;
+    every_statement(block, &mut |s| found |= matches!(s, FnStmt::Return(_)));
+    found
+}
+
 fn has_loop(block: &[FnStmt]) -> bool {
     let mut found = false;
     every_statement(block, &mut |s| found |= matches!(s, FnStmt::For { .. }));
@@ -258,7 +283,7 @@ pub(super) fn guessed<'a>(
     // is asked of the function that gives it.
     let order: Vec<At> = found.after.iter().rev().copied().collect();
     let mut asked: HashMap<usize, Vec<Expr>> = HashMap::new();
-    let mut guesses: HashMap<At, OfLoops> = HashMap::new();
+    let mut guesses: HashMap<At, OfBody> = HashMap::new();
     for &at in &order {
         let function = at.function(program);
         let asked_of = match at {
@@ -266,7 +291,7 @@ pub(super) fn guessed<'a>(
             _ => Vec::new(),
         };
         let mut from = Guesser::new(program, function);
-        from.whole(at, asked_of);
+        from.whole(at, asked_of.clone());
         for (callee, what) in from.of_callees {
             let of = asked.entry(callee).or_default();
             if !of.contains(&what) && of.len() < MOST_ASKED {
@@ -274,7 +299,7 @@ pub(super) fn guessed<'a>(
             }
         }
         if !from.found.is_empty() {
-            guesses.insert(at, from.found);
+            guesses.insert(at, (from.found, asked_of));
         }
     }
     // And proved the other way around: what a function that is called keeps
@@ -419,6 +444,11 @@ struct Guesser<'p> {
     of_callees: Vec<(usize, Expr)>,
     /// What holds at every end, on `Param(base)` for what is returned.
     ends: Vec<Expr>,
+    /// What is proved already of each loop, by its slot: what a round needs of
+    /// the one before it for that is not looked for.
+    kept: HashMap<usize, Vec<Guess>>,
+    /// The loops around what is read, by their slots, the innermost last.
+    inside: Vec<usize>,
 }
 
 fn boxed(e: Expr) -> Box<Expr> {
@@ -596,6 +626,22 @@ fn simple(e: &Expr) -> Expr {
             (_, Some(false)) => simple(&Expr::Not(a.clone())),
             _ => e,
         },
+        Expr::Field { of, value, field } => match &**of {
+            Expr::Record { fields, .. } => fields[*field].clone(),
+            Expr::With { base, fields, .. } => match fields.iter().find(|(k, _)| k == field) {
+                Some((_, new)) => new.clone(),
+                None => simple(&Expr::Field {
+                    of: base.clone(),
+                    value: *value,
+                    field: *field,
+                }),
+            },
+            Expr::Shape { of, fields, .. } => match &**of {
+                Expr::Record { fields: all, .. } => all[fields[*field]].clone(),
+                _ => e,
+            },
+            _ => e,
+        },
         Expr::Choose {
             cond,
             then,
@@ -758,6 +804,8 @@ impl<'p> Guesser<'p> {
             found: Vec::new(),
             of_callees: Vec::new(),
             ends: Vec::new(),
+            kept: HashMap::new(),
+            inside: Vec::new(),
         }
     }
 
@@ -861,7 +909,14 @@ impl<'p> Guesser<'p> {
             FnStmt::Return(value) => {
                 let value = value.without_places();
                 let base = self.base;
-                for end in self.ends.clone() {
+                let around = self.inside.last().and_then(|slot| self.kept.get(slot));
+                let kept = |end: &Expr| {
+                    around.is_some_and(|kept| {
+                        (kept.iter()).any(|kept| kept.of_returned() && kept.expr == *end)
+                    })
+                };
+                let ends = self.ends.iter().filter(|end| !kept(end)).cloned();
+                for end in ends.collect::<Vec<_>>() {
                     let end = end.substitute(
                         &|k| match k == base {
                             true => value.clone(),
@@ -1267,6 +1322,13 @@ impl<'p> Guesser<'p> {
                 .map(|k| (*k, None)),
         );
         ends.extend(written.iter().cloned());
+        let all = ends.clone();
+        if let Some(kept) = self.kept.get(&walk.slot) {
+            ends.retain(|e| {
+                let (expr, firsts) = self.with_firsts(e);
+                !(kept.iter()).any(|kept| kept.expr == expr && kept.firsts == firsts)
+            });
+        }
         ends.truncate(MOST_ASKED);
         let asked = guesses.len();
         let of_each = match (walk.body.iter()).any(|s| s.blocks().into_iter().any(has_loop))
@@ -1277,15 +1339,19 @@ impl<'p> Guesser<'p> {
         };
         let mut inner = ends.clone();
         inner.extend(of_each);
+        self.inside.push(walk.slot);
         let begin = self.back(walk.body, inner, &inside);
+        self.inside.pop();
         // What a round needs where it begins, the round before it is to leave.
         let next = arith(ArithOp::Add, Expr::Let(walk.slot), Expr::Int(1));
         let mut needed = Vec::new();
         for e in &begin {
             put(&mut needed, e.clone());
             let mut only = e;
+            // Also where the round does not come to what needs it.
             while let Expr::Implies(_, inner) = only {
                 only = inner;
+                put(&mut needed, only.clone());
             }
             taken_apart(only, &mut needed);
         }
@@ -1314,7 +1380,7 @@ impl<'p> Guesser<'p> {
         }
         // Before the first round nothing is walked.
         let start = arith(ArithOp::Sub, walk.from.without_places(), Expr::Int(1));
-        for e in self.walked_nothing(&ends) {
+        for e in self.walked_nothing(&all) {
             let e = self.substituted(&e, &|k| match k == walk.slot {
                 true => start.clone(),
                 false => Expr::Let(k),
@@ -1322,18 +1388,13 @@ impl<'p> Guesser<'p> {
             put(&mut before, e);
         }
         let base = self.base;
-        let guesses = (guesses.iter().enumerate())
+        let mut guesses: Vec<Guess> = (guesses.iter().enumerate())
             .map(|(k, e)| {
-                let mut read = BTreeSet::new();
-                params_read(e, 0, &mut read);
-                let firsts: Vec<usize> = read.into_iter().filter(|k| *k >= base).collect();
-                let place = |k: usize| firsts.iter().position(|f| *f == k).map(|p| base + p);
+                let (expr, firsts) = self.with_firsts(e);
                 Guess {
                     name: format!("guess {}", k + 1),
-                    expr: e.map_params(&|k| place(k).unwrap_or(k)),
-                    firsts: (firsts.iter())
-                        .map(|k| self.firsts[k - base].clone())
-                        .collect(),
+                    expr,
+                    firsts,
                     from: match k < asked {
                         true => From::Asked,
                         false => From::Needed,
@@ -1342,8 +1403,38 @@ impl<'p> Guesser<'p> {
                 }
             })
             .collect();
+        if returns(walk.body) {
+            for e in &self.ends {
+                let mut read = BTreeSet::new();
+                params_read(e, 0, &mut read);
+                if read.contains(&base) {
+                    guesses.push(Guess {
+                        name: format!("guess {}", guesses.len() + 1),
+                        expr: e.clone(),
+                        firsts: Vec::new(),
+                        from: From::Returned,
+                        proved: false,
+                    });
+                }
+            }
+        }
         self.found.push((walk.slot, guesses));
         before
+    }
+
+    /// `e` as a guess says it: with only the firsts that it reads.
+    fn with_firsts(&self, e: &Expr) -> (Expr, Vec<First>) {
+        let base = self.base;
+        let mut read = BTreeSet::new();
+        params_read(e, 0, &mut read);
+        let firsts: Vec<usize> = read.into_iter().filter(|k| *k >= base).collect();
+        let place = |k: usize| firsts.iter().position(|f| *f == k).map(|p| base + p);
+        (
+            e.map_params(&|k| place(k).unwrap_or(k)),
+            (firsts.iter())
+                .map(|k| self.firsts[k - base].clone())
+                .collect(),
+        )
     }
 
     /// What `ends` say of the items walked so far, said of those before the last
@@ -1547,7 +1638,8 @@ fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
     let mut wrong: HashMap<usize, Vec<bool>> = HashMap::new();
     let mut guesses = Vec::new();
     for ((_, slot), kept) in program.kept.iter().filter(|((f, _), _)| *f == of) {
-        guesses.extend(kept.iter().map(|guess| decided::tried::Guessed {
+        let of_rounds = kept.iter().filter(|guess| !guess.of_returned());
+        guesses.extend(of_rounds.map(|guess| decided::tried::Guessed {
             slot: *slot,
             holds: &guess.expr,
             firsts: (guess.firsts.iter()).map(|f| (&f.of, &f.count)).collect(),
@@ -1559,26 +1651,26 @@ fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
     for (slot, wrong) in wrong {
         let mut wrong = wrong.into_iter();
         let kept = program.kept.get_mut(&(of, slot)).expect("one with guesses");
-        kept.retain(|_| !wrong.next().expect("one for each"));
+        kept.retain(|guess| guess.of_returned() || !wrong.next().expect("one for each"));
     }
 }
 
 /// Of the guesses for the loops of each body of `asked`, those that are proved
 /// to be kept, with what the rounds of the loops of `program` keep already, and
 /// what was proved.
-fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfLoops)>) -> (Rounds, Vec<certify::Proved>) {
+fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<certify::Proved>) {
     let found: Vec<_> = (asked.iter())
         .map(|_| std::sync::Mutex::new(None))
         .collect();
     let jobs: Vec<Run<'_>> = (asked.iter().zip(&found))
-        .map(|((at, loops), found)| -> Run<'_> {
+        .map(|((at, (loops, asked)), found)| -> Run<'_> {
             Box::new(move |_| {
                 let mut now = program.with(program.kept.clone());
                 let function = place_in_memory(at.function(program));
                 // What a round needs of the one before it only where what is
                 // asked is not proved without.
                 let mut tries = Tries::default();
-                let add = |now: &mut Proving<'_>, needed: bool| {
+                let add = |now: &mut Proving<'_>, loops: &OfLoops, needed: bool| {
                     for (slot, guesses) in loops {
                         let kept = now.kept.entry((function, *slot)).or_default();
                         kept.iter_mut().for_each(|kept| kept.proved = true);
@@ -1597,13 +1689,48 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfLoops)>) -> (Rounds, Vec
                             .map(|(slot, _)| now.kept[&(function, *slot)].len())
                             .sum::<usize>()
                     };
-                    add(&mut now, needed);
+                    match needed {
+                        false => add(&mut now, loops, false),
+                        true => {
+                            let mut more = Guesser::new(program, at.function(program));
+                            more.kept = (loops.iter())
+                                .map(|(slot, _)| (*slot, now.kept[&(function, *slot)].clone()))
+                                .collect();
+                            more.whole(*at, asked.clone());
+                            add(&mut now, &more.found, true);
+                        }
+                    }
                     leave_out_wrong(&mut now, *at);
                     let guessed = all(&now);
+                    let show = |now: &Proving<'_>, what: &str| {
+                        if std::env::var("GUESS").is_ok() {
+                            eprintln!("== {what} {}", at.function(program).name);
+                            for ((of, slot), g) in &now.kept {
+                                if *of == function {
+                                    for g in g {
+                                        eprintln!(
+                                            "  {slot} {} {:?} {:?}",
+                                            g.name,
+                                            short(&g.expr),
+                                            g.firsts
+                                                .iter()
+                                                .map(|f| (short(&f.of), short(&f.count)))
+                                                .collect::<Vec<_>>()
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    show(&now, "guesses");
                     while let Some(fewer) = drop_unkept(&now, *at, &mut tries) {
                         now = now.with(fewer);
                     }
-                    if all(&now) == guessed {
+                    show(&now, "kept");
+                    let needs = |(_, guesses): &(usize, Vec<Guess>)| {
+                        guesses.iter().any(|guess| guess.from == From::Needed)
+                    };
+                    if all(&now) == guessed || !loops.iter().any(needs) {
                         break;
                     }
                 }
@@ -1646,7 +1773,7 @@ pub(super) fn with_kept_rounds(program: &Program) -> (Proving<'_>, Vec<certify::
             }
         });
         if !loops.is_empty() {
-            asked.push((at, loops));
+            asked.push((at, (loops, Vec::new())));
         }
     }
     let program = Proving::of(program);
@@ -1741,7 +1868,7 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
                 Answer::Proved(used, proved) => Some((used, proved.unwrap_or(script))),
                 _ => unit.prove_focused(&script),
             },
-            From::Asked | From::Needed => tries.proved(&unit, script),
+            From::Asked | From::Needed | From::Returned => tries.proved(&unit, script),
         };
         match proof {
             Some((used, script)) if !fragile(used) => proofs.push((obligation, script)),
@@ -1769,4 +1896,43 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
         }
     }
     Some(kept)
+}
+
+fn short(e: &Expr) -> String {
+    let a = |e: &Expr| short(e);
+    match e {
+        Expr::Param(k) => format!("p{k}"),
+        Expr::Let(k) => format!("v{k}"),
+        Expr::Int(k) => format!("{k}"),
+        Expr::Order {
+            op, left, right, ..
+        } => format!("({} {op:?} {})", a(left), a(right)),
+        Expr::Arith {
+            op, left, right, ..
+        } => format!("({} {op:?} {})", a(left), a(right)),
+        Expr::Equal { left, right, .. } => format!("({} = {})", a(left), a(right)),
+        Expr::Implies(x, y) => format!("({} => {})", a(x), a(y)),
+        Expr::And(x, y) => format!("({} and {})", a(x), a(y)),
+        Expr::Or(x, y) => format!("({} or {})", a(x), a(y)),
+        Expr::Not(x) => format!("not {}", a(x)),
+        Expr::ListCount(x) => format!("#{}", a(x)),
+        Expr::ListAt { of, position, .. } => format!("{}[{}]", a(of), a(position)),
+        Expr::Call { function, args, .. } => format!(
+            "f{function}({})",
+            args.iter().map(short).collect::<Vec<_>>().join(",")
+        ),
+        e => {
+            let t = format!("{e:?}");
+            let n = t.find(|c| "({ ".contains(c)).unwrap_or(t.len());
+            format!(
+                "{}<{}>",
+                &t[..n],
+                e.children()
+                    .into_iter()
+                    .map(short)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        }
+    }
 }
