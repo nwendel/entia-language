@@ -863,7 +863,7 @@ impl<'p> Reads<'p> {
     }
 }
 
-fn every_expr<'e>(e: &'e Expr, see: &mut dyn FnMut(&'e Expr)) {
+pub(super) fn every_expr<'e>(e: &'e Expr, see: &mut dyn FnMut(&'e Expr)) {
     see(e);
     for part in e.children() {
         every_expr(part, see);
@@ -885,7 +885,7 @@ fn returns(block: &[FnStmt]) -> bool {
     found
 }
 
-fn has_loop(block: &[FnStmt]) -> bool {
+pub(super) fn has_loop(block: &[FnStmt]) -> bool {
     let mut found = false;
     every_statement(block, &mut |s| found |= matches!(s, FnStmt::For { .. }));
     found

@@ -1,0 +1,8 @@
+function phraseHighest(phrases: List<Phrase>): Option<Phrase> {
+    ensures {
+        highest: result is not none implies (phrases |> all(lambda phrase =>
+            kinds(phrase) <= kinds(result)))
+    }
+
+    return phrases |> maxOrNone()
+}

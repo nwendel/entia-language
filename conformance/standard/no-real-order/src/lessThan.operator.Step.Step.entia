@@ -1,0 +1,4 @@
+// Only the next one is greater.
+operator "<"(a: Step, b: Step): Bool {
+    return follows(a.number, b.number)
+}

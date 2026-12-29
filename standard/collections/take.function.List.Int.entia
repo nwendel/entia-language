@@ -1,6 +1,11 @@
 /// The first `many` items of a list, in the order they have: all of them when there are
 /// fewer, none when `many` is 0 or less.
 function take<Item: Type>(items: List<Item>, many: Int): List<Item> {
+    ensures {
+        asMany: many >= 0 and many <= count(items) implies count(result) = many
+        notLonger: count(result) <= count(items)
+    }
+
     var last := many
     if last > count(items) {
         last := count(items)

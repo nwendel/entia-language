@@ -119,6 +119,7 @@ impl Once<'_> {
                 body: vec![FnStmt::Return(e.clone())],
                 commits: Vec::new(),
                 fails: Vec::new(),
+                declared: None,
                 role: Role::Plain,
                 refined: Refined {
                     params: types,

@@ -1,0 +1,15 @@
+// The same order, given as soon as it is known: proved.
+operator "<"(a: Version, b: Version): Bool {
+    for each i in 0 to count(a.parts) - 1 {
+        if i >= count(b.parts) {
+            return false
+        }
+        if (a.parts |> at(i)) < (b.parts |> at(i)) {
+            return true
+        }
+        if (b.parts |> at(i)) < (a.parts |> at(i)) {
+            return false
+        }
+    }
+    return count(a.parts) < count(b.parts)
+}

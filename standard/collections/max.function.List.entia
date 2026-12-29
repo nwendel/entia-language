@@ -4,8 +4,17 @@ function max<Item: Ordered>(items: List<Item>): Item {
         notEmpty: count(items) >= 1
     }
 
+    ensures {
+        highest: items |> all(lambda item => not (result < item))
+    }
+
     var greatest: Item := items |> at(0)
-    for each item in items {
+    for each i in 0 to count(items) - 1 {
+        invariants {
+            highest: items |> take(i + 1) |> all(lambda item => not (greatest < item))
+        }
+
+        let item := items |> at(i)
         if greatest < item {
             greatest := item
         }

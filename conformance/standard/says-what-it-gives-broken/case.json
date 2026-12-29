@@ -1,0 +1,46 @@
+{
+  "milestone": "G34",
+  "spec": [
+    "7.43.6"
+  ],
+  "description": "What a list function of the standard library does not promise and does not hold is refused: `max` is not above every item, `take` may give fewer, `firstOrNone` may find nothing, `countBy` gives one for each key.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "above.function.List.entia",
+      "line": 10,
+      "column": 12,
+      "related": [
+        "above.function.List.entia:7:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "found.function.List.entia",
+      "line": 6,
+      "column": 21,
+      "related": [
+        "found.function.List.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "keys.function.List.entia",
+      "line": 6,
+      "column": 12,
+      "related": [
+        "keys.function.List.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "three.function.List.entia",
+      "line": 6,
+      "column": 21,
+      "related": [
+        "three.function.List.entia:3:9"
+      ]
+    }
+  ]
+}

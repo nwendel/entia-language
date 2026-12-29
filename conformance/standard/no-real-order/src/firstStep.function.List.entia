@@ -1,0 +1,3 @@
+function firstStep(steps: List<Step>): Option<Step> {
+    return steps |> minOrNone()
+}

@@ -1,0 +1,11 @@
+function above(marks: List<Int>): Int {
+    requires {
+        some: count(marks) >= 1
+    }
+
+    ensures {
+        aboveAll: marks |> all(lambda mark => mark < result)
+    }
+
+    return marks |> max()
+}

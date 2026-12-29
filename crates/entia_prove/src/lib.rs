@@ -15,7 +15,7 @@ use entia_check::core::Ty;
 use entia_check::decided::{self, Asked, Given};
 use entia_check::run::{
     ArithOp, Boxed, Expr, FnStmt, Function, Invariant, LoopInvariant, Need, Needed, OrderOp,
-    OwnRule, Program, Requires, Role, declared_name, function_text,
+    OwnRule, Program, Requires, Role, declared_name, function_text, not_standard,
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Severity, Span};
@@ -861,6 +861,12 @@ struct Unit<'p> {
     compares_calls: bool,
     /// Whether there were two to compare.
     compared_calls: bool,
+    /// The body that is read where what a function it calls calls in its turn is a value
+    /// of which only its arguments are known, if that has a loop
+    /// ([`joins::Reading::Kept`]).
+    keeps_calls: Option<&'p Function>,
+    /// Whether one was kept so in a reading "for every position".
+    kept_for_every: bool,
     /// What is known of what the program's constants hold.
     constants: Constants,
     /// Those met of which nothing is known ([`Constants::Values`]).
@@ -2363,6 +2369,8 @@ impl<'p> Unit<'p> {
             met: HashMap::new(),
             compares_calls: false,
             compared_calls: false,
+            keeps_calls: None,
+            kept_for_every: false,
             constants: Constants::Read,
             unknown_constants: Vec::new(),
             given: open::Given::default(),
@@ -2605,6 +2613,8 @@ impl<'p> Unit<'p> {
             met: after.met,
             compares_calls: after.compares_calls,
             compared_calls: after.compared_calls,
+            keeps_calls: after.keeps_calls,
+            kept_for_every: after.kept_for_every,
             lists_compared: after.lists_compared,
             further: after.further,
             said_at: after.said_at,
@@ -5698,6 +5708,13 @@ impl<'p> Unit<'p> {
         })
     }
 
+    /// Whether what is read is in a function that the body calls, where what that one
+    /// calls is not read ([`joins::Reading::Kept`]).
+    fn is_called_inside(&self) -> bool {
+        let read = self.stack.last().map(|r| self.function(r.function));
+        (self.keeps_calls.zip(read)).is_some_and(|(body, read)| !std::ptr::eq(body, read))
+    }
+
     /// The result of a call: the callee's body on the arguments. A call
     /// to a function that is being read already (a function that calls
     /// itself, SPEC.md §7.17.4) is not read through: its result is a
@@ -5705,6 +5722,10 @@ impl<'p> Unit<'p> {
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
         if self.rules.is_given(function) {
+            return self.kept_call(function, &args);
+        }
+        if self.is_called_inside() && guess::has_loop(&callee.body) {
+            self.kept_for_every |= self.bound > 0;
             return self.kept_call(function, &args);
         }
         // The call of a function kept in a field that is not known
@@ -13087,7 +13108,9 @@ fn jobs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> V
             Reads::body(&program.functions[index]),
             move |out| {
                 let subject = function_subject(program, index, false);
+                let before = out.len();
                 prove_subject(program, &subject, settled, out);
+                at_what_was_given(program, &program.functions[index], &mut out[before..]);
             },
         ));
     }
@@ -13205,6 +13228,86 @@ fn failing_jobs<'p>(
         }));
     }
     jobs
+}
+
+/// Says what is wrong in `function`, of the standard library, at what the program
+/// gave it for its types: the operators and functions that a shape asks for (SPEC.md
+/// §7.24.3). The library is right for every type that has what it takes, and it is
+/// not what a program can change.
+fn at_what_was_given(program: &Program, function: &Function, diagnostics: &mut [Diagnostic]) {
+    if diagnostics.is_empty() || not_standard(&function.path) {
+        return;
+    }
+    let mut given: Vec<(&Function, Span)> = Vec::new();
+    let mut see = |e: &Expr| {
+        if let Expr::Call { function, .. } = e
+            && let given_one = &program.functions[*function]
+            && not_standard(&given_one.path)
+            && let Some(at) = given_one.declared
+            && !given.iter().any(|(f, _)| std::ptr::eq(*f, given_one))
+        {
+            given.push((given_one, at));
+        }
+    };
+    guess::every_statement(&function.body, &mut |s| {
+        for e in s.exprs() {
+            guess::every_expr(e, &mut see);
+        }
+    });
+    let Some(((first, at), others)) = given.split_first() else {
+        return;
+    };
+    let named = |f: &Function| {
+        let text = function_text(&f.name);
+        text.split(" for ").next().unwrap_or(&text).to_string()
+    };
+    let called = declared_name(&function.name);
+    // `<List<Int>>` of `max<List<Int>>`, and what is before the functions of
+    // `orderBy<Int, Int>(demo.lambda1)`.
+    let types = &function.name[called.len()..];
+    let types = types.find(">(").map_or(types, |end| &types[..=end]);
+    let types = (types.strip_prefix('<'))
+        .and_then(|types| types.strip_suffix('>'))
+        .unwrap_or(types);
+    for d in diagnostics {
+        let Some(rule) = d.rule.as_ref().filter(|_| d.severity == Severity::Error) else {
+            continue;
+        };
+        let promised = (function.refined.ensures.iter()).find(|e| e.name == rule.name);
+        let Some(promised) = promised else { continue };
+        let with = named(first);
+        d.message = match (d.code == Code::RuleBroken.id(), &d.found) {
+            (true, Some(example)) => format!(
+                "with this {with}, `{called}` for `{types}` does not keep its promise \
+                 `{}` when {example}",
+                rule.name
+            ),
+            (true, None) => format!(
+                "with this {with}, `{called}` for `{types}` does not keep its promise `{}`",
+                rule.name
+            ),
+            (false, _) => format!(
+                "cannot prove that `{called}` for `{types}` keeps its promise `{}` with this \
+                 {with}: it may be right, so write it in a simpler way, or a loop of your own in \
+                 place of `{called}`",
+                rule.name
+            ),
+        };
+        d.file = first.path.clone();
+        d.span = *at;
+        d.related = vec![entia_diagnostics::Related {
+            file: function.path.clone(),
+            span: function.sites[promised.site],
+            message: "what it promises".to_string(),
+        }];
+        for (other, at) in others {
+            *d = (d.clone()).with_related(
+                &other.path,
+                *at,
+                format!("and with this {}", named(other)),
+            );
+        }
+    }
 }
 
 /// Leaves out what is reported of an action where another one calls it

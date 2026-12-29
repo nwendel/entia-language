@@ -1,0 +1,3 @@
+function inOrder(steps: List<Step>): List<Step> {
+    return steps |> orderBy(lambda step => step)
+}

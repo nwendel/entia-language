@@ -1,5 +1,10 @@
 /// The first item of a list for which `test` gives true, or none when there is no such item.
 function firstOrNone<Item: Type>(items: List<Item>, test: function(Item): Bool): Option<Item> {
+    ensures {
+        passes: result is not none implies test(result)
+        noneWhenNone: result is none implies not (items |> any(test))
+    }
+
     for each item in items {
         if test(item) {
             return item

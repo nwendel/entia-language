@@ -1,5 +1,9 @@
 /// Whether a list has an item equal to `item`.
 function contains<Item: Value>(items: List<Item>, item: Item): Bool {
+    ensures {
+        isIn: result = (items |> any(lambda other => other = item))
+    }
+
     for each other in items {
         if other = item {
             return true

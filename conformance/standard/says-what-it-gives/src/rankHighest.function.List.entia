@@ -1,0 +1,7 @@
+function rankHighest(items: List<Rank>): Option<Rank> {
+    ensures {
+        noneAbove: result is not none implies (items |> all(lambda item => not (result < item)))
+    }
+
+    return items |> maxOrNone()
+}

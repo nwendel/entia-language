@@ -796,7 +796,9 @@ function demoMoney(): Money {
   own), `min`, `max` (the list must be shown not to be empty),
   `minOrNone`, `maxOrNone`, `orderBy`, `contains`, `count` with a test and
   `firstOrNone`, `first` (there must be such an item: test `any`
-  with the same test first), and `take(items, 3)`, the first 3 (all where there are fewer). Written
+  with the same test first), and `take(items, 3)`, the first 3 (all where there are fewer). What each
+  gives is in its `ensures`, and proofs know it: no item is above `max(items)`. For `min` and `max` a `<` of your own must be a real order (`a < b` and `b < c` give `a < c`, never `a < a`), else it is `E0310` at that `<`. `f(a) < f(b)` always is one. One that is not proved to be
+  is `E0311`: compare lists by position (`for each i in 0 to count(a.parts) - 1`) and `return` as soon as you know. Written
   as a chain: `lines |> where(lambda line => line.quantity > 0) |>
   sum(lambda line => line.price)`. A program may have its own function of
   one of these names for other parameter types (`sum(a: Money, b:

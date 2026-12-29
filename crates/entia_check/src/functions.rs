@@ -3155,6 +3155,7 @@ impl<'a> Checker<'a> {
                             fails: Vec::new(),
                             pasted: Vec::new(),
                             read_names: Default::default(),
+                            declared: None,
                             role: Role::Plain,
                             refined: crate::run::Refined {
                                 params: inner
@@ -4027,6 +4028,7 @@ impl<'a> Checker<'a> {
             fails: Vec::new(),
             pasted: Vec::new(),
             read_names: Default::default(),
+            declared: Some(function.name.span),
             role: Role::Plain,
             refined,
         })
@@ -4400,6 +4402,7 @@ impl<'a> Checker<'a> {
             fails: Vec::new(),
             pasted: Vec::new(),
             read_names: std::mem::take(&mut self.read_names),
+            declared: None,
             role: Role::Plain,
             refined,
         })

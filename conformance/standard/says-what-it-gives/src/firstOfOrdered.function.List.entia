@@ -1,0 +1,7 @@
+function firstOfOrdered(marks: List<Int>): Int {
+    requires {
+        some: count(marks) >= 1
+    }
+
+    return marks |> orderBy(lambda mark => mark) |> at(0)
+}

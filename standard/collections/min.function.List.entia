@@ -4,8 +4,17 @@ function min<Item: Ordered>(items: List<Item>): Item {
         notEmpty: count(items) >= 1
     }
 
+    ensures {
+        lowest: items |> all(lambda item => not (item < result))
+    }
+
     var least: Item := items |> at(0)
-    for each item in items {
+    for each i in 0 to count(items) - 1 {
+        invariants {
+            lowest: items |> take(i + 1) |> all(lambda item => not (item < least))
+        }
+
+        let item := items |> at(i)
         if item < least {
             least := item
         }

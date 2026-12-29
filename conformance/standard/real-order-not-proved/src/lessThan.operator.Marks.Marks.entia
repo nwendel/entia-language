@@ -1,0 +1,20 @@
+// By the first mark that differs: a real order, kept in two flags that no proof follows.
+operator "<"(a: Marks, b: Marks): Bool {
+    var decided := false
+    var less := false
+    for each i in 0 to count(a.each) - 1 {
+        if not decided and i < count(b.each) {
+            if (a.each |> at(i)) < (b.each |> at(i)) {
+                decided := true
+                less := true
+            }
+            if (b.each |> at(i)) < (a.each |> at(i)) {
+                decided := true
+            }
+        }
+    }
+    if decided {
+        return less
+    }
+    return count(a.each) < count(b.each)
+}

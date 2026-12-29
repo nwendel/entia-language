@@ -1,0 +1,23 @@
+{
+  "milestone": "G34",
+  "spec": [
+    "7.43.6"
+  ],
+  "description": "The list functions of the standard library say what they give, and a program proves its own promises with it: `max` and `min` for every type with a real order (by several fields, by what a loop adds up, by how many different words it has, the other way round, a case by the `<` of the choice), `orderBy`, `take` and `firstOrNone`.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "heaviest",
+      "trace": false,
+      "output": {
+        "function": "heaviest",
+        "result": "ok",
+        "value": {
+          "name": "c",
+          "grams": 5
+        }
+      }
+    }
+  ]
+}

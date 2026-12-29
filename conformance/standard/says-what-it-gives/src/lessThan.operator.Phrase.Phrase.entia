@@ -1,0 +1,3 @@
+operator "<"(a: Phrase, b: Phrase): Bool {
+    return kinds(a) < kinds(b)
+}

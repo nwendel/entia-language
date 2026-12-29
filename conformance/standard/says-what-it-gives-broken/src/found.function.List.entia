@@ -1,0 +1,7 @@
+function found(marks: List<Int>): Option<Int> {
+    ensures {
+        there: result is not none
+    }
+
+    return marks |> firstOrNone(lambda mark => mark > 3)
+}

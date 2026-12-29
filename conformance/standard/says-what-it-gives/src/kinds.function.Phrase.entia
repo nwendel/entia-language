@@ -1,0 +1,4 @@
+// How many different words it has: a count of what loops made.
+function kinds(phrase: Phrase): Int {
+    return count(phrase.words |> countBy(lambda word => word))
+}

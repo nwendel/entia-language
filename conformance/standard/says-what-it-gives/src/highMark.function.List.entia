@@ -1,0 +1,11 @@
+function highMark(marks: List<Int>): Int {
+    ensures {
+        high: result > 3
+    }
+
+    let found := marks |> firstOrNone(lambda mark => mark > 3)
+    if found is none {
+        return 4
+    }
+    return found
+}

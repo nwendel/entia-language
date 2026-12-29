@@ -1,0 +1,3 @@
+function follows(a: Int, b: Int): Bool {
+    return a + 1 = b
+}

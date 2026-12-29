@@ -1,0 +1,3 @@
+operator "<"(a: Rank, b: Rank): Bool {
+    return b.place < a.place
+}

@@ -1,0 +1,34 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    value String
+    operator "*"(Int, Int)
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+    operator "<"(String, String)
+    operator "<="(Int, Int)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator ">="(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function at(List, Int)
+    function count(List)
+    function countBy(List, function)
+    function firstOrNone(List, function)
+    function max(List)
+    function maxOrNone(List)
+    function min(List)
+    function orderBy(List, function)
+    function sum(List, function)
+    function take(List, Int)
+}

@@ -1,0 +1,7 @@
+function cardHighest(items: List<Card>): Option<Card> {
+    ensures {
+        noneAbove: result is not none implies (items |> all(lambda item => not (result < item)))
+    }
+
+    return items |> maxOrNone()
+}

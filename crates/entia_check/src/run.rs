@@ -2015,6 +2015,10 @@ pub struct Function {
     /// §7.60.3), in the order its body first meets them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fails: Vec<String>,
+    /// Where its name is written, or the operator between the quotes; none for
+    /// what no file declares under a name, as a lambda.
+    #[serde(skip)]
+    pub declared: Option<Span>,
     #[serde(skip)]
     pub role: Role,
     /// What only the proofs read (SPEC.md §7.23): the types with their

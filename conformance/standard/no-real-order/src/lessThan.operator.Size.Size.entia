@@ -1,0 +1,4 @@
+// Nothing is less than itself.
+operator "<"(a: Size, b: Size): Bool {
+    return a.number <= b.number
+}
