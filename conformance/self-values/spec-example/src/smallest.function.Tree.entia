@@ -1,0 +1,10 @@
+function smallest(tree: Tree): Int {
+    var least := tree
+    for each step in 1 to 1000 {
+        if least.left is none {
+            return least.number
+        }
+        least := least.left
+    }
+    return least.number
+}

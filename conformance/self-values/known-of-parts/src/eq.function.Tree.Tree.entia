@@ -1,0 +1,11 @@
+function eq(a: Tree, b: Tree): Int {
+    requires {
+        same: a = b
+    }
+
+    ensures {
+        n: result = b.number
+    }
+
+    return a.number
+}

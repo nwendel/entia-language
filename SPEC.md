@@ -721,15 +721,14 @@ at most one third of the name's length, and at least 1). `List` and `Option`
 take exactly one type argument; other types take none (`E0209
 wrong-type-arity`, at the type name).
 
-5.3 Values must not contain themselves by embedding: a cycle of value types
-through fields that does not pass through `List` or an aggregate reference is
-`E0208 recursive-value` (it would have infinite size). A cycle that passes
-through an `Option`, a case of a choice or the fields of a state has an end,
-but what is proved of a value that holds itself that way is not there yet:
-`E0900`, construct `value that holds itself` (before 2026-12-25 it was accepted
-and the check of anything that used it ran into its own end). A chain or a tree
-of any depth is written with a `List`. Each
-cycle is reported once, at the name of the value in the cycle whose file
+5.3 **A value may contain itself** (since 2026-12-29; §7.65), directly or through other
+values, wherever a value of it can be made: where it can end. An empty `List`, a `none`, another case of a choice
+and another state of a `state` are ends. One of which no value can ever be made is `E0208
+recursive-value`: `value Loop { next: Loop }`, or `value Ping { pong: Pong }` with
+`value Pong { ping: Ping }`. So is one that **is** itself: a refinement whose base leads back to it,
+a combination that is one of its own sides, or choices that are cases of each other
+(`value Ping is Pong or Int` with `value Pong is Ping or String`, §7.65.2). Each such
+group is reported once, at the name of the value in it whose file
 comes first in path order (§10.1).
 
 5.4 **No `unique` for now (2026-12-11).** `unique` was a field marker
@@ -5057,10 +5056,13 @@ What the program does not use stays as it is written: the digits of a
 number (`1.50`, `1E+3`, a number past the largest `Int`) and the order of the
 members; only blanks and the way characters are escaped become those of
 §12.4. Of a member that is there twice, the last value counts. A file that is not
-UTF-8, not JSON, or has lists and objects more than 128 levels deep, is
+UTF-8, not JSON, or has lists and objects more than 2,000 levels deep (128 before 2026-12-29), is
 refused with a `reason` that says at which character (`db.json is not JSON: it
 stops being JSON at character 12`). When the file cannot be opened or read at all, the
 `reason` ends with the words of the operating system.
+
+Nothing is written that could not be read again: a run that gives a store an aggregate which would nest deeper than that in the file, or
+changes one that a store has so that it would, fails with `TooDeep` (§12.8). `MemoryDb` does the same.
 
 `MemoryDb` keeps the same in the memory of the host, which starts empty:
 for `entia run` that is each run, for a host that runs many commands (a
@@ -5235,7 +5237,8 @@ function(Int): Int`, asked with `is function(Int): Int`). It is
   `Option` (`List<Positive> or List<Int>`). A value or a function of other types that has to be
   made again (§7.63.4) is another value, so `Box<Positive> or Box<Int>` are two cases.
   Two refinements of `Int` may be cases of one choice;
-- the choice itself as a case.
+- the choice itself as a case (`value Own is Own or Int`: every value of it would be of both). Inside a `List`, an `Option`
+  or a value it may be there (§7.65).
 
 A case that is not declared is `E0201` as for any type, and a case must be
 imported like any type (§7.21). Importing the choice (`value Hint`) does
@@ -8808,11 +8811,12 @@ type with more than 32 types inside one another, is `E0900`, construct
 parameters that would make another.
 
 7.49.7 **Values that contain themselves.** §5.3 holds for values with
-type parameters: one that contains a value made from itself directly,
-whatever the types (`value Wrap<Item: Type> { inner: Wrap<Item> }`), is
-`E0208` at its name; and so is a value that contains itself through a
+type parameters: one of which none can be made, whatever the types
+(`value Wrap<Item: Type> { inner: Wrap<Item> }`), is
+`E0208` at its name; and so is one that contains itself through a
 value made for it (`value Tree { box: Box<Tree> }` with `value
-Box<Item: Type> { item: Item }`). A value that holds itself with other
+Box<Item: Type> { item: Item }`), where that has no end either. `value Tree<Item: Type> { item: Item, left:
+Option<Tree<Item>> }` has one. A value that holds itself with other
 types than its own type parameters, in their order, would make ever
 bigger types of itself (`value Grow<Item: Type> { inner:
 Option<Grow<List<Item>>> }`): `E0900`, construct `value that holds
@@ -10643,6 +10647,77 @@ action Order.reprice(line: Identity<Line>) {
 - Where it is not proved to be false on every run the program is accepted, as in §7.64.2, and the
   need is proved at each call.
 
+### 7.65 Values that contain themselves (2026-12-29, G22)
+
+Niklas, 2026-12-25: "queue it". Until then a value could hold itself in a `List` and nowhere else: a menu with
+submenus was a value, and a tree with a left and a right side was not.
+
+```entia
+value Tree {
+    number: Int
+    left: Option<Tree>
+    right: Option<Tree>
+
+    invariants {
+        smaller: left is none or left.number < number
+        larger: right is none or right.number > number
+    }
+}
+```
+
+```entia
+value Sum is Int or Add or Twice
+```
+
+```entia
+value Add {
+    left: Sum
+    right: Sum
+}
+```
+
+7.65.1 **The rule.** A value may contain itself, in every place where a type of a value is written: a field, a `List`, an `Option`,
+a case of a choice, a field of a state, a type argument, what a function takes or gives; directly or through others, at any depth. The one question is whether a value of it can be made,
+that is, whether it can end. It is worked out from below: a value can be made when all it always has can be; a choice when one of its cases can be;
+a `state` when what one of its states has can be; a `List`, an `Option` and a function can always be made. What is left when nothing more can be added is `E0208` (§5.3).
+
+```
+Loop.value.entia:1:7: error[E0208] no `Loop` can ever be made: it always holds another one; hold it in a `List` or an `Option`, or give it a case that holds none
+```
+
+7.65.2 **What a value is, is no part of it.** A refinement is one of its base, a combination each of its sides and a value
+of a case is one of its choice. Going around there gives nothing new to hold, only another name for the same value, so a type that is itself that way is `E0208` too,
+also where one could be made: with `value Ping is Pong or Int` and `value Pong is Ping or String`, `3` would be a `Ping`, and as a `Ping` a `Pong`, and as that a `Ping`
+again, in as many ways as one likes. With an `Option`, a `List` or a value in between there is a part, and it is accepted: `value Maybe is Option<Maybe> or Int`.
+
+7.65.3 **How it is used** is as any other value: `Tree { number := 2, left := one, right := none }`, `tree.left`, `with`,
+`is`, `when`, `=` (equal when every part is, to the last), a constant, a field of an aggregate, an argument. It becomes one of a wider type as §7.63 says.
+
+7.65.4 **Proofs.** The invariants of a value hold for every value of the type, so they hold for each part that is one, at any depth. The proofs
+know them of a part from where the body reads it: after `if tree.left is none { return 0 }`, that `tree.left.number < tree.number`, and
+of `tree.left.left` what the invariants say of `tree.left`. What is written out is known part by part. Two equal values have equal parts,
+and a function gives the same for both. An example of a rule that is false shows the parts that the rule reads
+(`tree.number = 5, tree.left is set = true, tree.left.number = 0`).
+
+What is said of **all** parts of a tree takes a function that calls itself for each, and such a function is refused for now, since
+it is not known to end (`E0312`; "Let functions walk through trees" in PLAN.md). So a sum of a whole tree cannot be written yet; a way down one side
+is a loop.
+
+```entia
+function smallest(tree: Tree): Int {
+    var least := tree
+    for each step in 1 to 1000 {
+        if least.left is none {
+            return least.number
+        }
+        least := least.left
+    }
+    return least.number
+}
+```
+
+7.65.5 **When the program runs**, a value can be as deep as §12.8 says, and in the file of a store as §7.28.6 says.
+
 ## 8. Formatting
 
 8.1 `entia format [<path>...]` rewrites each `.entia` file (directories are
@@ -11826,6 +11901,10 @@ nothing more runs. Each expression is evaluated as §7.17.3 says:
 - A call evaluates its arguments and then the function's body with them.
   Calls nest at most 1000 deep, the function that is run being the
   first: a call that would be the 1001st fails with `TooDeep` (X4).
+- A value may contain itself (§7.65) to any depth that the machine can follow. Two values are compared, and one is written,
+  read or given to a store, by going into it part by part; one that nests too deep for that ends the run with `TooDeep` too.
+  At least 10,000 values inside one another are not. (Before 2026-12-29 the run stopped with an error of the machine.)
+  `entia run` prints lists and objects that are more than 2,000 levels deep on one line, as `--compact` does.
 - What is certain to fail so on every run is refused before it runs (§7.62).
 
 Except for the right sides just named, every part of an expression is

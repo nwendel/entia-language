@@ -1,0 +1,5 @@
+function same(): Bool {
+    let a := go()
+    let b := go()
+    return a = b and a.left = b.left and not (a = a.left)
+}

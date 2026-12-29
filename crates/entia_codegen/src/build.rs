@@ -3362,6 +3362,10 @@ impl Gen<'_> {
             I::I32Eqz,
             I::If(BlockType::Empty),
         ]);
+        // Written before anything is kept: a value may nest too deep for it
+        // (SPEC.md §12.8).
+        let held = f.local(rf(BUF));
+        f.ops([I::Call(self.held_json_fn()), I::LocalSet(held)]);
         for effect in &command.commits {
             let k = IMPORTS
                 .iter()
@@ -3396,8 +3400,6 @@ impl Gen<'_> {
         }
         // The result when it names aggregates or the trace was asked for
         // (SPEC.md §12.4); nothing to print otherwise.
-        let held = f.local(rf(BUF));
-        f.ops([I::Call(self.held_json_fn()), I::LocalSet(held)]);
         f.op(I::GlobalGet(self.tracing_global()));
         f.get(held);
         f.ops([

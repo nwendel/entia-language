@@ -1,0 +1,14 @@
+function best(trees: List<Tree>): Int {
+    ensures {
+        p: result >= 0
+    }
+
+    var sum := 0
+    for each t in trees {
+        sum := sum + t.number
+        if not (t.left is none) {
+            sum := sum + t.left.number
+        }
+    }
+    return sum
+}

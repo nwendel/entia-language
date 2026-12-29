@@ -1,0 +1,7 @@
+function item(t: Tree<Int>): Int {
+    ensures {
+        same: result = t.item
+    }
+
+    return t.item
+}

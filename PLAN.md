@@ -64,7 +64,7 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
 
-## Now and next (kept current; last updated 2026-12-28)
+## Now and next (kept current; last updated 2026-12-29)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review. Since 2026-12-28 two at a time, as a trial (Niklas: "can some stuff be done in parallel and still avoid too
@@ -73,17 +73,22 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 Running:
 
 - "Prove loops one step at a time" (3 below).
-- "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22, 7 below). The rule for the whole build: a value may hold itself, directly or through others,
+- Last done: "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
-  One rule for a `List`, an `Option`, a choice and a state. In several pull requests:
-  1. Done: a choice that reaches itself (`value Own is Own or Int`, two choices with each other as a case, `value Maybe is Option<Maybe> or Int`, a refinement of a
-     choice as its case) is still refused, and no longer makes `entia check` end with a stack overflow where a body gives it a value that fits no case. The rule: whether a
-     choice takes a value is asked of each choice once, in every place that asks. Before it, `entia run` in a folder with such a choice crashed.
+  One rule for a `List`, an `Option`, a choice and a state. In two pull requests:
+  1. Done: whether a choice takes a value is asked of each choice once, in every place that asks. Before it, a choice that reaches itself
+     (`value Own is Own or Int`) made `entia check` end with a stack overflow, and `entia run` in a folder with one crashed.
      Found on the way and fixed: a value that was of the choice expected already could change its case when it was given back (`value Basic is Bool or List<Basic> or List<Int>`,
      `value Wide is List<Basic> or Basic`: a `Wide` holding a `List<Basic>` became one holding a `Basic`, not equal to the one it was). And checking two groups of choices
      that hold each other took longer for each way from one to another; each pair of types is asked of once now.
-  2. Open: the rule itself, in the checker, the run, the prover and Lean.
-- Last done: "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
+  2. Done: the rule itself, in the checker, the run, the prover and Lean (SPEC §5.3, §7.65). Such a value works everywhere a value does: made, read, compared, in a
+     constant, kept in an aggregate and in `db.json`. Values may be thousands of levels deep; one too deep for the memory of a run ends it with `TooDeep`, in place of a crash,
+     and `db.json` takes 2,000 levels (it was 128).
+  Left, each for good reason:
+  - A type that is itself by what it *is*, not by what it holds, stays refused (`E0208`; `value Ping is Pong or Int` with `value Pong is Ping or String`): a limit there will
+    always be, as `3` would be a `Ping` in as many ways as one likes.
+  - What is so of every part of a tree, and any function that calls itself for each part: a big piece of its own, queued as "Let functions walk through trees" (13 below).
+- Before it: "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
   the whole build: look for work that is done for nothing and take it out, so that `entia check` and `entia run` are faster too, and drop no test and no check. In
   three pull requests:
   1. Done: a run makes machine code only for what it uses. Of a small `entia run` two thirds of the work was making it for the whole program,
@@ -271,8 +276,7 @@ intrinsic.
     so "`pay.exp` is a number" on its own would accept wrong programs.
 5. (Done, see above: "Make an order loaded twice the same".)
 6. (Done, see above: "Change states with an assignment".)
-7. "Let values contain themselves": through an `Option`, a choice or a state. Then a value can
-   be deeper than the 128 levels a `db.json` may have (SPEC §7.28.6): settle that there.
+7. (Done, see above: "Let values contain themselves".)
 8. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
 9. "Test a value's rules with `is`": `if text is OrderNo { ... }` runs the rules of the refinement,
@@ -621,10 +625,6 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   Left by 3b-2 (rule 9; not queued):
   - Three new intrinsics, provisional: `<` on `String`, `Date` and `Instant`; part
     of Niklas's planned review of the intrinsics.
-  - A value that holds itself through an `Option`, a case or a state (`value Tree {
-    left: Option<Tree> }`) is `E0900`; before, it was accepted and the build
-    crashed where it was used. The prover has to learn it (SPEC §5.3); a `List`
-    works today.
   - Texts are ordered by character number only; the order of a language is
     not there.
   - A state is written by its name where its `state` is expected, never as
@@ -1335,8 +1335,7 @@ named here):
   3` where the state before always has `by` is refused. Inside the compiler: two forms
   of `when`, and two ways to find the type of an argument.
 - States, choices and texts ("Left by 3b-2"): a state or a
-  choice in a text; `let s := Open` without its type; a value that holds itself
-  through an `Option`, a choice or a state; `Size or Int`; a state as a side of a
+  choice in a text; `let s := Open` without its type; `Size or Int`; a state as a side of a
   combination; `var next := pay` where `pay is Card`; the order of texts by
   character number.
 - Operators and what a call means ("Left by 3c-1", "Left by G8"): `=`, `/=` and new symbols; two

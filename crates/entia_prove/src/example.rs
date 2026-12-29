@@ -59,6 +59,10 @@ impl Inputs {
 /// The most items an example has in its lists.
 const MOST_ITEMS: usize = 300;
 
+/// How deep into one another the parts of an example are written out, at most,
+/// for each time that it is asked for.
+const MOST_DEEP: usize = 6;
+
 /// The type of each part of a value, and that part, but for the items of lists.
 fn parts<'s>(unit: &Unit<'_>, ty: &Ty, sym: &'s Sym) -> Vec<(Ty, &'s Sym)> {
     let typed = |types: Vec<Ty>, syms: &'s [Sym]| types.into_iter().zip(syms).collect();
@@ -148,11 +152,24 @@ impl Unit<'_> {
     /// What none is given for stays as it is.
     fn with_given(&mut self, ty: &Ty, sym: &Sym, given: &Values) -> Sym {
         let term = |term: &String| given.get(term).unwrap_or(term).clone();
-        let mut inner = (parts(self, ty, sym).into_iter())
-            .map(|(ty, part)| (ty, part.clone()))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .map(|(ty, part)| self.with_given(&ty, &part, given))
+        // What it may hold is gone into where it is said to: a value that contains
+        // itself has such a part at every depth.
+        let held = |k: usize| match sym {
+            Sym::Option { some, .. } => term(some).parse::<bool>().ok(),
+            Sym::Choice { tag, .. } if !self.kept_tag_terms.contains(tag) => {
+                literal(&term(tag)).map(|case| case == k as i64)
+            }
+            _ => Some(true),
+        };
+        let inner = (parts(self, ty, sym).into_iter().enumerate())
+            .map(|(k, (ty, part))| (ty, part.clone(), held(k)))
+            .collect::<Vec<_>>();
+        let mut inner = (inner.into_iter())
+            .map(|(ty, part, held)| match held {
+                Some(true) => self.with_given(&ty, &part, given),
+                Some(false) => self.unread(&ty),
+                None => part,
+            })
             .collect::<Vec<_>>();
         match sym {
             // The part of a refinement is the value itself.
@@ -286,7 +303,10 @@ impl Unit<'_> {
         // An item is read in another way at its own position than at any: what is then
         // left is asked again, of the same example, until that says nothing more. What
         // is asked may have names that the script does not have yet.
-        while let Some(solved) = &solved {
+        // A value that contains itself may have parts without end that the script says
+        // nothing of: those stay unknown.
+        for _ in 0..MOST_DEEP {
+            let Some(solved) = &solved else { break };
             let asked = unit.asked_of(types, &syms);
             let Some(Example { given, .. }) = solved.values(&unit.names_from(names), &asked) else {
                 break;
@@ -331,7 +351,15 @@ impl Unit<'_> {
                     None => Given::Unwritten(number),
                 }
             }),
-            (_, Sym::Record(..)) => Some(Given::Record(all(parts(self, ty, sym)))),
+            (_, Sym::Record(value, _)) => {
+                let fields = parts(self, ty, sym).into_iter().enumerate();
+                let each = fields.map(|(k, (ty, part))| {
+                    let one = self.program.boxed.field(*value, k);
+                    boxed::written(one, &ty, part)
+                        .map_or(Given::Unknown, |(ty, part)| self.written_out(ty, part))
+                });
+                Some(Given::Record(each.collect()))
+            }
             // Its fields and then its states, each with the fields it holds.
             (
                 _,
@@ -364,11 +392,14 @@ impl Unit<'_> {
                 "false" => Some(Given::None),
                 _ => None,
             },
-            (_, Sym::Choice { tag, .. }) => {
+            (Ty::Choice(name), Sym::Choice { tag, .. }) => {
                 let case = literal(tag).and_then(|case| usize::try_from(case).ok());
                 case.and_then(|case| {
                     let held = parts(self, ty, sym);
                     let (ty, held) = held.get(case)?;
+                    let choice = self.choice_index(name);
+                    let (ty, held) =
+                        boxed::written(self.program.boxed.case(choice, case), ty, held)?;
                     Some(Given::Case(case, Box::new(self.written_out(ty, held))))
                 })
             }

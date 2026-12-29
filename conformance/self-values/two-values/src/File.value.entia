@@ -1,0 +1,7 @@
+value File {
+    size: Int
+
+    invariants {
+        some: size >= 0
+    }
+}

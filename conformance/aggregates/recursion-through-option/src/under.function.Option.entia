@@ -1,0 +1,10 @@
+function under(of: Option<Category>): String {
+    if of is none {
+        return ""
+    }
+    let parent := of.parent
+    if parent is none {
+        return of.name
+    }
+    return parent.name
+}

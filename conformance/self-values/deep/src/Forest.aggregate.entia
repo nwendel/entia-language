@@ -1,0 +1,4 @@
+aggregate Forest {
+    identity number: Int
+    tree: Tree
+}

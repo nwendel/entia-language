@@ -1,0 +1,87 @@
+function trees(): List<Tree> {
+    let a0 := Tree {
+        number := 5
+        left := none
+        right := none
+        kids := []
+    }
+    let a1 := Tree {
+        number := 3
+        left := a0
+        right := none
+        kids := []
+    }
+    let a2 := Tree {
+        number := 2
+        left := a1
+        right := a0
+        kids := []
+    }
+    let a3 := Tree {
+        number := 3
+        left := a2
+        right := none
+        kids := []
+    }
+    let a4 := Tree {
+        number := 2
+        left := a3
+        right := a0
+        kids := [a1]
+    }
+    let a5 := Tree {
+        number := 1
+        left := a4
+        right := a0
+        kids := [a3]
+    }
+    let a6 := Tree {
+        number := 3
+        left := a3
+        right := a1
+        kids := []
+    }
+    let a7 := Tree {
+        number := 1
+        left := a1
+        right := a3
+        kids := []
+    }
+    let a8 := Tree {
+        number := 6
+        left := a6
+        right := none
+        kids := [a2]
+    }
+    let a9 := Tree {
+        number := 3
+        left := none
+        right := a3
+        kids := []
+    }
+    let a10 := Tree {
+        number := 1
+        left := a5
+        right := a7
+        kids := [a3, a6]
+    }
+    let a11 := Tree {
+        number := 1
+        left := a5
+        right := a4
+        kids := [a8, a9]
+    }
+    let a12 := Tree {
+        number := 3
+        left := a11
+        right := a8
+        kids := [a10]
+    }
+    let a13 := Tree {
+        number := 2
+        left := a5
+        right := a12
+        kids := [a0]
+    }
+    return [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13]
+}

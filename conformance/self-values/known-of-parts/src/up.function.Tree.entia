@@ -1,0 +1,10 @@
+function up(t: Tree): Tree {
+    ensures {
+        kept: result.left = t.left
+    }
+
+    return Tree {
+        number := t.number + 1
+        left := t.left
+    }
+}

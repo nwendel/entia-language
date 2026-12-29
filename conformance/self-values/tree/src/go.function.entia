@@ -1,0 +1,11 @@
+function go(): Tree {
+    return Tree {
+        number := 1
+        left := leaf(2)
+        right := Tree {
+            number := 3
+            left := leaf(4)
+            right := none
+        }
+    }
+}

@@ -1,0 +1,5 @@
+value Tree {
+    number: Int
+    left: Option<Tree>
+    kids: List<Tree>
+}

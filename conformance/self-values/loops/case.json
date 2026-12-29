@@ -1,0 +1,15 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "Loops that go down a tree, make one and read a list of them, with what is known of each.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[2,7,4]}\n"
+    }
+  ]
+}

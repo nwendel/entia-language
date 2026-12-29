@@ -1,0 +1,11 @@
+function tried(): Bool {
+    let all := trees()
+    for each t in all {
+        for each u in all {
+            if not right(t, u, picked(t, u)) {
+                return false
+            }
+        }
+    }
+    return true
+}

@@ -43,6 +43,25 @@ inductive Data where
   deriving Repr, Inhabited
 
 mutual
+/-- In how many lists and objects the innermost part of a JSON value is. -/
+def Data.levels : Data → Nat
+  | .list items => itemLevels items + 1
+  | .object members => memberLevels members + 1
+  | _ => 0
+
+def itemLevels : List Data → Nat
+  | [] => 0
+  | d :: ds => max d.levels (itemLevels ds)
+
+def memberLevels : List (String × Data) → Nat
+  | [] => 0
+  | (_, d) :: ms => max d.levels (memberLevels ms)
+end
+
+/-- How deep the lists and objects of a store's file may nest (SPEC §7.28.6). -/
+def fileLevels : Nat := 2000
+
+mutual
 /-- Two JSON values say the same: the order of an object's members does not
 matter. -/
 def Data.same : Data → Data → Bool

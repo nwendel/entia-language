@@ -1,0 +1,4 @@
+function shoes(): String {
+    let clothes := Category { name := "clothes", parent := none }
+    return under(Category { name := "shoes", parent := clothes })
+}

@@ -213,6 +213,7 @@ fn same(a: &Rule, b: &Rule) -> bool {
 
 /// The rules of `program` that contradict each other (SPEC.md §7.64).
 pub fn contradictions(program: &Program) -> Contradictions {
+    let program = &*boxed::boxed(program);
     let mut all: Vec<Of<'_>> = (0..program.values.len()).map(Of::Value).collect();
     all.extend((0..program.refinements.len()).map(Of::Refinement));
     all.extend((0..program.entities.len() + program.aggregates.len()).map(Of::Owner));

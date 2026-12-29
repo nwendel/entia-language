@@ -1,0 +1,15 @@
+function go(): Sum {
+    return Add {
+        left := Num {
+            n := 1
+        }
+        right := Add {
+            left := Num {
+                n := 2
+            }
+            right := Num {
+                n := 3
+            }
+        }
+    }
+}

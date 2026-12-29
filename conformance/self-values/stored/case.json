@@ -1,0 +1,247 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.5",
+    "7.28.6"
+  ],
+  "description": "A tree and a sum in the fields of an aggregate, kept in db.json and changed by an action.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "add",
+      "arguments": [
+        "1",
+        "4"
+      ],
+      "stdout": "",
+      "db": {
+        "Forest": [
+          {
+            "number": 1,
+            "tree": {
+              "number": 3,
+              "left": {
+                "number": 2,
+                "left": {
+                  "number": 1,
+                  "left": null
+                }
+              }
+            },
+            "sum": {
+              "Add": {
+                "a": {
+                  "Int": 4
+                },
+                "b": {
+                  "Add": {
+                    "a": {
+                      "Int": 1
+                    },
+                    "b": {
+                      "Int": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "show",
+      "stdout": "grown\n",
+      "db": {
+        "Forest": [
+          {
+            "number": 1,
+            "tree": {
+              "number": 4,
+              "left": {
+                "number": 3,
+                "left": {
+                  "number": 2,
+                  "left": {
+                    "number": 1,
+                    "left": null
+                  }
+                }
+              }
+            },
+            "sum": {
+              "Add": {
+                "a": {
+                  "Int": 4
+                },
+                "b": {
+                  "Add": {
+                    "a": {
+                      "Int": 1
+                    },
+                    "b": {
+                      "Int": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "add",
+      "arguments": [
+        "2",
+        "7"
+      ],
+      "stdout": "",
+      "db": {
+        "Forest": [
+          {
+            "number": 1,
+            "tree": {
+              "number": 4,
+              "left": {
+                "number": 3,
+                "left": {
+                  "number": 2,
+                  "left": {
+                    "number": 1,
+                    "left": null
+                  }
+                }
+              }
+            },
+            "sum": {
+              "Add": {
+                "a": {
+                  "Int": 4
+                },
+                "b": {
+                  "Add": {
+                    "a": {
+                      "Int": 1
+                    },
+                    "b": {
+                      "Int": 2
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "number": 2,
+            "tree": {
+              "number": 3,
+              "left": {
+                "number": 2,
+                "left": {
+                  "number": 1,
+                  "left": null
+                }
+              }
+            },
+            "sum": {
+              "Add": {
+                "a": {
+                  "Int": 7
+                },
+                "b": {
+                  "Add": {
+                    "a": {
+                      "Int": 1
+                    },
+                    "b": {
+                      "Int": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "command": "show",
+      "stdout": "grown\ngrown\n",
+      "db": {
+        "Forest": [
+          {
+            "number": 1,
+            "tree": {
+              "number": 5,
+              "left": {
+                "number": 4,
+                "left": {
+                  "number": 3,
+                  "left": {
+                    "number": 2,
+                    "left": {
+                      "number": 1,
+                      "left": null
+                    }
+                  }
+                }
+              }
+            },
+            "sum": {
+              "Add": {
+                "a": {
+                  "Int": 4
+                },
+                "b": {
+                  "Add": {
+                    "a": {
+                      "Int": 1
+                    },
+                    "b": {
+                      "Int": 2
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "number": 2,
+            "tree": {
+              "number": 4,
+              "left": {
+                "number": 3,
+                "left": {
+                  "number": 2,
+                  "left": {
+                    "number": 1,
+                    "left": null
+                  }
+                }
+              }
+            },
+            "sum": {
+              "Add": {
+                "a": {
+                  "Int": 7
+                },
+                "b": {
+                  "Add": {
+                    "a": {
+                      "Int": 1
+                    },
+                    "b": {
+                      "Int": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

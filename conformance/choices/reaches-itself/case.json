@@ -4,23 +4,17 @@
     "5.3",
     "7.29.4"
   ],
-  "description": "A choice that holds itself as a case, through another choice, an `Option` or a refinement: whether it takes a value is asked of each choice once, so the check ends for a value that fits no case, in a `let`, a `return`, a comparison and a list.",
+  "description": "A choice that is itself by its cases, through another choice or a refinement (`E0208`, once per cycle), or that holds itself in an `Option` or a `List`: whether it takes a value is asked of each choice once, so the check ends for a value that fits no case, in a `let`, a `return`, a comparison and a list.",
   "verdict": "rejected",
   "diagnostics": [
     {
-      "code": "E0900",
-      "file": "Maybe.value.entia",
-      "line": 1,
-      "column": 7
-    },
-    {
-      "code": "E0900",
+      "code": "E0208",
       "file": "Narrow.value.entia",
       "line": 1,
       "column": 7
     },
     {
-      "code": "E0900",
+      "code": "E0208",
       "file": "One.value.entia",
       "line": 1,
       "column": 7
@@ -32,14 +26,8 @@
       "column": 14
     },
     {
-      "code": "E0900",
+      "code": "E0208",
       "file": "Ping.value.entia",
-      "line": 1,
-      "column": 7
-    },
-    {
-      "code": "E0900",
-      "file": "Some.value.entia",
       "line": 1,
       "column": 7
     },

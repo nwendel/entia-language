@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.65.1"
+  ],
+  "description": "Values that contain themselves and can end: through an `Option`, a `List`, a case of a choice, a state, a function, a value with type parameters, a refinement and several choices around.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[{\"Int\":1},{\"Add\":{\"a\":{\"Int\":1},\"b\":{\"Add\":{\"a\":{\"Int\":2},\"b\":{\"Int\":3}}}}}]}\n"
+    }
+  ]
+}

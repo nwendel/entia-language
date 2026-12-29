@@ -1,0 +1,19 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65"
+  ],
+  "description": "`with` on a value that holds itself.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":{\"number\":3,\"left\":{\"number\":3,\"left\":null}}}\n"
+    },
+    {
+      "command": "same",
+      "stdout": "{\"function\":\"same\",\"result\":\"ok\",\"value\":true}\n"
+    }
+  ]
+}

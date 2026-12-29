@@ -1,0 +1,14 @@
+function wide(): Tree<Pay> {
+    let t: Tree<Card> := Tree {
+        item := Card {
+            n := 1
+        }
+        next := Tree {
+            item := Card {
+                n := 2
+            }
+            next := none
+        }
+    }
+    return t
+}

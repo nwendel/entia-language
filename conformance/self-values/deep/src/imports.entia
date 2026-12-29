@@ -1,0 +1,18 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    operator "="(Item, Item)
+}
+
+import standard.console {
+    effect Console
+}
+
+import standard.entities {
+    type Identity
+}
+
+import standard.storage {
+    effect FileDb
+}

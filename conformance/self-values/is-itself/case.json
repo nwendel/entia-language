@@ -1,0 +1,30 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.65.2",
+    "7.29.2"
+  ],
+  "description": "Types that are themselves by their base or their cases, also where a value could be made; and three around that hold themselves in a field, which are accepted.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0208",
+      "file": "Narrow.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0281",
+      "file": "Own.value.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0208",
+      "file": "Ping.value.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

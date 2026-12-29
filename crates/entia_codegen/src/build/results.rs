@@ -169,40 +169,38 @@ impl Gen<'_> {
 
     /// Whether a value of type `ty` has anything to check.
     pub(super) fn needs_check(&self, ty: &Ty) -> bool {
-        let program = self.program;
-        match ty {
-            Ty::Refined { base, .. } => {
-                !program.rule_chain(ty).is_empty() || self.needs_check(base)
-            }
-            Ty::Identity { base, .. } => self.needs_check(base),
-            Ty::Option(inner) => self.needs_check(inner),
-            Ty::List(element) => self.needs_check(element),
-            Ty::ValueRef(name) => {
-                let index = self.value_index(name);
-                !self.value_rules(index).is_empty() || self.members_need_check(name)
-            }
-            Ty::Choice(name) => self.members_need_check(name),
-            Ty::EntityRef(name) => {
-                !self.rules_of(name).1.is_empty() || self.members_need_check(name)
-            }
-            Ty::Aggregate(name) => {
-                let a = self.aggregate_index(name);
-                let aggregate = &self.program.aggregates[a];
-                !aggregate.lists.is_empty()
-                    || !self.rules_of(name).1.is_empty()
-                    || self.members_need_check(name)
-            }
-            _ => false,
-        }
+        self.checks_in(ty, &mut Vec::new())
     }
 
-    fn members_need_check(&self, name: &str) -> bool {
-        let members = self.program.members_of(name);
-        members.fields.iter().any(|t| self.needs_check(t))
-            || (members.states.iter())
-                .flatten()
-                .flatten()
-                .any(|t| self.needs_check(t))
+    /// The same, but for the declarations `seen` before, which may hold
+    /// themselves: whether one has is asked of each once.
+    fn checks_in<'t>(&'t self, ty: &'t Ty, seen: &mut Vec<&'t str>) -> bool {
+        let program = self.program;
+        let (name, own) = match ty {
+            Ty::Refined { base, .. } => {
+                return !program.rule_chain(ty).is_empty() || self.checks_in(base, seen);
+            }
+            Ty::Identity { base: of, .. } | Ty::Option(of) | Ty::List(of) => {
+                return self.checks_in(of, seen);
+            }
+            Ty::ValueRef(name) => (name, !self.value_rules(self.value_index(name)).is_empty()),
+            Ty::Choice(name) => (name, false),
+            Ty::EntityRef(name) => (name, !self.rules_of(name).1.is_empty()),
+            Ty::Aggregate(name) => {
+                let aggregate = &program.aggregates[self.aggregate_index(name)];
+                let rules = !self.rules_of(name).1.is_empty();
+                (name, rules || !aggregate.lists.is_empty())
+            }
+            _ => return false,
+        };
+        if own || seen.contains(&name.as_str()) {
+            return own;
+        }
+        seen.push(name);
+        let members = program.members_of(name);
+        (members.fields.iter())
+            .chain(members.states.iter().flatten().flatten())
+            .any(|t| self.checks_in(t, seen))
     }
 
     /// The invariants of a value, by their index among the invariants.

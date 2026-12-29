@@ -9,6 +9,7 @@ use entia_check::run::{
 };
 use entia_codegen::{Check, CheckedRule};
 use entia_diagnostics::{Code, Diagnostic, Rule, Span, unmarked};
+use serde::Deserialize;
 use serde_json::Value;
 
 /// Whether a function of the run form is a constant: only a constant's
@@ -93,7 +94,10 @@ pub fn fold(
                 continue;
             }
         };
-        let json: Value = serde_json::from_str(&output)
+        // A value may nest as deep as a run can follow.
+        let mut reader = serde_json::Deserializer::from_str(&output);
+        reader.disable_recursion_limit();
+        let json = Value::deserialize(&mut reader)
             .map_err(|e| format!("the run of `{}` gave no JSON: {e}", function.name))?;
         if json["result"] != "ok" {
             let failure = json["failure"]["name"]

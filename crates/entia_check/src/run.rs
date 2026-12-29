@@ -2166,6 +2166,28 @@ pub struct Program {
     pub broken: Vec<Broken>,
     #[serde(skip)]
     pub(crate) alike: crate::alike::Alike,
+    /// Which parts are a list of the one item they are for: only the proofs hold
+    /// a value that contains itself so, and set this.
+    #[serde(skip)]
+    pub boxed: Boxed,
+}
+
+/// The fields of values and the cases of choices that lead back to the value
+/// or the choice they are in, by its index and theirs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Boxed {
+    pub fields: HashSet<(usize, usize)>,
+    pub cases: HashSet<(usize, usize)>,
+}
+
+impl Boxed {
+    pub fn field(&self, value: usize, field: usize) -> bool {
+        self.fields.contains(&(value, field))
+    }
+
+    pub fn case(&self, choice: usize, case: usize) -> bool {
+        self.cases.contains(&(choice, case))
+    }
 }
 
 impl Program {

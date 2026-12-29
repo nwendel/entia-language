@@ -1,0 +1,7 @@
+command add(number: Identity<Forest>, depth: Int) {
+    uses {
+        FileDb
+    }
+
+    FileDb.insert(Forest.create(number, grow(depth)))
+}

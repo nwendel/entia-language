@@ -1,0 +1,10 @@
+function g(t: Tree): Tree {
+    ensures {
+        n: result.left = t
+        m: result.number = t.number
+    }
+
+    return t with {
+        left := t
+    }
+}

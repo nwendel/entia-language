@@ -1,0 +1,13 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    operator "+"(Int, Int)
+    operator "="(Item, Item)
+    operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
+}
+
+import standard.collections {
+    function count(List)
+}

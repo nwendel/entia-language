@@ -1,0 +1,10 @@
+value Tree {
+    number: Int
+    left: Option<Tree>
+    right: Option<Tree>
+
+    invariants {
+        smaller: left is none or left.number < number
+        larger: right is none or right.number > number
+    }
+}

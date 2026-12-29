@@ -28,6 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 mod apart;
+mod boxed;
 pub mod certify;
 mod changes;
 pub mod constants;
@@ -46,6 +47,7 @@ mod sums;
 
 pub use contradict::{Contradictions, contradictions};
 
+use boxed::Told;
 use changes::{Before, Cell, Changes, Ending, Shared, site_of};
 use contradict::RuleId;
 use failing::What;
@@ -93,6 +95,27 @@ enum Sym {
         tags: Vec<String>,
         held: Vec<Sym>,
     },
+}
+
+/// The lists that were found to be so: of a value that a loop puts inside another
+/// in each round, what it holds is looked at once. They are known by where they are
+/// in memory, and held weakly so that no other list gets that place.
+#[derive(Clone, Default)]
+struct Checked(HashMap<*const Vec<Sym>, std::rc::Weak<Vec<Sym>>>);
+
+impl Checked {
+    /// Whether every item is so, as `is` says.
+    fn every(&mut self, items: &Rc<Vec<Sym>>, is: impl Fn(&Sym, &mut Checked) -> bool) -> bool {
+        let place = Rc::as_ptr(items);
+        if self.0.contains_key(&place) {
+            return true;
+        }
+        let every = items.iter().all(|item| is(item, self));
+        if every && !items.is_empty() {
+            self.0.insert(place, Rc::downgrade(items));
+        }
+        every
+    }
 }
 
 /// What an obligation is about, for the message.
@@ -362,6 +385,16 @@ struct Unit<'p> {
     /// The values whose invariants `valid` is stating, inside out: a value
     /// that holds itself (in a list) is not gone into again.
     validating: Vec<usize>,
+    /// Whether what is read is inside such a part already.
+    in_one: bool,
+    /// While `valid` says what is taken to be so: when it is.
+    valid_when: Option<Vec<String>>,
+    /// What is known of the parts not written out, by the list each is held as.
+    to_tell: HashMap<(String, Vec<String>), Told>,
+    /// The lists that hold nothing long ([`Unit::joined`]).
+    short: Checked,
+    /// Those of names and literals only ([`settled`]).
+    plain: Checked,
     /// Every constant declared, with its sort, in order.
     consts: Declared<()>,
     /// The constants that stand for the parameters, with what they are
@@ -1572,18 +1605,22 @@ fn one_of_known(tag: &str) -> Option<(String, String, String)> {
 
 /// Whether every part of `sym` is a name or a literal, so that `defined`
 /// leaves it as it is.
-fn settled(sym: &Sym) -> bool {
+fn settled(sym: &Sym, plain: &mut Checked) -> bool {
     let leaf = |t: &String| !t.starts_with('(') || literal(t).is_some();
+    if let Sym::List(items) = sym {
+        return plain.every(items, settled);
+    }
+    let mut settled = |sym: &Sym| settled(sym, plain);
     match sym {
         Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => leaf(t),
-        Sym::Record(_, parts) => parts.iter().all(settled),
+        Sym::Record(_, parts) => parts.iter().all(&mut settled),
         Sym::Option { some, value } => leaf(some) && settled(value),
-        Sym::List(items) => items.iter().all(settled),
+        Sym::List(_) => unreachable!("looked at above"),
         Sym::Items(count, of) => leaf(count) && of.is_none(),
-        Sym::Choice { tag, cases } => leaf(tag) && cases.iter().all(settled),
+        Sym::Choice { tag, cases } => leaf(tag) && cases.iter().all(&mut settled),
         Sym::Entity {
             fields, tags, held, ..
-        } => fields.iter().chain(held).all(settled) && tags.iter().all(leaf),
+        } => fields.iter().chain(held).all(&mut settled) && tags.iter().all(leaf),
     }
 }
 
@@ -1912,6 +1949,7 @@ struct Mark {
     kept_called: bool,
     calls: usize,
     long_lists: usize,
+    same_lists: usize,
 }
 
 struct Env<'p> {
@@ -1999,6 +2037,11 @@ impl<'p> Unit<'p> {
         Unit {
             program,
             validating: Vec::new(),
+            in_one: false,
+            valid_when: None,
+            to_tell: HashMap::new(),
+            short: Checked::default(),
+            plain: Checked::default(),
             consts: Declared::default(),
             shown: Vec::new(),
             kept_tags: Vec::new(),
@@ -2200,6 +2243,7 @@ impl<'p> Unit<'p> {
             approximate: self.approximate,
             calls: self.calls.len(),
             long_lists: self.long_lists.len(),
+            same_lists: self.same_lists.len(),
         }
     }
 
@@ -2259,6 +2303,8 @@ impl<'p> Unit<'p> {
             let gone = self.long_lists.split_off(mark.long_lists);
             (self.list_terms).retain(|_, term| !gone.iter().any(|(name, ..)| term.contains(name)));
         }
+        // When two lists are equal may be said by such a name, or a constant.
+        self.same_lists.truncate(mark.same_lists);
         self.calls.truncate(mark.calls);
         (self.calls_by.values_mut()).for_each(|calls| calls.retain(|k| *k < mark.calls));
         self.read_calls.truncate(mark.read_calls);
@@ -2438,12 +2484,12 @@ impl<'p> Unit<'p> {
             ListDef::Named(name, outer) => {
                 // Its items are functions of the positions of the items
                 // it is inside, then of its own (SPEC.md §7.43.5).
-                let name = format!("{name}[]");
-                let mut positions = outer;
+                let mut positions = outer.clone();
                 positions.push(position.to_string());
-                let outer = std::mem::replace(&mut self.position, positions);
-                let item = self.any(element, &name, false);
-                self.position = outer;
+                let around = std::mem::replace(&mut self.position, positions);
+                let item = self.any(element, &format!("{name}[]"), false);
+                self.position = around;
+                self.tell(&name, &outer, &item);
                 item
             }
             ListDef::Known(items) => {
@@ -2797,14 +2843,8 @@ impl<'p> Unit<'p> {
                 // says its count is at least 0. The same list at the same
                 // positions is the same one, so read again it is too.
                 if !self.position.is_empty() {
-                    let key = (name.to_string(), self.position.clone());
-                    if let Some(&list) = self.inner_lists.get(&key) {
-                        return Sym::Items(count, Some(list));
-                    }
-                    self.lists
-                        .push(ListDef::Named(key.0.clone(), key.1.clone()));
-                    self.inner_lists.insert(key, self.lists.len() - 1);
-                    return Sym::Items(count, Some(self.lists.len() - 1));
+                    let list = self.list_in(name.to_string(), self.position.clone());
+                    return Sym::Items(count, Some(list));
                 }
                 self.state(format!("(>= {count} 0)"));
                 self.lists
@@ -2816,7 +2856,8 @@ impl<'p> Unit<'p> {
             }
             Ty::Refined { base, .. } | Ty::Identity { base, .. } => self.any(base, name, show),
             Ty::Choice(choice) => {
-                let cases = self.choice(choice).cases.clone();
+                let decl = self.choice_index(choice);
+                let cases = self.program.choices[decl].cases.clone();
                 let tag = format!("{name} case");
                 let kept = choice.starts_with("function(");
                 // A function inside what a function read where it was written
@@ -2833,7 +2874,12 @@ impl<'p> Unit<'p> {
                 if kept {
                     self.kept_tag_terms.insert(tag.clone());
                 }
-                let names: Vec<String> = cases.iter().map(case_name).collect();
+                let names: Vec<String> = (cases.iter().enumerate())
+                    .map(|(k, case)| match self.program.boxed.case(decl, k) {
+                        true => case_name(boxed::item_type(case)),
+                        false => case_name(case),
+                    })
+                    .collect();
                 if show {
                     let tags = match kept {
                         true => &mut self.kept_tags,
@@ -2843,8 +2889,14 @@ impl<'p> Unit<'p> {
                 }
                 let outer = self.inside_function;
                 self.inside_function |= kept;
-                let cases = (cases.iter().zip(&names))
-                    .map(|(case, of)| self.any(case, &format!("{name} as {of}"), show))
+                let cases = (cases.iter().zip(&names).enumerate())
+                    .map(|(k, (case, of))| {
+                        let part = format!("{name} as {of}");
+                        match self.program.boxed.case(decl, k) {
+                            true => self.any_one(case, &part, show),
+                            false => self.any(case, &part, show),
+                        }
+                    })
                     .collect();
                 self.inside_function = outer;
                 Sym::Choice { tag, cases }
@@ -2856,7 +2908,8 @@ impl<'p> Unit<'p> {
                     index,
                     fields
                         .iter()
-                        .map(|f| {
+                        .enumerate()
+                        .map(|(k, f)| {
                             // In an action the aggregate before the step
                             // has no name: its fields are read by theirs
                             // (SPEC.md §7.12.11).
@@ -2864,7 +2917,10 @@ impl<'p> Unit<'p> {
                                 "" => f.name.clone(),
                                 _ => format!("{name}.{}", f.name),
                             };
-                            self.any(&f.ty, &field, show)
+                            match self.program.boxed.field(index, k) {
+                                true => self.any_one(&f.ty, &field, show),
+                                false => self.any(&f.ty, &field, show),
+                            }
                         })
                         .collect(),
                 )
@@ -2926,13 +2982,14 @@ impl<'p> Unit<'p> {
         }
     }
 
-    fn choice(&self, name: &str) -> &'p entia_check::core::ChoiceDecl {
-        let program = self.program;
-        program
-            .choices
-            .iter()
-            .find(|c| c.name == name)
+    fn choice_index(&self, name: &str) -> usize {
+        (self.program.choices.iter())
+            .position(|c| c.name == name)
             .expect("a declared choice")
+    }
+
+    fn choice(&self, name: &str) -> &'p entia_check::core::ChoiceDecl {
+        &self.program.choices[self.choice_index(name)]
     }
 
     fn value_index(&self, name: &str) -> usize {
@@ -2966,8 +3023,11 @@ impl<'p> Unit<'p> {
                 }
                 self.validating.push(*value);
                 let types = self.program.value_fields[*value].clone();
-                for (ty, field) in types.iter().zip(fields) {
-                    self.valid(ty, field, out);
+                for (k, (ty, field)) in types.iter().zip(fields).enumerate() {
+                    match self.program.boxed.field(*value, k) {
+                        true => self.valid_one(ty, field, out),
+                        false => self.valid(ty, field, out),
+                    }
                 }
                 for term in self.invariants(*value, fields) {
                     out.push(term.1);
@@ -2979,7 +3039,7 @@ impl<'p> Unit<'p> {
             }
             (Ty::Option(inner_ty), Sym::Option { some, value }) => {
                 let mut inner = Vec::new();
-                self.valid(inner_ty, value, &mut inner);
+                self.valid_where(some.clone(), |unit| unit.valid(inner_ty, value, &mut inner));
                 for fact in inner {
                     out.push(format!("(=> {some} {fact})"));
                 }
@@ -2995,10 +3055,8 @@ impl<'p> Unit<'p> {
                     false => out.push(format!("(and (<= 0 {tag}) (< {tag} {}))", types.len())),
                 }
                 // One that holds itself in a list, as a value above.
-                let own = self.program.values.len()
-                    + (self.program.choices.iter())
-                        .position(|c| c.name == *choice)
-                        .expect("a declared choice");
+                let decl = self.choice_index(choice);
+                let own = self.program.values.len() + decl;
                 if self.validating.contains(&own) {
                     self.unsaid = true;
                     return;
@@ -3006,7 +3064,11 @@ impl<'p> Unit<'p> {
                 self.validating.push(own);
                 for (k, (ty, case)) in types.iter().zip(cases).enumerate() {
                     let mut inner = Vec::new();
-                    self.valid(ty, case, &mut inner);
+                    let one = self.program.boxed.case(decl, k);
+                    self.valid_where(format!("(= {tag} {k})"), |unit| match one {
+                        true => unit.valid_one(ty, case, &mut inner),
+                        false => unit.valid(ty, case, &mut inner),
+                    });
                     for fact in inner {
                         out.push(format!("(=> (= {tag} {k}) {fact})"));
                     }
@@ -3109,6 +3171,7 @@ impl<'p> Unit<'p> {
     /// The invariants of the value `value` on these fields: name and term.
     fn invariants(&mut self, value: usize, fields: &[Sym]) -> Vec<(String, String)> {
         let program = self.program;
+        let fields = self.read_fields(value, fields);
         (program.invariants.iter().enumerate())
             .filter(|(_, i)| !i.refinement && i.value == value)
             .filter(|(k, _)| self.rules.says(RuleId::Invariant(*k)))
@@ -3116,7 +3179,7 @@ impl<'p> Unit<'p> {
             .into_iter()
             .map(|(_, i)| {
                 let env = Env {
-                    params: fields.to_vec(),
+                    params: fields.clone(),
                     lets: Vec::new(),
                     function: None,
                     runs: false,
@@ -3803,27 +3866,39 @@ impl<'p> Unit<'p> {
                 valid.extend(stated);
                 Sym::Bool(format!("(=> (and {}) {term})", valid.join(" ")))
             }
-            Expr::Record { value, fields, .. } => Sym::Record(
-                *value,
-                fields.iter().map(|f| self.eval(env, f, path)).collect(),
-            ),
+            Expr::Record { value, fields, .. } => {
+                let fields = (fields.iter().enumerate())
+                    .map(|(k, f)| {
+                        let part = self.eval(env, f, path);
+                        self.field_of(*value, k, part)
+                    })
+                    .collect();
+                Sym::Record(*value, fields)
+            }
             Expr::With { base, fields, .. } => {
                 let Sym::Record(value, mut old) = self.eval(env, base, path) else {
                     unreachable!("`with` on a value");
                 };
                 for (index, new) in fields {
-                    old[*index] = self.eval(env, new, path);
+                    let part = self.eval(env, new, path);
+                    old[*index] = self.field_of(value, *index, part);
                 }
                 Sym::Record(value, old)
             }
             Expr::Shape { of, shape, fields } => {
-                let Sym::Record(_, own) = self.eval(env, of, path) else {
+                let Sym::Record(value, own) = self.eval(env, of, path) else {
                     unreachable!("a shape of a value");
                 };
-                Sym::Record(*shape, fields.iter().map(|f| own[*f].clone()).collect())
+                let fields = (fields.iter().enumerate())
+                    .map(|(k, f)| {
+                        let part = self.read_field(value, *f, &own[*f]);
+                        self.field_of(*shape, k, part)
+                    })
+                    .collect();
+                Sym::Record(*shape, fields)
             }
             Expr::Field { of, field, .. } => match self.eval(env, of, path) {
-                Sym::Record(_, fields) => fields[*field].clone(),
+                Sym::Record(value, fields) => self.read_field(value, *field, &fields[*field]),
                 other => unreachable!("a field of {other:?}"),
             },
             Expr::Param(p) => env.params[*p].clone(),
@@ -4074,6 +4149,9 @@ impl<'p> Unit<'p> {
                 {
                     value = self.functions_as_terms(value, &types[*case]);
                 }
+                if self.program.boxed.case(*choice, *case) {
+                    value = boxed::as_one(value);
+                }
                 let cases = types
                     .iter()
                     .enumerate()
@@ -4092,6 +4170,10 @@ impl<'p> Unit<'p> {
                 Sym::Choice { cases, .. } if cases.is_empty() => {
                     let ty = self.program.choices[*choice].cases[*case].clone();
                     self.opaque(&ty, "result")
+                }
+                Sym::Choice { cases, .. } if self.program.boxed.case(*choice, *case) => {
+                    let ty = self.program.choices[*choice].cases[*case].clone();
+                    self.held_part(&ty, &cases[*case])
                 }
                 Sym::Choice { cases, .. } => cases[*case].clone(),
                 other => unreachable!("a case of {other:?}"),
@@ -4776,7 +4858,9 @@ impl<'p> Unit<'p> {
     /// States that `value` is valid where the place being read is reached.
     fn known_valid(&mut self, ty: &Ty, value: &Sym) {
         let mut facts = Vec::new();
-        self.valid(ty, value, &mut facts);
+        self.when_valid(self.guards.clone(), |unit| {
+            unit.valid(ty, value, &mut facts)
+        });
         facts.into_iter().for_each(|fact| self.known(fact));
     }
 
@@ -4839,7 +4923,9 @@ impl<'p> Unit<'p> {
         // assumed: they would be one fact for every position.
         if self.bound == 0 {
             let mut facts = Vec::new();
-            self.valid(&result, &value, &mut facts);
+            self.when_valid(self.guards.clone(), |unit| {
+                unit.valid(&result, &value, &mut facts)
+            });
             facts.into_iter().for_each(|fact| self.known(fact));
         }
         value
@@ -5246,6 +5332,17 @@ impl<'p> Unit<'p> {
     /// `name` applied to `args`; none for a type with a part that is not
     /// a term (a list, a choice).
     fn applied(&mut self, ty: &Ty, name: &str, args: &[(&'static str, String)]) -> Option<Sym> {
+        self.applied_part(ty, name, args, false)
+    }
+
+    /// `applied`; `one`: the list is a part that is held as one ([`boxed`]).
+    fn applied_part(
+        &mut self,
+        ty: &Ty,
+        name: &str,
+        args: &[(&'static str, String)],
+        one: bool,
+    ) -> Option<Sym> {
         let leaf = |this: &mut Self, sort: &'static str, part: &str| {
             let function = quoted(part);
             if !this.kept_funs.iter().any(|(f, _, _)| *f == function) {
@@ -5278,15 +5375,20 @@ impl<'p> Unit<'p> {
                 let index = self.value_index(value);
                 let fields = self.program.values[index].fields.clone();
                 let mut parts = Vec::new();
-                for f in &fields {
-                    parts.push(self.applied(&f.ty, &format!("{name}.{}", f.name), args)?);
+                for (k, f) in fields.iter().enumerate() {
+                    let one = self.program.boxed.field(index, k);
+                    let part = format!("{name}.{}", f.name);
+                    parts.push(self.applied_part(&f.ty, &part, args, one)?);
                 }
                 Sym::Record(index, parts)
             }
             // The list at its arguments, as one inside an item of a list is the
             // one at the places of that.
             Ty::List(_) => {
-                let count = leaf(self, "Int", &format!("count({name})"));
+                let count = match one {
+                    true => "1".to_string(),
+                    false => leaf(self, "Int", &format!("count({name})")),
+                };
                 let mut places = Vec::new();
                 for (sort, term) in args {
                     places.push(match *sort {
@@ -5295,16 +5397,7 @@ impl<'p> Unit<'p> {
                         _ => return None,
                     });
                 }
-                let key = (name.to_string(), places);
-                let list = match self.inner_lists.get(&key) {
-                    Some(list) => *list,
-                    None => {
-                        (self.lists).push(ListDef::Named(key.0.clone(), key.1.clone()));
-                        self.inner_lists.insert(key, self.lists.len() - 1);
-                        self.lists.len() - 1
-                    }
-                };
-                Sym::Items(count, Some(list))
+                Sym::Items(count, Some(self.list_in(name.to_string(), places)))
             }
             _ => return None,
         })
@@ -5881,13 +5974,21 @@ impl<'p> Unit<'p> {
                 let (Some(x), Some(y)) = (self.by_position(a), self.by_position(b)) else {
                     return counts;
                 };
+                // Items that hold lists of their own type have no end: what
+                // is said of those is that there are as many (as in
+                // `equal_items`).
+                if x == y || self.items_compared.contains(element) {
+                    return counts;
+                }
                 // The items, read for every position at once; where that
                 // needs a value about which nothing is known, the counts.
                 let position = self.each_name();
                 let mark = self.mark();
                 let p = self.item_at(x, element, &position);
                 let q = self.item_at(y, element, &position);
+                self.items_compared.push((**element).clone());
                 let items = self.same(element, &p, &q);
+                self.items_compared.pop();
                 if !self.kept(&mark) {
                     return counts;
                 }
@@ -9357,17 +9458,21 @@ impl<'p> Unit<'p> {
                         then, otherwise, ..
                     } => more(*then) || more(*otherwise),
                     // What a loop made of each item.
-                    ListDef::Walked { item, .. } => long(item, lists),
+                    ListDef::Walked { item, .. } => long(item, lists, &mut Checked::default()),
                 }
         }
-        fn long(sym: &Sym, lists: &[ListDef]) -> bool {
-            let long = |sym: &Sym| long(sym, lists);
+        /// `short` are the lists that hold nothing long.
+        fn long(sym: &Sym, lists: &[ListDef], short: &mut Checked) -> bool {
             let leaf = |t: &String| t.len() >= LONG_JOINED;
+            if let Sym::List(items) = sym {
+                return !short.every(items, |item, short| !long(item, lists, short));
+            }
+            let mut long = |sym: &Sym| long(sym, lists, short);
             match sym {
                 Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => leaf(t),
                 Sym::Record(_, parts) => parts.iter().any(long),
                 Sym::Option { some, value } => leaf(some) || long(value),
-                Sym::List(items) => items.iter().any(long),
+                Sym::List(_) => unreachable!("looked at above"),
                 Sym::Items(count, of) => leaf(count) || of.is_some_and(|of| many(lists, of, 0)),
                 Sym::Choice { tag, cases } => leaf(tag) || cases.iter().any(long),
                 Sym::Entity {
@@ -9378,7 +9483,7 @@ impl<'p> Unit<'p> {
         match self.bound == 0
             && self.position.is_empty()
             && self.named.is_none()
-            && long(&sym, &self.lists)
+            && long(&sym, &self.lists, &mut self.short)
         {
             true => self.defined(sym),
             false => sym,
@@ -9451,7 +9556,7 @@ impl<'p> Unit<'p> {
             },
             // Items that are names or literals already are kept as they
             // are: a constant's list is read in every round.
-            Sym::List(items) if items.iter().all(settled) => Sym::List(items),
+            Sym::List(items) if self.plain.every(&items, settled) => Sym::List(items),
             Sym::List(items) => Sym::List(Rc::new(
                 Rc::unwrap_or_clone(items)
                     .into_iter()
@@ -11048,7 +11153,13 @@ fn invariant_subject<'p>(program: &'p Program, invariant: &'p Invariant) -> Subj
                 .fields
                 .iter()
                 .zip(&program.value_fields[invariant.value])
-                .map(|(f, ty)| (f.name.as_str(), ty))
+                .enumerate()
+                .map(
+                    |(k, (f, ty))| match program.boxed.field(invariant.value, k) {
+                        true => (f.name.as_str(), boxed::item_type(ty)),
+                        false => (f.name.as_str(), ty),
+                    },
+                )
                 .collect(),
         },
         requires: &[],
@@ -11185,12 +11296,12 @@ fn begun_given<'p>(
         Body::Action(function) => Some(function),
     };
     for (k, (param, (_, ty))) in params.iter().zip(&subject.params).enumerate() {
-        match (&subject.body, function) {
+        unit.when_valid(Vec::new(), |unit| match (&subject.body, function) {
             // What an invariant builds is proved without the invariants.
             (Body::Rule(_), _) => unit.valid_parts(param, &mut assumed),
             (_, Some(function)) => unit.valid_param(function, k, param, &mut assumed),
             _ => unit.valid(ty, param, &mut assumed),
-        }
+        });
     }
     let env = Env {
         params,
@@ -12106,6 +12217,7 @@ pub fn prove_part_with(
     part: Part<'_>,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
+    let program = &*boxed::boxed(program);
     let settled = Settled::default();
     let failing = failing::AllFound::default();
     let (program, mut proved) = match part {

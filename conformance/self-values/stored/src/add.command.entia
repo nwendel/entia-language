@@ -1,0 +1,22 @@
+command add(number: Identity<Forest>, value: Int) {
+    uses {
+        FileDb
+    }
+
+    let one := Tree {
+        number := 1
+        left := none
+    }
+    let forest := Forest.create(number, Tree {
+        number := 2
+        left := one
+    }, Add {
+        a := value
+        b := Add {
+            a := 1
+            b := 2
+        }
+    })
+    forest.grow()
+    FileDb.insert(forest)
+}

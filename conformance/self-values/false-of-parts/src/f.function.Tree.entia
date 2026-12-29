@@ -1,0 +1,10 @@
+function f(t: Tree): Int {
+    ensures {
+        positive: result > 0
+    }
+
+    if t.left is none {
+        return 1
+    }
+    return t.left.number
+}

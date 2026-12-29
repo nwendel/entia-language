@@ -1,0 +1,9 @@
+command taller(number: Identity<Forest>, depth: Int) {
+    uses {
+        FileDb
+    }
+
+    let forest := FileDb.get(number)
+    forest.grow(grow(depth))
+    FileDb.save(forest)
+}

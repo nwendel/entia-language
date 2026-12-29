@@ -4,15 +4,9 @@
     "7.1.3",
     "7.61.3"
   ],
-  "description": "A field of a state is not read of a state that is not known to have it (`E0224`), nor written (`E0223`, `E0224`); a state of another declaration is not known there (`E0201`); and a state that holds itself without a `List` is `E0900`.",
+  "description": "A field of a state is not read of a state that is not known to have it (`E0224`), nor written (`E0223`, `E0224`); a state of another declaration is not known there (`E0201`).",
   "verdict": "rejected",
   "diagnostics": [
-    {
-      "code": "E0900",
-      "file": "Loop.state.entia",
-      "line": 1,
-      "column": 7
-    },
     {
       "code": "E0224",
       "file": "by.function.OrderStatus.entia",

@@ -461,14 +461,6 @@ fn reported(
     out
 }
 
-/// `ty` without the options around it.
-fn within_options(ty: &TypeRef) -> &TypeRef {
-    match ty.args.as_deref() {
-        Some([inner]) if ty.name.text == "Option" => within_options(inner),
-        _ => ty,
-    }
-}
-
 struct Checker<'a> {
     /// The standard library: the types and operators that are built in
     /// (SPEC.md §7.21).
@@ -1902,61 +1894,76 @@ impl<'a> Checker<'a> {
             .enumerate()
             .filter_map(|(i, v)| Some((v.decl.name.as_ref()?.text.as_str(), i)))
             .collect();
-        // `held`: also what it holds only where it is there or is that one,
-        // through an `Option`, a case or a state.
-        let edges = |held: bool| -> Vec<Vec<usize>> {
-            let edges = values.iter().map(|v| {
-                // A refinement is its base (SPEC.md §7.23.1).
-                // A combination contains its sides (SPEC.md §7.31.2).
-                // A state as a value holds the fields of the one it is
-                // (SPEC.md §7.1.3).
-                let states = (v.decl.dimensions.iter().flat_map(|d| &d.states)).filter(|_| held);
-                (v.decl.fields.iter())
-                    .chain(states.flat_map(|s| &s.fields))
-                    .map(|f| &f.ty)
-                    // A choice holds one of its cases (SPEC.md §7.29.2); one
-                    // that names itself is reported there.
-                    .chain(v.decl.cases.iter().filter(|case| {
-                        held && !(v.decl.name.as_ref())
-                            .is_some_and(|own| own.text == case.name.text)
-                    }))
-                    .chain(&v.decl.refines)
-                    .chain(&v.decl.sides)
-                    .map(|ty| match held {
-                        true => within_options(ty),
-                        false => ty,
-                    })
-                    .filter_map(|t| match &t.args {
-                        None => index.get(t.name.text.as_str()).copied(),
-                        // A value with type parameters contains what the
-                        // value made from it does (SPEC.md §7.49.7).
-                        Some(_) if generic_values.contains(t.name.text.as_str()) => index
-                            .get(generics::type_text(t).as_str())
-                            .or_else(|| index.get(t.name.text.as_str()))
-                            .copied(),
-                        Some(_) => None,
-                    })
-                    .collect()
-            });
-            edges.collect()
+        // The value that `ty` names itself, not what a list, an option or a
+        // function of it does.
+        let named = |ty: &TypeRef| match &ty.args {
+            None => index.get(ty.name.text.as_str()).copied(),
+            // A value with type parameters contains what the value made from
+            // it does (SPEC.md §7.49.7).
+            Some(_) if generic_values.contains(ty.name.text.as_str()) => (index
+                .get(generics::type_text(ty).as_str()))
+            .or_else(|| index.get(ty.name.text.as_str()))
+            .copied(),
+            Some(_) => None,
         };
-        // A refinement is its base, whatever that names (SPEC.md §7.23.1).
-        let based: Vec<Vec<usize>> = (values.iter())
+        let all_named = |tys: Vec<&TypeRef>| tys.into_iter().filter_map(named).collect();
+        let states = |v: &Declared<'a>| v.decl.dimensions.iter().flat_map(|d| &d.states);
+        // What a value of it always has in it (SPEC.md §7.23.1, §7.31.2).
+        let always: Vec<Vec<usize>> = (values.iter())
             .map(|v| {
-                let named = (v.decl.refines.iter()).flat_map(|ty| self.refinements_in(ty));
-                named.filter_map(|name| index.get(name).copied()).collect()
+                let fields = v.decl.fields.iter().map(|f| &f.ty);
+                let parts = fields.chain(&v.decl.refines).chain(&v.decl.sides);
+                all_named(parts.collect())
             })
             .collect();
-        let direct = edges(false);
-        let held = edges(true);
+        // What it has in it where it is this case or state (SPEC.md §7.1.3,
+        // §7.29.2): one of these.
+        let one_of: Vec<Vec<Vec<usize>>> = (values.iter())
+            .map(|v| {
+                let cases = v.decl.cases.iter().map(|case| vec![case]);
+                let states = states(v).map(|s| s.fields.iter().map(|f| &f.ty).collect());
+                cases.chain(states).map(all_named).collect()
+            })
+            .collect();
+        // The values of which one can be made: from what needs no other, and on
+        // from those (SPEC.md §5.3).
+        let mut made = vec![false; values.len()];
+        loop {
+            let can = |parts: &Vec<usize>| parts.iter().all(|&i| made[i]);
+            let more: Vec<usize> = (0..values.len())
+                .filter(|&i| !made[i] && can(&always[i]))
+                .filter(|&i| one_of[i].is_empty() || one_of[i].iter().any(can))
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            more.into_iter().for_each(|i| made[i] = true);
+        }
+        let never: Vec<Vec<usize>> = (0..values.len())
+            .map(|i| {
+                let parts = always[i].iter().chain(one_of[i].iter().flatten());
+                parts.copied().filter(|&k| !made[i] && !made[k]).collect()
+            })
+            .collect();
+        // What a value of it is: its base, whatever that names (SPEC.md
+        // §7.23.1), its sides, and one of its cases. A choice that names itself
+        // is reported there.
+        let is: Vec<Vec<usize>> = (values.iter().enumerate())
+            .map(|(i, v)| {
+                let bases = (v.decl.refines.iter()).flat_map(|ty| self.refinements_in(ty));
+                let bases = bases.filter_map(|name| index.get(name).copied());
+                let cases = v.decl.cases.iter().filter_map(named).filter(|&k| k != i);
+                let based = v.decl.refines.iter().filter_map(named);
+                (bases
+                    .chain(based)
+                    .chain(v.decl.sides.iter().filter_map(named)))
+                .chain(cases)
+                .collect()
+            })
+            .collect();
         let mut reported: HashSet<usize> = HashSet::new();
-        let cycles = (strongly_connected(&based).into_iter().map(|c| (&based, c)))
-            .chain(
-                strongly_connected(&direct)
-                    .into_iter()
-                    .map(|c| (&direct, c)),
-            )
-            .chain(strongly_connected(&held).into_iter().map(|c| (&held, c)));
+        let cycles = (strongly_connected(&is).into_iter().map(|c| (&is, c)))
+            .chain(strongly_connected(&never).into_iter().map(|c| (&never, c)));
         for (edges, component) in cycles {
             let cyclic = component.len() > 1 || edges[component[0]].contains(&component[0]);
             // Values made from one with type parameters contain each other
@@ -1971,7 +1978,13 @@ impl<'a> Checker<'a> {
                     .is_some_and(|f| [generics::GROWS, generics::GROWS_HERE].contains(&f))
                     && component.iter().any(|&i| values[i].path == d.file)
             });
-            if !cyclic || made || grows || component.iter().any(|i| reported.contains(i)) {
+            // A choice that is a case of its own is reported at that case.
+            let own_case = (component.iter())
+                .any(|&i| (values[i].decl.cases.iter()).any(|case| named(case) == Some(i)));
+            if !cyclic || made || grows || own_case && component.len() == 1 {
+                continue;
+            }
+            if component.iter().any(|i| reported.contains(i)) {
                 continue;
             }
             reported.extend(&component);
@@ -1993,42 +2006,28 @@ impl<'a> Checker<'a> {
                 .iter()
                 .filter_map(|&i| Some(values[i].decl.name.as_ref()?.text.as_str()))
                 .collect();
-            if std::ptr::eq(edges, &held) {
-                self.out.push(
-                    Diagnostic::new(
-                        Code::NotYetSupported,
-                        value.path,
-                        name.span,
-                        format!(
-                            "{} through an `Option`, a case or a state; that is not supported \
-                             yet: hold it in a `List`",
-                            match cycle[..] {
-                                [one] => format!("`{one}` holds itself"),
-                                _ => format!("values {} hold each other", names(&cycle)),
-                            }
-                        ),
-                    )
-                    .with_found("value that holds itself"),
-                );
-                continue;
-            }
             self.out.push(Diagnostic::new(
                 Code::RecursiveValue,
                 value.path,
                 name.span,
-                match members.iter().any(|&i| values[i].decl.refines.is_some()) {
-                    // A refinement is its base (SPEC.md §7.23.1).
-                    true => format!(
-                        "{} and would have no end; a refinement refines a value that does \
-                         not lead back to it",
-                        match cycle[..] {
-                            [one] => format!("`{one}` is its own base"),
-                            _ => format!("values {} are each other's base", names(&cycle)),
-                        }
+                match (std::ptr::eq(edges, &is), &cycle[..]) {
+                    (true, [one]) => format!(
+                        "`{one}` is its own base and would have no end; a refinement refines \
+                         a value that does not lead back to it"
                     ),
-                    false => format!(
-                        "values {} contain each other by embedding and would have infinite \
-                         size; wrap one field in `List`, or make one of them an aggregate",
+                    (true, _) => format!(
+                        "each of {} is another of them, by its base, its sides or its cases, \
+                         so none says what it is; hold the one in a field, a `List` or an \
+                         `Option` of the other",
+                        names(&cycle)
+                    ),
+                    (false, [one]) => format!(
+                        "no `{one}` can ever be made: it always holds another one; hold it in a \
+                         `List` or an `Option`, or give it a case that holds none"
+                    ),
+                    (false, _) => format!(
+                        "none of {} can ever be made: each always holds another of them; hold \
+                         one in a `List` or an `Option`, or give it a case that holds none",
                         names(&cycle)
                     ),
                 },

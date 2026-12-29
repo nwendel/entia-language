@@ -21,7 +21,7 @@ pub enum Json {
 }
 
 /// How deep the lists and objects of a file may nest (SPEC.md §7.28.6).
-const DEPTH: usize = 128;
+pub const DEPTH: usize = 2000;
 
 /// The two say the same: the order of an object's members does not matter.
 impl PartialEq for Json {
@@ -171,12 +171,17 @@ impl Json {
 
     /// Reads a text, or says where it is not JSON.
     pub fn parse(text: &[u8]) -> Result<Json, String> {
+        Json::parse_inside(text, 0)
+    }
+
+    /// The same, of what will be inside `around` lists and objects.
+    pub fn parse_inside(text: &[u8], around: usize) -> Result<Json, String> {
         let text = std::str::from_utf8(text).map_err(|_| "it is not UTF-8".to_string())?;
         let mut parser = Parser {
             rest: text.chars().peekable(),
             read: 0,
         };
-        let value = parser.value(DEPTH)?;
+        let value = parser.value(DEPTH - around)?;
         match parser.rest.peek() {
             None => Ok(value),
             Some(_) => Err(format!(

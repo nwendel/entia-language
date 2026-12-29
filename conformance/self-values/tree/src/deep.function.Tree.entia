@@ -1,0 +1,6 @@
+function deep(tree: Tree): Int {
+    if tree.left is none {
+        return 0
+    }
+    return tree.left.number
+}

@@ -1,0 +1,42 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.65.1",
+    "7.49.7"
+  ],
+  "description": "Values of which none can ever be made, each group reported once at its first file: a field, every case of a choice, every state, a value with type parameters, the base of a refinement. One that only holds such a value is not reported.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0208",
+      "file": "Based.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0208",
+      "file": "Dir.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0208",
+      "file": "Loop.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0208",
+      "file": "Night.state.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0208",
+      "file": "Wrap.value.entia",
+      "line": 1,
+      "column": 7
+    }
+  ]
+}

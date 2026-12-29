@@ -1,0 +1,3 @@
+action Forest.grow(tree: Tree) {
+    self.tree := tree
+}

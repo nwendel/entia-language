@@ -1,0 +1,11 @@
+function n(): Int {
+    ensures {
+        one: result = 1
+    }
+
+    let big := Tree.big
+    if big.left is none {
+        return 1
+    }
+    return big.left.number
+}

@@ -1,0 +1,12 @@
+function go(): List<Sum> {
+    return [
+        1,
+        Add {
+            a := 1
+            b := Add {
+                a := 2
+                b := 3
+            }
+        }
+    ]
+}

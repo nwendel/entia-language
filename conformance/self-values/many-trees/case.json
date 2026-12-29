@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.65.4"
+  ],
+  "description": "A loop over many trees that share parts, each compared with each other in a function that is called: what the proof knows of two that are equal goes with the reading it was learned in.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "tried",
+      "stdout": "{\"function\":\"tried\",\"result\":\"ok\",\"value\":false}\n"
+    }
+  ]
+}

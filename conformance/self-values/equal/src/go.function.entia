@@ -1,0 +1,12 @@
+function go(): Bool {
+    let t := Tree {
+        number := 1
+        left := Tree {
+            number := 2
+            left := none
+            right := none
+        }
+        right := none
+    }
+    return twice(t) and same(t, t)
+}

@@ -1,0 +1,3 @@
+function differ(): Bool {
+    return go() = leaf(1)
+}

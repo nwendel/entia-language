@@ -38,7 +38,7 @@ store as it was.
 
 TRUSTED DEFINITIONS: `Owner`, `AggProgram`, `isNow`, `aggStep`, `opened`,
 `keep`, `asked`, `settled`, `asNow`, `changedIn`, `changed`, `notFound`, `alreadyStored`, `brokenDatabase`,
-`brokenInvariant`, `given`, `storeStep` and `aggRun`.
+`shallow`, `storable`, `told`, `brokenInvariant`, `given`, `storeStep` and `aggRun`.
 They are the meaning of §12.2 for statements about aggregates and entities, and
 of §7.28 and §7.34; review them like spec text.
 -/
@@ -150,6 +150,25 @@ def brokenInvariant (operation : String) (es : List Entia.Results.Entry) : Failu
 def orBroken {α : Type} : Except String α → ExceptT Failure m α
   | .ok a => pure a
   | .error reason => throw (brokenDatabase reason)
+
+/-- An aggregate that a store can hold: its file puts it in the list of its type,
+in one object, and may nest no deeper than that (SPEC §7.28.6). -/
+def shallow (d : Data) : ExceptT Failure m Data :=
+  if d.levels + 2 ≤ fileLevels then pure d else throw tooDeep
+
+/-- One that a store has can be saved to it. -/
+def storable (p : AggProgram) (v : Ent) : ExceptT Failure m Unit :=
+  match v.holder with
+  | .store _ => do let _ ← shallow (write p.kinds v.toValue)
+  | _ => pure ()
+
+/-- The store that has an aggregate is told of a change once the action that made
+it has ended. -/
+def told (p : AggProgram) (s : AggStmt) (lets : List Value) : ExceptT Failure m (List Value) := do
+  match s with
+  | .act k .. => storable p (lets.getD k .none).toEnt
+  | _ => pure ()
+  return lets
 
 /-- The store of this effect holds this now, in the run (SPEC §7.28.4). -/
 def keep (host : Host m) (store : Name) (s : Store) : ExceptT Failure m Unit := do
@@ -274,7 +293,7 @@ where
   stored (store : Name) (r : Owner) (s : Store) (k : Nat) (v : Ent) (before : Holder)
       (lets : List Value) : ExceptT Failure m (List Value) := do
     lift host (isNow before none)
-    keep host store (← orBroken (s.put (asked p r) (write p.kinds v.toValue)))
+    keep host store (← orBroken (s.put (asked p r) (← shallow (write p.kinds v.toValue))))
     settle store r (v.fields.getD r.key .none)
     return setSlot lets k v.toValue
   settle (store : Name) (r : Owner) (identity : Value) : ExceptT Failure m Unit := do
@@ -293,7 +312,7 @@ slots after it. `step` is how each is run: as it is, or with a record of it
 def aggRun (host : Host m) (fns : List RFunction) (p : AggProgram)
     (step : AggStmt → List Value → ExceptT Failure m (List Value) → ExceptT Failure m (List Value))
     (s : AggStmt) (params lets : List Value) : ExceptT Failure m (List Value) := do
-  step s lets (match s with
+  let after ← step s lets (match s with
     | .make .. | .identify .. => lift host (aggStep (callFn fns (callDepth - 1)) p s params lets)
     | .act k o .. => do
       let lets ← lift host (aggStep (callFn fns (callDepth - 1)) p s params lets)
@@ -301,6 +320,7 @@ def aggRun (host : Host m) (fns : List RFunction) (p : AggProgram)
       liftM (host.set (changed p (p.owners.getD o {}) (lets.getD k .none).toEnt run))
       return lets
     | _ => storeStep host fns p s params lets)
+  told p s after
 
 end
 
@@ -331,6 +351,27 @@ theorem sound_orBroken {uses : List String} {α : Type} (x : Except String α) :
   · exact sound_throw uses _
   · exact sound_pure uses _
 
+theorem sound_shallow {uses : List String} (d : Data) :
+    Sound uses (shallow d : ExceptT Failure (StateM World) Data) := by
+  unfold shallow
+  split
+  · exact sound_pure uses _
+  · exact sound_throw uses _
+
+theorem sound_storable {uses : List String} (p : AggProgram) (v : Ent) :
+    Sound uses (storable p v : ExceptT Failure (StateM World) Unit) := by
+  unfold storable
+  split
+  · exact sound_bind uses _ _ (sound_shallow _) fun _ => sound_pure uses _
+  · exact sound_pure uses _
+
+theorem sound_told {uses : List String} (p : AggProgram) (s : AggStmt) (lets : List Value) :
+    Sound uses (told p s lets : ExceptT Failure (StateM World) (List Value)) := by
+  unfold told
+  split
+  · exact sound_bind uses _ _ (sound_storable _ _) fun _ => sound_pure uses _
+  · exact sound_bind uses _ _ (sound_pure uses _) fun _ => sound_pure uses _
+
 theorem sound_keep {uses : List String} (store : Name) (s : Store) :
     Sound uses (keep worldHost store s) :=
   sound_bind uses _ _ sound_now fun _ => sound_set _
@@ -350,6 +391,8 @@ macro "sound" : tactic => `(tactic| repeat' with_reducible first
   | exact sound_throw _ _
   | exact sound_lift _ _
   | exact sound_orBroken _
+  | exact sound_shallow _
+  | exact sound_told _ _ _
   | exact sound_keep _ _
   | exact sound_now
   | exact sound_set _
@@ -428,6 +471,29 @@ theorem asNow_changed (p : AggProgram) (r : Owner) (v : Ent) (run : Run)
   rw [hv]
   simp [changedIn, hl, hh, asNow, hd]
 
+/-- Telling a store of a change that it might not hold changes nothing. -/
+theorem told_same (p : AggProgram) (s : AggStmt) (lets : List Value) (w : World) :
+    ∃ r, runIn (told p s lets) w = (r, w) := by
+  unfold told storable shallow
+  split
+  · split
+    · split
+      · exact ⟨.ok lets, rfl⟩
+      · exact ⟨.error tooDeep, rfl⟩
+    · exact ⟨.ok lets, rfl⟩
+  · exact ⟨.ok lets, rfl⟩
+
+theorem told_keeps (p : AggProgram) (s : AggStmt)
+    (c : ExceptT Failure (StateM World) (List Value)) (w : World) :
+    (runIn (c >>= told p s) w).2.run.stores = (runIn c w).2.run.stores := by
+  rw [bind_run]
+  split
+  · rename_i lets w1 h
+    obtain ⟨r, hr⟩ := told_same p s lets w1
+    rw [hr, h]
+  · rename_i h
+    rw [h]
+
 /-- An action, a constructor and `withIdentity` change what a `let` holds and
 no store: a change is kept by the store's `save` alone (§7.28.3). -/
 theorem act_keeps_stores (fns : List RFunction) (p : AggProgram) (s : AggStmt)
@@ -436,7 +502,9 @@ theorem act_keeps_stores (fns : List RFunction) (p : AggProgram) (s : AggStmt)
   cases s <;> simp only [AggStmt.effects, List.cons_ne_nil] at h
   case act k o x args =>
     have h := lift_keeps_stores (aggStep (callFn fns (callDepth - 1)) p (.act k o x args) params lets) w
-    simp only [aggWorld, aggRun]
+    unfold aggWorld aggRun
+    rw [told_keeps]
+    dsimp only
     rw [bind_run]
     split
     · rename_i lets' w1 heq
@@ -450,7 +518,10 @@ theorem act_keeps_stores (fns : List RFunction) (p : AggProgram) (s : AggStmt)
     · rename_i heq
       rw [heq] at h
       exact h
-  all_goals exact lift_keeps_stores _ w
+  all_goals
+    unfold aggWorld aggRun
+    rw [told_keeps]
+    exact lift_keeps_stores _ w
 
 /-- `fail_unchanged`, for a command (§12.2): when its body fails, the run
 ends with that failure and nothing else: no aggregate is kept (the outcome

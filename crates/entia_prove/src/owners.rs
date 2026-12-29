@@ -220,7 +220,9 @@ impl<'p> Unit<'p> {
         }
         for ((d, s, k), field) in owner.held().zip(held) {
             let mut inner = Vec::new();
-            self.valid(&owner.held_type(d, s, k), field, &mut inner);
+            self.valid_where(format!("(= {} {s})", tags[d]), |unit| {
+                unit.valid(&owner.held_type(d, s, k), field, &mut inner);
+            });
             for fact in inner {
                 out.push(format!("(=> (= {} {s}) {fact})", tags[d]));
             }
