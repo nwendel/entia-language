@@ -85,7 +85,7 @@ Running:
   2. Done (G24, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
      sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
      values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
-  3. Done (G27, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
+  3. Done (G28, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
      from another number on, every second one, two lists at once); and which list is made of which is read from all that the body has made so far: a sorted copy written out in the same body, a `var` that is set
      twice, a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, a sorted list inside an `if` or another loop. 164 of the 172 trials' promises are accepted.
   4. Open, next: the counts of `countBy` that add up to the count of the list; and a function with a loop that is called for each item of a list, where today only its own `ensures` are known
@@ -101,6 +101,16 @@ Running:
 
 Done before it, the newest first:
 
+- "Let the order of rules never matter" (Niklas 2026-12-29: "i think order should not matter", then "Yes"; G27, SPEC §7.19.9). The rule: no rule of a `requires`, an `ensures` or an `invariants` is
+  read with what another rule of its block says, so moving rules around never changes whether a program builds. Done, in one pull request, for every block of everything that has one, in the checker
+  and in the proofs: with `n: Option<Int>`, `big: n > 3` is an error above and below `there: n is not none`, and the message says to write `big: n is not none implies n > 3`. The same for which case
+  or state something is, and for what a call in a rule needs (`count(sizes) > 0 implies at(sizes, 0) > 0`). The body still knows what all the rules of its `requires` say, now also what follows from
+  two of them (`a is not none implies b is not none` beside `a is not none`), in whatever order.
+  Three of the 1,260 test programs leaned on the order, and no example and nothing in `standard`. With the rules of every block turned round, all 278 programs with several rules have the verdict they had.
+  Found on the way and fixed: `entia run` crashed where `db.json` had `null` in a field that one rule says is there and the next one read; every rule is worked out on its own now, and the broken ones are listed.
+  The same crash one level out: `0` for a `Ten` that refines a `Pos` (`value > 0`) and divides by it. A value's own rules are worked out only when all that is inside it is sound (SPEC §7.37.1), in the
+  compiled code and in Lean, for refinements, values, entities and aggregates; so a rule of an order is listed only once nothing inside the order is broken.
+  Left: where a call breaks several rules, which of them are named may hang on their order, as one that follows from another that is reported need not be reported too. A rule, not a gap (SPEC §7.19.9).
 - "Write `is not` for what a value is not" (Niklas 2026-12-29: "Yes queue it"; G26, SPEC §7.61.1). The rule: `x is not y` is the opposite of `x is y`, in every place and for everything
   that `is` asks about (`none`, what an option holds, a state, a case of a choice or an enumeration, what `try` gave), and the only way to write it. Done, in one pull request: `n is not none`,
   `self.status is not Open`; with several names, `status is not Open or Picked`, it is none of them (Niklas 2026-12-29). What is known after it is what was known after `not (x is y)`, in both branches. The old form is
@@ -322,8 +332,7 @@ intrinsic.
 2. (Done, see above: "Prove that the same call gives the same".)
 3. (Running, see above: "Prove loops one step at a time".)
 4. (Done, see above: "Write `is not` for what a value is not".)
-5. "Let the order of rules never matter" (Niklas 2026-12-29: "i think order should not matter", then "Yes"): in `requires` too, a rule that reads an `Option` says itself that the value is
-    there, `big: n is not none implies n > 3`, and does not lean on the rule above it (SPEC §7.12.11, where it does today). The rules of one block mean the same in any order.
+5. (Done, see above: "Let the order of rules never matter".)
 6. "Let constants hold only values" (Niklas 2026-12-29: "yes"): a constant holds a value or a function, also inside something else (a list, a field of a value), never an aggregate or an
     entity: `constant firstOrder := Order.create(1)` builds today and gives a new order each time it is used. An `Identity<Order>` is a value, so it may be one.
 7. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
@@ -430,8 +439,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
        brackets, any expression as an argument of `append`, `remove` and a
        private action's call, a type for each of several names (`let a, b:
        Int := x, y`), a rule that reads what the rules above it say is
-       there, `let made := Line { ... }` and `return made`. `none` is a
-       reserved word like `true`.
+       there (no more since G27, SPEC §7.19.9), `let made := Line { ... }`
+       and `return made`. `none` is a reserved word like `true`.
      - 2b (done, merged 2026-12-24, pull request 69; the order of 2b and 2c was
        swapped, told to Niklas): failures are values, SPEC §7.60. `fail
        value` ends a command; `try` before a call, with a `when` over what
@@ -1408,9 +1417,6 @@ named here):
 Noted for later, not queued (Niklas brings them up):
 - Should a constant on a type always be of that type (`Language.english` a `Language`), now that one can stand on its own (`maxOrderLines` in place of `Order.maxLines`)? Open
   (Niklas 2026-12-29: "not right now, just something to think about"). It would take away `Order.maxLines := 50`, and a shape could only ask for a constant of the type itself.
-- Decided, not to be built: a rule in `invariants` or `requires` does not count on the rules above it being true (Niklas 2026-12-29: "i think order should not matter"). A rule says itself
-  when it applies, with `implies`. In one way the order does matter today: a rule may read what the rules above it say is there (SPEC §7.12.11), so with `n: Option<Int>` the rule `big: n > 3` is
-  right after `there: n is not none` and `E0226` before it. That goes too, in "Let the order of rules never matter" (5 above).
 - A constant whose rule makes a list of 40,000 to 60,000 items one by one takes `entia check` over 50 seconds, while 30,000 and 200,000 are quick (found in the review of PR 116,
   2026-12-28; it was so before). The cause is not known.
 - Queries of a database and what a command has changed (Niklas 2026-12-28: "some of the loading stuff might get tricky when we start to do queries"). A query

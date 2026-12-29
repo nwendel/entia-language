@@ -21,18 +21,20 @@ this check.
 
 What is proved:
 
-- `mem_spots`: what is checked is every rule of the type at every place of the
-  value, and nothing else;
-- `mem_check`: an entry is in the list exactly when it names a place of the
-  value and one of that place's rules that is false there;
+- `mem_check`: an entry is in the list exactly when it is an identity that is
+  there twice, or names a place of the value where everything inside is sound,
+  and one of that place's rules that is false there: a rule is proved to have a
+  meaning for such values only, so it is worked out for no other;
 - `check_nil`: the list is empty, and the command goes on, exactly when every
-  rule holds at every place;
-- `spots_order`: what is inside a value is listed before its own rules, in the
-  order the type gives them (a refinement's base before its own rules).
+  rule holds at every place and no identity is there twice;
+- `checkAt_eq`: what is inside a value is checked before its own rules, in the
+  order the type gives them (a refinement's base before its own rules);
+- `check_order`: with the rules of every type in another order, the same are
+  listed, so none counts on another one (SPEC §7.19.9).
 
 TRUSTED DEFINITIONS: `Rule`, `CTy`, `Guard`, `Guards`, `Where`, `Step`,
-`parts`, `enter`, `own`, `ownedIn`, `repeats`, `spots`, `Entry`, `Spot.holds`,
-`broken`, `check`, `Place`. They are §7.37.1 and §7.37.2; review them like
+`parts`, `enter`, `own`, `ownedIn`, `repeats`, `Entry`, `twice`, `Spot.holds`,
+`Spot.check`, `gather`, `checkAt`, `check`, `Place`, `Sound`, `Reordered`. They are §7.37.1 and §7.37.2; review them like
 spec text. That `crates/entia_codegen` builds the same check is tested by the
 conformance cases, which run on both.
 -/
@@ -184,16 +186,11 @@ def repeats : List (Name × Value) → List (Name × Value × Where) → List (N
     (if seen.any fun (m, k) => m == n && k.eq key then [(n, w)] else []) ++
       repeats ((n, key) :: seen) rest
 
-/-- The rules a value of a type has itself, in order. A repeated identity
-breaks `uniqueIdentity`, whatever else is true. -/
-def own (G : Guards) (K : Kinds) : CTy → Value → Where → List Spot
+/-- The rules a value of a type has itself, in order. -/
+def own (G : Guards) : CTy → Value → Where → List Spot
   | .refined n _, v, w => (G.get n).rules.map fun r => ⟨w, n, r.name, [v], r.expr⟩
   | .named n, .record _ vs, w => (G.get n).rules.map fun r => ⟨w, n, r.name, vs, r.expr⟩
-  | .named n, v@(.entity ..), w =>
-    (if (K.shape n).aggregate then
-        (repeats [] (ownedIn K v w)).map fun (m, w) => ⟨w, m, "uniqueIdentity", [], .bool false⟩
-      else []) ++
-      (G.get n).rules.map fun r => ⟨w, n, r.name, [v], r.expr⟩
+  | .named n, v@(.entity ..), w => (G.get n).rules.map fun r => ⟨w, n, r.name, [v], r.expr⟩
   | _, _, _ => []
 
 theorem zip_right {α β : Type} {as : List α} {bs : List β} {a : α} {b : β}
@@ -233,18 +230,6 @@ theorem parts_size {G : Guards} {K : Kinds} {t t' : CTy} {v v' : Value} {s : Ste
       left; simp; omega
   · simp at h
 
-/-- Every rule at every place of a value of a type: what is inside comes
-first, then its own rules (SPEC §7.37.1). -/
-def spots (G : Guards) (K : Kinds) (t : CTy) (v : Value) (w : Where) : List Spot :=
-  ((parts G K t v).attach.flatMap fun ⟨(s, t', v'), _⟩ => spots G K t' v' (s.on (enter K t v w))) ++
-    own G K t v (enter K t v w)
-termination_by (sizeOf v, sizeOf t)
-decreasing_by
-  rename_i h
-  rcases parts_size h with h | ⟨h1, h2⟩
-  · exact Prod.Lex.left _ _ h
-  · rw [h1]; exact Prod.Lex.right _ h2
-
 /-- One broken invariant: where it was found, the type whose rule it is, and
 the rule's name (SPEC §7.37.2). -/
 structure Entry where
@@ -255,6 +240,14 @@ structure Entry where
 
 def Spot.entry (s : Spot) : Entry := ⟨s.at, s.type, s.invariant⟩
 
+/-- The identities that an aggregate has twice: each breaks `uniqueIdentity`. -/
+def twice (K : Kinds) : CTy → Value → Where → List Entry
+  | .named n, v@(.entity ..), w =>
+    if (K.shape n).aggregate then
+      (repeats [] (ownedIn K v w)).map fun (m, w) => ⟨w, m, "uniqueIdentity"⟩
+    else []
+  | _, _, _ => []
+
 /-- Whether the rule holds there. One that cannot be worked out (`Overflow`,
 `TooDeep`) fails the command as it is. -/
 def Spot.holds (call : Nat → List Value → Except Failure Value) (s : Spot) :
@@ -263,20 +256,41 @@ def Spot.holds (call : Nat → List Value → Except Failure Value) (s : Spot) :
   | .bool b => return b
   | _ => throw stuck
 
-/-- The broken ones, in order. -/
-def broken (call : Nat → List Value → Except Failure Value) :
-    List Spot → Except Failure (List Entry)
+/-- What is listed of a rule: nothing when it holds. -/
+def Spot.check (call : Nat → List Value → Except Failure Value) (s : Spot) :
+    Except Failure (List Entry) := do
+  return if ← s.holds call then [] else [s.entry]
+
+/-- What is listed of each, in order. -/
+def gather {α : Type} (f : α → Except Failure (List Entry)) : List α → Except Failure (List Entry)
   | [] => .ok []
-  | s :: rest => do
-    let holds ← s.holds call
-    let later ← broken call rest
-    return if holds then later else s.entry :: later
+  | a :: rest => do
+    let first ← f a
+    let later ← gather f rest
+    return first ++ later
+
+/-- What a value of a type breaks, at `w`: what is inside comes first, then the
+identities, and its own rules are asked only when all of that is sound (SPEC
+§7.37.1). -/
+def checkAt (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value) (t : CTy)
+    (v : Value) (w : Where) : Except Failure (List Entry) := do
+  let inside ← gather (fun ⟨(s, t', v'), _⟩ => checkAt G K call t' v' (s.on (enter K t v w)))
+    (parts G K t v).attach
+  match inside ++ twice K t v (enter K t v w) with
+  | [] => gather (·.check call) (own G t v (enter K t v w))
+  | broken => return broken
+termination_by (sizeOf v, sizeOf t)
+decreasing_by
+  rename_i h
+  rcases parts_size h with h | ⟨h1, h2⟩
+  · exact Prod.Lex.left _ _ h
+  · rw [h1]; exact Prod.Lex.right _ h2
 
 /-- What a value of a type breaks: nothing, and the command goes on, or every
 broken invariant (SPEC §7.37.2). -/
 def check (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value) (t : CTy)
     (v : Value) : Except Failure (List Entry) :=
-  broken call (spots G K t v {})
+  checkAt G K call t v {}
 
 /-! ## What is proved -/
 
@@ -288,98 +302,291 @@ inductive Place (G : Guards) (K : Kinds) : CTy → Value → Where → CTy → V
       (s, t', v') ∈ parts G K t v → Place G K t' v' (s.on (enter K t v w)) u x y →
       Place G K t v w u x y
 
-/-- **Order** (SPEC §7.37.1): what is inside a value, in order, and then the
-value's own rules. -/
-theorem spots_order (G : Guards) (K : Kinds) (t : CTy) (v : Value) (w : Where) :
-    spots G K t v w = (parts G K t v).flatMap (fun p => spots G K p.2.1 p.2.2 (p.1.on (enter K t v w))) ++
-      own G K t v (enter K t v w) := by
-  rw [spots]
-  congr 1
-  conv => rhs; rw [← List.attach_map_subtype_val (parts G K t v), List.flatMap_map]
+/-- Everything inside the value `x` of type `u` at `y` keeps its rules, and no
+identity is there twice. -/
+def Sound (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value) (u : CTy)
+    (x : Value) (y : Where) : Prop :=
+  (∀ p ∈ parts G K u x, checkAt G K call p.2.1 p.2.2 (p.1.on y) = .ok []) ∧ twice K u x y = []
 
-/-- **Every rule at every place is checked, and nothing else.** -/
-theorem mem_spots (G : Guards) (K : Kinds) (t : CTy) (v : Value) (w : Where) (sp : Spot) :
-    sp ∈ spots G K t v w ↔ ∃ u x y, Place G K t v w u x y ∧ sp ∈ own G K u x y := by
-  constructor
-  · intro h
-    rw [spots_order, List.mem_append, List.mem_flatMap] at h
-    rcases h with ⟨⟨s, t', v'⟩, hp, h⟩ | h
-    · obtain ⟨u, x, y, hpl, ho⟩ := (mem_spots G K t' v' _ sp).1 h
-      exact ⟨u, x, y, .inside hp hpl, ho⟩
-    · exact ⟨t, v, _, .here t v w, h⟩
-  · rintro ⟨u, x, y, hp, ho⟩
-    induction hp with
-    | here t v w => rw [spots_order, List.mem_append]; exact .inr ho
-    | inside hp _ ih =>
-      rw [spots_order, List.mem_append, List.mem_flatMap]
-      exact .inl ⟨_, hp, ih ho⟩
+theorem gather_attach {α : Type} (f : α → Except Failure (List Entry)) (l : List α) :
+    gather (fun a : { a // a ∈ l } => f a.1) l.attach = gather f l := by
+  have map : ∀ {β : Type} (g : β → α) (bs : List β),
+      gather (fun b => f (g b)) bs = gather f (bs.map g) := by
+    intro β g bs
+    induction bs with
+    | nil => rfl
+    | cons b bs ih => simp only [gather, List.map_cons, ih]
+  rw [map Subtype.val, List.attach_map_subtype_val]
+
+/-- **Order** (SPEC §7.37.1): what is inside a value, in order, and then, when
+that is sound, the value's own rules. -/
+theorem checkAt_eq (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value)
+    (t : CTy) (v : Value) (w : Where) :
+    checkAt G K call t v w = (do
+      let inside ← gather (fun p => checkAt G K call p.2.1 p.2.2 (p.1.on (enter K t v w)))
+        (parts G K t v)
+      match inside ++ twice K t v (enter K t v w) with
+      | [] => gather (·.check call) (own G t v (enter K t v w))
+      | broken => return broken) := by
+  rw [checkAt, ← gather_attach (l := parts G K t v), ← gather_attach (l := (parts G K t v).attach)]
+
+theorem gather_cons {α : Type} {f : α → Except Failure (List Entry)} {a : α} {l : List α}
+    {es : List Entry} : gather f (a :: l) = .ok es ↔
+      ∃ xs ys, f a = .ok xs ∧ gather f l = .ok ys ∧ es = xs ++ ys := by
+  simp only [gather, bind, Except.bind, pure, Except.pure]
+  cases f a <;> cases gather f l <;> simp [eq_comm]
+
+theorem mem_gather {α : Type} {f : α → Except Failure (List Entry)} :
+    ∀ {l : List α} {es : List Entry}, gather f l = .ok es →
+      (∀ e, e ∈ es ↔ ∃ a ∈ l, ∃ xs, f a = .ok xs ∧ e ∈ xs) ∧ ∀ a ∈ l, ∃ xs, f a = .ok xs
+  | [], es, h => by cases h; simp
+  | a :: l, es, h => by
+    obtain ⟨xs, ys, hx, hy, rfl⟩ := gather_cons.1 h
+    obtain ⟨ih, all⟩ := mem_gather hy
+    refine ⟨fun e => ?_, fun b hb => ?_⟩
+    · simp [ih, hx]
+    · rcases List.mem_cons.1 hb with rfl | hb
+      · exact ⟨xs, hx⟩
+      · exact all b hb
+
+theorem gather_nil {α : Type} {f : α → Except Failure (List Entry)} :
+    ∀ {l : List α}, gather f l = .ok [] ↔ ∀ a ∈ l, f a = .ok []
+  | [] => by simp [gather]
+  | a :: l => by
+    rw [gather_cons]
+    constructor
+    · rintro ⟨xs, ys, hx, hy, h⟩
+      obtain ⟨rfl, rfl⟩ := List.append_eq_nil_iff.1 h.symm
+      exact List.forall_mem_cons.2 ⟨hx, gather_nil.1 hy⟩
+    · intro h
+      exact ⟨[], [], h a List.mem_cons_self,
+        gather_nil.2 fun b hb => h b (List.mem_cons_of_mem _ hb), rfl⟩
+
+theorem spot_check {call : Nat → List Value → Except Failure Value} {s : Spot} {es : List Entry} :
+    s.check call = .ok es ↔ ∃ b, s.holds call = .ok b ∧ es = if b then [] else [s.entry] := by
+  simp only [Spot.check, bind, Except.bind, pure, Except.pure]
+  cases s.holds call <;> simp [eq_comm]
+
+/-- What was listed: what is inside and the identities, or, when nothing of
+that was, the own rules. -/
+theorem checkAt_ok {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
+    {t : CTy} {v : Value} {w : Where} {es : List Entry} : checkAt G K call t v w = .ok es ↔
+      (Sound G K call t v (enter K t v w) ∧
+        gather (·.check call) (own G t v (enter K t v w)) = .ok es) ∨
+      (es ≠ [] ∧ ∃ xs, gather (fun p => checkAt G K call p.2.1 p.2.2 (p.1.on (enter K t v w)))
+        (parts G K t v) = .ok xs ∧ es = xs ++ twice K t v (enter K t v w)) := by
+  rw [checkAt_eq, Sound, ← gather_nil]
+  simp only [bind, Except.bind, pure, Except.pure]
+  cases gather (fun p => checkAt G K call p.2.1 p.2.2 (p.1.on (enter K t v w))) (parts G K t v) with
+  | error => simp
+  | ok inside =>
+    simp only [Except.ok.injEq, exists_eq_left', ← List.append_eq_nil_iff]
+    cases inside ++ twice K t v (enter K t v w) with
+    | nil =>
+      simp only [true_and]
+      constructor
+      · exact .inl
+      · rintro (h | ⟨h, rfl⟩)
+        · exact h
+        · exact absurd rfl h
+    | cons a l =>
+      simp only [reduceCtorEq, false_and, false_or, Except.ok.injEq]
+      constructor
+      · rintro rfl; exact ⟨by simp, rfl⟩
+      · rintro ⟨_, rfl⟩; rfl
+
+theorem place_cases {G : Guards} {K : Kinds} {t u : CTy} {v x : Value} {w y : Where}
+    (h : Place G K t v w u x y) : (u = t ∧ x = v ∧ y = enter K t v w) ∨
+      ∃ p ∈ parts G K t v, Place G K p.2.1 p.2.2 (p.1.on (enter K t v w)) u x y := by
+  cases h with
+  | here => exact .inl ⟨rfl, rfl, rfl⟩
+  | inside hp hpl => exact .inr ⟨_, hp, hpl⟩
+
+/-- What a place of the value adds to the list: an identity that is there twice,
+or, where everything inside is sound, a rule that is false. -/
+def Breaks (G : Guards) (K : Kinds) (call : Nat → List Value → Except Failure Value) (u : CTy)
+    (x : Value) (y : Where) (e : Entry) : Prop :=
+  e ∈ twice K u x y ∨
+    Sound G K call u x y ∧ ∃ s ∈ own G u x y, s.holds call = .ok false ∧ e = s.entry
+
+theorem mem_checkAt {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
+    {t : CTy} {v : Value} {w : Where} {es : List Entry} (h : checkAt G K call t v w = .ok es)
+    (e : Entry) : e ∈ es ↔ ∃ u x y, Place G K t v w u x y ∧ Breaks G K call u x y e := by
+  rcases checkAt_ok.1 h with ⟨sound, hg⟩ | ⟨some, xs, hg, rfl⟩
+  · have mine : e ∈ es ↔
+        ∃ s ∈ own G t v (enter K t v w), s.holds call = .ok false ∧ e = s.entry := by
+      rw [(mem_gather hg).1 e]
+      constructor
+      · rintro ⟨s, hs, xs, hx, he⟩
+        obtain ⟨b, hb, rfl⟩ := spot_check.1 hx
+        cases b with
+        | true => simp at he
+        | false => exact ⟨s, hs, hb, by simpa using he⟩
+      · rintro ⟨s, hs, hf, rfl⟩
+        exact ⟨s, hs, _, spot_check.2 ⟨false, hf, rfl⟩, by simp⟩
+    rw [mine]
+    constructor
+    · intro hs
+      exact ⟨t, v, _, .here t v w, .inr ⟨sound, hs⟩⟩
+    · rintro ⟨u, x, y, hp, hb⟩
+      rcases place_cases hp with ⟨rfl, rfl, rfl⟩ | ⟨p, hp, hpl⟩
+      · rcases hb with hb | hb
+        · rw [sound.2] at hb; simp at hb
+        · exact hb.2
+      · have := (mem_checkAt (sound.1 p hp) e).2 ⟨u, x, y, hpl, hb⟩
+        simp at this
+  · rw [List.mem_append]
+    constructor
+    · rintro (he | he)
+      · obtain ⟨p, hp, xs, hx, he⟩ := ((mem_gather hg).1 e).1 he
+        obtain ⟨u, x, y, hpl, hb⟩ := (mem_checkAt hx e).1 he
+        exact ⟨u, x, y, .inside hp hpl, hb⟩
+      · exact ⟨t, v, _, .here t v w, .inl he⟩
+    · rintro ⟨u, x, y, hp, hb⟩
+      rcases place_cases hp with ⟨rfl, rfl, rfl⟩ | ⟨p, hp, hpl⟩
+      · rcases hb with hb | ⟨sound, _⟩
+        · exact .inr hb
+        · rw [gather_nil.2 sound.1, Except.ok.injEq] at hg
+          exact absurd (by rw [← hg, sound.2]; rfl) some
+      · obtain ⟨xs, hx⟩ := (mem_gather hg).2 p hp
+        exact .inl (((mem_gather hg).1 e).2
+          ⟨p, hp, xs, hx, (mem_checkAt hx e).2 ⟨u, x, y, hpl, hb⟩⟩)
 termination_by (sizeOf v, sizeOf t)
 decreasing_by
-  rcases parts_size hp with h | ⟨h1, h2⟩
+  all_goals
+    rcases parts_size hp with h | ⟨h1, h2⟩
+    · exact Prod.Lex.left _ _ h
+    · rw [h1]; exact Prod.Lex.right _ h2
+
+/-- **The list has every broken invariant that has a meaning and nothing else**
+(SPEC §7.37.2): an entry is in it exactly when at some place of the value it is
+an identity that is there twice, or, with nothing broken inside, a rule of the
+type that is false. -/
+theorem mem_check {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
+    {t : CTy} {v : Value} {es : List Entry} (h : check G K call t v = .ok es) (e : Entry) :
+    e ∈ es ↔ ∃ u x y, Place G K t v {} u x y ∧ Breaks G K call u x y e :=
+  mem_checkAt h e
+
+theorem checkAt_nil {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
+    {t : CTy} {v : Value} {w : Where} : checkAt G K call t v w = .ok [] ↔
+      ∀ u x y, Place G K t v w u x y →
+        twice K u x y = [] ∧ ∀ s ∈ own G u x y, s.holds call = .ok true := by
+  have mine : gather (·.check call) (own G t v (enter K t v w)) = .ok [] ↔
+      ∀ s ∈ own G t v (enter K t v w), s.holds call = .ok true := by
+    rw [gather_nil]
+    refine forall₂_congr fun s _ => ?_
+    rw [spot_check]
+    constructor
+    · rintro ⟨b, hb, h⟩; cases b <;> simp_all
+    · intro h; exact ⟨true, h, rfl⟩
+  constructor
+  · intro h u x y hp
+    rcases checkAt_ok.1 h with ⟨sound, hg⟩ | ⟨some, _⟩
+    · rcases place_cases hp with ⟨rfl, rfl, rfl⟩ | ⟨p, hp, hpl⟩
+      · exact ⟨sound.2, mine.1 hg⟩
+      · exact checkAt_nil.1 (sound.1 p hp) u x y hpl
+    · exact absurd rfl some
+  · intro h
+    have here := h _ _ _ (.here t v w)
+    exact checkAt_ok.2 (.inl ⟨⟨fun p hp => checkAt_nil.2 fun u x y hpl => h u x y (.inside hp hpl),
+      here.1⟩, mine.2 here.2⟩)
+termination_by (sizeOf v, sizeOf t)
+decreasing_by
+  all_goals
+    rcases parts_size hp with h | ⟨h1, h2⟩
+    · exact Prod.Lex.left _ _ h
+    · rw [h1]; exact Prod.Lex.right _ h2
+
+/-- **The command goes on exactly when everything holds**: nothing is listed
+exactly when no identity is there twice and every rule holds at every place of
+the value. -/
+theorem check_nil {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
+    {t : CTy} {v : Value} : check G K call t v = .ok [] ↔
+      ∀ u x y, Place G K t v {} u x y →
+        twice K u x y = [] ∧ ∀ s ∈ own G u x y, s.holds call = .ok true :=
+  checkAt_nil
+
+/-- The same types, with the rules of each in some other order. -/
+def Reordered (G G' : Guards) : Prop :=
+  ∀ n, (G'.get n).fields = (G.get n).fields ∧ (G'.get n).states = (G.get n).states ∧
+    (G.get n).rules.Perm (G'.get n).rules
+
+theorem parts_order {G G' : Guards} (h : Reordered G G') (K : Kinds) (t : CTy) (v : Value) :
+    parts G' K t v = parts G K t v := by
+  unfold parts
+  split <;> simp only [(h _).1, (h _).2.1]
+
+theorem own_order {G G' : Guards} (h : Reordered G G') (t : CTy) (v : Value)
+    (w : Where) : (own G t v w).Perm (own G' t v w) := by
+  unfold own
+  split
+  · exact (h _).2.2.map _
+  · exact (h _).2.2.map _
+  · exact (h _).2.2.map _
+  · exact .refl _
+
+theorem gather_order {α : Type} {f g : α → Except Failure (List Entry)} :
+    ∀ {l : List α}, (∀ a ∈ l, ∀ es, f a = .ok es → ∃ es', g a = .ok es' ∧ es.Perm es') →
+      ∀ {es}, gather f l = .ok es → ∃ es', gather g l = .ok es' ∧ es.Perm es'
+  | [], _, es, h => ⟨es, h, .refl _⟩
+  | a :: l, hfg, es, h => by
+    obtain ⟨xs, ys, hx, hy, rfl⟩ := gather_cons.1 h
+    obtain ⟨xs', hx', px⟩ := hfg a List.mem_cons_self xs hx
+    obtain ⟨ys', hy', py⟩ := gather_order (fun b hb => hfg b (List.mem_cons_of_mem _ hb)) hy
+    exact ⟨_, gather_cons.2 ⟨_, _, hx', hy', rfl⟩, px.append py⟩
+
+theorem gather_perm {α : Type} {f : α → Except Failure (List Entry)} {l l' : List α}
+    (h : l.Perm l') : ∀ {es}, gather f l = .ok es → ∃ es', gather f l' = .ok es' ∧ es.Perm es' := by
+  induction h with
+  | nil => intro es h; exact ⟨es, h, .refl _⟩
+  | cons a _ ih =>
+    intro es h
+    obtain ⟨xs, ys, hx, hy, rfl⟩ := gather_cons.1 h
+    obtain ⟨ys', hy', p⟩ := ih hy
+    exact ⟨_, gather_cons.2 ⟨_, _, hx, hy', rfl⟩, p.append_left _⟩
+  | swap a b l =>
+    intro es h
+    obtain ⟨xs, _, hx, h2, rfl⟩ := gather_cons.1 h
+    obtain ⟨ys, zs, hy, hz, rfl⟩ := gather_cons.1 h2
+    refine ⟨_, gather_cons.2 ⟨_, _, hy, gather_cons.2 ⟨_, _, hx, hz, rfl⟩, rfl⟩, ?_⟩
+    rw [← List.append_assoc, ← List.append_assoc]
+    exact List.perm_append_comm.append_right _
+  | trans _ _ ih ih' =>
+    intro es h
+    obtain ⟨_, h', p⟩ := ih h
+    obtain ⟨es', h'', p'⟩ := ih' h'
+    exact ⟨es', h'', p.trans p'⟩
+
+theorem checkAt_order {G G' : Guards} (h : Reordered G G') {K : Kinds}
+    {call : Nat → List Value → Except Failure Value} {t : CTy} {v : Value} {w : Where}
+    {es : List Entry} (hc : checkAt G K call t v w = .ok es) :
+    ∃ es', checkAt G' K call t v w = .ok es' ∧ es.Perm es' := by
+  have inner : ∀ {fs}, gather (fun p => checkAt G K call p.2.1 p.2.2 (p.1.on (enter K t v w)))
+        (parts G K t v) = .ok fs →
+      ∃ fs', gather (fun p => checkAt G' K call p.2.1 p.2.2 (p.1.on (enter K t v w)))
+        (parts G' K t v) = .ok fs' ∧ fs.Perm fs' := by
+    rw [parts_order h]
+    exact gather_order fun p hp es he => checkAt_order h he
+  rcases checkAt_ok.1 hc with ⟨sound, hg⟩ | ⟨some, xs, hg, rfl⟩
+  · obtain ⟨fs, hf, p⟩ := inner (gather_nil.2 sound.1)
+    rw [List.nil_perm.1 p] at hf
+    obtain ⟨es', he, p⟩ := gather_perm (own_order h t v _) hg
+    exact ⟨es', checkAt_ok.2 (.inl ⟨⟨gather_nil.1 hf, sound.2⟩, he⟩), p⟩
+  · obtain ⟨xs', he, p⟩ := inner hg
+    have p := p.append_right (twice K t v (enter K t v w))
+    exact ⟨_, checkAt_ok.2 (.inr ⟨fun h => some (List.perm_nil.1 (h ▸ p)), xs', he, rfl⟩), p⟩
+termination_by (sizeOf v, sizeOf t)
+decreasing_by
+  rcases parts_size (s := p.1) (t' := p.2.1) (v' := p.2.2) hp with h | ⟨h1, h2⟩
   · exact Prod.Lex.left _ _ h
   · rw [h1]; exact Prod.Lex.right _ h2
 
-theorem mem_broken {call : Nat → List Value → Except Failure Value} :
-    ∀ {ss : List Spot} {es : List Entry}, broken call ss = .ok es →
-      (∀ e, e ∈ es ↔ ∃ s ∈ ss, s.holds call = .ok false ∧ e = s.entry) ∧
-      ∀ s ∈ ss, ∃ b, s.holds call = .ok b
-  | [], es, h => by cases h; simp
-  | s :: ss, es, h => by
-    simp only [broken, bind, Except.bind, pure, Except.pure] at h
-    cases hs : s.holds call with
-    | error => simp [hs] at h
-    | ok b =>
-      cases hr : broken call ss with
-      | error => simp [hs, hr] at h
-      | ok later =>
-        simp only [hs, hr, Except.ok.injEq] at h
-        obtain ⟨ih, all⟩ := mem_broken hr
-        refine ⟨fun e => ?_, ?_⟩
-        · subst h
-          cases b <;> simp [ih, hs]
-        · intro s' hm
-          rcases List.mem_cons.1 hm with rfl | hm
-          · exact ⟨b, hs⟩
-          · exact all s' hm
-
-/-- **The list has every broken invariant and nothing else** (SPEC §7.37.2):
-an entry is in it exactly when a rule of the type at some place of the value is
-false there. -/
-theorem mem_check {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
-    {t : CTy} {v : Value} {es : List Entry} (h : check G K call t v = .ok es) (e : Entry) :
-    e ∈ es ↔ ∃ u x y s, Place G K t v {} u x y ∧ s ∈ own G K u x y ∧
-      s.holds call = .ok false ∧ e = s.entry := by
-  rw [(mem_broken h).1 e]
-  constructor
-  · rintro ⟨s, hs, hf, rfl⟩
-    obtain ⟨u, x, y, hp, ho⟩ := (mem_spots G K t v {} s).1 hs
-    exact ⟨u, x, y, s, hp, ho, hf, rfl⟩
-  · rintro ⟨u, x, y, s, hp, ho, hf, rfl⟩
-    exact ⟨s, (mem_spots G K t v {} s).2 ⟨u, x, y, hp, ho⟩, hf, rfl⟩
-
-/-- **The command goes on exactly when everything holds**: nothing is listed
-exactly when every rule holds at every place of the value. -/
-theorem check_nil {G : Guards} {K : Kinds} {call : Nat → List Value → Except Failure Value}
-    {t : CTy} {v : Value} : check G K call t v = .ok [] ↔
-      ∀ u x y, Place G K t v {} u x y → ∀ s ∈ own G K u x y, s.holds call = .ok true := by
-  constructor
-  · intro h u x y hp s hs
-    obtain ⟨b, hb⟩ := (mem_broken h).2 s ((mem_spots G K t v {} s).2 ⟨u, x, y, hp, hs⟩)
-    cases b with
-    | true => exact hb
-    | false =>
-      have := (mem_check h s.entry).2 ⟨u, x, y, s, hp, hs, hb, rfl⟩
-      simp at this
-  · intro h
-    have all : ∀ s ∈ spots G K t v {}, s.holds call = .ok true := fun s hs => by
-      obtain ⟨u, x, y, hp, ho⟩ := (mem_spots G K t v {} s).1 hs
-      exact h u x y hp s ho
-    unfold check
-    generalize spots G K t v {} = ss at all
-    induction ss with
-    | nil => rfl
-    | cons s ss ih =>
-      simp only [broken, all s List.mem_cons_self, ih fun s hs => all s (List.mem_cons_of_mem _ hs),
-        bind, Except.bind, pure, Except.pure, ↓reduceIte]
+/-- **The order of the rules never matters** (SPEC §7.19.9): with the rules of
+every type in another order, the same are broken, and where one could not be
+worked out, one cannot. -/
+theorem check_order {G G' : Guards} (h : Reordered G G') {K : Kinds}
+    {call : Nat → List Value → Except Failure Value} {t : CTy} {v : Value} {es : List Entry}
+    (hc : check G K call t v = .ok es) : ∃ es', check G' K call t v = .ok es' ∧ es.Perm es' :=
+  checkAt_order h hc
 
 end Entia.Results

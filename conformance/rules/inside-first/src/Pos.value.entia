@@ -1,0 +1,5 @@
+value Pos refines Int {
+    invariants {
+        pos: value > 0
+    }
+}

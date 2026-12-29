@@ -8,6 +8,7 @@ import standard {
     operator "="(Item, Item)
     operator ">"(Int, Int)
     operator "and"(Bool, Bool)
+    operator "implies"(Bool, Bool)
 }
 
 import standard.collections {

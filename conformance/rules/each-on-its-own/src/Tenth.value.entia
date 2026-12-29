@@ -1,0 +1,6 @@
+value Tenth refines Int {
+    invariants {
+        fits: value > 0 implies remainder(10, value) = 0
+        above: value > 0
+    }
+}

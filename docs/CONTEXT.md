@@ -6170,7 +6170,20 @@ SPEC §7.61.1; asked for by Niklas ("Yes queue it").
 - **No `is not` in a `when`**: it would be an `else`, and a new case is to be seen at every `when` (SPEC §7.61.2).
 - **Inside, one test with a flag** in the syntax (`ValueExprKind::Is`), and the opposite of a test from there on, so what is known, the proofs and Lean needed nothing new.
 
-## Only some of the items, and lists walked in another way (G27, 2026-12-29)
+## The order of rules never matters (G27, 2026-12-29)
+
+SPEC §7.19.9; decided by Niklas ("i think order should not matter", then "Yes" to `big: n is not none implies n > 3` in place of `big: n > 3` below `there`).
+
+- **No rule reads what another one says**, rather than each reading all the others: two rules could then each rest on the other, and neither would have a meaning of its own. It also makes a rule true or false whatever the others are,
+  which is what a check of data from outside needs: that check works out every rule, and one that counted on another crashed where that one was broken.
+- **Together they are known in the body**, and what they say together may hang on several of them. So they are told until nothing new is learned, and a side of a test that is known not to be so is left out; else a rule
+  that had to be written with `implies` would tell the body less than it did.
+- **What a rule itself asks of the caller stays with that rule** (`self.lines[key]` in a rule of an action): the caller proves it, whatever the other rules say. Within the rule it is known.
+- **What is inside a value comes before its own rules** (found in review; on main it crashed): in data from outside a rule is worked out only when all that its value has inside is sound, since what the rule needs is proved for such
+  values. One rule for refinements, values, entities and aggregates, in place of asking which rules lean on what. The price: a rule of an order shows as broken only after what is broken inside the order is mended.
+- **The message says what to write**, with the place as it is written (`self.life is Sent implies ...`); in a body the same message shows an `if`.
+
+## Only some of the items, and lists walked in another way (G28, 2026-12-29)
 
 SPEC §7.46.19; the third piece of step 2 of the list work.
 

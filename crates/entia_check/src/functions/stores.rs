@@ -26,6 +26,49 @@ fn read_slot(e: &Expr) -> Option<(usize, usize)> {
 }
 
 impl<'a> Checker<'a> {
+    /// `E0224` of `field` read from an aggregate or an entity that has no field
+    /// of that name in every state: of `place`, or in a rule of its own.
+    fn no_field(
+        &mut self,
+        path: &str,
+        owner: &str,
+        decl: &Decl,
+        (place, field): (Option<&ValueExpr>, &Name),
+    ) {
+        let name = &field.text;
+        let of_state = decl.dimensions.iter().find_map(|d| {
+            let state =
+                (d.states.iter()).find(|s| s.fields.iter().any(|f| f.name.text == *name))?;
+            Some((&d.name.text, &state.name.text))
+        });
+        let message = if decl.dimensions.iter().any(|d| d.name.text == *name) {
+            format!(
+                "`{name}` is a state dimension of `{owner}`, not a value; ask which state it is in \
+                 with `is`"
+            )
+        } else if let Some((dimension, state)) = of_state {
+            format!(
+                "`{name}` is a field of the state `{state}` of `{owner}`; it is read where a test, \
+                 `requires` or a line before it says that `{dimension}` is in a state that has it, {}",
+                self.ask_first(&match place {
+                    Some(place) =>
+                        format!("{}.{dimension} is {state}", super::few::place_text(place)),
+                    None => format!("{dimension} is {state}"),
+                })
+            )
+        } else {
+            format!("`{owner}` has no field `{name}`")
+        };
+        let report = Diagnostic::new(Code::UnknownField, path, field.span, message)
+            .with_expected(format!("a field of `{owner}`"))
+            .with_found(name.clone())
+            .with_fix(suggestion(
+                field,
+                decl.fields.iter().map(|f| f.name.text.as_str()),
+            ));
+        self.report(report);
+    }
+
     /// Whether a value of type `ty` may have an aggregate or an entity in it.
     pub(super) fn has_own(&self, ty: &Ty) -> bool {
         self.has_aggregate(ty) || self.has_in(ty, &|ty| matches!(ty, Ty::EntityRef(_)))
@@ -1097,7 +1140,7 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         typed: Typed,
         aggregate: &str,
-        field: &Name,
+        (place, field): (Option<&ValueExpr>, &Name),
     ) -> Typed {
         let Some(declared) = self.declared.get(aggregate) else {
             return Typed::failed();
@@ -1135,7 +1178,7 @@ impl<'a> Checker<'a> {
                 return Typed::of(ty, Some(read));
             }
             if !decl.has_broken_members {
-                self.report(no_field(scope.path, aggregate, decl, field));
+                self.no_field(scope.path, aggregate, decl, (place, field));
             }
             return Typed::failed();
         };
@@ -1168,7 +1211,7 @@ impl<'a> Checker<'a> {
         scope: &Scope<'_>,
         typed: Typed,
         entity: &str,
-        field: &Name,
+        (place, field): (Option<&ValueExpr>, &Name),
     ) -> Typed {
         let Some(declared) = self.declared.get(entity) else {
             return Typed::failed();
@@ -1181,7 +1224,7 @@ impl<'a> Checker<'a> {
                 return Typed::of(ty, Some(read));
             }
             if !decl.has_broken_members {
-                self.report(no_field(scope.path, entity, decl, field));
+                self.no_field(scope.path, entity, decl, (place, field));
             }
             return Typed::failed();
         };
@@ -1230,35 +1273,4 @@ pub(super) fn now_listed(block: &mut [Stmt], slot: usize, aggregate: &str) {
         }
         (statement.blocks_mut().into_iter()).for_each(|b| now_listed(b, slot, aggregate));
     }
-}
-
-/// `E0224` of `field` read from an aggregate or an entity that has no field
-/// of that name in every state.
-fn no_field(path: &str, owner: &str, decl: &Decl, field: &Name) -> Diagnostic {
-    let name = &field.text;
-    let of_state = decl.dimensions.iter().find_map(|d| {
-        let state = (d.states.iter()).find(|s| s.fields.iter().any(|f| f.name.text == *name))?;
-        Some((&d.name.text, &state.name.text))
-    });
-    let message = if decl.dimensions.iter().any(|d| d.name.text == *name) {
-        format!(
-            "`{name}` is a state dimension of `{owner}`, not a value; ask which state it is in \
-             with `is`"
-        )
-    } else if let Some((dimension, state)) = of_state {
-        format!(
-            "`{name}` is a field of the state `{state}` of `{owner}`; it is read where a test, a \
-             rule or a line before it says that `{dimension}` is in a state that has it, as in the block of \
-             `if place.{dimension} is {state} {{ ... }}`"
-        )
-    } else {
-        format!("`{owner}` has no field `{name}`")
-    };
-    Diagnostic::new(Code::UnknownField, path, field.span, message)
-        .with_expected(format!("a field of `{owner}`"))
-        .with_found(name.clone())
-        .with_fix(suggestion(
-            field,
-            decl.fields.iter().map(|f| f.name.text.as_str()),
-        ))
 }

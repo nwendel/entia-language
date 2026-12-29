@@ -3114,15 +3114,15 @@ impl<'a> Checker<'a> {
         action: &'a Action,
     ) -> Option<Vec<Stmt>> {
         let mut rules = Vec::new();
+        let mut said = Vec::new();
         for rule in &action.requires {
-            let cond = self
-                .expr(cx, scope, &rule.expr, Expect::Type(&Ty::Bool))
-                .expr;
-            self.told(scope, cond.as_ref());
+            let cond = self.rule(cx, scope, &rule.expr);
+            said.extend(cond.clone());
             let site = self.site(rule.name.span);
             let need = self.need(Needed::Rule(rule.name.text.clone()), site);
             rules.push(cond.map(|cond| Stmt::Check { cond, need }));
         }
+        self.told(scope, &said);
         let mut out = Vec::new();
         let mut first: HashMap<&'a str, Span> = action
             .params
@@ -3882,7 +3882,7 @@ impl<'a> Checker<'a> {
         decl: &'a Decl,
     ) -> Vec<OwnRule> {
         let mut out = Vec::new();
-        let mut scope = Scope {
+        let scope = Scope {
             path,
             names: "a field of this aggregate",
             params: vec![("", Some(self.whole(owner)))],
@@ -3899,13 +3899,12 @@ impl<'a> Checker<'a> {
             self.sites.clear();
             self.refine_sites.clear();
             let before = self.out.len();
-            let typed = self.expr(cx, &scope, &invariant.expr, Expect::Type(&Ty::Bool));
+            let expr = self.rule(cx, &scope, &invariant.expr);
             self.run_name = None;
-            self.told(&mut scope, typed.expr.as_ref());
-            if typed.expr.is_none() {
+            if expr.is_none() {
                 self.unread(before, path, &invariant.name);
             }
-            if let Some(e) = typed.expr {
+            if let Some(e) = expr {
                 out.push(OwnRule {
                     name: invariant.name.text.clone(),
                     data: false,

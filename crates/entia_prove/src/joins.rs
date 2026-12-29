@@ -989,7 +989,7 @@ impl<'p> Unit<'p> {
         }
         path.extend(ended);
         for rule in &function.refined.ensures {
-            let term = self.boolean(&inner, &rule.expr, Some(&[]));
+            let term = self.in_rule(|unit| unit.boolean(&inner, &rule.expr, Some(&[])));
             self.obligations.push(Obligation {
                 site: rule.site,
                 goal: Goal::Ensures {

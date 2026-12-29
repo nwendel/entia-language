@@ -2,7 +2,7 @@ action Order.take(code: Identity<Line>) {
     requires {
         there: self.lines |> any(lambda line => line.code = code)
         picked: self.lines[code].st is Picked
-        some: self.lines[code].by > 0
+        some: self.lines[code].st is Picked implies self.lines[code].by > 0
     }
 
     self.lines[code].qty := self.lines[code].qty - self.lines[code].by

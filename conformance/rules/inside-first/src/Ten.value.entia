@@ -1,0 +1,5 @@
+value Ten refines Pos {
+    invariants {
+        fits: remainder(10, value) = 0
+    }
+}

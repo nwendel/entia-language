@@ -2229,7 +2229,8 @@ fn reports_name_the_body_and_the_place() {
     for said in [
         "`quantity` is not a parameter or `let` of this deletion",
         "show its value, `{self.key.value}`",
-        "`by` is a field of the state `Picked` of `Line`; it is read where a test, a rule",
+        "`by` is a field of the state `Picked` of `Line`; it is read where a test, `requires` or a line \
+         before it says that `status` is in a state that has it",
     ] {
         assert!(out.contains(said), "{said}\n{out}");
     }

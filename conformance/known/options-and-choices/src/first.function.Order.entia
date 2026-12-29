@@ -1,7 +1,7 @@
 function first(order: Order): Option<Int> {
     requires {
         card: order.pay is Card
-        long: order.pay.digits > 3
+        long: order.pay is Card implies order.pay.digits > 3
     }
 
     ensures {

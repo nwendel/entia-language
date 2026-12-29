@@ -1,0 +1,12 @@
+/// What each of the rules says hangs on the one below it.
+function sumOf(a: Option<Int>, b: Option<Int>, c: Option<Int>, pay: Pay): Int {
+    requires {
+        third: b is none or c is not none
+        second: a is not none implies b is not none
+        first: pay is Card implies a is not none
+        dated: pay is Card implies pay.expires is not none
+        card: pay is Card
+    }
+
+    return a + b + c + pay.digits + pay.expires
+}

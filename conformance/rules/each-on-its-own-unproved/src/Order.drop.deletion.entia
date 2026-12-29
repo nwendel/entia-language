@@ -1,0 +1,6 @@
+deletion Order.drop() {
+    requires {
+        some: count(self.sizes) > 1
+        second: at(self.sizes, 1) > 0
+    }
+}

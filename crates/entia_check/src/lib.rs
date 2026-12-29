@@ -90,6 +90,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         sites: Vec::new(),
         refine_sites: Vec::new(),
         promises: false,
+        in_rule: false,
         start_sites: Vec::new(),
         invariants: Vec::new(),
         limits: HashMap::new(),
@@ -523,6 +524,8 @@ struct Checker<'a> {
     refine_sites: Vec<(usize, usize)>,
     /// The body being read has an `ensures`.
     promises: bool,
+    /// Whether a rule of a block of rules is being read ([`Checker::rule`]).
+    in_rule: bool,
     /// The sites in the body read where a new aggregate or entity is given a
     /// state that may be no `start` state, with the name of the dimension.
     start_sites: Vec<(usize, String)>,

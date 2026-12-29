@@ -1,0 +1,9 @@
+entity Line {
+    identity code: Int
+    quantity: Option<Int>
+
+    invariants {
+        given: quantity is not none
+        large: quantity > 0
+    }
+}

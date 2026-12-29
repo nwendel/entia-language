@@ -1,0 +1,11 @@
+value Both {
+    first: Option<Int>
+    second: Option<Int>
+
+    invariants {
+        above: second > 3
+        there: first is not none
+        thereToo: second is not none
+        below: first > 3
+    }
+}

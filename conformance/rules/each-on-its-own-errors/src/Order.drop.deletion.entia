@@ -1,0 +1,6 @@
+deletion Order.drop() {
+    requires {
+        early: self.on < 3
+        sent: self.life is Sent
+    }
+}

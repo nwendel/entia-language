@@ -1,0 +1,11 @@
+state Life {
+    start Open {
+    }
+    Held {
+        by: Pos
+    }
+
+    transitions {
+        Open to Held
+    }
+}

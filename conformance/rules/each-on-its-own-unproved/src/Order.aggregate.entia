@@ -1,0 +1,9 @@
+aggregate Order {
+    identity number: Int
+    sizes: List<Int>
+
+    invariants {
+        some: count(sizes) > 0
+        first: at(sizes, 0) > 0
+    }
+}

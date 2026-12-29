@@ -1,0 +1,32 @@
+{
+  "Order": [
+    {
+      "number": 2,
+      "note": null,
+      "sizes": [],
+      "lines": [
+        {
+          "code": 1,
+          "quantity": 12
+        }
+      ],
+      "life": {
+        "state": "Open"
+      }
+    },
+    {
+      "number": 3,
+      "note": null,
+      "sizes": [],
+      "lines": [
+        {
+          "code": 1,
+          "quantity": null
+        }
+      ],
+      "life": {
+        "state": "Open"
+      }
+    }
+  ]
+}

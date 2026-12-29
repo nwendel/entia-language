@@ -3,6 +3,7 @@
 //! `try` gave what the call gives or one of its failures. `is` and `when`
 //! ask it in one way, and what they tell is known where it holds.
 
+use super::Expect;
 use super::known::{Fact, Facts, Said, either, has, is_place, is_read, reads};
 use super::{
     Added, Checker, Cx, Expr, IDENTITY_VALUE, Places, Scope, Signature, Stmt, Typed, by_identity,
@@ -100,6 +101,16 @@ fn called(of: &ValueExpr) -> String {
     .map_or_else(|| "this value".to_string(), |name| format!("`{name}`"))
 }
 
+/// The place `e` as it is written, for an example of a test of it.
+pub(super) fn place_text(e: &ValueExpr) -> String {
+    match &e.kind {
+        ValueExprKind::Name(name) if !steps::is_made(name) => name.clone(),
+        ValueExprKind::Field { of, field } => format!("{}.{}", place_text(of), field.text),
+        ValueExprKind::Index { of, key } => format!("{}[{}]", place_text(of), place_text(key)),
+        _ => "...".to_string(),
+    }
+}
+
 fn pattern_text(pattern: &Pattern) -> String {
     match pattern {
         Pattern::None(_) => "none".to_string(),
@@ -154,10 +165,63 @@ impl<'a> Checker<'a> {
             .unwrap_or_default()
     }
 
-    /// `rule` holds from here on.
-    pub(super) fn told(&self, scope: &mut Scope<'_>, rule: Option<&Expr>) {
-        let said = self.said(scope, rule);
-        scope.known.tell(&said.yes);
+    /// The rule `e` of a `requires`, an `ensures` or an `invariants`. It is read
+    /// on its own, without what the others of its block say (SPEC.md §7.19.9).
+    pub(super) fn rule(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+    ) -> Option<Expr> {
+        let around = std::mem::replace(&mut self.in_rule, true);
+        let typed = self.expr(cx, scope, e, Expect::Type(&Ty::Bool));
+        self.in_rule = around;
+        typed.expr
+    }
+
+    /// `rules` all hold from here on. What one says may hang on another
+    /// (`pay is Card implies n is not none`), whichever is first.
+    pub(super) fn told<'e>(
+        &self,
+        scope: &mut Scope<'_>,
+        rules: impl IntoIterator<Item = &'e Expr>,
+    ) {
+        let mut rules: Vec<&Expr> = rules.into_iter().collect();
+        loop {
+            let before = scope.known.clone();
+            for rule in &rules {
+                let said = self.said(scope, Some(rule));
+                scope.known.tell(&said.yes);
+            }
+            if scope.known == before {
+                return;
+            }
+            // Rules that each hang on the next one are all told in two rounds.
+            rules.reverse();
+        }
+    }
+
+    /// How a report says to ask `test` before what it is about: a rule says
+    /// itself when it applies.
+    pub(super) fn ask_first(&self, test: &str) -> String {
+        match self.in_rule {
+            true => {
+                format!("as in `{test} implies ...` in this rule, which is read without the others")
+            }
+            false => format!("as in the block of `if {test} {{ ... }}`"),
+        }
+    }
+
+    /// What a report that `e` is a `found` where an `expected` is needed adds,
+    /// where it would be one if it were not `none`.
+    pub(super) fn ask_whether_there(&self, e: &ValueExpr, expected: &str, found: &str) -> String {
+        let held = (found.strip_prefix("`Option<")).and_then(|f| f.strip_suffix(">`"));
+        let fits = |held: &str| expected.contains(&format!("`{held}`")) || expected == "a value";
+        if !held.is_some_and(fits) {
+            return String::new();
+        }
+        let first = self.ask_first(&format!("{} is not none", place_text(e)));
+        format!("; it is read as what it holds where a test says that it is there, {first}")
     }
 
     /// `e` as what is known of it is kept under; `None` when nothing can be
@@ -957,7 +1021,7 @@ impl<'a> Checker<'a> {
     pub(super) fn no_case_field(
         &mut self,
         scope: &Scope<'_>,
-        of: &Expr,
+        (place, of): (&ValueExpr, &Expr),
         choice: &str,
         field: &Name,
     ) {
@@ -990,9 +1054,9 @@ impl<'a> Checker<'a> {
             ),
             (Some(case), None) => format!(
                 "`{name}` is a field of the {case_or_state} `{0}` of `{choice}`; it is read where a test \
-                 says that it is of a {case_or_state} that has it, as in the block of `if place is {0} \
-                 {{ ... }}`",
-                names[case]
+                 says that it is of a {case_or_state} that has it, {1}",
+                names[case],
+                self.ask_first(&format!("{} is {}", place_text(place), names[case]))
             ),
         };
         self.report(

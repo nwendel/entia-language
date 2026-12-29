@@ -587,6 +587,9 @@ struct Unit<'p> {
     obligations: Vec<Obligation>,
     /// The call in a command whose body is being read.
     calling: Option<Calling>,
+    /// Which of what is to be proved a rule needs itself, of a `requires`, an
+    /// `ensures` or an `invariants`.
+    in_rules: Vec<std::ops::Range<usize>>,
     /// What the commands called on the way here must not change.
     inside: Vec<apart::Kept>,
     /// The calls read for that.
@@ -2253,6 +2256,7 @@ impl<'p> Unit<'p> {
             fresh: 0,
             obligations: Vec::new(),
             calling: None,
+            in_rules: Vec::new(),
             inside: Vec::new(),
             read: apart::Read::default(),
             told: HashMap::new(),
@@ -8612,7 +8616,18 @@ impl<'p> Unit<'p> {
         // The statements passed that return on some paths.
         let mut earlier: Vec<Ret> = Vec::new();
         let mut last = None;
-        for statement in block {
+        // What a rule of a body's own `requires` needs is proved without the
+        // others, whichever is first (SPEC.md §7.19.9): with what holds before the
+        // body, and what that rule asked itself.
+        let own_rules = match self.calling {
+            None => block
+                .iter()
+                .rposition(|s| contradict::own_rule(s).is_some()),
+            Some(_) => None,
+        };
+        let around = own_rules.is_some().then(|| facts.clone()).flatten();
+        let mut alone = around.clone();
+        for (at, statement) in block.iter().enumerate() {
             let passed = self.passed.len();
             let before = ((self.settles_here(env)
                 || self.joins.is_none() && !self.reads_through())
@@ -8666,19 +8681,33 @@ impl<'p> Unit<'p> {
                     None
                 }
                 FnStmt::Check { cond, need } => {
+                    let of_a_rule = own_rules.is_some_and(|last| at <= last);
+                    let given = match of_a_rule {
+                        true => alone.as_deref(),
+                        false => facts.as_deref(),
+                    };
                     // What an invariant itself needs is proved where it is
                     // declared.
                     let asks = match need.what {
                         Needed::Kept { .. } => None,
-                        _ => facts.as_deref(),
+                        _ => given,
                     };
-                    let term = self.rule(env, cond, asks);
+                    let term = match of_a_rule {
+                        true => self.in_rule(|unit| unit.rule(env, cond, asks)),
+                        false => self.rule(env, cond, asks),
+                    };
                     let function = env.function.expect("a check is in a body");
                     match self.foresees && !(self.calling.is_some() && self.is_settled(need)) {
-                        true => self.asks(need.site, &term, facts.as_deref()),
-                        false => self.needs(function, need, &term, facts.as_deref()),
+                        true => self.asks(need.site, &term, given),
+                        false => self.needs(function, need, &term, given),
                     }
                     self.passed.push(known_where(&self.guards, &term));
+                    if of_a_rule {
+                        alone = match contradict::own_rule(statement) {
+                            Some(_) => around.clone(),
+                            None => with(&alone, &[&term]),
+                        };
+                    }
                     facts = with(&facts, &[&term]);
                     if let Some(facts) = &facts {
                         self.given.needs(facts);
@@ -9328,11 +9357,8 @@ impl<'p> Unit<'p> {
         // name one below the first number.
         env.lets[slot] = Some(Sym::Int(format!("(- {from} 1)")));
         if let Some(facts) = path {
-            // What one needs itself may rest on those above it.
-            let mut above = facts.to_vec();
             for invariant in invariants {
-                let term = self.boolean(env, &invariant.expr, Some(&above));
-                above.push(term.clone());
+                let term = self.in_rule(|unit| unit.boolean(env, &invariant.expr, Some(facts)));
                 self.obligations.push(Obligation {
                     site: invariant.site,
                     goal: Goal::Loop {
@@ -9397,10 +9423,8 @@ impl<'p> Unit<'p> {
                 self.rounds_keep(env, parts, Some(&facts), Some(ret));
                 facts.push(format!("(not {})", ret.cond));
             }
-            let mut above = facts.clone();
             for invariant in invariants {
-                let term = self.boolean(env, &invariant.expr, Some(&above));
-                above.push(term.clone());
+                let term = self.in_rule(|unit| unit.boolean(env, &invariant.expr, Some(&facts)));
                 self.obligations.push(Obligation {
                     site: invariant.site,
                     goal: Goal::Loop {
@@ -9760,7 +9784,7 @@ impl<'p> Unit<'p> {
         let first = env.lets[parts.slot].is_none();
         env.lets[parts.slot] = Some(Sym::Int(number.to_string()));
         for invariant in parts.invariants {
-            let term = self.boolean(env, &invariant.expr, Some(facts));
+            let term = self.in_rule(|unit| unit.boolean(env, &invariant.expr, Some(facts)));
             self.obligations.push(Obligation {
                 site: invariant.site,
                 goal: Goal::Loop {
@@ -11843,12 +11867,21 @@ impl Assumed {
 }
 
 impl<'p> Unit<'p> {
+    /// What `read` gives, which reads a rule of a block of rules: on its own,
+    /// without what the others say (SPEC.md §7.19.9).
+    fn in_rule<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        let from = self.obligations.len();
+        let term = read(self);
+        self.in_rules.push(from..self.obligations.len());
+        term
+    }
+
     /// Reads the `requires` of `subject`, and asks what it needs itself: first
     /// in every reading of a body, of which `begun` gave `assumed`.
     fn requires(&mut self, env: &Env<'p>, subject: &Subject<'p>, assumed: Vec<String>) -> Assumed {
         let (about_parameters, mut all) = (assumed.len(), assumed);
         for requires in subject.requires {
-            all.push(self.rule(env, &requires.expr, Some(&[])));
+            all.push(self.in_rule(|unit| unit.rule(env, &requires.expr, Some(&[]))));
         }
         Assumed {
             all,
@@ -11880,7 +11913,7 @@ impl<'p> Unit<'p> {
     fn whole(&mut self, env: &mut Env<'p>, subject: &Subject<'p>, in_requires: usize) {
         match subject.body {
             Body::Expr(body) | Body::Rule(body) => {
-                self.eval(env, body, Some(&[]));
+                self.in_rule(|unit| unit.eval(env, body, Some(&[])));
             }
             Body::Agrees {
                 expr,
@@ -12435,9 +12468,18 @@ fn prove_subject(
                 matches!(solve_proof(&script, &unit.sums), Answer::Proved(..))
             }
         };
+        // What another rule says is no help to this one.
+        let of_a_rule = unit.in_rules.iter().any(|asked| asked.contains(&index));
+        let alone = match of_a_rule {
+            true => {
+                "; a rule is read without the others beside it: say in this one when it \
+                 applies, as in `... implies ...`"
+            }
+            false => "",
+        };
         let broken = |example: &str| match example.is_empty() {
-            true => format!("{what} {fails} here"),
-            false => format!("{what} {fails} here when {example}"),
+            true => format!("{what} {fails} here{alone}"),
+            false => format!("{what} {fails} here when {example}{alone}"),
         };
         let before = out.len();
         // What rests on what is reported is asked again with that.
@@ -12555,6 +12597,7 @@ fn prove_subject(
                              calls, in an invariant of a value it reads, or in the `invariants` \
                              of a loop before it"
                         ),
+                        _ if of_a_rule => format!("cannot prove that {what} {holds} here{alone}"),
                         _ => format!(
                             "cannot prove that {what} {holds} here; state what makes it true in a \
                              `requires`, in an invariant of a value it reads, or in the \

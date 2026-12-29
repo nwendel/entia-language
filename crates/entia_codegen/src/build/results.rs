@@ -260,17 +260,23 @@ impl Gen<'_> {
         let mut f = Fb::new(4);
         let (value, operation, identity, path) = (0, 1, 2, 3);
         match ty {
-            Ty::Refined { .. } => {
-                self.check_part(&mut f, value, ty.plain(), operation, identity, path);
-                for (name, rule) in self.program.rule_chain(ty) {
-                    let owner = self.program.invariants[rule].value;
-                    let type_name = self.program.refinements[owner].name.clone();
-                    f.get(value);
-                    f.ops([I::Call(self.rule_fn(rule)), I::I32Eqz]);
-                    f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, operation, identity, path, &type_name, &name);
-                    f.op(I::End);
-                }
+            Ty::Refined { name: of, base } => {
+                let before = self.broken_count(&mut f);
+                self.check_part(&mut f, value, base, operation, identity, path);
+                self.when_sound(&mut f, before, |g, f| {
+                    for (name, rule) in g.program.rule_chain(ty) {
+                        let owner = g.program.invariants[rule].value;
+                        // Those of what it refines are checked with the base.
+                        if g.program.refinements[owner].name != *of {
+                            continue;
+                        }
+                        f.get(value);
+                        f.ops([I::Call(g.rule_fn(rule)), I::I32Eqz]);
+                        f.op(I::If(BlockType::Empty));
+                        g.entry(f, operation, identity, path, of, &name);
+                        f.op(I::End);
+                    }
+                });
             }
             Ty::Identity { base, .. } => {
                 self.check_part(&mut f, value, base, operation, identity, path)
@@ -299,6 +305,7 @@ impl Gen<'_> {
                     .iter()
                     .map(|field| field.name.clone())
                     .collect();
+                let before = self.broken_count(&mut f);
                 for (k, (field, ty)) in names.iter().zip(&types).enumerate() {
                     if !self.needs_check(ty) {
                         continue;
@@ -309,15 +316,17 @@ impl Gen<'_> {
                     let at = self.path_field(&mut f, path, field);
                     self.check_part(&mut f, inner, ty, operation, identity, at);
                 }
-                for (rule_name, rule) in self.value_rules(index) {
-                    for k in 0..names.len() {
-                        f.ops([I::LocalGet(value), get(struct_ty, k as u32)]);
+                self.when_sound(&mut f, before, |g, f| {
+                    for (rule_name, rule) in g.value_rules(index) {
+                        for k in 0..names.len() {
+                            f.ops([I::LocalGet(value), get(struct_ty, k as u32)]);
+                        }
+                        f.ops([I::Call(g.value_rule_fn(rule)), I::I32Eqz]);
+                        f.op(I::If(BlockType::Empty));
+                        g.entry(f, operation, identity, path, name, &rule_name);
+                        f.op(I::End);
                     }
-                    f.ops([I::Call(self.value_rule_fn(rule)), I::I32Eqz]);
-                    f.op(I::If(BlockType::Empty));
-                    self.entry(&mut f, operation, identity, path, name, &rule_name);
-                    f.op(I::End);
-                }
+                });
             }
             Ty::Choice(name) => {
                 let choice = self.choice_index(name);
@@ -343,8 +352,11 @@ impl Gen<'_> {
             }
             Ty::EntityRef(name) => {
                 let index = self.entity_index(name);
+                let before = self.broken_count(&mut f);
                 self.check_members(&mut f, false, index, value, operation, identity, path);
-                self.check_invariants(&mut f, name, value, (operation, identity, path));
+                self.when_sound(&mut f, before, |g, f| {
+                    g.check_invariants(f, name, value, (operation, identity, path));
+                });
             }
             Ty::Aggregate(name) => {
                 let a = self.aggregate_index(name);
@@ -369,13 +381,50 @@ impl Gen<'_> {
                     }
                 }
                 f.set(named);
+                let before = self.broken_count(&mut f);
                 self.check_members(&mut f, true, a, value, operation, named, path);
                 self.check_identities(&mut f, a, value, operation, named, path);
-                self.check_invariants(&mut f, name, value, (operation, named, path));
+                self.when_sound(&mut f, before, |g, f| {
+                    g.check_invariants(f, name, value, (operation, named, path));
+                });
             }
             _ => {}
         }
         f
+    }
+
+    /// How many broken rules there are now: leaves its local.
+    fn broken_count(&mut self, f: &mut Fb) -> u32 {
+        let count = f.local(ValType::I32);
+        self.count_broken(f);
+        f.op(I::LocalSet(count));
+        count
+    }
+
+    /// The number of broken rules, on the stack.
+    fn count_broken(&mut self, f: &mut Fb) {
+        let list = self.broken_list();
+        f.ops([
+            I::GlobalGet(self.broken_global()),
+            I::RefIsNull,
+            I::If(BlockType::Result(ValType::I32)),
+            I::I32Const(0),
+            I::Else,
+            I::GlobalGet(self.broken_global()),
+            I::RefCastNonNull(heap(list)),
+            I::ArrayLen,
+            I::End,
+        ]);
+    }
+
+    /// Runs what `rules` makes, the own rules of a value, only when no rule was
+    /// broken since there were `before`, that is, in what the value has inside:
+    /// they are proved to have a meaning for sound ones only (SPEC.md §7.37.1).
+    fn when_sound(&mut self, f: &mut Fb, before: u32, rules: impl FnOnce(&mut Self, &mut Fb)) {
+        self.count_broken(f);
+        f.ops([I::LocalGet(before), I::I32Eq, I::If(BlockType::Empty)]);
+        rules(self, f);
+        f.op(I::End);
     }
 
     /// Checks the value in local `value` of type `ty`, when it has

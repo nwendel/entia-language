@@ -1,0 +1,12 @@
+function loops(start: Option<Int>, n: Int): Int {
+    var found := start
+    for each i in 1 to n {
+        invariants {
+            given: found is not none
+            large: found > 0
+        }
+
+        found := i
+    }
+    return 1
+}
