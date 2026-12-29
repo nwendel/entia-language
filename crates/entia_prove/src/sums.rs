@@ -539,7 +539,7 @@ fn sum_text(parts: Vec<String>, sort: Sort) -> String {
 }
 
 /// `a` with `from` replaced by `to` wherever it is a whole token.
-pub(super) fn replace_token(text: &str, from: &str, to: &str) -> String {
+fn replace_token(text: &str, from: &str, to: &str) -> String {
     text.replace(from, to)
 }
 

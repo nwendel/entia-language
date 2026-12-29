@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
-use super::sums::{S, joined, parse, print, replace_token};
+use super::sums::{S, joined, parse, print};
 use super::{FACTS, names_of};
 
 /// Of how many positions together something is said of each, at most.
@@ -108,8 +108,8 @@ impl<'s> Positions<'s> {
         }
         // How to find the positions says nothing where they are written.
         let mut each = vec![match said {
-            S::List(parts) if parts.first() == Some(&S::Atom("!".to_string())) => print(&parts[1]),
-            said => print(said),
+            S::List(parts) if parts.first() == Some(&S::Atom("!".to_string())) => parts[1].clone(),
+            said => said.clone(),
         }];
         for name in bound {
             let S::List(name) = name else { return None };
@@ -122,16 +122,18 @@ impl<'s> Positions<'s> {
             // Those outside are said nothing of: what is said says so itself.
             let more = usize::try_from(to.checked_sub(from)?.checked_add(1)?.max(0)).ok()?;
             let count = more.saturating_mul(each.len());
-            let long = each.first().map_or(0, String::len).saturating_mul(count);
+            let long = each
+                .first()
+                .map_or(0, |said| print(said).len())
+                .saturating_mul(count);
             if count > MOST_POSITIONS || self.written.get().saturating_add(long) > MOST_WRITTEN {
                 return None;
             }
             self.written.set(self.written.get() + long);
             each = (each.iter())
-                .flat_map(|said| (from..=to).map(|k| replace_token(said, name, &k.to_string())))
+                .flat_map(|said| (from..=to).map(|k| at_position(said, name, k)))
                 .collect();
         }
-        let each = each.iter().map(|said| parse(said)).collect::<Option<_>>()?;
         Some(joined(each, every))
     }
 
@@ -219,6 +221,30 @@ impl<'s> Positions<'s> {
     }
 }
 
+/// `s` where the position `name` is `k`. One of the same name that `s` binds itself
+/// is another.
+fn at_position(s: &S, name: &str, k: i64) -> S {
+    match s {
+        S::Atom(atom) if atom == name => S::Atom(k.to_string()),
+        S::Atom(_) => s.clone(),
+        S::List(parts) => {
+            if let [S::Atom(op), S::List(bound), ..] = parts.as_slice()
+                && (op == "forall" || op == "exists")
+                && (bound.iter())
+                    .any(|one| matches!(one, S::List(one) if one.first() == Some(&S::Atom(name.to_string()))))
+            {
+                return s.clone();
+            }
+            S::List(
+                parts
+                    .iter()
+                    .map(|part| at_position(part, name, k))
+                    .collect(),
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +313,14 @@ mod tests {
         let nested = every("(exists ((|q| Int)) (and (<= 0 |q|) (<= |q| 1) (= (|a[]| |p|) |q|)))");
         alike(&nested, 3);
         alike(&every(inner), 3);
+        // One of the same name in the other.
+        alike(
+            &every(&format!(
+                "(or {} (< 0 (|a[]| |p|)))",
+                some("(= (|a[]| |p|) 7)")
+            )),
+            3,
+        );
     }
 
     #[test]
