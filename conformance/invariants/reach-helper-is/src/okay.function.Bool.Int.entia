@@ -1,0 +1,3 @@
+function okay(b: Bool, n: Int): Bool {
+    return b and n > 0
+}

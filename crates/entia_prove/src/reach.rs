@@ -1945,6 +1945,27 @@ fn rich(e: &Expr) -> bool {
     }
 }
 
+/// What `e` asks of, where it is one test with `is` (true) or `is not`: the
+/// cases it names. `None` for another expression.
+fn tested<'e>(program: &'e Proving<'_>, e: &'e Expr) -> Option<(&'e Expr, Vec<&'e str>, bool)> {
+    match bare(e) {
+        Expr::IsNone(of) => Some((bare(of), vec!["none"], true)),
+        Expr::IsCase { of, choice, case } => {
+            let name = &program.choices[*choice].names[*case];
+            Some((bare(of), vec![name], true))
+        }
+        Expr::Not(of) => tested(program, of).map(|(of, names, is)| (of, names, !is)),
+        Expr::Or(a, b) => match (tested(program, a)?, tested(program, b)?) {
+            ((of, mut names, true), (other, more, true)) if of == other => {
+                names.extend(more);
+                Some((of, names, true))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// How Entia writes `e`, its parameters called `names`; `None` for what
 /// this does not write.
 fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String> {
@@ -1964,18 +1985,11 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
             _ => text,
         })
     };
-    // A test with `is`, or with `is not`; `None` for another expression.
-    let test = |e: &Expr, not: bool| -> Option<Option<String>> {
-        let (of, case) = match bare(e) {
-            Expr::IsNone(of) => (of, "none"),
-            Expr::IsCase { of, choice, case } => {
-                (of, program.choices[*choice].names[*case].as_str())
-            }
-            _ => return None,
-        };
-        let is = if not { "is not" } else { "is" };
-        Some(inner(of).map(|of| format!("{of} {is} {case}")))
-    };
+    // One test with `is` or `is not` (SPEC.md §7.61.1).
+    if let Some((of, names, is)) = tested(program, e) {
+        let is = if is { "is" } else { "is not" };
+        return Some(format!("{} {is} {}", inner(of)?, names.join(" or ")));
+    }
     Some(match bare(e) {
         Expr::Bool(b) => b.to_string(),
         Expr::Int(n) => n.to_string(),
@@ -2007,15 +2021,11 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
             format!("{} < {}", inner(left)?, inner(right)?)
         }
         Expr::Equal { left, right, .. } => format!("{} = {}", inner(left)?, inner(right)?),
-        Expr::Not(of) => match test(of, true) {
-            Some(test) => test?,
-            None => format!("not {}", inner(of)?),
-        },
+        Expr::Not(of) => format!("not {}", inner(of)?),
         Expr::And(a, b) => format!("{} and {}", inner(a)?, inner(b)?),
         Expr::Or(a, b) => format!("{} or {}", inner(a)?, inner(b)?),
         Expr::Implies(a, b) => format!("{} implies {}", inner(a)?, inner(b)?),
         Expr::ListCount(of) => format!("count({})", expr_text(program, names, of)?),
-        Expr::IsNone(_) | Expr::IsCase { .. } => test(e, false)??,
         Expr::EntityField {
             of,
             entity: owner,

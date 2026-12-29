@@ -6165,7 +6165,7 @@ SPEC §7.61.1; asked for by Niklas ("Yes queue it").
 
 - **One form**: `x is not y` in place of `not (x is y)`, which is an error (`E0104`) that says how to write it. It has a code of its own and is no syntax error, so the grammar of SPEC §3 stays the
   plain one: `not` before one test is refused for what it means. It is read as the form it should have, so nothing else is reported because of it.
-- **`is not A or B` is neither** (Claude's proposal, shown to Niklas): the exact opposite of `is A or B`, with the same names after it.
+- **`is not A or B` is neither** (Niklas 2026-12-29): the exact opposite of `is A or B`, with the same names after it.
 - **No operator**: `is` is none and is not imported, so `is not` is not the `not` of `standard` either.
 - **No `is not` in a `when`**: it would be an `else`, and a new case is to be seen at every `when` (SPEC §7.61.2).
 - **Inside, one test with a flag** in the syntax (`ValueExprKind::Is`), and the opposite of a test from there on, so what is known, the proofs and Lean needed nothing new.

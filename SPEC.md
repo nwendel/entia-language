@@ -10340,7 +10340,9 @@ imported for it.
 It is the only way to write it. A `not` whose operand is one test with `is` or `is not`
 and nothing more, in parentheses or not, is `E0104 not-before-test` at the `not`, with a `fix`
 where it stands on one line: `not (found is none)` is written `found is not none`, and
-`not (found is not none)` is written `found is none`. In front of anything else `not` stays:
+`not (found is not none)` is written `found is none`. The `fix` keeps the parentheses where
+what follows would be read as one more name: `not (n is none) or Config.flag` becomes
+`(n is not none) or Config.flag`. In front of anything else `not` stays:
 `not (a is Busy and b is Busy)`, `not (lines |> any(lambda line => line.status is Open))`.
 
 7.61.2 **`when`.** In every body:

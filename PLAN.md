@@ -100,9 +100,11 @@ Done before it, the newest first:
 
 - "Write `is not` for what a value is not" (Niklas 2026-12-29: "Yes queue it"; G26, SPEC §7.61.1). The rule: `x is not y` is the opposite of `x is y`, in every place and for everything
   that `is` asks about (`none`, what an option holds, a state, a case of a choice or an enumeration, what `try` gave), and the only way to write it. Done, in one pull request: `n is not none`,
-  `self.status is not Open`; with several names, `status is not Open or Picked`, it is none of them. What is known after it is what was known after `not (x is y)`, in both branches. The old form is
+  `self.status is not Open`; with several names, `status is not Open or Picked`, it is none of them (Niklas 2026-12-29). What is known after it is what was known after `not (x is y)`, in both branches. The old form is
   `E0104`, which says how to write it; the examples, the test programs, the specification and what the build suggests (`status is Held implies seat is not none`) went over. Nothing is
   imported for it: `is` is no operator, so 32 programs lost an import of `not`. `not` stays in front of everything else. A `when` has no `is not`, since it names every case (SPEC §7.61.2; a rule, not a gap).
+  Left: the prover knows an enumeration's case by its value only, so a suggested invariant says `size = 1` where a program would write `size is Size.small`, as its
+  examples do too. Right and accepted as it stands, but less clear; noted, not queued.
   Not in this repository: the AUDIT and SDQ app, which goes over in "Rework the AUDIT console app".
 - "Make the state check and proofs faster" (Niklas 2026-12-29: "it took a really long time to prove some things, also the state check took forever even in this tiny application"; G25, SPEC §7.46.18), put
   before the queue. The rule: what costs time is looking for proofs that do not exist, so the prover first asks whether there plainly is none, wherever that is cheap to know. In one pull request, done:

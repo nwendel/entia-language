@@ -2964,7 +2964,11 @@ fn not_before_a_test(p: &mut Parser<'_>, not: usize, test: &Test) {
         None => ("is not", test.is + 1),
     };
     let (from, to) = test.inner;
-    let wanted = format!("{}{word}{}", text(from, test.is), text(after, to));
+    let mut wanted = format!("{}{word}{}", text(from, test.is), text(after, to));
+    // What follows would be read as one more of the names after the `is`.
+    if p.at_keyword(Keyword::Or) && pattern_ahead(p) {
+        wanted = format!("({wanted})");
+    }
     let mut message = "`not` does not stand before a test with `is`".to_string();
     // On several lines the parentheses may be what holds them together.
     let fix = (at.start.line == end.line).then(|| {
@@ -3516,6 +3520,14 @@ mod tests {
             fixed("not (a |> any(lambda b => b is C) is D)"),
             to("a |> any(lambda b => b is C) is not D")
         );
+        // What follows is not to become one of the names of the test.
+        assert_eq!(fixed("not (a is B) or C.d"), to("(a is not B)"));
+        assert_eq!(fixed("not (a is not B) or C.d"), to("(a is B)"));
+        assert_eq!(fixed("not ((a is none)) or C"), to("(a is not none)"));
+        assert_eq!(fixed("(not (a is B)) or C.d"), to("a is not B"));
+        assert_eq!(fixed("not (a is B) or C.d > 1"), to("a is not B"));
+        assert_eq!(fixed("not (a is B) or c"), to("a is not B"));
+        assert_eq!(fixed("not (a is B) and C.d"), to("a is not B"));
         // Over several lines the parentheses may be needed.
         assert_eq!(fixed("not (a\n        is none)"), [None]);
         for e in [
@@ -3529,6 +3541,60 @@ mod tests {
             "(a is B) and not b",
         ] {
             assert_eq!(fixed(e), [], "{e}");
+        }
+    }
+
+    /// The text with the fix of `E0104` means the opposite of the test that
+    /// the `not` stood before, and the rest stays what it was.
+    #[test]
+    fn the_fix_of_not_before_a_test_keeps_the_meaning() {
+        use crate::ast::{Statement, ValueExpr, ValueExprKind, lower};
+        let read = |text: &str| -> (ValueExpr, Vec<Diagnostic>) {
+            let (root, diagnostics) = parse_text(text);
+            let function = lower(&root, text).function.expect("a function");
+            let Statement::Return(value) = &function.body[0] else {
+                panic!("a return");
+            };
+            (value.clone(), diagnostics)
+        };
+        // Whether it is a test, not of a group, with `is`, and of how many.
+        fn shape(e: &ValueExpr) -> String {
+            match &e.ungrouped().kind {
+                ValueExprKind::Is { not, cases, .. } => format!("{not} {}", cases.len()),
+                ValueExprKind::Binary {
+                    op, left, right, ..
+                } => {
+                    format!("({} {op:?} {})", shape(left), shape(right))
+                }
+                _ => "other".to_string(),
+            }
+        }
+        for test in ["a is B", "a is not B", "a is B or C", "(a is not none)"] {
+            for after in [
+                "",
+                " or C.d",
+                " or C",
+                " or c",
+                " or C.d > 1",
+                " and C.d",
+                " implies C.d",
+            ] {
+                let text =
+                    format!("function f(a: Int): Bool {{\n    return not ({test}){after}\n}}");
+                let (old, diagnostics) = read(&text);
+                let edit = &diagnostics[0].fix.as_ref().expect("a fix").edits[0];
+                let line = text.lines().nth(1).expect("a line");
+                let (from, to) = (edit.span.start.column, edit.span.end.column);
+                let new = format!(
+                    "function f(a: Int): Bool {{\n{}{}{}\n}}",
+                    &line[..from as usize - 1],
+                    edit.text,
+                    &line[to as usize - 1..]
+                );
+                let (new, diagnostics) = read(&new);
+                assert!(diagnostics.is_empty(), "{text}");
+                assert_eq!(shape(&old), shape(&new), "{text}");
+            }
         }
     }
 
