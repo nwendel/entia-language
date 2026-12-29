@@ -1,0 +1,15 @@
+function three(xsss: List<List<List<Int>>>): List<Int> {
+    ensures {
+        a: count(result) = (xsss |> sum(lambda xss => xss |> sum(lambda xs => count(xs))))
+    }
+
+    var out: List<Int> := []
+    for each xss in xsss {
+        for each xs in xss {
+            for each x in xs {
+                out := putFirst(out, x)
+            }
+        }
+    }
+    return out
+}

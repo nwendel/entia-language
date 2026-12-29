@@ -1,0 +1,4 @@
+enumeration Grade refines String {
+    passed := "passed"
+    failed := "failed"
+}

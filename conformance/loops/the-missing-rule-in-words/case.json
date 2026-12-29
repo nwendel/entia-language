@@ -1,0 +1,92 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "The rule that a loop would have to keep is written as Entia: a lambda that reads what is around it, names that are taken, the fields of a value, a text, an option, a case of an enumeration, an own operator. Of two loops only the one whose rule no run shows to be wrong is named.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "above.function.List.Int.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "above.function.List.Int.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "around.function.List.Int.Int.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "around.function.List.Int.Int.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "graded.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "graded.function.List.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "last.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "last.function.List.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "nested.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "nested.function.List.entia:9:14",
+        "nested.function.List.entia:10:18"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "said.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "said.function.List.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "sized.function.List.Int.Option.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "sized.function.List.Int.Option.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "small.function.List.Word.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "small.function.List.Word.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "twice.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "twice.function.List.entia:14:14"
+      ]
+    }
+  ]
+}

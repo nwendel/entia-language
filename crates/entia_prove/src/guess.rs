@@ -3237,14 +3237,18 @@ impl<'p> Guesser<'p> {
                 };
                 let before = Expr::Param(self.first(first));
                 // A number that a call gives of all may be that of the ones before and
-                // that of the last one together, as a sum is.
+                // that of the last one together, as a sum is; also of a list with those
+                // in it, as what a loop around this one walks so far.
                 let together = replaced(e, 0, &mut |part, inside| {
                     let all = Expr::Param(k + inside);
                     let number = match part {
                         Expr::ListCount(of) => **of == all,
                         Expr::Call { function, args, .. } => {
                             let gives = self.program.functions[*function].result.plain();
-                            matches!(gives, Ty::Int | Ty::Decimal) && args.contains(&all)
+                            matches!(gives, Ty::Int | Ty::Decimal)
+                                && args
+                                    .iter()
+                                    .any(|arg| with_for(arg, &all, &Expr::Int(0)) != *arg)
                         }
                         _ => false,
                     };
@@ -3257,10 +3261,10 @@ impl<'p> Guesser<'p> {
                         written: Default::default(),
                     })
                 });
+                put(&mut out, together);
                 for part in [&before, &last] {
                     put(&mut out, with_for(e, &Expr::Param(k), part));
                 }
-                put(&mut out, together);
             }
         }
         out

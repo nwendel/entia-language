@@ -1,0 +1,23 @@
+function twice(marks: List<Int>): Int {
+    ensures {
+        limited: result <= count(marks) * 8
+    }
+
+    var total := 0
+    var step := 1
+    var next := 2
+    for each mark in marks {
+        if mark > 100 {
+            total := total + 4
+        }
+    }
+    for each mark in marks {
+        if mark > 3 {
+            total := total + step
+            step := next
+        } else {
+            next := 3
+        }
+    }
+    return total
+}

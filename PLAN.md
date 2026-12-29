@@ -97,7 +97,8 @@ Running:
      (did not end in a minute), sixteen 1.7; `highest([highest([...])])` fourteen deep takes 1 (did not end in a minute). Two budget cases in one test. A random program with six loops that is refused takes 16 seconds, was over 60.
      Left, a build of its own, queued as "Prove more about loops in loops" (19 below): three sums in each other, and what the loops of one long command have in common.
   6. Done (G32, SPEC §7.46.22): `take` in `standard`, written in Entia, so that a written rule says "the items so far": `marks |> take(i + 1) |> all(...)`; and an `E0311` that says, at the loop, what each of its rounds would
-     have to leave. Also a list that a function of the program builds in a loop in a loop (`out := putFirst(out, mark)`), with no rule written.
+     have to leave. The rule can be put in the loop as it is written. Also a list that a function of the program builds in loops in loops
+     (`out := putFirst(out, mark)`, tried up to five deep), with no rule written.
      The build is done with this piece. No bigger build starts before Niklas says so (2026-12-29: "we need to hold on bigger changes").
 
 Done before it, the newest first:

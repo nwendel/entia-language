@@ -5,6 +5,7 @@
 //! required does not hold: that is no run of the program.
 
 use super::*;
+use std::collections::BTreeSet;
 
 /// What the rounds of a loop may keep.
 pub struct Guessed<'p> {
@@ -43,6 +44,8 @@ const RUNS: u64 = 80;
 /// How many expressions all those runs may work out, and one of them.
 const ALL_STEPS: usize = 3_000_000;
 const RUN_STEPS: usize = 200_000;
+/// The numbers that are given, the small ones first.
+const SOME: [i64; 10] = [0, 1, 2, -1, 3, 5, 7, 10, -4, 100];
 /// How many values are made at most until one keeps the rules of its type.
 const TRIES: usize = 30;
 
@@ -62,6 +65,7 @@ pub fn wrong(program: &Program, function: &Function, guesses: &[Guessed<'_>]) ->
     let ran = std::thread::scope(|scope| {
         let run = || {
             let mut wrong = vec![false; guesses.len()];
+            let near = near(function);
             let mut left = ALL_STEPS;
             for seed in 0..RUNS {
                 if left == 0 || wrong.iter().all(|wrong| *wrong) {
@@ -71,6 +75,7 @@ pub fn wrong(program: &Program, function: &Function, guesses: &[Guessed<'_>]) ->
                     program,
                     next: seed,
                     small: seed < RUNS / 4,
+                    near: &near,
                 };
                 let mut given = Vec::new();
                 for ty in &function.refined.params {
@@ -97,6 +102,30 @@ struct Made<'p> {
     program: &'p Program,
     next: u64,
     small: bool,
+    /// Numbers that what is run tells apart.
+    near: &'p [i64],
+}
+
+/// The numbers that `function` and its rules write, and those next to them.
+fn near(function: &Function) -> Vec<i64> {
+    fn of(e: &Expr, out: &mut BTreeSet<i64>) {
+        if let Expr::Int(n) = e {
+            out.extend([n.saturating_sub(1), *n, n.saturating_add(1)]);
+        }
+        e.children().into_iter().for_each(|e| of(e, out));
+    }
+    fn of_block(block: &[FnStmt], out: &mut BTreeSet<i64>) {
+        for s in block {
+            s.exprs().into_iter().for_each(|e| of(e, out));
+            s.blocks().into_iter().for_each(|b| of_block(b, out));
+        }
+    }
+    let mut out = BTreeSet::new();
+    of_block(&function.body, &mut out);
+    let rules = function.requires.iter().map(|rule| &rule.expr);
+    let ensures = function.refined.ensures.iter().map(|rule| &rule.expr);
+    rules.chain(ensures).for_each(|e| of(e, &mut out));
+    out.into_iter().filter(|n| !SOME.contains(n)).collect()
 }
 
 pub(super) const NOWHERE: Here = Here {
@@ -131,9 +160,12 @@ impl<'p> Made<'p> {
         Some(match ty {
             Ty::Bool => Given::Bool(self.one_of(2) == 0),
             Ty::Int => {
-                let some = [0, 1, 2, -1, 3, 5, 7, 10, -4, 100];
-                let k = self.one_of(if self.small { 4 } else { some.len() });
-                Given::Int(some[k])
+                let k = self.one_of(match self.small {
+                    true => 4,
+                    false => SOME.len() + self.near.len(),
+                });
+                let near = || self.near[k - SOME.len()];
+                Given::Int(SOME.get(k).copied().unwrap_or_else(near))
             }
             Ty::Decimal => {
                 let some = ["0", "1", "0.5", "-1", "2.50", "10", "-0.25"];

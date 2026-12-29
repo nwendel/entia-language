@@ -6242,4 +6242,6 @@ SPEC §7.46.22; the sixth and last piece of step 2 of the list work.
 - **`take` walks positions up to the smaller of the two**, not all items with a test on how many there are: a loop that adds one item in each round is read exactly, and then everything asked of `take` in the trials is proved in half a second.
 - **The error says what was guessed and not proved**, found again from the one rule that is not proved (`missing.rs`), so it takes no proof more and changes none. That it would be enough is not claimed.
 - **Not said**: a guess that some run shows to be wrong, since writing it would not help anyone.
+- **What is said can be put in the loop as it is written** (one test puts every one there). So everything Entia can write is written, by the one writer that the rules named in an `E0310` use too (`expr_text`), and a name that is taken gets a number. Left out
+  are only what goes over a list in another way than from its first item on, what only one caller knows, and what only a proof has: there are no words for them at that loop.
 - **A number of the items so far is that of the ones before and that of the last one together** (`of_each_part`): guessed of every call that gives a number, not only of `sum`; it is wrong of a highest and then dropped.

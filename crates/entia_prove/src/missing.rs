@@ -3,7 +3,8 @@
 //! where no proof was found for it and no run shows that it is wrong.
 
 use super::guess::{self, At, First, Guess, Guesser, Only, Reads, Rounds};
-use super::reach::{Called, expr_text};
+use super::owners::Owner;
+use super::reach::{Called, expr_text, free_name, names_of};
 use super::{Expr, FnStmt, Proving, Role};
 use entia_check::run::{Function, LoopInvariant, Looped};
 use entia_diagnostics::{Code, Diagnostic};
@@ -46,15 +47,20 @@ pub(super) fn said(program: &Proving<'_>, reads: &Reads<'_>, diagnostics: &mut [
     }
 }
 
+/// The aggregate or entity that `at` changes or makes.
+fn owner_of<'p>(program: &'p Proving<'_>, at: At) -> Option<&'p str> {
+    match (at, &at.function(program).role) {
+        (At::Action(b, _), _) => Some(&program.bodies[b].owner),
+        (_, Role::Makes(owner)) => Some(owner),
+        _ => None,
+    }
+}
+
 /// The invariant of the aggregate or entity that `at` changes or makes, where `d` says
 /// that it is not proved after it.
 fn own_rule(program: &Proving<'_>, at: At, d: &Diagnostic) -> Option<Expr> {
     let function = at.function(program);
-    let owner = match (at, &function.role) {
-        (At::Action(b, _), _) => &program.bodies[b].owner,
-        (_, Role::Makes(owner)) => owner,
-        _ => return None,
-    };
+    let owner = owner_of(program, at)?;
     let rule = d.rule.as_ref().filter(|rule| rule.of == *owner)?;
     let bodies = program.bodies.iter().find(|b| b.owner == *owner)?;
     let invariant = bodies.invariants.iter().find(|i| i.name == rule.name)?;
@@ -85,6 +91,7 @@ fn missing(
                 left.push((callee, Only::Ends(vec![what])));
             }
         }
+        let owner = owner_of(program, at);
         let place = guess::place_in_memory(function);
         for (slot, guesses) in from.found {
             let known = program.kept_in(function, slot);
@@ -115,7 +122,7 @@ fn missing(
             let so_far = |g: &&Guess| g.says_the_round(slot);
             let said = (open.iter().filter(so_far))
                 .chain(open.iter().filter(|g| !so_far(g)))
-                .find_map(|g| written(program, function, looped, slot, g));
+                .find_map(|g| written(program, function, owner, looped, slot, g));
             if let Some(text) = said {
                 out.push((function.path.clone(), span, text));
             }
@@ -144,23 +151,27 @@ fn looped(body: &[FnStmt], slot: usize) -> Option<(&Looped, &[LoopInvariant])> {
 fn written(
     program: &Proving<'_>,
     function: &Function,
+    owner: Option<&str>,
     looped: &Looped,
     slot: usize,
     guess: &Guess,
 ) -> Option<String> {
     let mut lets = looped.names.clone();
     let mut params: Vec<String> = function.params.iter().map(|p| p.name.clone()).collect();
+    // In an action and a constructor the fields are names, too.
+    let mut others = Vec::new();
+    if let Some(owner) = owner {
+        let owner = Owner::of(program, Owner::index(program, owner));
+        others = names_of(&owner);
+    }
     // A loop over the items of a list has no name for the position.
     let unnamed = lets.get(slot)?.is_empty();
     if unnamed {
-        let free = |name: &&str| !lets.iter().chain(&params).any(|n| n == name);
-        lets[slot] = ["i", "position", "round"]
-            .iter()
-            .copied()
-            .find(free)?
-            .into();
+        lets[slot] = free_name(program, "i", &[lets.as_slice(), &params, &others].concat());
     }
     let position = lets[slot].clone();
+    // What comes after is no name in its invariants.
+    lets.truncate(slot + 1);
     for First { of, count, at, .. } in &guess.firsts {
         // Of those that are read in another way than one after the other there is no word.
         if at.is_some() {
@@ -169,6 +180,7 @@ fn written(
         let named = Called {
             params: &params,
             lets: &lets,
+            others: &others,
         };
         let of = expr_text(program, &named, of)?;
         let count = expr_text(program, &named, count)?;
@@ -177,6 +189,7 @@ fn written(
     let named = Called {
         params: &params,
         lets: &lets,
+        others: &others,
     };
     let says = expr_text(program, &named, &guess.expr)?;
     let round = match unnamed && guess.says_the_round(slot) {

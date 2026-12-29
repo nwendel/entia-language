@@ -1,0 +1,17 @@
+function four(a: List<List<List<List<Int>>>>): List<Int> {
+    ensures {
+        a: count(result) = (a |> sum(lambda b => b |> sum(lambda c => c |> sum(lambda d => count(d)))))
+    }
+
+    var out: List<Int> := []
+    for each b in a {
+        for each c in b {
+            for each d in c {
+                for each x in d {
+                    out := putFirst(out, x)
+                }
+            }
+        }
+    }
+    return out
+}

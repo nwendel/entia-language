@@ -8615,7 +8615,7 @@ for each i in 0 to count(marks) - 1 {
 
 - The prover does not know its name. It is a loop like any other: a function of the program that does the same is read the same.
 - **An `E0311` says what a loop would have to keep**, where one is in the way: at the loop, as another place of the error (§10.1), in ordinary Entia. It is what is asked after the loop, said of the rounds so far, that was guessed
-  (§7.46.16) and not proved. What some run shows to be wrong is not said, nor what cannot be written that way, nor what a loop of `standard` would have to keep. So is it for a promise, for what a call or a value after the
+  (§7.46.16) and not proved. What some run shows to be wrong is not said (the runs also try the numbers that the function writes, and those next to them), nor what a loop of `standard` would have to keep. So is it for a promise, for what a call or a value after the
   loop needs, for the invariants of what an action changes or a constructor makes, for a rule of a loop around it, and for a loop in a function that is called. At most two loops are named.
 
 ```
@@ -8624,8 +8624,11 @@ scored.function.List.entia:3:9: error[E0311] cannot prove that the promise `limi
 ```
 
   Here `invariants { small: step <= 3 and next <= 3 }` in that loop is what is missing, and with it the promise is proved.
+- **What is said can be put in the `invariants` of the loop as it is written.** A `lambda` reads what is around it by its name there, and its own name gets a number where it is one already (`marks2`), as does `i`. Where the loop has
+  no name for the position, the rule says which it uses, and the loop is then written over the positions. Three things are not said, as Entia has no words for them at that loop: what goes over a list in another way than from its first
+  item on (`take` gives only the first ones); what only one caller of a function knows (`many` is 0 there, or `x + 1` for its `x`); and what only a proof has, as an entity halfway through a change.
 - **What a round of a loop around adds is guessed as a part of its own.** Where a call gives a number of the items so far, it is guessed for a loop in the round that this number is that of the items before and that of the
-  last one together. So a list that a function of the program builds in a loop in a loop (`out := putFirst(out, mark)` for each mark of each class) has `classes |> sum(lambda marks => count(marks))` items.
+  last one together, at every depth: what is walked so far may itself be in a list. So a list that a function of the program builds in loops in loops (`out := putFirst(out, mark)` for each mark of each class) has `classes |> sum(lambda marks => count(marks))` items.
 
 **[Lean: nothing new. `take` is Entia, a guess is proved before it is used, and what an error says is used by no proof.]**
 

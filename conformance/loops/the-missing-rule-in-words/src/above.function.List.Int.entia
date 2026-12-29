@@ -1,0 +1,18 @@
+function above(marks: List<Int>, mark: Int): Int {
+    ensures {
+        limited: result <= (marks |> count(lambda one => one > mark)) * 4
+    }
+
+    var total := 0
+    var step := 1
+    var next := 2
+    for each its in marks {
+        if its > mark {
+            total := total + step
+            step := next
+        } else {
+            next := 3
+        }
+    }
+    return total
+}
