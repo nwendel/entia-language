@@ -1,0 +1,3 @@
+function ownSame(given: Own): Bool {
+    return given = true
+}

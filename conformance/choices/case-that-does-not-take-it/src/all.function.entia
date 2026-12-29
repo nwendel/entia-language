@@ -1,0 +1,3 @@
+function all(): List<Any> {
+    return [written(), given([1, 2])]
+}

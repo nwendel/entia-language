@@ -1,0 +1,3 @@
+function maker(maker: Maker<Made>): Told {
+    return maker
+}

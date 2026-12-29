@@ -1,0 +1,3 @@
+function told(hidden: Hidden): Told {
+    return hidden
+}

@@ -1,0 +1,4 @@
+function pingLet(): Int {
+    let made: Ping := true
+    return 1
+}

@@ -1,0 +1,5 @@
+function kept(wide: Wide): Wide {
+    var last: Wide := true
+    last := wide
+    return last
+}

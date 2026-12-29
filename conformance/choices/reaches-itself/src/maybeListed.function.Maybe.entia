@@ -1,0 +1,3 @@
+function maybeListed(given: Maybe): Maybe {
+    return [given, [], true]
+}

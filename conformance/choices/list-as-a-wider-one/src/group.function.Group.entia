@@ -1,0 +1,3 @@
+function group(group: Group<Grouped>): Mixed {
+    return group
+}

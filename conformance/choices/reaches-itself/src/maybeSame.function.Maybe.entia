@@ -1,0 +1,3 @@
+function maybeSame(given: Maybe): Bool {
+    return given = true
+}

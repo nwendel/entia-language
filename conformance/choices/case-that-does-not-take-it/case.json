@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.23.3",
+    "7.29.4"
+  ],
+  "description": "A case that does not take a value is not counted as one that does: a refinement whose sibling is given, and a choice in it of which two cases take the value; the case that is left takes it.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "all",
+      "stdout": "{\"function\":\"all\",\"result\":\"ok\",\"value\":[{\"Numbers\":{\"List<Row>\":[{\"Numbers\":{\"Int\":3}}]}},{\"Numbers\":{\"List<Row>\":[{\"Numbers\":{\"Int\":1}},{\"Numbers\":{\"Int\":2}}]}}]}\n"
+    }
+  ]
+}

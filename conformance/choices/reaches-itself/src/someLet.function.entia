@@ -1,0 +1,4 @@
+function someLet(): Int {
+    let made: Some := true
+    return 1
+}

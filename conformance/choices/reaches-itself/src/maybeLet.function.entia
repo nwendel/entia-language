@@ -1,0 +1,4 @@
+function maybeLet(): Int {
+    let made: Maybe := true
+    return 1
+}

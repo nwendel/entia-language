@@ -1,0 +1,4 @@
+function listed(wide: Wide): List<Wide> {
+    let named: Wide := wide
+    return [wide, named, same(wide), kept(wide)]
+}

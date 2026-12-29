@@ -1,0 +1,3 @@
+function wideSame(given: Wide): Bool {
+    return given = true
+}

@@ -1,0 +1,20 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.63.1"
+  ],
+  "description": "A choice that holds lists of itself, given where one with more cases is expected that holds lists of itself too: every item is one of that choice, at any depth; also in a value with a type parameter and in a function.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":[{\"List<Many>\":[{\"Int\":1},{\"List<Many>\":[{\"Int\":2},{\"List<Many>\":[{\"Int\":3}]}]}]},{\"List<Many>\":[{\"Int\":4}]},{\"Int\":5},{\"List<Many>\":[{\"List<Many>\":[{\"List<Many>\":[{\"Int\":6},{\"List<Many>\":[]}]}]},{\"List<Many>\":[{\"List<Many>\":[{\"List<Many>\":[{\"Int\":3}]}]}]},{\"String\":\"x\"}]}]}\n"
+    },
+    {
+      "command": "groups",
+      "stdout": "{\"function\":\"groups\",\"result\":\"ok\",\"value\":[{\"Group<Mixed>\":{\"items\":[{\"Int\":1},{\"Group<Mixed>\":{\"items\":[{\"Int\":2}]}}]}}]}\n"
+    }
+  ]
+}

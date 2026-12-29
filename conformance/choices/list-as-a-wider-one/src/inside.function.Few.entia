@@ -1,0 +1,3 @@
+function inside(few: Few): Many {
+    return [[few], [[[3]]], "x"]
+}

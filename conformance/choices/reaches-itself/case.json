@@ -1,0 +1,251 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.29.4"
+  ],
+  "description": "A choice that holds itself as a case, through another choice, an `Option` or a refinement: whether it takes a value is asked of each choice once, so the check ends for a value that fits no case, in a `let`, a `return`, a comparison and a list.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Maybe.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0900",
+      "file": "Narrow.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0900",
+      "file": "One.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0281",
+      "file": "Own.value.entia",
+      "line": 1,
+      "column": 14
+    },
+    {
+      "code": "E0900",
+      "file": "Ping.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0900",
+      "file": "Some.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0226",
+      "file": "maybeGiven.function.Maybe.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "maybeLet.function.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "maybeListed.function.Maybe.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0249",
+      "file": "maybeListed.function.Maybe.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "maybeListed.function.Maybe.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "maybeSame.function.Maybe.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "oneGiven.function.One.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "oneLet.function.entia",
+      "line": 2,
+      "column": 22
+    },
+    {
+      "code": "E0226",
+      "file": "oneListed.function.One.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0249",
+      "file": "oneListed.function.One.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "oneListed.function.One.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "oneSame.function.One.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "ownGiven.function.Own.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "ownLet.function.entia",
+      "line": 2,
+      "column": 22
+    },
+    {
+      "code": "E0226",
+      "file": "ownListed.function.Own.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0249",
+      "file": "ownListed.function.Own.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "ownListed.function.Own.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "ownSame.function.Own.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "pingGiven.function.Ping.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "pingLet.function.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "pingListed.function.Ping.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0249",
+      "file": "pingListed.function.Ping.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "pingListed.function.Ping.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "pingSame.function.Ping.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "someGiven.function.Some.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "someLet.function.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "someListed.function.Some.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "someSame.function.Some.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "wideGiven.function.Wide.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "wideLet.function.entia",
+      "line": 2,
+      "column": 23
+    },
+    {
+      "code": "E0226",
+      "file": "wideListed.function.Wide.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0249",
+      "file": "wideListed.function.Wide.entia",
+      "line": 2,
+      "column": 20
+    },
+    {
+      "code": "E0226",
+      "file": "wideListed.function.Wide.entia",
+      "line": 2,
+      "column": 24
+    },
+    {
+      "code": "E0226",
+      "file": "wideSame.function.Wide.entia",
+      "line": 2,
+      "column": 20
+    }
+  ]
+}

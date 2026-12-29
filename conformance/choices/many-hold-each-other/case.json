@@ -1,0 +1,35 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "5.3",
+    "7.29.4"
+  ],
+  "description": "Ten choices that each hold every one of them through an `Option`: whether one takes a value is asked of each once, so the check does not take longer for each way from one to another.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0900",
+      "file": "Part0.value.entia",
+      "line": 1,
+      "column": 7
+    },
+    {
+      "code": "E0226",
+      "file": "asked.function.Option.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "given.function.Bool.entia",
+      "line": 2,
+      "column": 12
+    },
+    {
+      "code": "E0226",
+      "file": "written.function.entia",
+      "line": 2,
+      "column": 12
+    }
+  ]
+}
