@@ -83,11 +83,10 @@ Running:
      functions, actions and constructors that are called, however many calls are between. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4),
      five to six for three loops in each other (0.8 to 4.9, 1.2 to 6), a third longer for a large program.
   2. Done (G23, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
-     sums and counts are those of the list, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
+     sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
      values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
   3. Open, next: only some of the items of a list, each once; the counts of `countBy` that add up to the count of the list; a loop that reads its list in another way than one item after the other
-     (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today; and a loop over what `where` leaves of a list
-     (`for each mark in marks |> where(...)`) with a promise about all the `marks`.
+     (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today.
   4. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute.
   5. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for

@@ -1874,15 +1874,32 @@ impl<'p> Guesser<'p> {
                 params_read(e, inside, &mut read);
                 read.iter().any(|k| *k < RESULT) || reads_let(e, &|_| true)
             };
-            let of = simple(&without_unknown(&of, 0, &unknown));
-            if unknown(&of, 0) {
-                continue;
+            // What is asked of a list may be so of one that is made of it.
+            let params = &callee.function(self.program).params;
+            let mut all = vec![of.clone()];
+            for (k, (arg, param)) in args.iter().zip(params).enumerate() {
+                let Ty::List(element) = param.ty.plain() else {
+                    continue;
+                };
+                let mut lists = Vec::new();
+                self.lists_in(arg, &mut lists);
+                for (list, ty) in lists {
+                    if ty.erased() == element.erased() {
+                        put(&mut all, with_for(&of, &list, &Expr::Param(RESULT + k)));
+                    }
+                }
             }
-            let of = replaced(&of, 0, &mut |part, _| match part {
-                Expr::Param(k) if *k >= RESULT => Some(Expr::Param(k - RESULT)),
-                _ => None,
-            });
-            self.of_callees.push((callee, of));
+            for of in all {
+                let of = simple(&without_unknown(&of, 0, &unknown));
+                if unknown(&of, 0) {
+                    continue;
+                }
+                let of = replaced(&of, 0, &mut |part, _| match part {
+                    Expr::Param(k) if *k >= RESULT => Some(Expr::Param(k - RESULT)),
+                    _ => None,
+                });
+                self.of_callees.push((callee, of));
+            }
         }
     }
 
@@ -1999,22 +2016,15 @@ impl<'p> Guesser<'p> {
     }
 
     /// What `e`, asked after the loop, is said of the rounds so far: every way.
-    fn so_far(&mut self, walk: &Walk<'_>, live: &Live, e: &Expr) -> Vec<Expr> {
+    /// And what is asked of a list may be so of what is walked where that is made of it.
+    fn so_far(&mut self, walk: &Walk<'_>, live: &Live, e: &Expr) -> (Vec<Expr>, Vec<Expr>) {
         let mut out = vec![e.clone()];
         let round = Expr::Let(walk.slot);
         let to = walk.to.without_places();
-        let mut firsts = e.clone();
-        for (list, count, _) in &walk.walked {
-            let first = First {
-                of: list.clone(),
-                count: count.clone(),
-            };
-            let first = Expr::Param(self.first(first));
-            // How many there are, of what is said of those so far, is how many
-            // those are.
+        // The list may have a name of its own, or be of something that has one, and what
+        // is asked say what that is.
+        let named = |list: &Expr| {
             let mut called = vec![list.clone()];
-            // The list may have a name of its own, or be of something that has one, and
-            // what is asked say what that is.
             while called.len() <= MOST_NAMES {
                 let last = called.last().expect("the list");
                 let is = last.substitute(&Expr::Param, &|k| match live.get(&k) {
@@ -2026,12 +2036,51 @@ impl<'p> Guesser<'p> {
                 }
                 called.push(is);
             }
-            for list in called {
+            called
+        };
+        let mut firsts = e.clone();
+        for (list, count, _) in &walk.walked {
+            let first = First {
+                of: list.clone(),
+                count: count.clone(),
+            };
+            let first = Expr::Param(self.first(first));
+            // How many there are, of what is said of those so far, is how many
+            // those are.
+            for list in named(list) {
                 let all = Expr::ListCount(boxed(list.clone()));
                 firsts = with_for(&with_for(&firsts, &all, count), &list, &first);
             }
         }
         put(&mut out, firsts.clone());
+        let mut made = Vec::new();
+        for (list, count, element) in &walk.walked {
+            let is = named(list);
+            let mut lists = vec![(
+                is.last().expect("the list").clone(),
+                element.plain().clone(),
+            )];
+            self.lists_in(&lists[0].0.clone(), &mut lists);
+            for (of, ty) in &lists {
+                for (some, other) in &lists {
+                    // The list itself is asked about above.
+                    let itself = of == some && *of == lists[0].0;
+                    let made_of = !itself && (some == of || self.is_in(some, of));
+                    if other.erased() != ty.erased() || !made_of {
+                        continue;
+                    }
+                    let first = First {
+                        of: of.clone(),
+                        count: count.clone(),
+                    };
+                    let first = Expr::Param(self.first(first));
+                    let now = with_for(e, some, &first);
+                    if now != *e {
+                        put(&mut made, now);
+                    }
+                }
+            }
+        }
         // The number after the last one, too.
         let mut ends = vec![(to.clone(), round.clone())];
         if let Expr::Arith {
@@ -2048,16 +2097,43 @@ impl<'p> Guesser<'p> {
                 arith(ArithOp::Add, round.clone(), Expr::Int(1)),
             ));
         }
-        for e in [firsts, e.clone()] {
-            let mut e = e;
+        let now = |mut e: Expr| {
             for (from, now) in &ends {
                 if !matches!(from, Expr::Int(_)) {
                     e = with_for(&e, from, now);
                 }
             }
-            put(&mut out, e);
+            e
+        };
+        put(&mut out, now(firsts));
+        put(&mut out, now(e.clone()));
+        for e in made.clone() {
+            put(&mut made, now(e));
         }
-        out
+        (out, made)
+    }
+
+    /// The lists that `e` is made of by calls, with the types of their items.
+    fn lists_in(&self, e: &Expr, out: &mut Vec<(Expr, Ty)>) {
+        let Expr::Call { function, args, .. } = e else {
+            return;
+        };
+        for (arg, param) in args.iter().zip(&self.program.functions[*function].params) {
+            if let Ty::List(element) = param.ty.plain() {
+                let list = arg.without_places();
+                if !out.iter().any(|(known, _)| *known == list) {
+                    out.push((list, element.plain().clone()));
+                    self.lists_in(arg, out);
+                }
+            }
+        }
+    }
+
+    /// Whether `of` is made of `list` by calls.
+    fn is_in(&self, list: &Expr, of: &Expr) -> bool {
+        let mut lists = Vec::new();
+        self.lists_in(of, &mut lists);
+        lists.iter().any(|(is, _)| is == list)
     }
 
     /// The numbers and lists the rounds of a loop change, with whether they are
@@ -2141,10 +2217,22 @@ impl<'p> Guesser<'p> {
             taken_apart(e, &mut apart);
         }
         let mut guesses: Vec<Expr> = Vec::new();
+        let mut made = Vec::new();
+        let mut changes = walk.changed.clone();
+        changes.remove(&walk.slot);
         for e in &apart {
-            for e in self.so_far(walk, live, e) {
+            let (so_far, of_made) = self.so_far(walk, live, e);
+            for e in so_far {
                 self.guess(walk, &mut guesses, e);
             }
+            // Where the rounds change nothing of it, what each of them found is known
+            // without.
+            if self.reads(e, &changes) {
+                made.extend(of_made);
+            }
+        }
+        for e in made {
+            self.guess(walk, &mut guesses, e);
         }
         // What is asked holds after a round where the loops in it are asked for
         // it; what is guessed of numbers they guess of their own.

@@ -1,0 +1,9 @@
+{
+  "milestone": "G23",
+  "spec": [
+    "7.46.17"
+  ],
+  "description": "A loop walks what is made of a list (sorted, what `where` leaves, what `select` makes of that), itself or in a function that is called, and what is promised is about the list that was there first.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

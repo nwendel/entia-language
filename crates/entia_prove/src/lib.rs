@@ -985,6 +985,10 @@ const UNROLLED: usize = 100_000;
 /// every round makes each of them longer than the one before.
 const UNROLLED_ITEMS: usize = 2_000_000;
 
+/// How many items are copied, where a list keeps what another was, in the time that one
+/// is read again.
+const COPIED: usize = 32;
+
 /// The number an `Int` term is when it is a literal: `3`, `(- 3)`, or
 /// `+`, `-` and `*` of such.
 fn literal(term: &str) -> Option<i64> {
@@ -8455,7 +8459,7 @@ impl<'p> Unit<'p> {
                         unreachable!("a list");
                     };
                     let copied = (Rc::strong_count(items) > 1).then_some(items.len());
-                    self.unrolled_items += copied.unwrap_or(0);
+                    self.unrolled_items += copied.unwrap_or(0) / COPIED;
                     Rc::make_mut(items).push(item);
                     None
                 }
@@ -9356,12 +9360,12 @@ impl<'p> Unit<'p> {
             true => "true".to_string(),
             false => format!("(<= (- {from} 1) {to})"),
         };
-        let open = self.guards.is_empty() && returned.is_none();
-        self.known_items(
-            env,
-            keeps,
-            &and(if open { "true" } else { &here }, &from_there),
-        );
+        // What is in `env` is read only where the tests around it hold.
+        let after = match returned {
+            Some(returned) => and(&self.not_ended(&returned.cond), &from_there),
+            None => from_there.clone(),
+        };
+        self.known_items(env, keeps, &after);
         for kept in keeps.iter().filter(|kept| !kept.of_returned()) {
             let term = self.quietly(|unit| unit.guessed(env, kept));
             let where_known = match kept.says_the_round(slot) {

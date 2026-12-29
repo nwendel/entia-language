@@ -1,0 +1,11 @@
+function before(many: Int): List<Int> {
+    var all: List<Int> := []
+    var was: List<Int> := []
+    for each round in 1 to many {
+        was := all
+        if round > 0 {
+            all := all |> append(round)
+        }
+    }
+    return was
+}

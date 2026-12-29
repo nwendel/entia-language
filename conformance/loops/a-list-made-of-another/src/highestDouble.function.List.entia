@@ -1,0 +1,15 @@
+function highestDouble(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark >= 50 implies mark * 2 <= result)
+    }
+
+    var best := 0
+    for each double in marks
+        |> where(lambda mark => mark >= 50)
+        |> select(lambda mark => mark * 2) {
+        if double > best {
+            best := double
+        }
+    }
+    return best
+}

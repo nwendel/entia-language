@@ -6734,9 +6734,11 @@ key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
 One proof reads at most 100,000 rounds this way (a list of 316 items
-counted inside `all` over it; 20,000 before Y2a), and copies at most 2,000,000 items of lists in
-them (G23: a list that gets items in every round is not copied for each, but one that is built
-anew in every round and grows may be; before, such a build may not have ended); past that, when the numbers are too far
+counted inside `all` over it; 20,000 before Y2a), and reads at most 2,000,000 items of lists
+again in them (G23: a list that gets items in every round is not read again for each, but one
+that is built anew in every round and grows is; before, such a build may not have ended. Where
+another name keeps the list as it was, its items are copied, and 32 of them count as one);
+past that, when the numbers are too far
 apart for an `Int`, and inside a reading "for every position" (§7.43.5),
 a loop is read as before, which may be `E0311`. A position outside 0 to
 the count less one of a written-out list reads its last item, however it is
@@ -8352,6 +8354,9 @@ is accepted now, as for every loop that builds such a list, whatever it is calle
 - **What is known then.** The list is the other one with its items at other places, each at one. So everything that does not hang on the order is the same: its count, its sums, `count` with a test, `all`,
   `any`, `contains`, and the same of what `where` or `select` makes of it. In no order that is known: that the first item is still the first is `E0310`. What is known of its order comes
   from other rules (§7.46.16).
+- **What is asked of a list is asked of what is made of it.** A loop over `marks |> orderBy(...)`, `marks |> where(...)`, `marks |> select(...)` or any call that is given `marks`, itself or through others,
+  is asked what is promised about all the `marks`: said of the items walked so far, or of those of a list in between. That is a guess like the others, so it is used where it is proved, and
+  what is known of how the one list is made of the other says it of all the `marks`. So the highest of a sorted list is the highest of the list, also where a function that is called walks it.
 - **Items are the same** when all their fields are, also a `Decimal`'s number of digits. A list inside an item counts as the list it is.
 - **Orders of a store** (§7.28.3): a list with the same orders in another order has each once, so a loop over `FileDb.all() |> orderBy(...)` may change and save them. It was `E0303`.
 
