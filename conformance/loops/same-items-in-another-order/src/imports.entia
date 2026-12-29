@@ -1,0 +1,27 @@
+import standard {
+    value Decimal
+    value Int
+    value String
+    operator "+"(Decimal, Decimal)
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<"(Decimal, Decimal)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "and"(Bool, Bool)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+    function append(List, Item)
+    function contains(List, Item)
+    function count(List)
+    function count(List, function)
+    function orderBy(List, function)
+    function select(List, function)
+    function sum(List, function)
+    function where(List, function)
+}

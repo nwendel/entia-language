@@ -1,0 +1,4 @@
+value Line {
+    name: String
+    amount: Int
+}

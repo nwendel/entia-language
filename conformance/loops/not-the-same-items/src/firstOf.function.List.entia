@@ -1,0 +1,12 @@
+function firstOf(numbers: List<Int>): Int {
+    requires {
+        some: count(numbers) > 0
+    }
+
+    ensures {
+        first: result = numbers |> at(0)
+    }
+
+    let ordered := numbers |> orderBy(lambda number => number)
+    return ordered |> at(0)
+}

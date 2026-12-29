@@ -4872,8 +4872,8 @@ command may use both.
   counts: no two aggregates that `all` gives have the same identity, and one that `insert`
   took has an identity that no other had. So two items of `FileDb.all()` are two
   (`orders |> at(0)`, `orders |> at(1)`), and the parts of a list divided in two (`where` with a test and with its opposite) have none in
-  common. That a list in another order (`orderBy`) has each item once is not known yet
-  (PLAN.md).
+  common. A list with the same items in another order (`orderBy`) has each item once too (§7.46.17), so a
+  loop over it may change them.
 - Made anew each time a call runs, an aggregate is one of its own each time: the rounds of a loop and
   the items of a `select` do not share it. Two that no store has are two, whatever their identities, and so are
   two of different stores.
@@ -6734,7 +6734,9 @@ key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
 One proof reads at most 100,000 rounds this way (a list of 316 items
-counted inside `all` over it; 20,000 before Y2a); past that, when the numbers are too far
+counted inside `all` over it; 20,000 before Y2a), and copies at most 2,000,000 items of lists in
+them (G23: a list that gets items in every round is not copied for each, but one that is built
+anew in every round and grows may be; before, such a build may not have ended); past that, when the numbers are too far
 apart for an `Int`, and inside a reading "for every position" (§7.43.5),
 a loop is read as before, which may be `E0311`. A position outside 0 to
 the count less one of a written-out list reads its last item, however it is
@@ -8318,13 +8320,43 @@ One rule, for every loop in every body (functions, commands, constructors, actio
 `invariants` that are written stay what they were: each has to hold, and an error says which does not. They are given to the guesses, and the guesses to them. What the compiler tried for the
 rounds of an action that calls actions (§7.13.5), every invariant of the aggregate, goes the same way.
 
-Not guessed yet (`E0311`): that a list that is built anew from another one has the same items, or some of them, in another order; what is so far of a list that a loop reads in
+Not guessed yet (`E0311`): that a list that is built anew from another one has some of its items (all of them: §7.46.17); what is so far of a list that a loop reads in
 another way than one item after the other (from the end, every second one); and anything that is neither asked nor needed nor one of
 the comparisons above, for which an `invariants` block says it.
 
 **[Lean: `rounds_keep` (what is left, assumed together, holds after every number of rounds, and nothing is assumed of what was left out), `rounds_begin` (what is proved of a round from
 them holds of each round that is reached) and `rounds_keep_more` (what was proved first is not proved again with more). That each script asks these is trusted, as for every
 proof (§7.19.4).]**
+
+7.46.17 **A list built anew may have the same items in another order (G23, 2026-12-29).** `orderBy` puts each item of a list in its place among those before it, so a loop builds
+a new list in every round. That nothing got lost and nothing came twice had to be believed, or was `E0311`:
+
+```entia
+function inOrder(numbers: List<Int>): List<Int> {
+    ensures {
+        sameSum: (result |> sum(lambda number => number)) = (numbers |> sum(lambda number => number))
+        hasAll: numbers |> all(lambda number => result |> contains(number))
+    }
+
+    return numbers |> orderBy(lambda number => number)
+}
+```
+
+is accepted now, as for every loop that builds such a list, whatever it is called. One rule:
+
+- **What is guessed.** Of every list that the rounds of a loop build and every list of the same type of items that they walk: that the first has the items walked so far, each as often as they came, in some
+  order. Or those and one more, or without one, where a test that the rounds set says so: an item put in its place is there once `placed` is true. As all guesses these are only used
+  where they are proved (§7.46.16).
+- **What is asked for it.** That both lists have as many items, and that the items count for as much together *whatever an item counts for*: a function of an item of which nothing is known. Two lists for which that
+  holds have the same items, each as often.
+- **What is known then.** The list is the other one with its items at other places, each at one. So everything that does not hang on the order is the same: its count, its sums, `count` with a test, `all`,
+  `any`, `contains`, and the same of what `where` or `select` makes of it. In no order that is known: that the first item is still the first is `E0310`. What is known of its order comes
+  from other rules (§7.46.16).
+- **Items are the same** when all their fields are, also a `Decimal`'s number of digits. A list inside an item counts as the list it is.
+- **Orders of a store** (§7.28.3): a list with the same orders in another order has each once, so a loop over `FileDb.all() |> orderBy(...)` may change and save them. It was `E0303`.
+
+**[Lean: `same_items` (two lists that count for as much whatever each item counts for have the same items in some order), `same_items_placed` (then each item of the one is at a place of its own in the
+other) and `same_items_sum` (and what is added up over them is the same). That each script asks these is trusted, as for every proof (§7.19.4).]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

@@ -1,0 +1,15 @@
+function another(numbers: List<Int>): List<Int> {
+    ensures {
+        hasAll: numbers |> all(lambda number => result |> contains(number))
+    }
+
+    var next: List<Int> := []
+    for each number in numbers {
+        if number > 10 {
+            next := next |> append(10)
+        } else {
+            next := next |> append(number)
+        }
+    }
+    return next
+}

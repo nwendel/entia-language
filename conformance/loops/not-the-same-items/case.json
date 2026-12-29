@@ -1,0 +1,34 @@
+{
+  "milestone": "G23",
+  "spec": [
+    "7.46.17"
+  ],
+  "description": "Lists that rounds build anew and that do not have the same items: one that leaves out the last, one that has an item twice, one that puts another in its place; and that the first of a sorted list is the first of the list.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "another.function.List.entia",
+      "line": 14,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "firstOf.function.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "hasTwice.function.List.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "leavesOut.function.List.Int.entia",
+      "line": 15,
+      "column": 12
+    }
+  ]
+}
