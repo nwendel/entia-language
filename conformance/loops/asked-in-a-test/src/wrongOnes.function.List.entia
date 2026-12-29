@@ -1,0 +1,13 @@
+function wrongOnes(marks: List<Int>): Int {
+    ensures {
+        noWrong: result = 0
+    }
+
+    var wrong := 0
+    for each mark in marks {
+        if mark > highest(marks) {
+            wrong := wrong + 1
+        }
+    }
+    return wrong
+}

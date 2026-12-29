@@ -1,0 +1,3 @@
+function schoolOf(classes: List<List<Int>>): School {
+    return School { classes := classes }
+}

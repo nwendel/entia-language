@@ -6208,3 +6208,16 @@ SPEC §7.42.2; decided by Niklas ("not sure if we should allow non-value constan
 - **The codes that were there**: `E0298` for an aggregate and `E0232` for an entity where none may stand; no `fix` to `Identity<Order>`, which would not fit the value.
 - **Every constant is a literal now**, so the way for one that stayed a body, run at each use, is gone from the compiler and from what `--certify` gives Lean. The prover never knew of it.
 - **Found on the way**: an option that holds `none` became `none` in a constant (`Option<Option<Int>>`), as the JSON that a run gives writes both as `null`. A run whose value is read back writes the inner one in a list.
+
+## Counts by key add up, and what a loop gives is known for every item (G30, 2026-12-29)
+
+SPEC §7.46.20; the fourth piece of step 2 of the list work.
+
+- **Two rules about sums, none about `countBy`**: a sum in a sum either way round, and "only the first of several rounds adds something". Its total, its total by key, and a table added up by rows or by columns all
+  follow from these.
+- **A sum in a sum is read from the function that it is worked out with**, not from the sums that were compared before: those are written as they were first read, and a list that got one more item was not found among them.
+- **What is asked inside a `lambda` takes the one path of what is asked of a call** (`asked_of_calls`), with a name of its own for the item. What was missing was only the asking: loops of a call there were read for every item already.
+- **Which of several things it is, is guessed by each `Bool` that the rounds change**, and by nothing else: a test on a number would be as many guesses as there are numbers. Of numbers it is guessed that they changed in every round but those that set such a `Bool`, up to three of them: that says it for any `or`, `implies` or `>=`, so no pairs of tests are tried for the rest.
+- **The rules of the values that a body makes or is given are among what its proof reads**: they were not, so what the rule of a value asked of a function was not guessed.
+- **Two that may be `none` are equal where neither is there or both hold the same**: each of the two cases says of one what it says of the other, which "only the first of several rounds" needs. As it was written before (`a = b`, and if `a` then the same) it says nothing of one of them alone.
+- **Found on the way, on main too: a false promise about `Decimal`s was proved.** What a sum is told besides its round was declared a whole number, and the solver turns `2.5` into `2` there without a word. A sum is now told numbers of their own sort (`Prefix::args`), and a truth value as 1 or 0; what the names of a script are is noted where they are declared (`Sums::declared`). The same cause made a script that the solver cannot read where the key of `countBy` is a `Bool`.

@@ -1,0 +1,7 @@
+function allBelow(classes: List<List<Int>>): Bool {
+    ensures {
+        so: result
+    }
+
+    return classes |> all(lambda marks => marks |> all(lambda mark => mark < highest(marks)))
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.20"
+  ],
+  "description": "A function with a loop and no `ensures` of its own, called for each item of a list inside `all` and `any`, also two deep: what is asked of it there is guessed about its loop, proved, and known for every item.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

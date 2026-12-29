@@ -1,0 +1,7 @@
+function turned(marks: List<Int>): List<Int> {
+    var next: List<Int> := []
+    for each mark in marks {
+        next := [mark] |> joined(next)
+    }
+    return next
+}

@@ -1,0 +1,18 @@
+function withoutOne(marks: List<Int>, gone: Int): List<Int> {
+    ensures {
+        oneLess: count(result) = count(marks) or count(result) = count(marks) - 1
+        less: (result |> sum(lambda mark => mark)) = (marks |> sum(lambda mark => mark))
+            or (result |> sum(lambda mark => mark)) = (marks |> sum(lambda mark => mark)) - gone
+    }
+
+    var left: List<Int> := []
+    var found := false
+    for each mark in marks {
+        if mark = gone and not found {
+            found := true
+        } else {
+            left := left |> append(mark)
+        }
+    }
+    return left
+}

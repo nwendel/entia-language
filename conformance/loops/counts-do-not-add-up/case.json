@@ -1,0 +1,22 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.20"
+  ],
+  "description": "There may be fewer keys than items, and a count with something added is not the count: both are shown with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "countedMore.function.List.entia",
+      "line": 6,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "kinds.function.List.entia",
+      "line": 6,
+      "column": 18
+    }
+  ]
+}

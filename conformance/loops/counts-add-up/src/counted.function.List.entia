@@ -1,0 +1,7 @@
+function counted(words: List<Word>): Int {
+    ensures {
+        asMany: result = count(words)
+    }
+
+    return words |> countBy(lambda word => word.text) |> sum(lambda each => each.count)
+}

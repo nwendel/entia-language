@@ -1,0 +1,10 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.20",
+    "7.46.16"
+  ],
+  "description": "What a test in a round needs of a function with a loop is asked of that loop: what is asked of one item somewhere in a list is asked of each.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

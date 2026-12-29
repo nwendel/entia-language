@@ -1,0 +1,9 @@
+function highest(marks: List<Int>): Int {
+    var most := 0
+    for each mark in marks {
+        if mark > most {
+            most := mark
+        }
+    }
+    return most
+}

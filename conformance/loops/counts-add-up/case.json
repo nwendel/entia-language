@@ -1,0 +1,9 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.20"
+  ],
+  "description": "The counts of `countBy` add up to how many items the list has, also with a key of its own, of what `where` leaves and in a rule of a value whose list gets one more item; and what two lists add up together is the same whichever is walked first.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

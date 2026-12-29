@@ -1,0 +1,11 @@
+function asManyAbove(prices: List<Decimal>, one: Decimal, other: Decimal): Bool {
+    requires {
+        same: one = 2.5 and other = 2.25
+    }
+
+    ensures {
+        always: result
+    }
+
+    return (prices |> count(lambda price => price > one)) = (prices |> count(lambda price => price > other))
+}

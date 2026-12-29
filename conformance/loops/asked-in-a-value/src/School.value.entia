@@ -1,0 +1,7 @@
+value School {
+    classes: List<List<Int>>
+
+    invariants {
+        noneAbove: classes |> all(lambda class => class |> all(lambda mark => mark <= highest(class)))
+    }
+}

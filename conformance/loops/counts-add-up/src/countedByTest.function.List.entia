@@ -1,0 +1,11 @@
+function countedByTest(answers: List<Option<Int>>): Int {
+    ensures {
+        all: result = count(answers)
+    }
+
+    var total := 0
+    for each group in answers |> countBy(lambda answer => answer is none) {
+        total := total + group.count
+    }
+    return total
+}

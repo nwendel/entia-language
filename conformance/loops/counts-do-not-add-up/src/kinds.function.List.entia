@@ -1,0 +1,7 @@
+function kinds(marks: List<Int>): Int {
+    ensures {
+        asMany: result = count(marks)
+    }
+
+    return count(marks |> countBy(lambda mark => mark))
+}

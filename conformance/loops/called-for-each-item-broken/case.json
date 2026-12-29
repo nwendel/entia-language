@@ -1,0 +1,16 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.20"
+  ],
+  "description": "What does not hold of the function called for each item is shown with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "allBelow.function.List.entia",
+      "line": 6,
+      "column": 23
+    }
+  ]
+}

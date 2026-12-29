@@ -1,0 +1,7 @@
+function countedMaybe(answers: List<Option<Int>>): Int {
+    ensures {
+        all: result = count(answers)
+    }
+
+    return answers |> countBy(lambda answer => answer) |> sum(lambda group => group.count)
+}

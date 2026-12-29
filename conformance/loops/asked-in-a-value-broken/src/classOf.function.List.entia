@@ -1,0 +1,3 @@
+function classOf(marks: List<Int>): Class {
+    return Class { marks := marks }
+}

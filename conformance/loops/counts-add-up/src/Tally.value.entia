@@ -1,0 +1,7 @@
+value Tally {
+    words: List<String>
+
+    invariants {
+        all: (words |> countBy(lambda word => word) |> sum(lambda each => each.count)) = count(words)
+    }
+}

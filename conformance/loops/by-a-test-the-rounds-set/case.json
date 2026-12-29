@@ -1,0 +1,9 @@
+{
+  "milestone": "G30",
+  "spec": [
+    "7.46.20"
+  ],
+  "description": "What is promised to be one thing or another hangs on what a test that the rounds set says: a list without the first item that is `gone` is as long, or one shorter; without two, by two tests, up to two shorter; also where that is said with `implies` or `>=`. And items put first or last, each by its own mark, are all there.",
+  "verdict": "accepted",
+  "diagnostics": []
+}
