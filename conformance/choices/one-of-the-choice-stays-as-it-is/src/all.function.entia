@@ -1,0 +1,3 @@
+function all(): List<Wide> {
+    return listed(given([true]))
+}

@@ -1,0 +1,4 @@
+function equal(): Bool {
+    let wide := given([true])
+    return wide = same(wide) and kept(wide) = wide and listed(wide) = [wide, wide, wide, wide]
+}

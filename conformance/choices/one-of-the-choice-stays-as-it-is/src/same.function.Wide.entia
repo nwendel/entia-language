@@ -1,0 +1,3 @@
+function same(wide: Wide): Wide {
+    return wide
+}

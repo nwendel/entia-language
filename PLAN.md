@@ -79,6 +79,9 @@ Running:
   1. Done: a choice that reaches itself (`value Own is Own or Int`, two choices with each other as a case, `value Maybe is Option<Maybe> or Int`, a refinement of a
      choice as its case) is still refused, and no longer makes `entia check` end with a stack overflow where a body gives it a value that fits no case. The rule: whether a
      choice takes a value is asked of each choice once, in every place that asks. Before it, `entia run` in a folder with such a choice crashed.
+     Found on the way and fixed: a value that was of the choice expected already could change its case when it was given back (`value Basic is Bool or List<Basic> or List<Int>`,
+     `value Wide is List<Basic> or Basic`: a `Wide` holding a `List<Basic>` became one holding a `Basic`, not equal to the one it was). And checking two groups of choices
+     that hold each other took longer for each way from one to another; each pair of types is asked of once now.
   2. Open: the rule itself, in the checker, the run, the prover and Lean.
 - Last done: "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
   the whole build: look for work that is done for nothing and take it out, so that `entia check` and `entia run` are faster too, and drop no test and no check. In
