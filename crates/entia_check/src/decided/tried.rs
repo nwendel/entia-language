@@ -24,6 +24,10 @@ const RUN_STEPS: usize = 200_000;
 /// How many values are made at most until one keeps the rules of its type.
 const TRIES: usize = 30;
 
+/// From how deep in a value on the lists are empty and an option is `none`: a value
+/// that contains itself has to end.
+const ENDS: usize = 5;
+
 /// What is looked at while a body runs.
 pub(super) struct Watched<'p> {
     guesses: &'p [Guessed<'p>],
@@ -119,12 +123,17 @@ impl<'p> Made<'p> {
             Ty::Instant => self.text(&["2026-01-01T00:00:00Z", "2026-01-01T12:00:00Z"]),
             Ty::Identity { base, .. } => self.value(base, depth)?,
             Ty::List(of) => {
-                let count = self.one_of(if depth == 0 { 5 } else { 3 });
+                let count = self.one_of(match depth {
+                    0 => 5,
+                    1..ENDS => 3,
+                    _ => 1,
+                });
                 let items = (0..count).map(|_| self.value(of, depth + 1));
                 Given::List(items.collect::<Option<_>>()?)
             }
             Ty::Option(of) => match self.one_of(3) {
                 0 => Given::None,
+                _ if depth >= ENDS => Given::None,
                 _ => Given::Some(Box::new(self.value(of, depth + 1)?)),
             },
             Ty::Refined { name, base } => {
@@ -137,11 +146,12 @@ impl<'p> Made<'p> {
             }
             Ty::ValueRef(name) => {
                 let index = program.values.iter().position(|v| v.name == *name)?;
-                let types = program.value_fields.get(index)?;
+                let many = program.value_fields.get(index)?.len();
                 self.keeping(
                     depth,
                     &mut |made| {
-                        let fields = types.iter().map(|ty| made.value(ty, depth + 1));
+                        let types = (0..many).map(|k| program.field_type(index, k));
+                        let fields = types.map(|ty| made.value(ty?, depth + 1));
                         Some(Given::Record(fields.collect::<Option<_>>()?))
                     },
                     &|given| {
@@ -155,10 +165,15 @@ impl<'p> Made<'p> {
                 )?
             }
             Ty::Choice(name) => {
-                let choice = program.choices.iter().find(|c| c.name == *name)?;
-                let case = self.one_of(choice.typed.len().max(1));
-                let inner = self.value(choice.typed.get(case)?, depth + 1)?;
-                Given::Case(case, Box::new(inner))
+                let choice = program.choices.iter().position(|c| c.name == *name)?;
+                let many = program.choices[choice].typed.len();
+                let first = self.one_of(many.max(1));
+                // One that ends, where the first leads back too often.
+                (0..many).find_map(|k| {
+                    let case = (first + k) % many;
+                    let inner = self.value(program.case_type(choice, case)?, depth + 1)?;
+                    Some(Given::Case(case, Box::new(inner)))
+                })?
             }
             Ty::EntityRef(name) | Ty::Aggregate(name) => self.entity(name, depth)?,
             Ty::Unidentified(_) | Ty::Deleted(_) | Ty::Function { .. } => return None,

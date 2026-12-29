@@ -1,0 +1,17 @@
+function size(entry: Entry): Int {
+    ensures {
+        some: result >= 0
+    }
+
+    if entry is File {
+        return entry.size
+    }
+    if entry.first is none {
+        return 0
+    }
+    let first := entry.first
+    if first is File {
+        return first.size
+    }
+    return count(first.rest)
+}

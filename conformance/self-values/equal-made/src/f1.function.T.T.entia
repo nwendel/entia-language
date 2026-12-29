@@ -1,0 +1,17 @@
+function f1(t: T, u: T): T {
+    if ((not (not (t = u))) or (not (T {
+        n := num(u)
+        l := none
+        r := none
+    } = T {
+        n := num(u)
+        l := none
+        r := none
+    }))) {
+    }
+    return rf(T {
+        n := num(u)
+        l := none
+        r := t
+    })
+}

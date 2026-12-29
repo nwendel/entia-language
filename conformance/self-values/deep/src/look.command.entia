@@ -1,0 +1,9 @@
+command look(number: Identity<Forest>, depth: Int) {
+    uses {
+        Console
+        FileDb
+    }
+
+    let forest := FileDb.get(number)
+    Console.write("same: {forest.tree = grow(depth)}")
+}

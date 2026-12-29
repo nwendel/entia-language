@@ -729,6 +729,7 @@ impl<'p> RunScript<'p> {
         let runs = example::Runs::new(asked.unit.inputs, |inputs| {
             let script = read(inputs, texts.clone());
             example::Run {
+                ended: OnceCell::new(),
                 unit: script.unit,
                 assumed: Assumed::only(script.assumed),
                 goals: vec![(usize::MAX, script.obligation)],
@@ -1064,7 +1065,10 @@ fn unwritten_in(program: &Proving<'_>, ty: &Ty, sym: &Sym, out: &mut Vec<(Kind, 
             unwritten_in(program, base, sym, out);
         }
         (Ty::Option(inner), Sym::Option { value, .. }) => unwritten_in(program, inner, value, out),
-        (Ty::List(_), Sym::Items(count, _)) => out.push((Kind::Count, count.clone())),
+        // A part of a value that contains itself is one item (`boxed`).
+        (Ty::List(_), Sym::Items(count, _)) if literal(count).is_none() => {
+            out.push((Kind::Count, count.clone()))
+        }
         (Ty::List(inner), Sym::List(items)) => {
             items
                 .iter()
@@ -1213,7 +1217,7 @@ impl Unit<'_> {
         let mut texts = Vec::new();
         let given = step.function.params.iter().zip(params);
         for (param, sym) in given.skip(usize::from(!step.create)) {
-            if let Some((before, value)) = self.given(sym, made, model, lets) {
+            if let Some((before, value)) = self.given(&param.ty, sym, made, model, lets) {
                 texts.push(value.clone());
                 arguments.push(ExampleValue {
                     name: param.name.clone(),
@@ -1232,6 +1236,7 @@ impl Unit<'_> {
     /// entities in it; `None` for one without a one-line literal.
     fn given(
         &self,
+        ty: &Ty,
         sym: &Sym,
         made: &[Made<'_>],
         model: &str,
@@ -1240,34 +1245,44 @@ impl Unit<'_> {
         if let Some(value) = self.render(sym, model) {
             return Some((Vec::new(), value));
         }
-        match sym {
-            Sym::Entity { .. } => self.made_by(sym, made, model, lets),
-            Sym::Option { value, .. } => self.given(value, made, model, lets),
-            Sym::List(items) => {
+        match (ty, sym) {
+            (Ty::Refined { base, .. } | Ty::Identity { base, .. }, _) => {
+                self.given(base, sym, made, model, lets)
+            }
+            (_, Sym::Entity { .. }) => self.made_by(sym, made, model, lets),
+            (Ty::Option(of), Sym::Option { value, .. }) => self.given(of, value, made, model, lets),
+            (Ty::List(of), Sym::List(items)) => {
                 let mut calls = Vec::new();
                 let mut texts = Vec::new();
                 for item in items.iter() {
-                    let (before, text) = self.given(item, made, model, lets)?;
+                    let (before, text) = self.given(of, item, made, model, lets)?;
                     calls.extend(before);
                     texts.push(text);
                 }
                 Some((calls, format!("[{}]", texts.join(", "))))
             }
-            Sym::Record(value, fields) => {
-                let value = &self.program.values[*value];
+            (_, Sym::Record(index, fields)) => {
+                let index = *index;
+                let value = &self.program.values[index];
                 let mut calls = Vec::new();
                 let mut text = format!("{} {{\n", value.name);
-                for (field, sym) in value.fields.iter().zip(fields) {
-                    let (before, given) = self.given(sym, made, model, lets)?;
+                for (k, (field, sym)) in value.fields.iter().zip(fields).enumerate() {
+                    let one = self.program.boxed.field(index, k);
+                    let (ty, sym) = boxed::written(one, &field.ty, sym)?;
+                    let (before, given) = self.given(ty, sym, made, model, lets)?;
                     calls.extend(before);
                     let given = given.replace('\n', "\n    ");
                     let _ = writeln!(text, "    {} := {given}", field.name);
                 }
                 Some((calls, format!("{text}}}")))
             }
-            Sym::Choice { tag, cases } => {
+            (Ty::Choice(name), Sym::Choice { tag, cases }) => {
                 let case = value_of(model, tag)?.parse::<usize>().ok()?;
-                self.given(cases.get(case)?, made, model, lets)
+                let choice = self.choice_index(name);
+                let ty = &self.program.choices[choice].cases[case];
+                let one = self.program.boxed.case(choice, case);
+                let (ty, sym) = boxed::written(one, ty, cases.get(case)?)?;
+                self.given(ty, sym, made, model, lets)
             }
             _ => None,
         }
@@ -1337,8 +1352,11 @@ impl Unit<'_> {
         match sym {
             Sym::Record(value, fields) => {
                 let names = &self.program.values[*value].fields;
-                for (field, sym) in names.iter().zip(fields) {
-                    self.leaves(sym, &format!("{name}.{}", field.name), model, out);
+                for (k, (field, sym)) in names.iter().zip(fields).enumerate() {
+                    let one = self.program.boxed.field(*value, k);
+                    if let Some((_, sym)) = boxed::written(one, &field.ty, sym) {
+                        self.leaves(sym, &format!("{name}.{}", field.name), model, out);
+                    }
                 }
             }
             Sym::Entity { entity, fields, .. } => {

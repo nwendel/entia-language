@@ -1,0 +1,13 @@
+function highest(task: Task): Int {
+    ensures {
+        ofAll: task.parts |> all(lambda part => part.price <= result)
+    }
+
+    var most := 0
+    for each part in task.parts {
+        if part.price > most {
+            most := part.price
+        }
+    }
+    return most
+}

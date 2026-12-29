@@ -1,0 +1,4 @@
+function go(): List<Maybe> {
+    let empty: Option<Maybe> := none
+    return [3, empty]
+}

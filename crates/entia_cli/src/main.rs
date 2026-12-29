@@ -37,7 +37,20 @@ enum Format {
     Text,
 }
 
+/// How much stack a run may use: a value may hold itself, and is compared and
+/// written by calls inside each other (SPEC.md §12.8).
+const RUN_STACK: usize = 16 << 20;
+
 fn main() -> ExitCode {
+    // With room for a run, and for what looks into deep values around it.
+    (std::thread::Builder::new().stack_size(16 * RUN_STACK))
+        .spawn(command_line)
+        .expect("a thread")
+        .join()
+        .unwrap_or(ExitCode::from(101))
+}
+
+fn command_line() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut executor: Option<Vec<String>> = None;
     let mut audit = false;
@@ -390,7 +403,12 @@ fn run_run(args: &[String], executor: Option<&[String]>) -> Result<bool, String>
 /// What every module needs of Wasmtime.
 fn config() -> wasmtime::Config {
     let mut config = wasmtime::Config::new();
-    config.wasm_gc(true).wasm_function_references(true);
+    config
+        .wasm_gc(true)
+        .wasm_function_references(true)
+        // Runs are not async; Wasmtime compares the two all the same.
+        .async_stack_size(2 * RUN_STACK)
+        .max_wasm_stack(RUN_STACK);
     config
 }
 
@@ -468,7 +486,15 @@ impl Runner {
         linker.define_unknown_imports_as_traps(&self.module)?;
         let instance = linker.instantiate(&mut store, &self.module)?;
         let run = instance.get_typed_func::<i32, i32>(&mut store, command)?;
-        let length = run.call(&mut store, i32::from(trace))? as usize;
+        let length = match run.call(&mut store, i32::from(trace)) {
+            Err(error) if stores::TooDeep::is(&error) => {
+                return Ok(format!(
+                    "{{\"function\":{},\"result\":\"failed\",\"failure\":{{\"name\":\"TooDeep\"}}}}",
+                    json::quoted(&unmarked(command))
+                ));
+            }
+            length => length? as usize,
+        };
         let memory = instance
             .get_memory(&mut store, entia_codegen::MEMORY)
             .expect("the module exports its memory");
@@ -620,8 +646,17 @@ fn console(
         Ok(length) => length,
         // A store that cannot be read fails the command and changes
         // nothing (SPEC.md §7.28.6).
-        Err(error) => match store.data_mut().stores.broken.take() {
-            Some(reason) => {
+        Err(error) => {
+            let failure = match store.data_mut().stores.broken.take() {
+                Some(reason) => format!(
+                    "\"BrokenDatabase\",\"fields\":{{\"reason\":{}}}",
+                    json::quoted(&reason)
+                ),
+                // Nor does a value that nests too deep (SPEC.md §12.8).
+                None if stores::TooDeep::is(&error) => "\"TooDeep\"".to_string(),
+                None => return Err(error),
+            };
+            {
                 let mut steps = String::new();
                 if trace {
                     let trace = entia_codegen::TRACE;
@@ -634,9 +669,8 @@ fn console(
                 }
                 let failure = format!(
                     "{{\"command\":{},\"result\":\"failed\",\"failure\":{{\"name\":\
-                     \"BrokenDatabase\",\"fields\":{{\"reason\":{}}}}},{steps}\"aggregates\":[]}}",
+                     {failure}}},{steps}\"aggregates\":[]}}",
                     json::quoted(command),
-                    json::quoted(&reason),
                 );
                 let mut line = String::new();
                 if !store.data().at_line_start {
@@ -647,8 +681,7 @@ fn console(
                 put(store.data_mut(), line.as_bytes())?;
                 return Ok(false);
             }
-            None => return Err(error),
-        },
+        }
     };
     if length == 0 {
         // What the command did to its stores was kept by the commits the
@@ -926,9 +959,13 @@ fn pretty(json: &str) -> String {
     let mut in_string = false;
     let mut escaped = false;
     let mut chars = json.chars().peekable();
+    // What nests deeper stays on one line: with the blanks before each it
+    // would take as much as the square of its depth.
     let newline = |out: &mut String, depth: usize| {
-        out.push('\n');
-        out.push_str(&"  ".repeat(depth));
+        if depth <= json::DEPTH {
+            out.push('\n');
+            out.push_str(&"  ".repeat(depth));
+        }
     };
     while let Some(c) = chars.next() {
         if in_string {

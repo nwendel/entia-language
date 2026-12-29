@@ -1,0 +1,7 @@
+function g0(t: T, u: T): Int {
+    ensures {
+        k: result = result
+    }
+
+    return t.n
+}

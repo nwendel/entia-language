@@ -1,0 +1,6 @@
+function go(): Tree {
+    return g(f(Tree {
+        number := 1
+        left := none
+    }))
+}

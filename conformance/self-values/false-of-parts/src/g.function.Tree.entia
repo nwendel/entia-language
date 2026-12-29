@@ -1,0 +1,10 @@
+function g(t: Tree): Tree {
+    ensures {
+        kept: result = t
+    }
+
+    return Tree {
+        number := t.number
+        left := none
+    }
+}

@@ -1,0 +1,11 @@
+function g(t: Tree): Tree {
+    requires {
+        any: not (t.left is none)
+    }
+
+    ensures {
+        n: result.number > 0
+    }
+
+    return t.left
+}

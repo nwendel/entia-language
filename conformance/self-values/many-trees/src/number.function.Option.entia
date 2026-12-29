@@ -1,0 +1,6 @@
+function number(o: Option<Tree>): Int {
+    if o is none {
+        return 0
+    }
+    return o.number
+}

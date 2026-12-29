@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "Loops down the children of the children, six in one another, over a tree with a rule: what is true is accepted and what is false gets an example (E0310).",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "g.function.T.entia",
+      "line": 19,
+      "column": 12
+    }
+  ]
+}

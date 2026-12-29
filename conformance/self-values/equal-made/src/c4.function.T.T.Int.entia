@@ -1,0 +1,3 @@
+function c4(t: T, u: T, r: Int): Bool {
+    return ((3 /= num(t)) implies r = num(u))
+}

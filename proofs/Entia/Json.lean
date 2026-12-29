@@ -95,17 +95,14 @@ def number : Parser Data := do
     if let some n := Entia.Text.readInt written.toList then return .int n
   return .number written
 
-/-- How deep the lists and objects of a file may nest (SPEC.md §7.28.6). -/
-def depth : Nat := 128
-
 mutual
 /-- A value, with the blanks around it; `inside` is in how many lists and
 objects it is. -/
 partial def value (inside : Nat := 0) : Parser Data := do
   blanks
   let some c := ← peek | wrong
-  if (c == '{' || c == '[') && inside ≥ depth then
-    throw s!"it nests deeper than {depth} levels at character {(← get).2 + 1}"
+  if (c == '{' || c == '[') && inside ≥ fileLevels then
+    throw s!"it nests deeper than {fileLevels} levels at character {(← get).2 + 1}"
   let d ← match c with
     | '{' => next; blanks; if (← peek) == some '}' then next; pure (.object []) else members (inside + 1) []
     | '[' => next; blanks; if (← peek) == some ']' then next; pure (.list []) else items (inside + 1) []
@@ -155,7 +152,7 @@ where
   (·.compact) == some "{\"b\":[true,\"😀/\"],\"a\":{\"xA\\n\":null}}"
 #guard (parse "[1,-2,1.50,1e+3,-0,9223372036854775808]").toOption.map (·.compact) ==
   some "[1,-2,1.50,1e+3,-0,9223372036854775808]"
-#guard [depth, depth + 1].map (fun n =>
+#guard [fileLevels, fileLevels + 1].map (fun n =>
   (parse ("".pushn '[' n ++ "".pushn ']' n)).toOption.isSome) == [true, false]
 #guard ["", "{", "[1,]", "01", "1.", "\"\\ud800\"", "\"\n\"", "[1] 2", "nul", "{\"a\" 1}", "-"].all
   fun s => (parse s).toOption.isNone

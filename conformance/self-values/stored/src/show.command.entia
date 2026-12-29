@@ -1,0 +1,13 @@
+command show() {
+    uses {
+        Console
+        FileDb
+    }
+
+    let all: List<Forest> := FileDb.all()
+    for each forest in all {
+        forest.grow()
+        FileDb.save(forest)
+        Console.write("grown")
+    }
+}

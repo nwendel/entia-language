@@ -1,0 +1,17 @@
+function up(n: Int): Tree {
+    ensures {
+        p: result.number > 0
+    }
+
+    var here := Tree {
+        number := 1
+        left := none
+    }
+    for each i in 1 to n {
+        here := Tree {
+            number := i
+            left := here
+        }
+    }
+    return here
+}

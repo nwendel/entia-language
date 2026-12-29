@@ -1,0 +1,4 @@
+value Pair<Item: Type> {
+    a: Item
+    b: Option<Pair<Item>>
+}

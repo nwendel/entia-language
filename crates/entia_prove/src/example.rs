@@ -59,6 +59,10 @@ impl Inputs {
 /// The most items an example has in its lists.
 const MOST_ITEMS: usize = 300;
 
+/// How deep into one another the parts of an example are written out, at most,
+/// for each time that it is asked for.
+const MOST_DEEP: usize = 6;
+
 /// The type of each part of a value, and that part, but for the items of lists.
 fn parts<'s>(unit: &Unit<'_>, ty: &Ty, sym: &'s Sym) -> Vec<(Ty, &'s Sym)> {
     let typed = |types: Vec<Ty>, syms: &'s [Sym]| types.into_iter().zip(syms).collect();
@@ -148,11 +152,24 @@ impl Unit<'_> {
     /// What none is given for stays as it is.
     fn with_given(&mut self, ty: &Ty, sym: &Sym, given: &Values) -> Sym {
         let term = |term: &String| given.get(term).unwrap_or(term).clone();
-        let mut inner = (parts(self, ty, sym).into_iter())
-            .map(|(ty, part)| (ty, part.clone()))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .map(|(ty, part)| self.with_given(&ty, &part, given))
+        // What it may hold is gone into where it is said to: a value that contains
+        // itself has such a part at every depth.
+        let held = |k: usize| match sym {
+            Sym::Option { some, .. } => term(some).parse::<bool>().ok(),
+            Sym::Choice { tag, .. } if !self.kept_tag_terms.contains(tag) => {
+                literal(&term(tag)).map(|case| case == k as i64)
+            }
+            _ => Some(true),
+        };
+        let inner = (parts(self, ty, sym).into_iter().enumerate())
+            .map(|(k, (ty, part))| (ty, part.clone(), held(k)))
+            .collect::<Vec<_>>();
+        let mut inner = (inner.into_iter())
+            .map(|(ty, part, held)| match held {
+                Some(true) => self.with_given(&ty, &part, given),
+                Some(false) => self.unread(&ty),
+                None => part,
+            })
             .collect::<Vec<_>>();
         match sym {
             // The part of a refinement is the value itself.
@@ -286,7 +303,10 @@ impl Unit<'_> {
         // An item is read in another way at its own position than at any: what is then
         // left is asked again, of the same example, until that says nothing more. What
         // is asked may have names that the script does not have yet.
-        while let Some(solved) = &solved {
+        // A value that contains itself may have parts without end that the script says
+        // nothing of: those stay unknown.
+        for _ in 0..MOST_DEEP {
+            let Some(solved) = &solved else { break };
             let asked = unit.asked_of(types, &syms);
             let Some(Example { given, .. }) = solved.values(&unit.names_from(names), &asked) else {
                 break;
@@ -331,7 +351,15 @@ impl Unit<'_> {
                     None => Given::Unwritten(number),
                 }
             }),
-            (_, Sym::Record(..)) => Some(Given::Record(all(parts(self, ty, sym)))),
+            (_, Sym::Record(value, _)) => {
+                let fields = parts(self, ty, sym).into_iter().enumerate();
+                let each = fields.map(|(k, (ty, part))| {
+                    let one = self.program.boxed.field(*value, k);
+                    boxed::written(one, &ty, part)
+                        .map_or(Given::Unknown, |(ty, part)| self.written_out(ty, part))
+                });
+                Some(Given::Record(each.collect()))
+            }
             // Its fields and then its states, each with the fields it holds.
             (
                 _,
@@ -364,11 +392,14 @@ impl Unit<'_> {
                 "false" => Some(Given::None),
                 _ => None,
             },
-            (_, Sym::Choice { tag, .. }) => {
+            (Ty::Choice(name), Sym::Choice { tag, .. }) => {
                 let case = literal(tag).and_then(|case| usize::try_from(case).ok());
                 case.and_then(|case| {
                     let held = parts(self, ty, sym);
                     let (ty, held) = held.get(case)?;
+                    let choice = self.choice_index(name);
+                    let (ty, held) =
+                        boxed::written(self.program.boxed.case(choice, case), ty, held)?;
                     Some(Given::Case(case, Box::new(self.written_out(ty, held))))
                 })
             }
@@ -393,7 +424,11 @@ impl Unit<'_> {
 }
 
 /// How many items every list has where the solver finds no example itself.
-const SHORT: [usize; 3] = [1, 2, 3];
+pub(super) const SHORT: [usize; 4] = [1, 0, 2, 3];
+
+/// How many of those are tried where lists are in one another: the longer ones take
+/// long there in many rounds.
+pub(super) const SHORTEST: usize = 2;
 
 /// Whether what is read in `script` may be less than what a run makes: it names
 /// what a loop appended, or a sum, by its number.
@@ -606,12 +641,14 @@ pub(super) struct Runs<'r, 'p> {
     /// Reads the body with these inputs.
     read: Box<dyn Fn(Inputs) -> Run<'p> + 'r>,
     /// Those where every list has as many items as [`SHORT`] says, once made.
-    short: Option<Vec<Rc<Run<'p>>>>,
+    short: Vec<Option<Rc<Run<'p>>>>,
 }
 
 /// A body run on an example.
 pub(super) struct Run<'p> {
     pub(super) unit: Unit<'p>,
+    /// The unit for an example that ends ([`Unit::that_ends`]).
+    pub(super) ended: OnceCell<Unit<'p>>,
     pub(super) assumed: Assumed,
     /// What is to hold in it, and up to which obligation of the unit facts are
     /// assumed for it.
@@ -636,7 +673,7 @@ impl<'r, 'p> Runs<'r, 'p> {
         Runs {
             inputs,
             read: Box::new(read),
-            short: None,
+            short: Vec::new(),
         }
     }
 
@@ -665,6 +702,7 @@ impl<'r, 'p> Runs<'r, 'p> {
             let assumed = unit.requires(&env, subject, assumed);
             unit.whole(&mut env, subject, assumed.in_requires);
             Run {
+                ended: OnceCell::new(),
                 goals: unit.obligations.iter().cloned().enumerate().collect(),
                 unit,
                 assumed,
@@ -677,21 +715,22 @@ impl<'r, 'p> Runs<'r, 'p> {
         Rc::new((self.read)(Inputs::Given(Rc::new(given))))
     }
 
-    /// An example of short lists that breaks `obligation`.
-    pub(super) fn short(&mut self, obligation: &Obligation) -> Option<Found<'p>> {
-        if self.short.is_none() {
-            let runs = (SHORT.into_iter())
-                .map(|n| {
-                    let mut counts = Values::new();
-                    (self.inputs.iter()).for_each(|input| input.counted(n, &mut counts));
-                    counts
-                })
-                .filter(|counts| !counts.is_empty())
-                .map(|counts| self.on(counts))
-                .collect();
-            self.short = Some(runs);
+    /// An example of short lists that breaks `obligation`: with one of the first
+    /// `sizes` of [`SHORT`].
+    pub(super) fn short(&mut self, obligation: &Obligation, sizes: usize) -> Option<Found<'p>> {
+        for (k, n) in SHORT.into_iter().enumerate().take(sizes) {
+            if self.short.len() == k {
+                let mut counts = Values::new();
+                (self.inputs.iter()).for_each(|input| input.counted(n, &mut counts));
+                let run = (!counts.is_empty()).then(|| self.on(counts));
+                self.short.push(run);
+            }
+            let found = self.short[k].as_ref();
+            if let Some(found) = found.and_then(|run| Run::breaks(run, obligation)) {
+                return Some(found);
+            }
         }
-        (self.short.iter().flatten()).find_map(|run| Run::breaks(run, obligation))
+        None
     }
 
     /// One that the solver finds for `script`, which has the sums `sums` and says
@@ -744,7 +783,9 @@ impl<'p> Run<'p> {
             if !run.unit.reads_all(one, &script) {
                 return None;
             }
-            match solve_sums(&script, &run.unit.sums) {
+            let goal = (*index, run.assumed.at(*index), one);
+            let answer = solve_sums(&script, &run.unit.sums);
+            match run.unit.that_ends(&run.ended, goal, answer) {
                 Answer::Broken(model) => Some(Found {
                     model: run.unit.inputs.told(&model),
                     run: run.clone(),

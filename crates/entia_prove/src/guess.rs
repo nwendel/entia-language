@@ -1847,9 +1847,7 @@ impl<'p> Guesser<'p> {
             for e in s.exprs() {
                 every_expr(e, &mut |e| {
                     let ty = match e {
-                        Expr::Field { value, field, .. } => {
-                            Some(&self.program.values[*value].fields[*field].ty)
-                        }
+                        Expr::Field { value, field, .. } => self.program.field_type(*value, *field),
                         Expr::AggregateField {
                             aggregate: name,
                             field,

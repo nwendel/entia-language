@@ -1,0 +1,11 @@
+function leaf(n: Int): Tree {
+    requires {
+        positive: n > 0
+    }
+
+    return Tree {
+        number := n
+        left := none
+        right := none
+    }
+}

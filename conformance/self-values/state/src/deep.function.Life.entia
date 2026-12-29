@@ -1,0 +1,13 @@
+function deep(life: Life): Int {
+    ensures {
+        n: life is On implies result = life.n
+    }
+
+    if life is On {
+        return life.n
+    }
+    if life.inner is On {
+        return life.inner.n
+    }
+    return 0
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "Two equal values have equal parts, and those have too: through options, through lists by `at` and in loops, as far down as the body reads.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

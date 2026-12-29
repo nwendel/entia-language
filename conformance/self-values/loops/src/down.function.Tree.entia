@@ -1,0 +1,13 @@
+function down(t: Tree): Int {
+    ensures {
+        p: result > 0
+    }
+
+    var here := t
+    for each i in 1 to 3 {
+        if not (here.left is none) {
+            here := here.left
+        }
+    }
+    return here.number
+}

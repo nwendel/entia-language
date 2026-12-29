@@ -1,0 +1,14 @@
+function h(a: T, b: T): Bool {
+    ensures {
+        k: result
+    }
+
+    if a = b and count(a.k) > 1 {
+        let x := a.k |> at(1)
+        let y := b.k |> at(1)
+        if count(x.k) > 2 {
+            return (x.k |> at(2)).k = (y.k |> at(2)).k and (x.k |> at(2)).n = (y.k |> at(2)).n
+        }
+    }
+    return true
+}

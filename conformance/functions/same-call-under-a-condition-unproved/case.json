@@ -7,7 +7,7 @@
   "verdict": "rejected",
   "diagnostics": [
     { "code": "E0311", "file": "otherKept.function.List.Int.Int.Bool.entia", "line": 7, "column": 9 },
-    { "code": "E0311", "file": "otherLast.function.List.Int.Int.Bool.entia", "line": 7, "column": 9 },
+    { "code": "E0310", "file": "otherLast.function.List.Int.Int.Bool.entia", "line": 11, "column": 55 },
     { "code": "E0310", "file": "otherScore.function.List.Int.Int.Bool.entia", "line": 11, "column": 40 }
   ]
 }

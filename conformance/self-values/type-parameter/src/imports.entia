@@ -1,0 +1,6 @@
+import standard {
+    type Option
+    value Int
+    shape Value
+    operator "="(Item, Item)
+}

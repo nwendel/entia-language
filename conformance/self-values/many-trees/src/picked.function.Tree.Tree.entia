@@ -1,0 +1,6 @@
+function picked(t: Tree, u: Tree): Tree {
+    if ((number(t.right) /= number(t.left)) implies (not ((t.number + 1) = (t.number + 1)))) {
+        return t
+    }
+    return u
+}

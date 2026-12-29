@@ -297,7 +297,7 @@ impl AllFound {
 
 /// Never a term alone: one that says that a call ended well may be left out
 /// of the script (`ended_before`).
-fn all_of(terms: &[String]) -> String {
+pub(super) fn all_of(terms: &[String]) -> String {
     match terms {
         [] => "true".to_string(),
         _ => format!("(and true {})", terms.join(" ")),
@@ -896,13 +896,13 @@ fn find_through(
     };
     let mut assumed = Vec::new();
     for (k, (param, (_, ty))) in params.iter().zip(&subject.params).enumerate() {
-        match (&subject.body, function) {
+        unit.when_valid(Vec::new(), |unit| match (&subject.body, function) {
             (Body::Rule(_), _) => unit.valid_parts(param, &mut assumed),
             (_, Some(function)) => unit.valid_param(function, k, param, &mut assumed),
             // A rule is read of values that may break it.
             _ if matches!(subject.body, Body::Expr(_)) => {}
             _ => unit.valid(ty, param, &mut assumed),
-        }
+        });
     }
     let mut env = Env {
         params,

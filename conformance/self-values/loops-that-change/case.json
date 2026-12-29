@@ -1,0 +1,28 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4",
+    "7.46.16"
+  ],
+  "description": "What the rounds of a loop keep is guessed for values that contain themselves too: the highest of a tree's own children, a walk down a chain and down a choice, and a list of children built anew.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "highestPart",
+      "stdout": "{\"function\":\"highestPart\",\"result\":\"ok\",\"value\":3}\n"
+    },
+    {
+      "command": "twoDown",
+      "stdout": "{\"function\":\"twoDown\",\"result\":\"ok\",\"value\":1}\n"
+    },
+    {
+      "command": "innerSize",
+      "stdout": "{\"function\":\"innerSize\",\"result\":\"ok\",\"value\":7}\n"
+    },
+    {
+      "command": "freed",
+      "stdout": "{\"function\":\"freed\",\"result\":\"ok\",\"value\":0}\n"
+    }
+  ]
+}

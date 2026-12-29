@@ -1,0 +1,5 @@
+value Small refines Tree {
+    invariants {
+        noLeft: value.left is none
+    }
+}

@@ -1,0 +1,8 @@
+function same(a: Tree, b: Tree): Bool {
+    ensures {
+        s: a = b implies size(a) = size(b)
+        r: result = (a = b)
+    }
+
+    return a = b
+}

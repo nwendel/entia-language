@@ -1,0 +1,16 @@
+function g(s: S): Int {
+    ensures {
+        k: result > 0
+    }
+
+    if s is Num {
+        return s.n
+    }
+    for each x in s.of {
+        if x is Num {
+            return x.n
+        }
+        return x.first.n
+    }
+    return s.first.n
+}

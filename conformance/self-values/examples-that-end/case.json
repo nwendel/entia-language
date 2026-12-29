@@ -1,0 +1,22 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "The example of a false rule is a value that can be made, to its last part: what only a proof over all depths would show is `E0311`, not `E0310` with a value that cannot be.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "g.function.T.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "g2.function.T.entia",
+      "line": 6,
+      "column": 12
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+function f3(t: T, u: T): Int {
+    if ((t.l = none) and (t.r is none)) {
+    }
+    return 1
+}

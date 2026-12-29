@@ -1,0 +1,8 @@
+value Tree {
+    number: Int
+    left: Option<Tree>
+
+    invariants {
+        positive: number > 0
+    }
+}

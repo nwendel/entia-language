@@ -599,10 +599,11 @@ fn prove_step_as<'p>(
         let answer = match first.unwrap_or_else(|| solve_sums(&script, &unit.sums)) {
             answer @ (Answer::Broken(_) | Answer::Unknown) if run_on => {
                 let runs = runs.get_or_insert_with(|| runs_of(program, step, unkept, &unit));
-                let found = (runs.short(&obligation)).or_else(|| match answer {
-                    Answer::Broken(_) => runs.of_solver(&unit.sums, &script, &obligation),
-                    _ => None,
-                });
+                let found =
+                    (runs.short(&obligation, example::SHORT.len())).or_else(|| match answer {
+                        Answer::Broken(_) => runs.of_solver(&unit.sums, &script, &obligation),
+                        _ => None,
+                    });
                 match found {
                     Some(found) => {
                         run = Some(found.run);
@@ -611,7 +612,20 @@ fn prove_step_as<'p>(
                     None => Answer::Unknown,
                 }
             }
-            answer => answer,
+            Answer::Unknown if unit.goes_on_reading() => {
+                let runs = runs.get_or_insert_with(|| runs_of(program, step, unkept, &unit));
+                match runs.short(&obligation, example::SHORTEST) {
+                    Some(found) => {
+                        run = Some(found.run);
+                        Answer::Broken(found.model)
+                    }
+                    None => Answer::Unknown,
+                }
+            }
+            answer => {
+                let goal = (usize::MAX, &assumed[..], &obligation);
+                unit.that_ends(&OnceCell::new(), goal, answer)
+            }
         };
         // The same function on equal values gives the same (SPEC.md §7.43.5).
         let again = (matches!(answer, Answer::Unknown) && unit.calls_again()).then(|| {
@@ -903,6 +917,7 @@ fn runs_of<'r, 'p>(
             .map(|(at, kept)| (usize::MAX, unit.kept_goal(program, kept, at, &read)))
             .collect();
         example::Run {
+            ended: OnceCell::new(),
             goals,
             unit,
             assumed: Assumed::only(assumed),

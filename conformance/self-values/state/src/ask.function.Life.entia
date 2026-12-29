@@ -1,0 +1,9 @@
+function ask(life: Life): Int {
+    if life is Off {
+        let inner := life.inner
+        if inner is On {
+            return inner.n
+        }
+    }
+    return 0
+}

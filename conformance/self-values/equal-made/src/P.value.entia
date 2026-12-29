@@ -1,0 +1,5 @@
+value P refines T {
+    invariants {
+        small: value.n < 5
+    }
+}

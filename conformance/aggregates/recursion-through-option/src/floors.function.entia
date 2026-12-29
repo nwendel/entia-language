@@ -1,0 +1,3 @@
+function floors(): Tower {
+    return Floor { below := Floor { below := Ground } }
+}

@@ -1,0 +1,5 @@
+function go(): Tree {
+    let low := Tree { number := 1, left := none, kids := [] }
+    let middle := Tree { number := 2, left := low, kids := [low, low] }
+    return lifted(Tree { number := 3, left := middle, kids := [] })
+}

@@ -1,0 +1,3 @@
+function go(): List<Int> {
+    return [down(up(5)), best([up(3), up(1)]), up(4).number]
+}

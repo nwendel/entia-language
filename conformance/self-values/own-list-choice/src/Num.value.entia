@@ -1,0 +1,7 @@
+value Num {
+    n: Int
+
+    invariants {
+        p: n > 0
+    }
+}

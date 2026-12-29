@@ -1,0 +1,9 @@
+function go(): Tree<Int> {
+    return Tree {
+        item := 1
+        next := Tree {
+            item := 2
+            next := none
+        }
+    }
+}

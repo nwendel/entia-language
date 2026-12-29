@@ -1,0 +1,6 @@
+function a(m: Maybe): Int {
+    if m is Int {
+        return m
+    }
+    return 0
+}

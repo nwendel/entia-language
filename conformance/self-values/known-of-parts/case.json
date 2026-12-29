@@ -1,0 +1,15 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4"
+  ],
+  "description": "What the invariants say of a value is known of the values in it, three deep.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":{\"number\":1,\"left\":{\"number\":2,\"left\":{\"number\":5,\"left\":null}}}}\n"
+    }
+  ]
+}

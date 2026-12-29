@@ -1,0 +1,7 @@
+import standard {
+    type Option
+    value Bool
+    value Int
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+}

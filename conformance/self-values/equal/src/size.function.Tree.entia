@@ -1,0 +1,4 @@
+function size(t: Tree): Int {
+    let l := (count([t]))
+    return t.number + l
+}

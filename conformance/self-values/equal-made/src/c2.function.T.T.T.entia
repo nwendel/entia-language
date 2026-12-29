@@ -1,0 +1,3 @@
+function c2(t: T, u: T, r: T): Bool {
+    return ((num(u) >= 2) implies r = lf(t))
+}

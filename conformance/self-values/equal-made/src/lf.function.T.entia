@@ -1,0 +1,6 @@
+function lf(m: T): T {
+    if m.l is none {
+        return m
+    }
+    return m.l
+}

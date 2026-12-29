@@ -1,0 +1,8 @@
+function g(t: T): Bool {
+    ensures {
+        k: result
+    }
+
+    return t.k |> all(lambda q =>
+        q.k |> all(lambda p => p.k |> all(lambda s => s.n > 0 and s.n + 2 <= q.n)))
+}

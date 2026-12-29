@@ -1,0 +1,24 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65",
+    "7.42.6"
+  ],
+  "description": "Constants that hold values of their own type, one of them a constant on its own.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "stdout": "{\"function\":\"go\",\"result\":\"ok\",\"value\":{\"number\":3,\"left\":{\"number\":2,\"left\":{\"number\":1,\"left\":null}}}}\n"
+    },
+    {
+      "command": "n",
+      "stdout": "{\"function\":\"n\",\"result\":\"ok\",\"value\":1}\n"
+    },
+    {
+      "command": "tallest",
+      "stdout": "{\"function\":\"tallest\",\"result\":\"ok\",\"value\":3}\n"
+    }
+  ]
+}

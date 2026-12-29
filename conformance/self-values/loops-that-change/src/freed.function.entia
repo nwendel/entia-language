@@ -1,0 +1,5 @@
+function freed(): Int {
+    return free(Task { price := 4, parts := [Task { price := 3, parts := [] }] }).parts |> sum(lambda part => part.price)
+}
+
+

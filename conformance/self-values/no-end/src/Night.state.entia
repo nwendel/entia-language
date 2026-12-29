@@ -1,0 +1,12 @@
+state Night {
+    start Dark {
+        before: Night
+    }
+    Dim {
+        before: Night
+    }
+
+    transitions {
+        Dark to Dim
+    }
+}

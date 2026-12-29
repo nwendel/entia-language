@@ -1,0 +1,5 @@
+value Dir {
+    name: String
+    first: Option<Entry>
+    rest: List<Entry>
+}

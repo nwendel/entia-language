@@ -1,0 +1,4 @@
+value Add {
+    a: Sum
+    b: Sum
+}
