@@ -1,0 +1,3 @@
+function positiveWithout(marks: List<Positive>, gone: Int): List<Positive> {
+    return without(marks, gone)
+}

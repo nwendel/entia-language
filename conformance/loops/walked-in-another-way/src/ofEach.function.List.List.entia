@@ -1,0 +1,16 @@
+function ofEach(first: List<Int>, second: List<Int>): Int {
+    ensures {
+        most: first |> all(lambda one => second |> all(lambda other => one + other <= result))
+    }
+
+    var best := 0
+    for each i in 1 to count(first) {
+        for each j in 1 to count(second) {
+            let both := (first |> at(count(first) - i)) + (second |> at(count(second) - j))
+            if both > best {
+                best := both
+            }
+        }
+    }
+    return best
+}

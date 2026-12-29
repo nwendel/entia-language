@@ -8418,9 +8418,8 @@ One rule, for every loop in every body (functions, commands, constructors, actio
 `invariants` that are written stay what they were: each has to hold, and an error says which does not. They are given to the guesses, and the guesses to them. What the compiler tried for the
 rounds of an action that calls actions (§7.13.5), every invariant of the aggregate, goes the same way.
 
-Not guessed yet (`E0311`): that a list that is built anew from another one has some of its items (all of them: §7.46.17); what is so far of a list that a loop reads in
-another way than one item after the other (from the end, every second one); and anything that is neither asked nor needed nor one of
-the comparisons above, for which an `invariants` block says it.
+Not guessed (`E0311`): anything that is neither asked nor needed nor one of the comparisons above, for which an `invariants` block says it. And not yet: what a function with such a loop gives for each
+item of a list (`classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))`), where only what the function promises itself, in its `ensures`, is known.
 
 **[Lean: `rounds_keep` (what is left, assumed together, holds after every number of rounds, and nothing is assumed of what was left out), `rounds_begin` (what is proved of a round from
 them holds of each round that is reached) and `rounds_keep_more` (what was proved first is not proved again with more). That each script asks these is trusted, as for every
@@ -8453,8 +8452,7 @@ is accepted now, as for every loop that builds such a list, whatever it is calle
 - **What is asked of a list is asked of what a call makes of it.** A loop over `marks |> orderBy(...)`, `marks |> where(...)`, `marks |> select(...)` or any call that is given `marks`, itself or through others,
   is asked what is promised about all the `marks`: said of the items walked so far, or of those of a list in between. That is a guess like the others, so it is used where it is proved, only where nothing else that is
   guessed says it, and what is known of how the one list is made of the other says it of all the `marks`. So the highest of a sorted list is the highest of the list, also where a function that is called walks it.
-  Which list is made of which is read from the calls, also through a name that `let` gives: not yet from a loop or an `if` in the same body that made the list, nor from a `var` that is set again, nor of two lists
-  at once (`joined(marks, others) |> orderBy(...)`), nor in a loop in a loop (`E0311`; the next piece, PLAN "Now and next").
+  Which list is made of which is read from the calls, and from what the body has made so far (§7.46.19).
 - **Items are the same** when all their fields are, also a `Decimal`'s number of digits. A list inside an item counts as the list it is.
 - **Orders of a store** (§7.28.3): a list with the same orders in another order has each once, so a loop over `FileDb.all() |> orderBy(...)` may change and save them. It was `E0303`.
 
@@ -8486,6 +8484,46 @@ try, for proofs that do not exist. So the prover first asks the opposite questio
 An example found this way is never a reason to accept anything: it only says that no proof is there to be found. So none of it is trusted, and the one thing it can cost is a proof that rests on
 rules of the program that contradict each other, which are errors of their own (§7.64). There is no theorem to state in Lean. The check says `Checking that the rules can be kept` while it does the second of
 these, which was part of `Checking the states` (§12.1).
+
+7.46.19 **A list built anew may have only some of the items, and a loop may walk a list in another way (G28, 2026-12-29).** Both were `E0311`:
+
+```entia
+function without(marks: List<Int>, gone: Int): List<Int> {
+    ensures {
+        asOften: (result |> count(lambda mark => mark = 7)) <= (marks |> count(lambda mark => mark = 7))
+    }
+
+    var kept: List<Int> := []
+    for each position in 0 to count(marks) - 1 {
+        let mark := marks |> at(count(marks) - 1 - position)
+        if not (mark = gone) {
+            kept := putFirst(kept, mark)
+        }
+    }
+    return kept
+}
+```
+
+- **Some of the items, each once.** Where it is not proved that a list has all the items walked so far (§7.46.17), it is guessed that it has some of them, each at most as often as it came. What is asked for that:
+  that it has at most as many items, and that they count for at most as much together *whatever an item counts for*, where no item counts for less than 0. Known then: the list is some items of the other one
+  at other places. So it has at most as many, a `count` with a test is at most that of the other list, a sum is too where no item is below 0, what is so of every item of the other is so of each of its
+  items, and an item that comes once there comes at most once here. All of this is known only where the loop is reached and where its rounds are places of the other list: of a loop that is in an `if`
+  that is not so, or that would have fewer rounds than none, nothing is known by it, nor of what a function says of the items walked so far. Where the rounds are read exactly (§7.46.5), which items they are is known already and nothing of this is guessed.
+- **Fewer rounds than items.** A sum of what is never below 0 is at most the sum of the same over more rounds. So the first `many` items, or the last ones, are some of the items of the whole list too.
+- **Walked in another way.** A loop reads the items at a place that is worked out from the number of the round and from nothing else that the rounds change: from the end, from another number on, every second
+  one, two lists at once, by a place that has a name. The items walked so far are those at the places of the rounds so far. What is asked of all items is said of those, proved from round to round, and says
+  it of the whole list where the rounds reach every place: a loop that leaves out the last item, or reads every second one, has not read them all (`E0310`).
+- **A place read another way round.** What is said of the item at `count(marks) - 1 - i` for each `i` of a range is said of the item at `p` for each `p` that this goes through, so that it is found where that
+  item is read. So in `all`, `any`, a search, and a loop that returns.
+- **Which list is made of which** (§7.46.17) is read from all that the body has made so far: from calls, from every value that a `let` or a `var` is given, in whatever `if` or loop, and from the lists that a loop
+  walks as it gives a list its items. So a sorted copy written out in the body, `if up { use := marks |> orderBy(...) }`, `use := reversed(use)` and `joined(marks, others) |> orderBy(...)` are walked as
+  `marks |> orderBy(...)` is. As it only says what to guess, a wrong one makes nothing hold.
+- **A call is known where it was read.** The same call on the same arguments is the same list (§7.43.5) also within an `if` or a round, where the first was read under the same conditions, so what is
+  known of the first is known of the second there.
+
+**[Lean: `some_items` (a list that counts for at most as much as another, whatever each item counts for, has some of its items, each at a place of its own), `sumRange_more` (a sum over some of the rounds of
+another is at most it, where each of its terms is and the other rounds are not below 0), `every_back` and `every_move` (what is so of
+each place read from the end, or from another number on, is so of each of the places). That each script asks these is trusted, as for every proof (§7.19.4).]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

@@ -1,0 +1,9 @@
+{
+  "milestone": "G28",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "Some of the items put in order as they come, only the first or the last ones, and those that a loop from the end keeps: each is there at most as often as in the list, though fewer rounds run than it has items.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

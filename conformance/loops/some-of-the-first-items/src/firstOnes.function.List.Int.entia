@@ -1,0 +1,15 @@
+function firstOnes(marks: List<Int>, many: Int): List<Int> {
+    requires {
+        there: many <= count(marks)
+    }
+
+    ensures {
+        asOften: (result |> count(lambda mark => mark = 7)) <= (marks |> count(lambda mark => mark = 7))
+    }
+
+    var some: List<Int> := []
+    for each position in 0 to many - 1 {
+        some := putFirst(some, marks |> at(position))
+    }
+    return some
+}

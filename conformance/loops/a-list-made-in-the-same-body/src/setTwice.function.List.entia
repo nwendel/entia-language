@@ -1,0 +1,15 @@
+function setTwice(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var use := marks |> orderBy(lambda mark => mark)
+    use := reversed(use)
+    var most := 0
+    for each mark in use {
+        if mark > most {
+            most := mark
+        }
+    }
+    return most
+}

@@ -1,0 +1,15 @@
+function putInOrder(sorted: List<Int>, mark: Int): List<Int> {
+    var next: List<Int> := []
+    var placed := false
+    for each other in sorted {
+        if not placed and mark < other {
+            next := next |> append(mark)
+            placed := true
+        }
+        next := next |> append(other)
+    }
+    if not placed {
+        next := next |> append(mark)
+    }
+    return next
+}

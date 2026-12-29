@@ -1,0 +1,14 @@
+function ofOne(marks: List<Int>, others: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+        mostOfOthers: others |> all(lambda mark => mark <= result)
+    }
+
+    var most := 0
+    for each mark in joined(marks, marks) |> orderBy(lambda mark => mark) {
+        if mark > most {
+            most := mark
+        }
+    }
+    return most
+}

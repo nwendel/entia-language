@@ -1,0 +1,14 @@
+function butTheLast(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var best := 0
+    for each position in 1 to count(marks) - 1 {
+        let mark := marks |> at(count(marks) - 1 - position)
+        if mark > best {
+            best := mark
+        }
+    }
+    return best
+}

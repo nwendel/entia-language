@@ -1,0 +1,15 @@
+function putIn(sorted: List<Int>, mark: Int): List<Int> {
+    var all: List<Int> := []
+    var placed := false
+    for each other in sorted {
+        if not placed and mark <= other {
+            all := all |> append(mark)
+            placed := true
+        }
+        all := all |> append(other)
+    }
+    if not placed {
+        all := all |> append(mark)
+    }
+    return all
+}

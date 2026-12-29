@@ -74,7 +74,7 @@ Running:
 
 - "Prove loops one step at a time" (step 2 of the list work, Niklas 2026-12-27; G21, SPEC §7.46.16). The rule for the whole build: for every loop in every body the prover
   guesses what stays true from round to round, from what is asked, proves each guess, and uses those that hold, with no name of a function in the prover; `invariants` are written only
-  where nobody can guess. In five pull requests:
+  where nobody can guess. In six pull requests:
   1. Done: the guesses, for every loop in functions, commands, constructors, actions and deletions, in loops in loops, and in functions that are called: the highest of a list, running totals,
      a sorted list that a `where`, an insert or `orderBy` leaves sorted, what a call in a round needs of the rounds before, what a round returns, how the numbers and lengths of lists
      that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 136 of the 172 true promises of the trials about loops that
@@ -85,15 +85,18 @@ Running:
   2. Done (G24, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
      sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
      values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
-  3. Open, next: only some of the items of a list, each once; the counts of `countBy` that add up to the count of the list; a loop that reads its list in another way than one item after the other
-     (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today.
-     And which list is made of which is read from what the body has made so far, not only from the calls: a sorted copy or a `where` written out as a loop in the same body, a `var` that is set twice
-     (`use := orderBy(marks)`, then `use := reversed(use)`), a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, and a loop over `marks |> orderBy(...)` inside another loop.
-  4. Open: with what "Make the state check and proofs faster" left (above): a need that hangs on a rule through a loop, and what the loops of a long command have in common.
-     Loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
+  3. Done (G28, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
+     from another number on, every second one, two lists at once); and which list is made of which is read from all that the body has made so far: a sorted copy written out in the same body, a `var` that is set
+     twice, a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, a sorted list inside an `if` or another loop. 164 of the 172 trials' promises are accepted.
+  4. Open, next: the counts of `countBy` that add up to the count of the list; and a function with a loop that is called for each item of a list, where today only its own `ensures` are known
+     (`classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))`, or a turned list in such an `all`): what is asked of it there is to be asked of its body, proved, and known for every item.
+     Also a list without its first item (`dropOne`), and a turned list of two joined ones being the two turned ones joined the other way round.
+  5. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute. The same for calls in calls, each given a list of what
      the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
-  5. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
+     A random program with six loops, some in others, that is refused takes 25 seconds, was 7.5 before piece 2.
+     And what "Make the state check and proofs faster" left (above): a need that hangs on a rule through a loop that makes a list, and what the loops of a long command have in common.
+  6. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.
 
 Done before it, the newest first:
@@ -123,7 +126,7 @@ Done before it, the newest first:
     and examples of short lists are read in one way everywhere. The AUDIT and SDQ app: 23 seconds before, 8 after, on the same machine. More questionnaires do not make it slower, nor did the latest merges.
   - The time that showed as "Checking the states" was mostly the look for contradicting rules; it has a line of its own now.
   Left: where a rule goes through a loop that makes a list (`followQuestions` calls `askedQuestions`), what an action needs is still looked for with everything (`Sent.submit` in
-  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are about loops in loops, piece 4 of "Prove loops one step at a time" above.
+  `commands/form-rules-as-data-proved`, 5 seconds), and what the loops of `fill` there have in common takes 6. Both are about loops in loops, piece 5 of "Prove loops one step at a time" above.
   Remembering proofs between builds belongs to the incremental build ("Noted for later").
 - "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.

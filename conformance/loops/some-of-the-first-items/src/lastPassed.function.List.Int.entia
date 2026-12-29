@@ -1,0 +1,18 @@
+function lastPassed(marks: List<Int>, many: Int): List<Int> {
+    requires {
+        there: many <= count(marks)
+    }
+
+    ensures {
+        asOften: (result |> count(lambda mark => mark = 7)) <= (marks |> count(lambda mark => mark = 7))
+    }
+
+    var some: List<Int> := []
+    for each position in 0 to many - 1 {
+        let mark := marks |> at(count(marks) - 1 - position)
+        if mark > 3 {
+            some := putFirst(some, mark)
+        }
+    }
+    return some
+}

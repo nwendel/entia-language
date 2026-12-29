@@ -12,8 +12,9 @@ pub struct Guessed<'p> {
     pub slot: usize,
     /// On what the function has; the parameters after its own are `firsts`.
     pub holds: &'p Expr,
-    /// Lists, and how many of their first items are meant.
-    pub firsts: Vec<(&'p Expr, &'p Expr)>,
+    /// Lists, and how many of their first items are meant, or of those at other places,
+    /// each by its number from 0, the parameter after those the function has.
+    pub firsts: Vec<(&'p Expr, &'p Expr, Option<&'p Expr>)>,
     /// That a list has the items of the first of `firsts`, in some order.
     pub items: Option<&'p SameItems>,
 }
@@ -25,6 +26,8 @@ pub struct SameItems {
     pub element: Ty,
     /// What the one has that the other has not.
     pub more: Vec<More>,
+    /// Only some of the items of the other, each at most as often.
+    pub some: bool,
 }
 
 /// One item more, or less, where `when` holds.
@@ -372,12 +375,27 @@ impl<'p> Run<'p> {
 
     fn is_wrong_here(&mut self, guess: &'p Guessed<'p>, names: &mut Names) -> Got<bool> {
         let mut firsts: Vec<Val> = Vec::new();
-        for (list, count) in &guess.firsts {
+        for (list, count, at) in &guess.firsts {
             let list = self.expr(list, names, NOWHERE)?;
             let count = self.expr(count, names, NOWHERE)?;
             let (items, What::Int(count)) = (self.items(&list)?, &count.what) else {
                 return Err(Stop::Unknown);
             };
+            if let Some(at) = at {
+                let mut read = Vec::new();
+                for round in 0..*count {
+                    names.params.push(Val::of(What::Int(round), By::default()));
+                    let place = self.expr(at, names, NOWHERE);
+                    names.params.pop();
+                    let What::Int(place) = place?.what else {
+                        return Err(Stop::Unknown);
+                    };
+                    let item = usize::try_from(place).ok().and_then(|n| items.get(n));
+                    read.push(item.ok_or(Stop::Unknown)?.clone());
+                }
+                firsts.push(Val::of(What::List(Rc::new(read)), By::default()));
+                continue;
+            }
             // It says nothing of more items than there are.
             let some = usize::try_from(*count).ok().and_then(|n| items.get(..n));
             let Some(some) = some else {
@@ -409,7 +427,7 @@ impl<'p> Run<'p> {
                 false => should.push(item),
             }
         }
-        if has.len() != should.len() {
+        if has.len() > should.len() || !same.some && has.len() != should.len() {
             return Ok(true);
         }
         for item in &has {

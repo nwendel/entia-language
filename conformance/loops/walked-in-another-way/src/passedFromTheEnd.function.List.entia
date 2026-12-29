@@ -1,0 +1,15 @@
+function passedFromTheEnd(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark >= 50 implies mark <= result)
+    }
+
+    let passed := marks |> where(lambda mark => mark >= 50)
+    var best := 0
+    for each position in 1 to count(passed) {
+        let mark := passed |> at(count(passed) - position)
+        if mark > best {
+            best := mark
+        }
+    }
+    return best
+}

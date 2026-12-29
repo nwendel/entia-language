@@ -1,0 +1,12 @@
+function inOrder(marks: List<Int>): List<Int> {
+    ensures {
+        sameSum: (result |> sum(lambda mark => mark)) = (marks |> sum(lambda mark => mark))
+        hasAll: marks |> all(lambda mark => result |> contains(mark))
+    }
+
+    var sorted: List<Int> := []
+    for each position in 1 to count(marks) {
+        sorted := putIn(sorted, marks |> at(count(marks) - position))
+    }
+    return sorted
+}

@@ -1,0 +1,7 @@
+function putFirst(marks: List<Int>, first: Int): List<Int> {
+    var all := [first]
+    for each mark in marks {
+        all := all |> append(mark)
+    }
+    return all
+}
