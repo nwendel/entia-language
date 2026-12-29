@@ -839,7 +839,8 @@ impl Parser<'_> {
         let named = match concept {
             "function" => self.expect_name(NameClass::Lower),
             "operator" => self.expect(TokenKind::String, "an operator in quotes, as in `\"+\"`"),
-            // `constant Int.zero` (SPEC.md §7.42.4).
+            // `constant howTrue`, `constant Int.zero` (SPEC.md §7.42.4).
+            "constant" if self.at(TokenKind::LowerName) => self.expect_name(NameClass::Lower),
             "constant" => {
                 self.expect_name(NameClass::Upper)
                     && self.expect(TokenKind::Dot, "`.` and the name of the constant")
@@ -997,9 +998,13 @@ impl Parser<'_> {
                 self.decl(SyntaxKind::EnumerationDecl, enumeration_member)
             }
             // `constant` is a word with this meaning only here, before
-            // `Type.name` (SPEC.md §7.42).
+            // `Type.name` or `name` (SPEC.md §7.42).
             Some(TokenKind::LowerName)
-                if self.at_marker("constant") && self.nth_kind(1) == Some(TokenKind::UpperName) =>
+                if self.at_marker("constant")
+                    && matches!(
+                        self.nth_kind(1),
+                        Some(TokenKind::UpperName | TokenKind::LowerName)
+                    ) =>
             {
                 self.constant_decl()
             }
@@ -1510,19 +1515,23 @@ impl Parser<'_> {
     /// `function name(params): Type { lets, result }` (SPEC.md §7.17). The
     /// header is one error unit, like an action's: a syntax error in it
     /// wraps it in an `Error` node, which drops the function.
-    /// `constant Type.name := expression`, or with its type written,
-    /// `constant Type.name: Type := expression` (SPEC.md §7.42.1).
+    /// `constant Type.name := expression` or `constant name := expression`,
+    /// or with its type written, `constant name: Type := expression` (SPEC.md
+    /// §7.42.1).
     fn constant_decl(&mut self) {
         self.start_node(SyntaxKind::ConstantDecl);
         self.begin();
         self.start_node(SyntaxKind::Marker);
         self.bump(); // constant
         self.finish_node();
-        self.expect_name(NameClass::Upper);
-        self.expect(
-            TokenKind::Dot,
-            "`.` and the name of the constant, as in `Int.zero`",
-        );
+        if !self.at(TokenKind::LowerName) {
+            self.expect_name(NameClass::Upper);
+            self.expect(
+                TokenKind::Dot,
+                "`.` and the name of the constant, as in `Int.zero` (a constant that belongs to no \
+                 type has a name with a lower case first letter, as in `limit`)",
+            );
+        }
         self.expect_name(NameClass::Lower);
         let typed = self.at(TokenKind::Colon);
         if typed {

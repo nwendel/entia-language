@@ -5,6 +5,7 @@
 
 mod actions;
 mod alike;
+mod alone;
 mod asked;
 pub mod belongs;
 mod combination;

@@ -1,0 +1,7 @@
+import prices {
+    constant limits
+}
+
+function unknown(): Int {
+    return 1
+}

@@ -1,0 +1,11 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1"],
+  "description": "A constant is of a type, `Int.zero`, or on its own, with a name that begins with a lower case letter; its value follows `:=`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0100", "file": "Upper.constant.entia", "line": 1, "column": 16},
+    {"code": "E0100", "file": "lower.zero.constant.entia", "line": 1, "column": 15},
+    {"code": "E0100", "file": "noValue.constant.entia", "line": 1, "column": 18}
+  ]
+}

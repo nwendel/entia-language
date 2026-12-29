@@ -1,0 +1,8 @@
+command go(): String {
+    let order := Order.create(one)
+    order.bump()
+    if order.total < limit {
+        return greeting
+    }
+    return "none"
+}

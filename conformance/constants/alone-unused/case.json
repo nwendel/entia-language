@@ -1,0 +1,9 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.4", "1.5.4"],
+  "description": "An import of a constant on its own that nothing uses is `E0263`; a parameter of its name is no use of it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0263", "file": "main.function.Int.entia", "line": 2, "column": 5}
+  ]
+}

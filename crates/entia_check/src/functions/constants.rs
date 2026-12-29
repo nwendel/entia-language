@@ -1,6 +1,7 @@
 //! Constants (SPEC.md §7.42): `constant Int.zero := 0`, used as
-//! `Int.zero`. A constant is checked and run as a function without
-//! parameters named `Int.zero`; a use is a call of it. In a function whose
+//! `Int.zero`, and `constant howTrue := [1, 2]`, used as `howTrue`. A
+//! constant is checked and run as a function without
+//! parameters (`constant_function_name`); a use is a call of it. In a function whose
 //! type parameter a shape limits, `Item.zero` is the constant the shape asks
 //! for, and in each use of the function the constant of the type that
 //! stands for `Item`.
@@ -9,7 +10,9 @@ use super::{Cx, Scope, Typed, is_constant, ty_text};
 use crate::Checker;
 use crate::core::Ty;
 use entia_diagnostics::{Code, Diagnostic, Span};
-use entia_syntax::ast::{Decl, Function, Name, TypeRef, ValueExpr, ValueExprKind};
+use entia_syntax::ast::{
+    Decl, Function, Name, TypeRef, ValueExpr, ValueExprKind, constant_function_name,
+};
 
 /// The owner of a constant's name, `Int` of `Int.zero`, with its span.
 fn owner_of(function: &Function) -> Name {
@@ -31,6 +34,10 @@ impl<'a> Checker<'a> {
     /// sees, not a shape and not one that takes types.
     pub(super) fn constant_owner(&mut self, path: &str, function: &Function) {
         debug_assert!(is_constant(function));
+        if !function.name.text.starts_with(char::is_uppercase) {
+            // One on its own belongs to no type.
+            return;
+        }
         let owner = owner_of(function);
         let ty = TypeRef {
             name: owner.clone(),
@@ -129,7 +136,10 @@ impl<'a> Checker<'a> {
     /// for `Item.zero` where `Item` stands for `Int`. `None` when `owner`
     /// is a type parameter that a shape limits, in the check of the
     /// function for every type.
-    pub(super) fn constant_name(&self, owner: &Name, name: &Name) -> Option<String> {
+    pub(super) fn constant_name(&self, owner: Option<&Name>, name: &Name) -> Option<String> {
+        let Some(owner) = owner else {
+            return Some(constant_function_name(None, name));
+        };
         match self.type_parameters.get(&owner.text) {
             Some(ty) => Some(format!("{}.{}", ty_text(ty), name.text)),
             None if self.limits.contains_key(&owner.text) => None,
@@ -138,10 +148,16 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of a constant without checking it, as `peek` sees it.
-    pub(super) fn peek_constant(&self, cx: &Cx<'_, 'a>, owner: &Name, name: &Name) -> Option<Ty> {
+    pub(super) fn peek_constant(
+        &self,
+        cx: &Cx<'_, 'a>,
+        owner: Option<&Name>,
+        name: &Name,
+    ) -> Option<Ty> {
         match self.constant_name(owner, name) {
             Some(full) => cx.signatures.get(full.as_str())?.result.clone(),
             None => {
+                let owner = owner?;
                 let shape = self.shape_limits.get(&owner.text)?;
                 let asked = shape.constants.iter().find(|c| c.name.text == name.text)?;
                 self.constant_of_stand_in(shape, &asked.ty, &owner.text)
@@ -164,11 +180,16 @@ impl<'a> Checker<'a> {
         cx: &Cx<'_, 'a>,
         scope: &Scope<'_>,
         e: &ValueExpr,
-        owner: &Name,
+        owner: Option<&Name>,
         name: &Name,
         quiet: bool,
     ) -> Typed {
-        let Some(full) = self.constant_name(owner, name) else {
+        let full = self.constant_name(owner, name);
+        let Some(owner) = owner else {
+            // Which names are constants is known, so there is one.
+            return self.constant_call(cx, scope, e, full.unwrap_or_default(), quiet);
+        };
+        let Some(full) = full else {
             // A type parameter: the shape that limits it says.
             let found = self.shape_limits.get(&owner.text).and_then(|shape| {
                 let asked = shape.constants.iter().find(|c| c.name.text == name.text)?;
@@ -248,17 +269,26 @@ impl<'a> Checker<'a> {
             }
             return Typed::failed();
         }
+        self.constant_call(cx, scope, e, full, quiet)
+    }
+
+    /// The call that a use `e` of a constant is.
+    fn constant_call(
+        &mut self,
+        cx: &Cx<'_, 'a>,
+        scope: &Scope<'_>,
+        e: &ValueExpr,
+        function: String,
+        quiet: bool,
+    ) -> Typed {
         let call = ValueExpr {
             kind: ValueExprKind::Call {
                 name: Name {
-                    text: full,
-                    span: Span {
-                        start: owner.span.start,
-                        end: name.span.end,
-                    },
+                    text: function,
+                    span: e.span,
                 },
                 args: Vec::new(),
-                close: name.span,
+                close: e.span,
             },
             span: e.span,
         };
@@ -413,10 +443,10 @@ impl<'a> Checker<'a> {
                 let (of, constant) = full.split_once('.').expect("a constant's name has a dot");
                 ValueExpr {
                     kind: ValueExprKind::Constant {
-                        owner: Name {
+                        owner: Some(Name {
                             text: of.to_string(),
                             span: name.span,
-                        },
+                        }),
                         name: Name {
                             text: constant.to_string(),
                             span: name.span,

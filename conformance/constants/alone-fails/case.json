@@ -1,0 +1,9 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.6"],
+  "description": "A constant on its own whose value cannot be worked out is `E0296`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0296", "file": "huge.constant.entia", "line": 1, "column": 10}
+  ]
+}

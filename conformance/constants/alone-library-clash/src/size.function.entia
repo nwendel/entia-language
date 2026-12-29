@@ -1,0 +1,7 @@
+import standard.collections {
+    function count(List)
+}
+
+function size(): Int {
+    return count([1])
+}

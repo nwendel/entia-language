@@ -1,0 +1,6 @@
+function main(): List<Int> {
+    if small(2) and (2 |> small()) and Int.small(1) and not Int.small(2) {
+        return [1, 5, 2] |> where(small) |> where(test)
+    }
+    return []
+}

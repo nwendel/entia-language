@@ -470,11 +470,34 @@ pub fn function_file_name(name: &str, params: &[Param]) -> String {
 /// The name a call uses for a function: `describe` for
 /// `describe.function.Money` (SPEC.md §7.24.5).
 pub fn called_name(name: &str) -> &str {
-    // A constant, `Int.zero`, is called by its whole name (SPEC.md §7.42.6).
+    // A constant of a type, `Int.zero`, is called by its whole name (SPEC.md
+    // §7.42.6).
     if name.starts_with(|c: char| c.is_ascii_uppercase()) {
         return name;
     }
     name.split('.').next().unwrap_or(name)
+}
+
+/// The concept of a constant, which ends the name of the function that one on
+/// its own is.
+const CONSTANT: &str = "constant";
+
+/// Whether the function `name` is a constant (SPEC.md §7.42.6): `Int.zero` of
+/// a type, or `howTrue.constant` on its own. A lambda written in one is
+/// `Int.zero.lambda1`.
+pub fn is_constant_name(name: &str) -> bool {
+    constant_text(name) != name
+        || name.starts_with(|c: char| c.is_ascii_uppercase()) && name.matches('.').count() == 1
+}
+
+/// The constant `name` as it is written where it is used: `Int.zero`, or
+/// `howTrue` for `howTrue.constant`.
+pub fn constant_text(name: &str) -> &str {
+    match name.split_once('.') {
+        // `Order.constant` is a constant of `Order`.
+        Some((called, CONSTANT)) if !called.starts_with(|c: char| c.is_ascii_uppercase()) => called,
+        _ => name,
+    }
 }
 
 /// The name of an operator's file without `.entia` (SPEC.md §7.20.2).
@@ -695,9 +718,11 @@ pub enum ValueExprKind {
         of: Box<ValueExpr>,
         otherwise: Box<ValueExpr>,
     },
-    /// `Int.zero`: a constant of a type (SPEC.md §7.42.3).
+    /// `Int.zero`, a constant of a type, or `howTrue`, one on its own (SPEC.md
+    /// §7.42.3). The syntax reads the second as a `Name`; which names mean
+    /// a constant is known once all files are (`entia_check::names::lower`).
     Constant {
-        owner: Name,
+        owner: Option<Name>,
         name: Name,
     },
     /// `Effect.name(args)`: a call of an operation (SPEC.md §7.26.4).
@@ -1060,12 +1085,13 @@ impl Statement {
     }
 }
 
-/// `constant Int.zero := 0` or `constant Int.zero: Int := 0` (SPEC.md
-/// §7.42.1).
+/// `constant Int.zero := 0`, `constant Int.zero: Int := 0` or, on its own,
+/// `constant howTrue := [1, 2]` (SPEC.md §7.42.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConstantDecl {
-    /// The type the constant belongs to: `Int` of `Int.zero`.
-    pub owner: Name,
+    /// The type the constant belongs to: `Int` of `Int.zero`; `None` for one
+    /// on its own.
+    pub owner: Option<Name>,
     /// `zero` of `Int.zero`.
     pub name: Name,
     /// The type written after the name; `None` when the value says it.
@@ -1077,9 +1103,34 @@ pub struct ConstantDecl {
 }
 
 impl ConstantDecl {
-    /// `Int.zero`: how the constant is written where it is used.
+    /// How the constant is written where it is used: `Int.zero`, `howTrue`.
     pub fn full_name(&self) -> String {
-        format!("{}.{}", self.owner.text, self.name.text)
+        match &self.owner {
+            Some(owner) => format!("{}.{}", owner.text, self.name.text),
+            None => self.name.text.clone(),
+        }
+    }
+
+    /// The function that the constant is.
+    pub fn function_name(&self) -> String {
+        constant_function_name(self.owner.as_ref(), &self.name)
+    }
+
+    /// Where its name is.
+    pub fn span(&self) -> Span {
+        Span {
+            start: self.owner.as_ref().unwrap_or(&self.name).span.start,
+            end: self.name.span.end,
+        }
+    }
+}
+
+/// The name of the function that a constant is (SPEC.md §7.42.6): `Int.zero`,
+/// and `howTrue.constant` for one on its own, so that it is no function's name.
+pub fn constant_function_name(owner: Option<&Name>, name: &Name) -> String {
+    match owner {
+        Some(owner) => format!("{}.{}", owner.text, name.text),
+        None => format!("{}.{CONSTANT}", name.text),
     }
 }
 
@@ -1171,6 +1222,9 @@ pub struct SourceFile {
     /// its own that holds the case's constant; the file itself holds the
     /// enumeration's refinement in `decl`.
     pub cases: Vec<SourceFile>,
+    /// Where the file names a constant that stands on its own, or calls one
+    /// (SPEC.md §7.42.3).
+    pub constants_named: Vec<Name>,
     /// The names its `import` lines import, one entry per name, in source
     /// order (SPEC.md §1.5).
     pub imports: Vec<ImportEntry>,
@@ -1319,7 +1373,7 @@ pub fn lower_named(
             SyntaxKind::EffectDecl => file.effect = lower.effect(&node),
             SyntaxKind::OperationDecl => file.operation = lower.operation(&node),
             // A constant is checked and run as a function without
-            // parameters named `Int.zero` (SPEC.md §7.42.6).
+            // parameters (SPEC.md §7.42.6).
             // An enumeration is its refinement, and a constant per case
             // (SPEC.md §7.53.2).
             SyntaxKind::EnumerationDecl if file.decl.is_none() => {
@@ -1351,16 +1405,13 @@ pub fn lower_named(
     file
 }
 
-/// A constant is checked and run as a function without parameters named
-/// `Int.zero` (SPEC.md §7.42.6).
-fn constant_function(c: &ConstantDecl) -> Function {
+/// A constant is checked and run as a function without parameters (SPEC.md
+/// §7.42.6).
+pub fn constant_function(c: &ConstantDecl) -> Function {
     Function {
         name: Name {
-            text: c.full_name(),
-            span: Span {
-                start: c.owner.span.start,
-                end: c.name.span.end,
-            },
+            text: c.function_name(),
+            span: c.span(),
         },
         operator: None,
         intrinsic: None,
@@ -1776,10 +1827,10 @@ impl Lower<'_> {
         let constants = cases
             .into_iter()
             .map(|case| ConstantDecl {
-                owner: Name {
+                owner: Some(Name {
                     text: name.text.clone(),
                     span: case.name.span,
-                },
+                }),
                 ty: Some(TypeRef {
                     name: Name {
                         text: name.text.clone(),
@@ -2038,11 +2089,12 @@ impl Lower<'_> {
         let names: Vec<SyntaxToken> = tokens(node)
             .filter(|t| matches!(t.kind(), SyntaxKind::UpperName | SyntaxKind::LowerName))
             .collect();
-        // `constant` (inside the marker), the owner, the name.
-        let owner = names.iter().find(|t| t.kind() == SyntaxKind::UpperName)?;
-        let name = names
-            .iter()
-            .find(|t| t.kind() == SyntaxKind::LowerName && t.text() != "constant")?;
+        // The owner, if any, and the name; `constant` is inside the marker.
+        let (name, owner) = match names.as_slice() {
+            [name] if name.kind() == SyntaxKind::LowerName => (name, None),
+            [owner, name] => (name, Some(owner)),
+            _ => return None,
+        };
         let ty = match node.children().find(|n| n.kind() == SyntaxKind::Type) {
             Some(ty) => Some(self.type_ref(&ty)?),
             None => None,
@@ -2052,7 +2104,7 @@ impl Lower<'_> {
             .filter(|n| !matches!(n.kind(), SyntaxKind::Type | SyntaxKind::Marker))
             .find_map(|n| self.value_expr(&n))?;
         Some(ConstantDecl {
-            owner: self.token_name(owner),
+            owner: owner.map(|owner| self.token_name(owner)),
             name: self.token_name(name),
             ty,
             value,
@@ -2505,7 +2557,7 @@ impl Lower<'_> {
                 kind
             }
             SyntaxKind::ConstantExpr => ValueExprKind::Constant {
-                owner: self.name(node, SyntaxKind::UpperName)?,
+                owner: Some(self.name(node, SyntaxKind::UpperName)?),
                 name: self.name(node, SyntaxKind::LowerName)?,
             },
             SyntaxKind::OperationCallExpr => ValueExprKind::Operation {

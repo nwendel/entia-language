@@ -14,10 +14,10 @@ use crate::run::{
     Bodies, LoopInvariant, Need, Needed, OrderOp, OwnRule, Pasted, Places, Refined, Role, Written,
 };
 use crate::{steps, suggestion};
-use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span, written};
+use entia_diagnostics::{Code, Diagnostic, Fix, Position, Span, unmarked, written};
 use entia_syntax::ast::{
     Action, ActionKind, Decl, DeclKind, Dimension, Field as Declared, Name, OWN, StateCase,
-    Statement, TypeRef, ValueExpr, ValueExprKind,
+    Statement, TypeRef, ValueExpr, ValueExprKind, constant_function_name, constant_text,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -127,6 +127,18 @@ pub(super) fn root(place: &ValueExpr) -> Option<Name> {
             span: place.ungrouped().span,
         }),
         ValueExprKind::Field { of, .. } | ValueExprKind::Index { of, .. } => root(of),
+        _ => None,
+    }
+}
+
+/// The constant a place starts with, as it is written.
+fn constant_in(place: &ValueExpr) -> Option<String> {
+    match &place.ungrouped().kind {
+        ValueExprKind::Constant { owner, name } => {
+            let function = constant_function_name(owner.as_ref(), name);
+            Some(unmarked(constant_text(&function)).into_owned())
+        }
+        ValueExprKind::Field { of, .. } | ValueExprKind::Index { of, .. } => constant_in(of),
         _ => None,
     }
 }
@@ -1233,8 +1245,9 @@ impl<'a> Checker<'a> {
         let names = (scope.params.iter().chain(&scope.lets))
             .map(|(n, _)| *n)
             .filter(|n| !n.is_empty() && *n != OWN);
+        let constants = self.names().constants_alone(scope.path);
         report(format!("`{}` is not {}", name.text, scope.names))
-            .with_fix(suggestion(name, names.collect::<Vec<_>>()))
+            .with_fix(suggestion(name, names.chain(constants).collect::<Vec<_>>()))
     }
 
     /// The type of the field `self.field` that `place` goes on from, with
@@ -1249,6 +1262,19 @@ impl<'a> Checker<'a> {
     /// A change of a place that this body does not own: `E0252`, or in an
     /// action `E0225` for a name that should be a loop's.
     fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
+        if let Some(constant) = constant_in(place) {
+            self.report(
+                Diagnostic::new(
+                    Code::NotAVar,
+                    scope.path,
+                    place.span,
+                    format!("`{constant}` is a constant, which never changes"),
+                )
+                .with_expected("a `var` in scope")
+                .with_found(constant),
+            );
+            return;
+        }
         let root = root(place).unwrap_or(Name {
             text: "value".to_string(),
             span: place.span,

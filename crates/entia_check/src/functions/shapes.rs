@@ -4,6 +4,7 @@
 //! writes once for a shape, and the proof that an
 //! operator of the program agrees with them.
 
+use super::is_constant;
 use super::limits::{Owner, kind_of_shape};
 use super::meant::{Asked, Meant};
 use super::{Cx, OperatorUse, Parameters, Scope, Typed, flexible, natural, operator_text, ty_text};
@@ -1665,7 +1666,9 @@ pub(super) fn overloads<'a>(
     declared: &[(&'a str, &'a Function)],
 ) -> HashMap<&'a str, Vec<&'a str>> {
     let mut out: HashMap<&'a str, Vec<&'a str>> = HashMap::new();
-    for (_, function) in declared {
+    // A constant is no function that a call names (SPEC.md §7.42.3).
+    let functions = declared.iter().filter(|(_, f)| !is_constant(f));
+    for (_, function) in functions {
         let name = function.name.text.as_str();
         let used = match &function.operator {
             Some(operator) => operator.text.as_str(),

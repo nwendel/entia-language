@@ -1,0 +1,7 @@
+import prices {
+    constant limit
+}
+
+function main(): Int {
+    return count(steps) + limit
+}

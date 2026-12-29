@@ -2562,10 +2562,22 @@ Thread "Design and build constants". Origin: a generic `sum` over a
 shape with `+` needs a zero for an empty list; Niklas found `function
 zero(): Item` wrong: "looks more like a constant".
 
-- **Constants belong to a type, always** (Niklas picked "only on a
-  type" over free-standing constants and over both):
-  `constant Int.zero := 0`, `constant Order.maxLines := 50`.
-  Used as `Int.zero`. File `Int.zero.constant.entia`.
+- **A constant belongs to a type, or stands on its own** (G23). Of a type:
+  `constant Int.zero := 0`, `constant Order.maxLines := 50`, used as
+  `Int.zero`, file `Int.zero.constant.entia`. On its own, as a function is:
+  `constant workingDays := [1, 2, 3, 4, 5]`, used as `workingDays`, file
+  `workingDays.constant.entia`, import entry `constant workingDays`.
+  Until 2026-12-29 it always belonged to a type (Niklas picked "only on a
+  type" on 2026-12-12). Changed after the AUDIT and SDQ app: "the idea that
+  constants always hang off a type is probably a mistake since i am forced to
+  have empty types just to hold some of them" (2026-12-28), "yes go with this"
+  (2026-12-29). The guide for which to write, agreed with him: of a type if the
+  constant is one of that type or says something about it, otherwise on its own.
+- Mechanics of one on its own (mine): it shares its name with no function or
+  command (`E0200`), so a name says what it is; a parameter, a `let` or a field in a
+  rule of that name goes first and nothing is refused, by the rule there was for a
+  function given by its name (SPEC §7.39.3); `constantsOf()` gives only those of
+  the type. Several constants in one file is a question of its own (parked).
 - **Values are expressions, but only constant ones, proved at build**
   (Niklas: "Constants should support expressions but only constant
   expressions proven at Build"). A list constant with a sum constant

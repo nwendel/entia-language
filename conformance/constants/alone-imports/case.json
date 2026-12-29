@@ -1,0 +1,12 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.4", "1.5.4"],
+  "description": "A constant on its own of another folder is imported by its own entry, `constant limit`, by a file or its folder; one that is not is `E0262` where it is used or called, and so is a constant of a type that is called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0262", "file": "called.function.entia", "line": 2, "column": 12},
+    {"code": "E0262", "file": "called.function.entia", "line": 2, "column": 25},
+    {"code": "E0262", "file": "missing.function.entia", "line": 2, "column": 12},
+    {"code": "E0264", "file": "unknown.function.entia", "line": 2, "column": 5}
+  ]
+}

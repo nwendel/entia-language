@@ -1,0 +1,3 @@
+function main(): Int {
+    return Cup.constant.size + constant
+}

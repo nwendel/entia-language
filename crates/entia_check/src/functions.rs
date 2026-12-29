@@ -16,7 +16,7 @@ use entia_diagnostics::{Code, Diagnostic, Edit, Fix, Span, unmarked, written};
 use entia_syntax::ast::{
     ActionKind, BinaryOp, Command, CommandBody, DeclKind, Function, InText, Name, OWN,
     OperationKind, Statement, TypeRef, UnaryOp, ValueExpr, ValueExprKind, called_name,
-    operator_word,
+    constant_function_name, constant_text, is_constant_name, operator_word,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -294,14 +294,18 @@ fn unknown_identity(of: &str) -> Ty {
     }
 }
 
-/// Whether the function is a constant, `Int.zero` (SPEC.md §7.42.6):
-/// only a constant's name starts with a capital.
+/// Whether the function is a constant (SPEC.md §7.42.6).
 pub(crate) fn is_constant(function: &Function) -> bool {
-    function.operator.is_none()
-        && function
-            .name
-            .text
-            .starts_with(|c: char| c.is_ascii_uppercase())
+    function.operator.is_none() && is_constant_name(&function.name.text)
+}
+
+/// What a name that begins with a lower case letter is declared as: a program
+/// has one of the three (SPEC.md §7.17.1, §7.42.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Named {
+    Function,
+    Constant,
+    Command,
 }
 
 /// The names an expression reads and the functions it calls, by name, in
@@ -1011,7 +1015,7 @@ fn calls(e: &ValueExpr, out: &mut Vec<String>) {
         ValueExprKind::Call { name, .. } => out.push(name.text.clone()),
         // A constant is a call of the function it is (SPEC.md §7.42.6).
         ValueExprKind::Constant { owner, name } => {
-            out.push(format!("{}.{}", owner.text, name.text))
+            out.push(constant_function_name(owner.as_ref(), name))
         }
         _ => {}
     }
@@ -1802,10 +1806,9 @@ impl<'a> Checker<'a> {
     pub(crate) fn functions(&mut self, files: &[File<'a>]) -> Vec<RunFunction> {
         // Function and command names are unique together (SPEC.md §7.17.1).
         let mut first: HashMap<&str, (&str, Span)> = HashMap::new();
-        let mut functions: HashMap<&str, (&str, Span)> = HashMap::new();
-        let mut commands: HashMap<&str, (&str, Span)> = HashMap::new();
+        let mut named: HashMap<(Named, &str), (&str, Span)> = HashMap::new();
         for file in files {
-            let (name, is_function) = match (&file.syntax.function, &file.syntax.command) {
+            let (name, kind) = match (&file.syntax.function, &file.syntax.command) {
                 // What is in the quotes is not an operator: it has no name.
                 (Some(function), _)
                     if function
@@ -1815,57 +1818,53 @@ impl<'a> Checker<'a> {
                 {
                     continue;
                 }
-                (Some(function), _) => (&function.name, true),
-                (None, Some(command)) => (&command.name, false),
+                (Some(function), _) => match &file.syntax.constant {
+                    Some(constant) if constant.owner.is_none() => (&function.name, Named::Constant),
+                    _ => (&function.name, Named::Function),
+                },
+                (None, Some(command)) => (&command.name, Named::Command),
                 _ => continue,
             };
-            let constant = file.syntax.constant.is_some();
             let library = file.path.starts_with(".entia/libraries/");
-            // A command is not any of the functions of a name (SPEC.md
-            // §7.17.1); one of a library counts where it is imported
-            // (§1.5.3).
-            let called = called_name(&name.text);
-            let other = match is_function {
-                true => (commands.get(written(called)).copied()).filter(|_| !library),
-                false => functions.get(called).copied(),
-            };
+            // A command, or a constant on its own, is not any of the functions
+            // of a name, nor is one the other (SPEC.md §7.17.1, §7.42.4); one
+            // of a library counts where it is imported (§1.5.3).
+            let called = written(called_name(&name.text));
+            let other = ([Named::Function, Named::Constant, Named::Command].into_iter())
+                .filter(|other| *other != kind && !library)
+                .find_map(|other| Some((other, *named.get(&(other, called))?)));
             if !library {
-                let of_kind = match is_function {
-                    true => &mut functions,
-                    false => &mut commands,
-                };
-                (of_kind.entry(written(called))).or_insert((file.path, name.span));
+                (named.entry((kind, called))).or_insert((file.path, name.span));
             }
-            let same = (is_function)
+            let same = (kind != Named::Command)
                 .then(|| first.get(name.text.as_str()).copied())
-                .flatten();
+                .flatten()
+                .map(|first| (kind, first));
             match other.or(same) {
-                Some((path, span)) => {
-                    let kind = if constant {
-                        "constant"
-                    } else if is_function == other.is_some() {
-                        "command"
-                    } else if name.text.contains(".operator") {
-                        "operator"
-                    } else {
-                        "function"
+                Some((of, (path, span))) => {
+                    let of_kind = match of {
+                        _ if file.syntax.constant.is_some() && other.is_none() => "constant",
+                        Named::Constant => "constant",
+                        Named::Command => "command",
+                        Named::Function if name.text.contains(".operator") => "operator",
+                        Named::Function => "function",
                     };
                     let shown = match other {
                         Some(_) => called,
-                        None => &name.text,
+                        None => constant_text(&name.text),
                     };
                     self.report(
                         Diagnostic::new(
                             Code::DuplicateDeclaration,
                             file.path,
                             name.span,
-                            format!("the {kind} `{shown}` is already declared in {path}"),
+                            format!("the {of_kind} `{shown}` is already declared in {path}"),
                         )
-                        .with_found(name.text.clone())
+                        .with_found(constant_text(&name.text).to_string())
                         .with_related(path, span, "first declared here"),
                     );
                 }
-                None if is_function => {
+                None if kind != Named::Command => {
                     first.insert(&name.text, (file.path, name.span));
                 }
                 None => {}
@@ -1927,7 +1926,8 @@ impl<'a> Checker<'a> {
             let required = match &function.operator {
                 Some(_) => written(&function.name.text).to_string(),
                 None if is_constant(function) => {
-                    format!("{}.constant", unmarked(&function.name.text))
+                    let name = unmarked(&function.name.text);
+                    format!("{}.constant", constant_text(&name))
                 }
                 None => entia_syntax::ast::function_file_name(
                     called_name(&function.name.text),
@@ -2058,11 +2058,11 @@ impl<'a> Checker<'a> {
                 self.unusable.insert(function.name.text.clone());
             }
         }
-        // A file named after a function whose header did not parse: calls
+        // A file named after a function whose header, or a constant that, did not parse: calls
         // of it are not reported (SPEC.md §3.4).
         let broken: HashSet<&str> = files
             .iter()
-            .filter(|f| f.syntax.broken_function)
+            .filter(|f| f.syntax.broken_function || f.syntax.broken_constant)
             .map(|f| file_stem(f.path))
             .collect();
 
@@ -3323,7 +3323,10 @@ impl<'a> Checker<'a> {
         overloads: &HashMap<&'a str, Vec<&'a str>>,
     ) {
         for (path, function) in declared {
-            if function.operator.is_some() || path.starts_with(".entia/libraries/") {
+            if function.operator.is_some()
+                || is_constant(function)
+                || path.starts_with(".entia/libraries/")
+            {
                 continue;
             }
             let name = function.name.text.as_str();
@@ -3544,7 +3547,9 @@ impl<'a> Checker<'a> {
                 let names: Vec<String> = members
                     .iter()
                     .map(|&i| match is_constant(declared[i].1) {
-                        true => format!("the constant `{}`", declared[i].1.name.text),
+                        true => {
+                            format!("the constant `{}`", constant_text(&declared[i].1.name.text))
+                        }
                         false => declared_text(declared[i].1),
                     })
                     .collect();
@@ -3557,13 +3562,15 @@ impl<'a> Checker<'a> {
             } else if constants && members.len() == 1 {
                 format!(
                     "the constant `{}` uses itself; its value must be worked out without it",
-                    declared[members[0]].1.name.text
+                    constant_text(&declared[members[0]].1.name.text)
                 )
             } else if constants {
                 let names: Vec<String> = members
                     .iter()
                     .map(|&i| match is_constant(declared[i].1) {
-                        true => format!("the constant `{}`", declared[i].1.name.text),
+                        true => {
+                            format!("the constant `{}`", constant_text(&declared[i].1.name.text))
+                        }
                         false => declared_text(declared[i].1),
                     })
                     .collect();
@@ -3719,7 +3726,7 @@ impl<'a> Checker<'a> {
             let (path, function) = declared[members[0]];
             let names: Vec<String> = members
                 .iter()
-                .map(|&i| format!("`{}`", declared[i].1.name.text))
+                .map(|&i| format!("`{}`", constant_text(&declared[i].1.name.text)))
                 .collect();
             let constants = members.iter().any(|&i| is_constant(declared[i].1));
             let only_constants = members.iter().all(|&i| is_constant(declared[i].1));
@@ -4060,7 +4067,7 @@ impl<'a> Checker<'a> {
                     format!(
                         "nothing in `{found}` says the type of the constant `{name}`; write \
                          it after the name, as in `constant {name}: {example} := {found}`",
-                        name = function.name.text
+                        name = constant_text(&function.name.text)
                     ),
                 )
                 .with_expected("the constant's type, written after its name")
@@ -6536,7 +6543,7 @@ impl<'a> Checker<'a> {
             {
                 Some(ty)
             }
-            ValueExprKind::Constant { owner, name } => self.peek_constant(cx, owner, name),
+            ValueExprKind::Constant { owner, name } => self.peek_constant(cx, owner.as_ref(), name),
             ValueExprKind::Bool(_) => Some(Ty::Bool),
             ValueExprKind::Is { .. } => Some(Ty::Bool),
             ValueExprKind::Template { .. } => Some(self.structured_string().unwrap_or(Ty::String)),
@@ -7581,7 +7588,7 @@ impl<'a> Checker<'a> {
         }
         match &e.kind {
             ValueExprKind::Constant { owner, name } => {
-                self.constant_use(cx, scope, e, owner, name, quiet)
+                self.constant_use(cx, scope, e, owner.as_ref(), name, quiet)
             }
             // Nothing says the type of `constantsOf()` (SPEC.md §7.42.9).
             ValueExprKind::Call { name, args, close }
