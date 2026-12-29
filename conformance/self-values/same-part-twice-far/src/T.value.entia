@@ -1,0 +1,5 @@
+value T {
+    n: Int
+    l: Option<T>
+    r: Option<T>
+}

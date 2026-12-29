@@ -1,0 +1,16 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "Of a copy the 200 parts that are least deep are known: one nine levels down in a tree of fourteen has to be asked about.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "far.function.entia",
+      "line": 17,
+      "column": 12
+    }
+  ]
+}

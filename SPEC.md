@@ -10334,7 +10334,9 @@ it was told, until something the expression reads is changed.
 - **A copy** (`let o := order`) is known to be what the other is known to be when
   it is made, as asked where that was asked; what is learned of the one after that is
   not known of the other. What a part of a new value is a copy of (`box with { ... }`) is told by
-  setting it.
+  setting it. A value may hold the same one in many places, and that one another, so
+  of a copy at most 200 parts are known, those that are least deep; a part further in is
+  asked about like any other.
 - **What it gives.** An option known not to be `none` reads as what it holds, a
   choice known to be of one case as the value of that case (a state stays of its
   `state`, §7.1.3), and the fields of the

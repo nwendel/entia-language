@@ -108,6 +108,8 @@ Done before it, the newest first:
      and `db.json` takes 2,000 levels (it was 128).
   3. Done: an entity that owns itself (`inner: List<Task>` in `Task`), which is refused (`E0900`), made `entia check` end with a stack overflow
      where a body needed its rules, as an action with a loop over them does. The rules of the entities in an entity are gone into once for each type.
+     And a value that holds the same one twice, and that one another twice (`let b := Tree { left := a, right := a }`), took three times as long to check for each level,
+     ten levels 20 seconds; now sixteen take 2.
   Left, each for good reason:
   - A type that is itself by what it *is*, not by what it holds, stays refused (`E0208`; `value Ping is Pong or Int` with `value Pong is Ping or String`): a limit there will
     always be, as `3` would be a `Ping` in as many ways as one likes.

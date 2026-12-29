@@ -1,0 +1,20 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.65.4",
+    "7.61.3"
+  ],
+  "description": "A tree of fourteen levels, each with the one under it on both sides, so with thousands of parts: read, and given to a function, without taking longer for each level.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "near",
+      "stdout": "{\"function\":\"near\",\"result\":\"ok\",\"value\":10}\n"
+    },
+    {
+      "command": "deep",
+      "stdout": "{\"function\":\"deep\",\"result\":\"ok\",\"value\":0}\n"
+    }
+  ]
+}
