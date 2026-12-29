@@ -1,0 +1,3 @@
+value Box {
+    v: Option<Int>
+}

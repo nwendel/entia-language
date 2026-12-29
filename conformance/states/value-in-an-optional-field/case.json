@@ -1,0 +1,15 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.61.3"
+  ],
+  "description": "What a value in an optional field of a state holds is known from what it was set to.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "g",
+      "stdout": "{\"function\":\"g\",\"result\":\"ok\",\"value\":3}\n"
+    }
+  ]
+}
