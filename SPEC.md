@@ -6697,7 +6697,7 @@ lambdas; there are no effects in an expression (§7.26). Its type must be
 the declared type, when one is written (`E0226`).
 
 **A constant holds a value or a function (Niklas 2026-12-29: "not sure if we should allow
-non-value constants tbh"; G28).** It is no aggregate and no entity, and holds none, however deep: an aggregate has an
+non-value constants tbh"; G29).** It is no aggregate and no entity, and holds none, however deep: an aggregate has an
 identity and changes, a constant does neither. So a constant whose type is one, or has one in it
 (`Order`, `List<Order>`, `Option<OrderLine>`, `Unidentified<Order>`), is `E0298`, and `E0232` for an entity, at the type
 where it is written and else at the value; `none` and `[]` of such a type too. An

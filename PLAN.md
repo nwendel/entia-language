@@ -98,7 +98,7 @@ Running:
 
 Done before it, the newest first:
 
-- "Let constants hold only values" (Niklas 2026-12-29: "not sure if we should allow non-value constants tbh", then "yes"; G28, SPEC §7.42.2). The rule: a constant is a value or a function and holds
+- "Let constants hold only values" (Niklas 2026-12-29: "not sure if we should allow non-value constants tbh", then "yes"; G29, SPEC §7.42.2). The rule: a constant is a value or a function and holds
   nothing else, however deep; never an aggregate or an entity. Done, in one pull request, for a constant on its own, of a type, with its type written or not, and one that a shape asks for:
   `constant firstOrder := Order.create(1)` and `constant all: List<Order> := []` are `E0298` (`E0232` for an entity). `Identity<Order>`, functions that take or give an order, and `Order.create(1).total` stay allowed.
   A function that keeps an order it read where it was written (`nextAfter(Order.create(1))`) is refused too, when the constant is worked out. So every constant is a value that is known when the
@@ -2199,7 +2199,7 @@ step since 2026-12-08; one milestone each:
 - [x] `examples/stress` is a real program (2026-12-12, Niklas picked
       "Make it a real program"): the order flow in today's Entia, checks
       and runs; what the language lacks is cut and listed in GAPS.md
-      (status of G1-G22, new gaps G23-G28).
+      (status of G1-G22, new gaps G23-G29).
 - [ ] Open, noted with Niklas 2026-12-11: `Identity<Item>` and
       `Unidentified<Item>` are filled in by the compiler (accepted magic);
       the language may need a general way to say "the identity of `Item`"
@@ -3123,7 +3123,7 @@ current queue is in "Now and next".)
       constants; constants of `List<Int>`.
 - [x] G23 A constant may stand on its own (SPEC §7.42.1, §7.42.3; Niklas 2026-12-29, changes "only on a type"
       of N1): `constant workingDays := [1, 2, 3, 4, 5]`. Cases `constants/alone*`.
-- [x] G28 A constant holds a value or a function, never an aggregate or an entity (SPEC §7.42.2; Niklas 2026-12-29).
+- [x] G29 A constant holds a value or a function, never an aggregate or an entity (SPEC §7.42.2; Niklas 2026-12-29).
       Cases `constants/never-an-aggregate`, `functions-keep-values-only`, `values-of-aggregates`, `options-in-options`.
 - [x] N3 A constant's type is optional, like `let` (SPEC §7.42.1,
       Niklas 2026-12-14, "Type optional, like let"): `constant

@@ -3992,7 +3992,7 @@ levels and data rules". The other gaps (G4, G6 to G22) are open design
 work. On 2026-12-12 the sketch became a program that checks and runs
 (Niklas picked "Make it a real program"): what the language cannot say
 yet was cut, and the top of GAPS.md says what happened to each gap and
-lists the gaps found on the way (G23 to G28: identities that cannot be
+lists the gaps found on the way (G23 to G29: identities that cannot be
 erased, commands with effects and entities, states in commands,
 refinements in commands without effects, functions over entities, entity
 constructors without an import).
@@ -6183,7 +6183,7 @@ SPEC §7.19.9; decided by Niklas ("i think order should not matter", then "Yes" 
   values. One rule for refinements, values, entities and aggregates, in place of asking which rules lean on what. The price: a rule of an order shows as broken only after what is broken inside the order is mended.
 - **The message says what to write**, with the place as it is written (`self.life is Sent implies ...`); in a body the same message shows an `if`.
 
-## A constant holds values and functions only (G28, 2026-12-29)
+## A constant holds values and functions only (G29, 2026-12-29)
 
 SPEC §7.42.2; decided by Niklas ("not sure if we should allow non-value constants tbh", then "yes").
 
