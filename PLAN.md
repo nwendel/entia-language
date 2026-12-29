@@ -86,9 +86,10 @@ Running:
      in a loop over `FileDb.all() |> orderBy(...)` (`E0303` today), and the counts of `countBy` that add up to the count of the list. Also here: a loop that reads its list in another way than one item after the other
      (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today; and a loop over what `where` leaves of a list
      (`for each mark in marks |> where(...)`) with a promise about all the `marks`.
+     And a call on known values with a list that every round makes twice as long (`count(doubled(20))`), for which the build does not end today: each round names every item of the list again.
   3. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute.
-  4. Open: `firstItems` in `standard` (Niklas 2026-12-28: "an ordinary function"), so that a written rule can say "the items so far": `marks |> firstItems(position + 1) |> all(...)`; and an error for
+  4. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.
 - "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22, 7 below). The rule for the whole build: a value may hold itself, directly or through others,
   wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.

@@ -6734,9 +6734,7 @@ key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
 One proof reads at most 100,000 rounds this way (a list of 316 items
-counted inside `all` over it; 20,000 before Y2a), and reads lists of at most 5,000,000 items
-in all again after them (a list that every round makes twice as long; without this limit, until
-G21, such a build did not end); past that, when the numbers are too far
+counted inside `all` over it; 20,000 before Y2a); past that, when the numbers are too far
 apart for an `Int`, and inside a reading "for every position" (§7.43.5),
 a loop is read as before, which may be `E0311`. A position outside 0 to
 the count less one of a written-out list reads its last item, however it is

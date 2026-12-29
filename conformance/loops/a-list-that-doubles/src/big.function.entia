@@ -1,7 +1,0 @@
-function big(): Int {
-    ensures {
-        exact: result = 1048576
-    }
-
-    return count(doubled(20))
-}

@@ -6078,8 +6078,8 @@ causes: the proof had the fact and drowned in others, and one value had two name
 SPEC §7.46.16; step 2 of the list work (Niklas 2026-12-26: "We are really struggling proving all kinds of stuff for lists it seems").
 
 - **Niklas, 2026-12-28:** hand-written `invariants` and variants on loops "would be ok as long as they follow the expression syntax", "if that helps", and "i don't want to
-  have to express it in a proof language". So guessing comes first, and writing is for where nobody can guess. "The items so far" in a written rule is said with "an ordinary function", `marks |> firstItems(i + 1)`
-  in `standard`, in a loop over positions; no new syntax (his choice on 2026-12-28; not built yet, PLAN "Now and next").
+  have to express it in a proof language". So guessing comes first, and writing is for where nobody can guess. "The items so far" in a written rule is said with "an ordinary function", `marks |> take(i + 1)`
+  in `standard`, in a loop over positions; no new syntax (his choice on 2026-12-28, the name as in LINQ on 2026-12-29; not built yet, PLAN "Now and next").
 - **As Liquid Haskell does** (Niklas 2026-12-27: "Take inspiration from them too"): many simple guesses, of which those that are not proved are dropped until the rest hold together. Theirs come from a list of
   patterns; ours come from what is asked in the program, read backwards to the end of the loop, so that no name of a function is in the prover and an error can later say what was missing.
 - **In two steps:** first guesses from what is asked, then, only for what was dropped, what one round needs of the one before. All at once was several times slower.
