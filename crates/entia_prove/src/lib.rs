@@ -13282,7 +13282,7 @@ fn at_what_was_given(program: &Program, function: &Function, diagnostics: &mut [
             *d = (d.clone()).with_related(
                 &other.path,
                 *at,
-                &format!("and with this {}", named(other)),
+                format!("and with this {}", named(other)),
             );
         }
     }
