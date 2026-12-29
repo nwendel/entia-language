@@ -46,6 +46,7 @@ mod rounds;
 mod shared;
 mod steps;
 mod sums;
+mod turned;
 
 pub use contradict::{Contradictions, contradictions};
 
@@ -597,6 +598,9 @@ struct Unit<'p> {
     /// While what the rounds of an action's loops keep is looked for: each
     /// obligation about it, with the loop's slot and which invariant.
     keeping: Option<Vec<(usize, usize, usize)>>,
+    /// The lists, with the function each is in, whose rounds are read exactly, of which
+    /// it is guessed that they have some of the items of another.
+    needless: HashSet<(usize, usize)>,
     /// The functions about whose loops a guess is being read: read in it, they are
     /// read without their guesses, which may call them again.
     guessing: Vec<usize>,
@@ -935,12 +939,12 @@ struct Call {
     function: usize,
     args: Vec<Sym>,
     result: Sym,
-    /// Whether what its reading knows holds wherever the proof goes on:
-    /// it was read under no condition (`guards`) and in no round of a
-    /// loop (`rounds`), so every fact it stated holds unconditionally.
-    /// Then a later call of the same function on the same arguments is
-    /// its result again, without reading the body once more.
-    shared: bool,
+    /// The conditions under which it was read (`guards`), and in which rounds of
+    /// loops (`rounds`): every fact its reading stated holds where those do. There a
+    /// later call of the same function on the same arguments is its result again,
+    /// without reading the body once more.
+    guards: Vec<String>,
+    rounds: Vec<String>,
     /// Whether reading the body needed a value about which nothing is
     /// known, and whether it left something open (`approximate`, `loose`).
     approximate: bool,
@@ -2250,6 +2254,7 @@ impl<'p> Unit<'p> {
             told: HashMap::new(),
             tries: false,
             keeping: None,
+            needless: HashSet::new(),
             guessing: Vec::new(),
             unkept: false,
             known: Vec::new(),
@@ -4068,6 +4073,8 @@ impl<'p> Unit<'p> {
                             self.guards.pop();
                             kept = self.round_kept(&mark);
                         }
+                        let last = format!("(- {count} 1)");
+                        let (range, term) = turned::over(&position, "0", &last, &term);
                         match kept {
                             true => Sym::Bool(format!(
                                 "(forall (({position} Int)) (=> {range} {term}))"
@@ -5769,15 +5776,14 @@ impl<'p> Unit<'p> {
             (self.bound == 0 && self.position.is_empty() && args.iter().all(Self::numbered))
                 .then(|| args.clone());
         // The same function on the same arguments gives the same result
-        // (SPEC.md §7.43.5): where an earlier reading's facts hold
-        // unconditionally, its result is this one's, and the body is not
-        // read again. Reading it again would only name a second copy of
+        // (SPEC.md §7.43.5): where an earlier reading's facts hold here, its
+        // result is this one's, and the body is not read again. Reading it again would only name a second copy of
         // what the first knows (each loop's rounds, the lists it builds),
         // said to be the first by `same_call`: as true, but every proof
         // about the two must then go through that link.
         let earlier = remembered.as_ref().and_then(|args| {
             (self.same_calls(function, args).into_iter())
-                .find(|k| self.calls[*k].shared && self.is_remembered(*k))
+                .find(|k| self.known_here(&self.calls[*k]) && self.is_remembered(*k))
         });
         if let Some(k) = earlier {
             let earlier = &self.calls[k];
@@ -5995,7 +6001,8 @@ impl<'p> Unit<'p> {
                     function,
                     args: Vec::new(),
                     result,
-                    shared: true,
+                    guards: Vec::new(),
+                    rounds: Vec::new(),
                     approximate: false,
                     loose: false,
                 });
@@ -6132,9 +6139,9 @@ impl<'p> Unit<'p> {
                 .clone()
         };
         let earlier: Vec<Sym> = (self.same_calls(function, &args).into_iter())
+            .take(1)
             .map(|k| self.calls[k].result.clone())
             .collect();
-        let first = earlier.is_empty();
         for before in earlier {
             let mut one_value = std::mem::take(&mut self.one_value);
             one_value.note(&before, result, &|term| self.tells_digits(term));
@@ -6143,17 +6150,21 @@ impl<'p> Unit<'p> {
             self.links.push(fact.clone());
             self.state(fact);
         }
-        if first {
-            let shared = self.guards.is_empty() && self.rounds.is_empty();
-            self.remember(Call {
-                function,
-                args,
-                result: result.clone(),
-                shared,
-                approximate: read.0,
-                loose: read.1,
-            });
-        }
+        self.remember(Call {
+            function,
+            args,
+            result: result.clone(),
+            guards: self.guards.clone(),
+            rounds: self.rounds.clone(),
+            approximate: read.0,
+            loose: read.1,
+        });
+    }
+
+    /// Whether what the reading of `call` stated holds here.
+    fn known_here(&self, call: &Call) -> bool {
+        self.rounds.starts_with(&call.rounds)
+            && call.guards.iter().all(|guard| self.guards.contains(guard))
     }
 
     /// What is known when `a` and `b`, two values of type `ty`, are
@@ -8255,9 +8266,11 @@ impl<'p> Unit<'p> {
                     self.approximate = true;
                     return Sym::Int(self.unknown("Int"));
                 }
+                let last = format!("(- {count} 1)");
+                let (range, is) = turned::over(&each, "0", &last, &same_each);
+                let none = format!("(=> {range} (not {is}))");
                 let first = format!(
-                    "(or (and (= {found} (- 1)) (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
-                     {each} {count})) (not {same_each})))) (and (<= 0 {found}) (< {found} \
+                    "(or (and (= {found} (- 1)) (forall (({each} Int)) {none})) (and (<= 0 {found}) (< {found} \
                      {count}) {same_found} (forall (({each} Int)) (=> (and (<= 0 {each}) (< \
                      {each} {found})) (not {same_each})))))"
                 );

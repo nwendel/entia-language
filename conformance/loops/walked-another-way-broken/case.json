@@ -1,0 +1,22 @@
+{
+  "milestone": "G26",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "A loop that walks a list from the end and leaves the last item out, or reads only every second one, has not read them all: `E0310` with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "butTheLast.function.List.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "everySecond.function.List.entia",
+      "line": 15,
+      "column": 12
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+function passedLastFirst(marks: List<Int>): List<Int> {
+    ensures {
+        notMore: (marks |> all(lambda mark => mark >= 0)) implies (result |> sum(lambda mark => mark)) <= (marks |> sum(lambda mark => mark))
+        noOther: result |> all(lambda mark => marks |> contains(mark))
+        asMany: count(result) <= count(marks)
+    }
+
+    var passed: List<Int> := []
+    for each mark in marks {
+        if mark >= 50 {
+            passed := putFirst(passed, mark)
+        }
+    }
+    return passed
+}

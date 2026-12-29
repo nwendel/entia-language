@@ -1,0 +1,15 @@
+function placeWithAName(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var best := 0
+    for each position in 0 to count(marks) - 1 {
+        let last := count(marks) - 1
+        let place := last - position
+        if (marks |> at(place)) > best {
+            best := marks |> at(place)
+        }
+    }
+    return best
+}

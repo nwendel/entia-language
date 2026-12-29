@@ -1,0 +1,12 @@
+function without(marks: List<Int>, gone: Int): List<Int> {
+    var left: List<Int> := []
+    var found := false
+    for each mark in marks {
+        if not found and mark = gone {
+            found := true
+        } else {
+            left := left |> append(mark)
+        }
+    }
+    return left
+}

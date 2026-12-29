@@ -1,0 +1,9 @@
+{
+  "milestone": "G26",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "What a loop has read so far of a list that it does not walk from the first item on: from the end, from another number on, by a place that has a name, two lists at once, lists in lists from the end, what `where` leaves of a list from the end, every second item, and a list that is sorted while it is walked from the end.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

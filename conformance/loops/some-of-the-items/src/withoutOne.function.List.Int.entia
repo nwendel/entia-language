@@ -1,0 +1,10 @@
+function withoutOne(marks: List<Int>, gone: Int): List<Int> {
+    ensures {
+        notMore: (marks |> all(lambda mark => mark >= 0)) implies (result |> sum(lambda mark => mark)) <= (marks |> sum(lambda mark => mark))
+        asOften: (result |> count(lambda mark => mark = 7)) <= (marks |> count(lambda mark => mark = 7))
+        noOther: result |> all(lambda mark => marks |> contains(mark))
+        once: (marks |> all(lambda mark => marks |> count(lambda other => other = mark) = 1)) implies (result |> all(lambda mark => result |> count(lambda other => other = mark) = 1))
+    }
+
+    return without(marks, gone)
+}

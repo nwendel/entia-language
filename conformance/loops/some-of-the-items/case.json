@@ -1,0 +1,9 @@
+{
+  "milestone": "G26",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "A list that rounds build anew has only some of the items of the list they walk, each at most as often: one item left out, and those that pass a test put first one by one. So its sums are not more where no item is below 0, an item comes at most as often, what is so of every item stays so, and a rule of the items holds.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

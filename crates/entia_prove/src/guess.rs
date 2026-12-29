@@ -7,9 +7,11 @@
 //!
 //! A guess is trusted for nothing: a wrong one costs time.
 
+use super::turned::{Turned, turned};
 use super::*;
 use decided::tried::{More, SameItems};
 use entia_check::run::ArithOp;
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 /// A program that is proved, with what the rounds of its loops keep.
@@ -132,6 +134,8 @@ enum From {
 enum Stage {
     /// That a list keeps the items of another, which needs little else.
     Items,
+    /// That a list has some of the items of another, where it is not proved to have all.
+    Some,
     /// What is asked.
     Asked,
     /// What is asked, of what is walked instead of a list that is made of, only where
@@ -142,11 +146,47 @@ enum Stage {
     Needed,
 }
 
-/// The first `count` items of `of`.
+/// The first `count` items of `of`, or those that so many rounds read.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct First {
     of: Expr,
+    element: Ty,
     count: Expr,
+    /// Where a round reads another than the next one: the place of the item that a
+    /// round reads, whose number from 0 is the parameter after those of the function.
+    at: Option<Expr>,
+}
+
+impl First {
+    fn reads(&self, such: &dyn Fn(usize) -> bool) -> bool {
+        let at = self.at.as_ref().is_some_and(|at| reads_let(at, such));
+        at || reads_let(&self.of, such) || reads_let(&self.count, such)
+    }
+}
+
+/// An item that a round reads of a list.
+#[derive(Debug, Clone)]
+struct Walked {
+    list: Expr,
+    element: Ty,
+    /// Where in it.
+    position: Expr,
+    /// How many of them this round and those before it have read.
+    count: Expr,
+    /// As in [`First`].
+    at: Option<Expr>,
+}
+
+impl Walked {
+    /// The items read so far of `of`, which has one for each item of the list.
+    fn first(&self, of: &Expr, element: &Ty) -> First {
+        First {
+            of: of.clone(),
+            element: element.clone(),
+            count: self.count.clone(),
+            at: self.at.clone(),
+        }
+    }
 }
 
 impl Guess {
@@ -159,9 +199,7 @@ impl Guess {
     /// so far.
     pub(super) fn says_the_round(&self, slot: usize) -> bool {
         let such = |k: usize| k == slot;
-        reads_let(&self.expr, &such)
-            || (self.firsts.iter())
-                .any(|first| reads_let(&first.of, &such) || reads_let(&first.count, &such))
+        reads_let(&self.expr, &such) || (self.firsts.iter()).any(|first| first.reads(&such))
     }
 }
 
@@ -200,24 +238,56 @@ const MOST_STEP_SIZES: usize = 3;
 /// calls it, and then its parameters: far from every parameter there is.
 const RESULT: usize = 1 << 40;
 
-/// The first part of `item` that reads something at `position` with nothing worked out
-/// in it, so that the solver finds it.
-fn read_there(item: &Sym, position: &str) -> Option<String> {
+/// What the first part of `item`, the one at `position` of `count`, that reads something
+/// at a place reads, each with nothing worked out in it, so that the solver finds it: at
+/// the position itself, or at the place that it is read by. Items that come from two lists
+/// are read in both.
+fn read_there(item: &Sym, position: &str, count: &str) -> Vec<Turned> {
     fn plain(s: &sums::S, position: &str) -> bool {
         match s {
             sums::S::Atom(a) => a.starts_with('|') || a == position,
             sums::S::List(items) => items.iter().all(|i| plain(i, position)),
         }
     }
-    let first = |parts: &[Sym]| parts.iter().find_map(|part| read_there(part, position));
+    fn reads(s: &sums::S, position: &str, last: &str, out: &mut Vec<Turned>) {
+        let sums::S::List(items) = s else { return };
+        let term = sums::print(s);
+        if !term.starts_with("(|") {
+            items.iter().for_each(|i| reads(i, position, last, out));
+            return;
+        }
+        if !names_in(&term).contains(&position) {
+            return;
+        }
+        let read = turned(position, "0", last, &term).unwrap_or_else(|| Turned {
+            from: "0".to_string(),
+            to: last.to_string(),
+            term,
+            by: position.to_string(),
+        });
+        if sums::parse(&read.term).is_some_and(|term| plain(&term, position))
+            && !out.contains(&read)
+        {
+            out.push(read);
+        }
+    }
+    let first = |parts: &[Sym]| {
+        (parts.iter())
+            .map(|part| read_there(part, position, count))
+            .find(|read| !read.is_empty())
+            .unwrap_or_default()
+    };
     match item {
         Sym::Bool(t) | Sym::Int(t) | Sym::Dec(t) | Sym::Text(t) => {
-            let read = t.starts_with("(|") && names_in(t).contains(&position);
-            (read && plain(&sums::parse(t)?, position)).then(|| t.clone())
+            let mut out = Vec::new();
+            if let Some(term) = sums::parse(t) {
+                reads(&term, position, &format!("(- {count} 1)"), &mut out);
+            }
+            out
         }
         Sym::Record(_, parts) => first(parts),
         Sym::Entity { fields, .. } => first(fields),
-        _ => None,
+        _ => Vec::new(),
     }
 }
 
@@ -227,32 +297,61 @@ impl<'p> Unit<'p> {
     /// known, of a function nothing is known of ([Lean: `same_items`]).
     fn same_items(&mut self, env: &Env<'p>, same: &SameItems, first: &First) -> Option<String> {
         let list = self.eval(env, &same.list, None);
-        let of = self.eval(env, &first.of, None);
-        let Sym::Int(walked) = self.eval(env, &first.count, None) else {
-            unreachable!("a count is an Int");
-        };
+        let (of, walked, there) = self.walked(env, first)?;
         let element = &same.element;
         let mut sides = [(list, None), (of.clone(), Some(walked.clone()))].map(|(list, count)| {
             let count = count.unwrap_or_else(|| Self::count(&list));
-            let weight = self.weight_of(&list, &count, element);
+            let weight = self.weight_of(&list, &count, element, same.some);
             (count, weight)
         });
         for more in &same.more {
             let when = self.boolean(env, &more.when, None);
             let item = self.eval(env, &more.item, None);
-            let weight = self.weight(&item)?;
+            let weight = self.weight(&item, same.some)?;
             let (count, all) = &mut sides[usize::from(!more.less)];
             *count = format!("(+ {count} (ite {when} 1 0))");
             *all = Some(format!("(+ {} (ite {when} {weight} 0))", all.take()?));
         }
         let [(count, all), (of_count, of_all)] = sides;
-        let same = format!("(and (= {count} {of_count}) (= {} {}))", all?, of_all?);
-        // It says nothing of more items than there are.
-        let there = Self::count(&of);
-        Some(match sums::simplest(&walked) == sums::simplest(&there) {
-            true => same,
-            false => format!("(=> (and (<= 0 {walked}) (<= {walked} {there})) {same})"),
+        let is = if same.some { "<=" } else { "=" };
+        let same = format!(
+            "(and ({is} {count} {of_count}) ({is} {} {}))",
+            all?, of_all?
+        );
+        Some(match there.as_str() {
+            "true" => same,
+            _ => format!("(=> {there} {same})"),
         })
+    }
+
+    /// The list that `first` is of, how many of its first items are meant, and where it
+    /// has so many. What the rounds read at other places is a list of its own.
+    fn walked(&mut self, env: &Env<'p>, first: &First) -> Option<(Sym, String, String)> {
+        let list = self.eval(env, &first.of, None);
+        let Sym::Int(count) = self.eval(env, &first.count, None) else {
+            unreachable!("a count is an Int");
+        };
+        let count = sums::simplest(&count);
+        let Some(at) = &first.at else {
+            let all = Self::count(&list);
+            let there = match count == sums::simplest(&all) {
+                true => "true".to_string(),
+                false => format!("(and (<= 0 {count}) (<= {count} {all}))"),
+            };
+            return Some((list, count, there));
+        };
+        let of = self.by_position(&list)?;
+        let since = self.lists.len();
+        let round = self.each_name();
+        let mut inside = env.copy();
+        inside.params.push(Sym::Int(round.clone()));
+        let Sym::Int(place) = self.eval(&inside, at, None) else {
+            unreachable!("a place is an Int");
+        };
+        let item = self.item_at(of, &first.element, &sums::simplest(&place));
+        let read = self.derived(count.clone(), ListDef::Walked { round, item, since });
+        let there = format!("(<= 0 {count})");
+        Some((read, count, there))
     }
 
     /// After a loop: a list that is kept to have the items of another is, where `known`
@@ -268,6 +367,7 @@ impl<'p> Unit<'p> {
                 list: Expr::Let(slot),
                 element,
                 more,
+                some,
             }) = &kept.items
             else {
                 continue;
@@ -276,22 +376,42 @@ impl<'p> Unit<'p> {
                 continue;
             }
             let first = &kept.firsts[0];
-            let of = self.eval(env, &first.of, None);
-            let Sym::Int(count) = self.eval(env, &first.count, None) else {
-                unreachable!("a count is an Int");
+            let Some((of, count, there)) = self.walked(env, first) else {
+                continue;
             };
-            let all = Self::count(&of);
-            let count = sums::simplest(&count);
-            let known = match count == sums::simplest(&all) {
-                true => known.to_string(),
-                false => and(known, &format!("(<= {count} {all})")),
+            let known = match there.as_str() {
+                "true" => known.to_string(),
+                there => and(known, there),
             };
             let Some(of) = self.by_position(&of) else {
                 continue;
             };
-            let list = self.in_some_order(of, element, count);
             let old = env.lets[*slot].take().expect("set before the loop");
+            // Rounds that are read exactly say more: which items, in which order.
+            let exact = (self.by_position(&old)).is_some_and(|old| self.exact(old));
+            if exact {
+                env.lets[*slot] = Some(old);
+                if let (true, Some(function)) = (*some, env.function) {
+                    self.needless.insert((place_in_memory(function), *slot));
+                }
+                continue;
+            }
+            let list = match some {
+                true => self.some_items(of, element, &count, Self::count(&old)),
+                false => self.in_some_order(of, element, count),
+            };
             env.lets[*slot] = Some(self.choose(&known, list, old));
+        }
+    }
+
+    /// Whether the rounds of a loop that made `list` are read one by one.
+    fn exact(&self, list: usize) -> bool {
+        match &self.lists[list] {
+            ListDef::Picked { .. } | ListDef::Walked { .. } => true,
+            ListDef::Choose {
+                then, otherwise, ..
+            } => self.exact(*then) || self.exact(*otherwise),
+            _ => false,
         }
     }
 
@@ -307,20 +427,22 @@ impl<'p> Unit<'p> {
         self.funs.add(place.clone(), 1, "Int");
         for (one, other) in [(&rank, &place), (&place, &rank)] {
             let j = self.each_name();
-            // An item of the one list is looked for in the other.
-            let seen = match std::ptr::eq(one, &place) {
-                true => {
-                    let item = self.item_at(of, element, &j);
-                    read_there(&item, &j).map(|read| format!(" :pattern ({read})"))
-                }
-                false => None,
+            let item = self.item_at(of, element, &j);
+            let seen = read_there(&item, &j, &count);
+            let mut say = |from: &str, to: &str, by: &str, read: &str| {
+                self.state(format!(
+                    "(forall (({j} Int)) (! (=> (and (<= {from} {j}) (<= {j} {to})) (and (<= 0 \
+                     ({one} {by})) (<= ({one} {by}) (- {count} 1)) (= ({other} ({one} {by})) \
+                     {by}))) :pattern ({read})))"
+                ));
             };
-            self.state(format!(
-                "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {count} 1))) (and (<= 0 \
-                 ({one} {j})) (<= ({one} {j}) (- {count} 1)) (= ({other} ({one} {j})) {j}))) \
-                 :pattern (({one} {j})){}))",
-                seen.unwrap_or_default()
-            ));
+            say("0", &format!("(- {count} 1)"), &j, &format!("({one} {j})"));
+            // An item of the one list is looked for in the other.
+            if std::ptr::eq(one, &place) {
+                for read in &seen {
+                    say(&read.from, &read.to, &read.by, &read.term);
+                }
+            }
         }
         let round = self.each_name();
         let item = self.item_at(of, element, &round);
@@ -353,14 +475,71 @@ impl<'p> Unit<'p> {
         )
     }
 
+    /// `some` of the first `count` items of `of`, each once, in some order: those for
+    /// which something is so that nobody knows.
+    fn some_items(&mut self, of: usize, element: &Ty, count: &str, some: String) -> Sym {
+        let since = self.lists.len();
+        self.fresh += 1;
+        let name = |what: &str| quoted(&format!("{what} {}", self.fresh));
+        let (rank, place, kept) = (name("rank"), name("place"), name("one of the items"));
+        self.funs.add(rank.clone(), 1, "Int");
+        self.funs.add(place.clone(), 1, "Int");
+        self.funs.add(kept.clone(), 1, "Bool");
+        let all = some;
+        let some = self.constant(&format!("appended {}", self.fresh), "Int", None);
+        self.state(format!("(= {some} {all})"));
+        self.state(format!("(and (<= 0 {some}) (<= {some} {count}))"));
+        let j = self.each_name();
+        self.state(format!(
+            "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {some} 1))) (and (<= 0 ({rank} \
+             {j})) (<= ({rank} {j}) (- {count} 1)) ({kept} ({rank} {j})) (= ({place} ({rank} {j})) \
+             {j}))) :pattern (({rank} {j}))))"
+        ));
+        let j = self.each_name();
+        self.state(format!(
+            "(forall (({j} Int)) (! (=> (and (<= 0 {j}) (<= {j} (- {count} 1)) ({kept} {j})) (and (<= 0 \
+             ({place} {j})) (<= ({place} {j}) (- {some} 1)) (= ({rank} ({place} {j})) {j}))) \
+             :pattern (({kept} {j}))))"
+        ));
+        let round = self.each_name();
+        let item = self.item_at(of, element, &round);
+        self.sums.made(sums::Made {
+            rank: Some(rank.clone()),
+            spot: None,
+            outer: Vec::new(),
+            from: "0".to_string(),
+            to: format!("(- {count} 1)"),
+            round: round.clone(),
+            size: "1".to_string(),
+            cond: Some(format!("({kept} {round})")),
+            added: some.clone(),
+            name: rank.clone(),
+            any_order: true,
+        });
+        self.loose = true;
+        self.derived(
+            some.clone(),
+            ListDef::Picked {
+                of: None,
+                count: "0".to_string(),
+                round,
+                item,
+                rank,
+                spot: None,
+                added: some,
+                since,
+            },
+        )
+    }
+
     /// What the first `count` items of `list` count for together.
-    fn weight_of(&mut self, list: &Sym, count: &str, element: &Ty) -> Option<String> {
+    fn weight_of(&mut self, list: &Sym, count: &str, element: &Ty, some: bool) -> Option<String> {
         if let Sym::List(items) = list
             && *count == items.len().to_string()
         {
             let mut all = vec!["0".to_string()];
             for item in items.iter() {
-                all.push(self.weight(item)?);
+                all.push(self.weight(item, some)?);
             }
             return Some(match all.len() {
                 1 => "0".to_string(),
@@ -370,20 +549,34 @@ impl<'p> Unit<'p> {
         let list = self.by_position(list)?;
         let round = self.each_name();
         let item = self.item_at(list, element, &round);
-        let weight = self.weight(&item)?;
+        let weight = self.weight(&item, some)?;
         let last = format!("(- {count} 1)");
         self.sums.sum("0", &last, &round, &weight, sums::Sort::Int)
     }
 
     /// What an item counts for: nothing is known of it, but that the same item counts
     /// for the same. Two decimals that are written with other digits are not the same.
-    fn weight(&mut self, item: &Sym) -> Option<String> {
+    /// With `some` it is known not to be below 0: a list with only some of the items
+    /// then never counts for more.
+    fn weight(&mut self, item: &Sym, some: bool) -> Option<String> {
         let mut parts = Vec::new();
         if !self.flatten(item, &mut parts, false) {
             return None;
         }
         let (sorts, terms): (Vec<_>, Vec<_>) = parts.into_iter().unzip();
-        let function = quoted(&format!("{}{}", sums::WEIGHT, sorts.join(" ")));
+        let least = if some { "at least 0 " } else { "" };
+        let function = quoted(&format!("{}{least}{}", sums::WEIGHT, sorts.join(" ")));
+        if some {
+            let names: Vec<String> = sorts.iter().map(|_| self.each_name()).collect();
+            let binders: Vec<String> = (names.iter().zip(&sorts))
+                .map(|(name, sort)| format!("({name} {sort})"))
+                .collect();
+            let of = format!("({function} {})", names.join(" "));
+            self.state(format!(
+                "(forall ({}) (! (<= 0 {of}) :pattern ({of})))",
+                binders.join(" ")
+            ));
+        }
         self.declare_kept(&function, || sorts, "Int");
         let terms: Option<Vec<String>> = terms.iter().map(|t| self.in_full(t)).collect();
         Some(format!("({function} {})", terms?.join(" ")))
@@ -449,22 +642,19 @@ impl<'p> Unit<'p> {
         let mut inside = env.copy();
         let mut within = "true".to_string();
         for first in &kept.firsts {
-            let list = self.eval(env, &first.of, None);
-            let Sym::Int(count) = self.eval(env, &first.count, None) else {
-                unreachable!("a count is an Int");
+            let Some((list, count, there)) = self.walked(env, first) else {
+                return self.unknown("Bool");
             };
-            let (count, all) = (sums::simplest(&count), Self::count(&list));
-            let of = match count == sums::simplest(&all) {
+            if there != "true" {
+                within = and(&within, &there);
+            }
+            let of = match first.at.is_some() || there == "true" {
                 true => None,
                 false => self.by_position(&list),
             };
             inside.params.push(match of {
                 None => list,
-                Some(of) => {
-                    let some = and(&format!("(<= 0 {count})"), &format!("(<= {count} {all})"));
-                    within = and(&within, &some);
-                    self.derived(count, ListDef::First(of))
-                }
+                Some(of) => self.derived(count, ListDef::First(of)),
             });
         }
         let term = self.guess(&inside, &kept.expr);
@@ -792,10 +982,13 @@ struct Guesser<'p> {
     /// What is proved already of each loop, by its slot: what a round needs of
     /// the one before it for that is not looked for.
     kept: HashMap<usize, Vec<Guess>>,
-    /// The loops around what is read, by their slots, the innermost last.
-    inside: Vec<usize>,
+    /// The loops around what is read, by their slots, the innermost last, with what the
+    /// rounds of each set.
+    inside: Vec<(usize, HashSet<usize>)>,
     /// Whether something is asked of a body that is called.
     asked: RefCell<HashMap<At, bool>>,
+    /// What the lists in the slots are made of ([`made_in`]).
+    made: HashMap<usize, Made>,
 }
 
 fn boxed(e: Expr) -> Box<Expr> {
@@ -931,6 +1124,79 @@ fn params_read(e: &Expr, inside: usize, out: &mut BTreeSet<usize>) {
     }
 }
 
+/// The lists that go into a list, each with the type of its items, or `None` where that is
+/// the type of those of the list.
+type Made = Vec<(Expr, Option<Ty>)>;
+
+/// The lists that `e`, a list, is made of itself: what the calls in it are given, and what
+/// has an item more, another or one less in it.
+fn parts_of_list(program: &Program, e: &Expr, out: &mut Made) {
+    let mut of_same = |e: &Expr| out.push((e.clone(), None));
+    match &e.without_places() {
+        Expr::ListAppend { of, .. }
+        | Expr::ListUpdate { of, .. }
+        | Expr::ListRemoveAt { of, .. } => {
+            of_same(of);
+        }
+        Expr::Choose {
+            then, otherwise, ..
+        } => {
+            of_same(then);
+            of_same(otherwise);
+        }
+        Expr::ListMap { from, of, .. } => {
+            out.push(((**of).clone(), Some(from.plain().clone())));
+        }
+        Expr::Call { function, args, .. } => {
+            for (arg, param) in args.iter().zip(&program.functions[*function].params) {
+                if let Ty::List(element) = param.ty.plain() {
+                    out.push((arg.clone(), Some(element.plain().clone())));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the lists in the slots of `block` are made of there, however often one is set and
+/// in whatever loop or `if`: what each is given, and what the loops around that read the
+/// items of. `around` are the lists read by the loops around the block, `base` is how many
+/// parameters the body has.
+fn made_in(block: &[FnStmt], base: usize, around: &Made, out: &mut HashMap<usize, Made>) {
+    for s in block {
+        let mut here = Cow::Borrowed(around);
+        if let FnStmt::For { body, .. } = s {
+            every_statement(body, &mut |s| {
+                for e in s.exprs() {
+                    every_expr(e, &mut |e| {
+                        if let Expr::ListAt { of, element, .. } = e {
+                            let read = (of.without_places(), Some(element.plain().clone()));
+                            // One that only a reading of every item has is none of the body.
+                            let mut params = BTreeSet::new();
+                            params_read(&read.0, 0, &mut params);
+                            if params.iter().all(|k| *k < base) && !here.contains(&read) {
+                                here.to_mut().push(read);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        if let FnStmt::Let { slot, value } = s {
+            let of = out.entry(*slot).or_default();
+            for part in std::iter::once((value.without_places(), None)).chain(here.iter().cloned())
+            {
+                if part.0 != Expr::Let(*slot) && !of.contains(&part) {
+                    of.push(part);
+                }
+            }
+        }
+        for inner in s.blocks() {
+            made_in(inner, base, &here, out);
+        }
+    }
+}
+
 /// The slots set in `block`, at any depth.
 fn set_in(block: &[FnStmt]) -> HashSet<usize> {
     let mut out = HashSet::new();
@@ -1054,6 +1320,14 @@ fn simple(e: &Expr) -> Expr {
                 OrderOp::Gt => a > b,
                 OrderOp::Ge => a >= b,
             }),
+            // A count is never less than 0. That it is 0 or more stays as it is said: a
+            // proof is found sooner where it reads that.
+            (Expr::ListCount(_), Expr::Int(n))
+                if *n < i64::from(*op == OrderOp::Lt)
+                    && matches!(op, OrderOp::Lt | OrderOp::Le) =>
+            {
+                Expr::Bool(false)
+            }
             _ => e,
         },
         Expr::Equal { left, right, .. } => match (&**left, &**right) {
@@ -1431,12 +1705,22 @@ struct Walk<'a> {
     changed: HashSet<usize>,
     /// The lists a round reads the next item of, with how many it and those
     /// before it have read, and the type of an item.
-    walked: Vec<(Expr, Expr, Ty)>,
+    walked: Vec<Walked>,
 }
 
 impl<'p> Guesser<'p> {
     fn new(program: &'p Program, function: &'p Function) -> Self {
+        let mut made = HashMap::new();
+        if has_loop(&function.body) {
+            made_in(
+                &function.body,
+                function.params.len(),
+                &Made::new(),
+                &mut made,
+            );
+        }
         Guesser {
+            made,
             program,
             function,
             base: function.params.len(),
@@ -1533,7 +1817,9 @@ impl<'p> Guesser<'p> {
             let first = self.firsts[k - base].clone();
             let first = First {
                 of: first.of.substitute(&Expr::Param, l),
+                element: first.element,
                 count: first.count.substitute(&Expr::Param, l),
+                at: (first.at.as_ref()).map(|at| at.substitute(&Expr::Param, l)),
             };
             now.insert(k, self.first(first));
         }
@@ -1558,7 +1844,7 @@ impl<'p> Guesser<'p> {
         reads_let(e, &such)
             || (read.into_iter())
                 .filter_map(|k| self.firsts.get(k.checked_sub(self.base)?))
-                .any(|first| reads_let(&first.of, &such) || reads_let(&first.count, &such))
+                .any(|first| first.reads(&such))
     }
 
     /// What is asked at the begin of `block`, where `after` is asked at its
@@ -1593,7 +1879,7 @@ impl<'p> Guesser<'p> {
             FnStmt::Return(value) => {
                 let value = value.without_places();
                 let base = self.base;
-                let around = self.inside.last().and_then(|slot| self.kept.get(slot));
+                let around = self.inside.last().and_then(|(slot, _)| self.kept.get(slot));
                 let kept = |end: &Expr| {
                     around.is_some_and(|kept| {
                         (kept.iter()).any(|kept| kept.of_returned() && kept.expr == *end)
@@ -1889,7 +2175,7 @@ impl<'p> Guesser<'p> {
                     continue;
                 };
                 let mut lists = Vec::new();
-                self.lists_in(arg, &mut lists);
+                self.lists_in(arg, element, &mut lists);
                 for (list, ty) in lists {
                     if ty.erased() == element.erased() {
                         put(&mut all, with_for(&of, &list, &Expr::Param(RESULT + k)));
@@ -1905,7 +2191,10 @@ impl<'p> Guesser<'p> {
                     Expr::Param(k) if *k >= RESULT => Some(Expr::Param(k - RESULT)),
                     _ => None,
                 });
-                self.of_callees.push((callee, of));
+                let asked = (callee, of);
+                if !self.of_callees.contains(&asked) {
+                    self.of_callees.push(asked);
+                }
             }
         }
     }
@@ -1976,7 +2265,34 @@ impl<'p> Guesser<'p> {
     fn walk<'a>(&self, slot: usize, from: &'a Expr, to: &'a Expr, body: &'a [FnStmt]) -> Walk<'a> {
         let mut changed = set_in(body);
         changed.insert(slot);
-        let mut walked: Vec<(Expr, Expr, Ty)> = Vec::new();
+        // What a round gives a name once.
+        let mut named: HashMap<usize, Option<Expr>> = HashMap::new();
+        every_statement(body, &mut |s| {
+            for k in s.sets() {
+                let is = match s {
+                    FnStmt::Let { value, .. } if !named.contains_key(&k) => {
+                        Some(value.without_places())
+                    }
+                    _ => None,
+                };
+                named.insert(k, is);
+            }
+        });
+        // `e`, where it is of the number of the round and of nothing else that changes.
+        let by_number = |e: &Expr| {
+            let mut e = e.without_places();
+            for _ in 0..MOST_NAMES {
+                if !reads_let(&e, &|k| k != slot && changed.contains(&k)) {
+                    return reads_let(&e, &|k| k == slot).then_some(e);
+                }
+                e = e.substitute(&Expr::Param, &|k| match named.get(&k) {
+                    Some(Some(is)) => is.clone(),
+                    _ => Expr::Let(k),
+                });
+            }
+            None
+        };
+        let mut walked: Vec<Walked> = Vec::new();
         every_statement(body, &mut |s| {
             for e in s.exprs() {
                 every_expr(e, &mut |e| {
@@ -1989,9 +2305,21 @@ impl<'p> Guesser<'p> {
                     else {
                         return;
                     };
-                    let position = position.without_places();
+                    let list = of.without_places();
+                    if reads_let(&list, &|k| changed.contains(&k)) {
+                        return;
+                    }
+                    let Some(position) = by_number(position) else {
+                        return;
+                    };
+                    let mut read = BTreeSet::new();
+                    params_read(&position, 0, &mut read);
+                    // What only a reading of every item has.
+                    if read.iter().any(|k| *k >= self.base) {
+                        return;
+                    }
                     let next = match &position {
-                        Expr::Let(k) => *k == slot,
+                        Expr::Let(_) => true,
                         Expr::Arith {
                             op: ArithOp::Add | ArithOp::Sub,
                             dec: false,
@@ -2001,13 +2329,33 @@ impl<'p> Guesser<'p> {
                         } => **left == Expr::Let(slot) && matches!(**right, Expr::Int(_)),
                         _ => false,
                     };
-                    let list = of.without_places();
-                    if next
-                        && !reads_let(&list, &|k| changed.contains(&k))
-                        && !walked.iter().any(|(of, ..)| *of == list)
-                    {
-                        let count = arith(ArithOp::Add, position, Expr::Int(1));
-                        walked.push((list, count, element.clone()));
+                    let (count, at) = match next {
+                        true => (arith(ArithOp::Add, position.clone(), Expr::Int(1)), None),
+                        false => {
+                            let from = from.without_places();
+                            let (first, round) = (Expr::Let(slot), Expr::Param(self.base));
+                            let (last, round) = match from {
+                                Expr::Int(0) => (first, round),
+                                from => (
+                                    arith(ArithOp::Sub, first, from.clone()),
+                                    arith(ArithOp::Add, from, round),
+                                ),
+                            };
+                            let at = position.substitute(&Expr::Param, &|k| match k == slot {
+                                true => round.clone(),
+                                false => Expr::Let(k),
+                            });
+                            (arith(ArithOp::Add, last, Expr::Int(1)), Some(at))
+                        }
+                    };
+                    if !walked.iter().any(|w| w.list == list && w.at == at) {
+                        walked.push(Walked {
+                            list,
+                            element: element.clone(),
+                            position,
+                            count,
+                            at,
+                        });
                     }
                 });
             }
@@ -2046,12 +2394,9 @@ impl<'p> Guesser<'p> {
             called
         };
         let mut firsts = e.clone();
-        for (list, count, _) in &walk.walked {
-            let first = First {
-                of: list.clone(),
-                count: count.clone(),
-            };
-            let first = Expr::Param(self.first(first));
+        for walked in &walk.walked {
+            let (list, count) = (&walked.list, &walked.count);
+            let first = Expr::Param(self.first(walked.first(list, &walked.element)));
             // How many there are, of what is said of those so far, is how many
             // those are.
             for list in named(list) {
@@ -2061,26 +2406,21 @@ impl<'p> Guesser<'p> {
         }
         put(&mut out, firsts.clone());
         let mut made = Vec::new();
-        for (list, count, element) in &walk.walked {
-            let is = named(list);
-            let mut lists = vec![(
-                is.last().expect("the list").clone(),
-                element.plain().clone(),
-            )];
-            self.lists_in(&lists[0].0.clone(), &mut lists);
+        for walked in &walk.walked {
+            let is = named(&walked.list);
+            let element = walked.element.plain().clone();
+            let list = is.last().expect("the list").clone();
+            let mut lists = vec![(list.clone(), element.clone())];
+            self.lists_in(&list, &element, &mut lists);
             for (of, ty) in &lists {
                 for (some, other) in &lists {
                     // The list itself is asked about above.
                     let itself = of == some && *of == lists[0].0;
-                    let made_of = !itself && (some == of || self.is_in(some, of));
+                    let made_of = !itself && (some == of || self.is_in(some, of, ty));
                     if other.erased() != ty.erased() || !made_of {
                         continue;
                     }
-                    let first = First {
-                        of: of.clone(),
-                        count: count.clone(),
-                    };
-                    let first = Expr::Param(self.first(first));
+                    let first = Expr::Param(self.first(walked.first(of, ty)));
                     let now = with_for(e, some, &first);
                     if now != *e {
                         put(&mut made, now);
@@ -2120,26 +2460,31 @@ impl<'p> Guesser<'p> {
         (out, made)
     }
 
-    /// The lists that `e` is made of by calls, with the types of their items.
-    fn lists_in(&self, e: &Expr, out: &mut Vec<(Expr, Ty)>) {
-        let Expr::Call { function, args, .. } = e else {
-            return;
-        };
-        for (arg, param) in args.iter().zip(&self.program.functions[*function].params) {
-            if let Ty::List(element) = param.ty.plain() {
-                let list = arg.without_places();
-                if !out.iter().any(|(known, _)| *known == list) {
-                    out.push((list, element.plain().clone()));
-                    self.lists_in(arg, out);
-                }
+    /// The lists that `e`, one of items of type `element`, is made of, with the types of
+    /// their items: by calls, and in the body so far ([`made_in`]).
+    fn lists_in(&self, e: &Expr, element: &Ty, out: &mut Vec<(Expr, Ty)>) {
+        let mut parts = Vec::new();
+        parts_of_list(self.program, e, &mut parts);
+        // One that the rounds around still make is of more than they read so far.
+        let being_made = |slot: &usize| self.inside.iter().any(|(_, sets)| sets.contains(slot));
+        if let Expr::Let(slot) = e
+            && !being_made(slot)
+        {
+            parts.extend(self.made.get(slot).into_iter().flatten().cloned());
+        }
+        for (list, ty) in parts {
+            let ty = ty.unwrap_or_else(|| element.clone());
+            if !out.iter().any(|(known, _)| *known == list) {
+                out.push((list.clone(), ty.clone()));
+                self.lists_in(&list, &ty, out);
             }
         }
     }
 
-    /// Whether `of` is made of `list` by calls.
-    fn is_in(&self, list: &Expr, of: &Expr) -> bool {
+    /// Whether `of`, one of items of type `element`, is made of `list`.
+    fn is_in(&self, list: &Expr, of: &Expr, element: &Ty) -> bool {
         let mut lists = Vec::new();
-        self.lists_in(of, &mut lists);
+        self.lists_in(of, element, &mut lists);
         lists.iter().any(|(is, _)| is == list)
     }
 
@@ -2267,6 +2612,7 @@ impl<'p> Guesser<'p> {
             });
         }
         ends.truncate(MOST_ASKED);
+        self.inside.push((walk.slot, walk.changed.clone()));
         let asked = guesses.len();
         let of_each = match (walk.body.iter()).any(|s| s.blocks().into_iter().any(has_loop))
             || walk.body.iter().any(|s| matches!(s, FnStmt::For { .. }))
@@ -2283,7 +2629,6 @@ impl<'p> Guesser<'p> {
         };
         let mut inner = ends.clone();
         inner.extend(of_each);
-        self.inside.push(walk.slot);
         let begin = self.back(walk.body, inner, &inside);
         self.inside.pop();
         // What a round needs where it begins, the round before it is to leave.
@@ -2309,8 +2654,8 @@ impl<'p> Guesser<'p> {
                 put(&mut before, e);
                 continue;
             }
-            for (list, count, element) in &walk.walked {
-                if let Some(e) = self.of_all_items(walk, &e, list, count, element) {
+            for walked in &walk.walked {
+                if let Some(e) = self.of_all_items(walk, &e, walked) {
                     put(&mut before, e);
                 }
             }
@@ -2391,8 +2736,9 @@ impl<'p> Guesser<'p> {
             let Ty::List(element) = ty(*list) else {
                 unreachable!("a list");
             };
-            for (of, count, item) in &walk.walked {
-                if item.erased() != element.erased() {
+            for walked in &walk.walked {
+                let of = &walked.list;
+                if walked.element.erased() != element.erased() {
                     continue;
                 }
                 let mut beside: Vec<(Expr, bool)> = Vec::new();
@@ -2415,17 +2761,17 @@ impl<'p> Guesser<'p> {
                         }
                     }
                 }
-                out.extend(more.into_iter().map(|more| Guess {
-                    name: "same items".to_string(),
+                let all = more.iter().map(|more| (more, false));
+                let some = more.iter().map(|more| (more, true));
+                out.extend(all.chain(some).map(|(more, some)| Guess {
+                    name: if some { "some items" } else { "same items" }.to_string(),
                     expr: Expr::Bool(true),
-                    firsts: vec![First {
-                        of: of.clone(),
-                        count: count.clone(),
-                    }],
+                    firsts: vec![walked.first(of, element)],
                     items: Some(SameItems {
                         list: Expr::Let(*list),
                         element: (**element).clone(),
-                        more,
+                        more: more.clone(),
+                        some,
                     }),
                     from: From::Asked,
                     about: None,
@@ -2495,23 +2841,29 @@ impl<'p> Guesser<'p> {
             params_read(e, 0, &mut read);
             let base = self.base;
             for k in read.into_iter().filter(|k| *k >= base) {
-                let First { of, count } = self.firsts[k - self.base].clone();
-                let walked = (walk.walked.iter()).find(|(list, n, _)| *list == of && *n == count);
-                let Some((_, _, element)) = walked else {
+                let mut first = self.firsts[k - self.base].clone();
+                let read = (walk.walked.iter()).find(|walked| {
+                    walked.list == first.of && walked.count == first.count && walked.at == first.at
+                });
+                let Some(Walked {
+                    element, position, ..
+                }) = read
+                else {
                     continue;
                 };
-                let before = arith(ArithOp::Sub, count, Expr::Int(1));
+                let of = first.of.clone();
+                first.count = arith(ArithOp::Sub, first.count, Expr::Int(1));
                 let last = Expr::List {
                     element: element.clone(),
                     items: vec![Expr::ListAt {
                         element: element.clone(),
-                        of: boxed(of.clone()),
-                        position: boxed(before.clone()),
+                        of: boxed(of),
+                        position: boxed(position.clone()),
                         written: Default::default(),
                     }],
                     written: Default::default(),
                 };
-                let before = Expr::Param(self.first(First { of, count: before }));
+                let before = Expr::Param(self.first(first));
                 for part in [before, last] {
                     put(&mut out, with_for(e, &Expr::Param(k), &part));
                 }
@@ -2555,20 +2907,18 @@ impl<'p> Guesser<'p> {
 
     /// `e`, which a round needs of the next item of `list`, said of all of them:
     /// where it reads nothing else that a round changes.
-    fn of_all_items(
-        &self,
-        walk: &Walk<'_>,
-        e: &Expr,
-        list: &Expr,
-        count: &Expr,
-        element: &Ty,
-    ) -> Option<Expr> {
-        let position = arith(ArithOp::Sub, count.clone(), Expr::Int(1));
+    fn of_all_items(&self, walk: &Walk<'_>, e: &Expr, walked: &Walked) -> Option<Expr> {
+        let Walked {
+            list,
+            position,
+            element,
+            ..
+        } = walked;
         let marker = RESULT;
         let of = replaced(e, 0, &mut |part, inside| match part {
             Expr::ListAt {
                 of, position: at, ..
-            } if **of == moved_in(list, inside) && **at == moved_in(&position, inside) => {
+            } if **of == moved_in(list, inside) && **at == moved_in(position, inside) => {
                 Some(Expr::Param(marker + inside))
             }
             _ => None,
@@ -2727,11 +3077,15 @@ fn leave_out_wrong(program: &mut Proving<'_>, at: At) {
     let mut guesses = Vec::new();
     for ((_, slot), kept) in program.kept.iter().filter(|((f, _), _)| *f == of) {
         let of_rounds = kept.iter().filter(|guess| !guess.of_returned());
-        guesses.extend(of_rounds.map(|guess| decided::tried::Guessed {
-            slot: *slot,
-            holds: &guess.expr,
-            firsts: (guess.firsts.iter()).map(|f| (&f.of, &f.count)).collect(),
-            items: guess.items.as_ref(),
+        guesses.extend(of_rounds.map(|guess| {
+            decided::tried::Guessed {
+                slot: *slot,
+                holds: &guess.expr,
+                firsts: (guess.firsts.iter())
+                    .map(|f| (&f.of, &f.count, f.at.as_ref()))
+                    .collect(),
+                items: guess.items.as_ref(),
+            }
         }));
     }
     for (guess, is) in (guesses.iter()).zip(decided::tried::wrong(program, function, &guesses)) {
@@ -2773,11 +3127,30 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                                     && k.firsts == guess.firsts
                                     && k.items == guess.items
                             };
+                            // Some of the items is said already where it is all of them.
+                            let only_some = (guess.items.as_ref()).is_some_and(|some| {
+                                let all = |k: &Guess| {
+                                    (k.items.as_ref()).is_some_and(|i| {
+                                        !i.some
+                                            && i.list == some.list
+                                            && (i.more.is_empty() || i.more == some.more)
+                                    })
+                                };
+                                some.some && !kept.iter().any(all)
+                            });
+                            let items = guess.items.as_ref().map(|i| i.some);
                             let now = match stage {
-                                Stage::Items => guess.items.is_some(),
-                                Stage::Asked => !matches!(guess.from, From::Made | From::Needed),
+                                Stage::Items => items == Some(false),
+                                Stage::Some => only_some,
+                                Stage::Asked => {
+                                    items.is_none()
+                                        && !matches!(guess.from, From::Made | From::Needed)
+                                }
                                 Stage::Made => guess.from == From::Made && !said(guess),
-                                Stage::Needed => guess.from != From::Made || !said(guess),
+                                Stage::Needed => {
+                                    (items != Some(true) || only_some)
+                                        && (guess.from != From::Made || !said(guess))
+                                }
                             };
                             if now && !kept.iter().any(known) {
                                 kept.push(guess.clone());
@@ -2786,7 +3159,14 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                     }
                 };
                 let mut settled = false;
-                for stage in [Stage::Items, Stage::Asked, Stage::Made, Stage::Needed] {
+                let stages = [
+                    Stage::Items,
+                    Stage::Some,
+                    Stage::Asked,
+                    Stage::Made,
+                    Stage::Needed,
+                ];
+                for stage in stages {
                     let all = |now: &Proving<'_>| {
                         (loops.iter())
                             .filter_map(|(slot, _)| now.kept.get(&(function, *slot)))
@@ -2795,7 +3175,9 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                     };
                     let before = all(&now);
                     match stage {
-                        Stage::Items | Stage::Asked | Stage::Made => add(&mut now, loops, stage),
+                        Stage::Items | Stage::Some | Stage::Asked | Stage::Made => {
+                            add(&mut now, loops, stage);
+                        }
                         Stage::Needed if settled => break,
                         Stage::Needed => {
                             let mut more = Guesser::new(program, at.function(program));
@@ -2807,7 +3189,7 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
                         }
                     }
                     let added = match stage {
-                        Stage::Items => all(&now) > 0,
+                        Stage::Items | Stage::Some => all(&now) > 0,
                         Stage::Made => all(&now) > before,
                         Stage::Asked | Stage::Needed => true,
                     };
@@ -2947,10 +3329,17 @@ fn drop_unkept(program: &Proving<'_>, at: At, tries: &mut Tries) -> Option<Round
     // What is asked nowhere is not proved.
     let asked = unit.keeping.take().expect("looked for");
     let known: BTreeSet<(usize, usize)> = asked.iter().map(|(slot, k, _)| (*slot, *k)).collect();
+    // Nor is what helps nothing: a proof is tried again where something is kept.
+    let needless = |slot: usize, k: usize| {
+        (guess(slot, k).items.as_ref()).is_some_and(|items| {
+            items.some
+                && matches!(items.list, Expr::Let(list) if unit.needless.contains(&(function, list)))
+        })
+    };
     let mut unkept: BTreeSet<(usize, usize)> = (program.kept.iter())
         .filter(|((of, _), _)| *of == function)
         .flat_map(|((_, slot), guesses)| (0..guesses.len()).map(|k| (*slot, k)))
-        .filter(|asked| !known.contains(asked))
+        .filter(|(slot, k)| !known.contains(&(*slot, *k)) || needless(*slot, *k))
         .collect();
     // The long ones go before anything is asked: what is taken to hold is in every
     // question.
