@@ -6110,7 +6110,7 @@ A menu with submenus could be written through a `List`, but a tree with `left: O
 - **Whether a choice takes a value is asked of each choice once** (Claude). A case that takes the value only by holding the same choice again is no answer to which case
   it is. So the check ends, and `3` is a `Positive` in `value Note is Option<Note> or Positive`, with nothing to choose between.
 
-## The same items in another order (G23, 2026-12-29)
+## The same items in another order (G24, 2026-12-29)
 
 SPEC §7.46.17; the second piece of step 2 of the list work.
 

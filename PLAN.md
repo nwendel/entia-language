@@ -82,7 +82,7 @@ Running:
      same path. What is asked is read through fields that are changed (also of the lines of an order, a state, `with`), through conditions and sums around a call, into the
      functions, actions and constructors that are called, however many calls are between. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4),
      five to six for three loops in each other (0.8 to 4.9, 1.2 to 6), a third longer for a large program.
-  2. Done (G23, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
+  2. Done (G24, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
      sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
      values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
   3. Open, next: only some of the items of a list, each once; the counts of `countBy` that add up to the count of the list; a loop that reads its list in another way than one item after the other
@@ -214,7 +214,7 @@ Done before it, the newest first:
      as items of one list or of a list divided in two. What a called command changes is read from its body. What is known of an order stays known when it is loaded
      again, by the command or by one it calls, also where another order was changed on the way. Time: 40 names of orders, or 500 calls that each change one, take under two
      seconds (a budget test); past 1,000 calls for one call it is `E0303` at once. A `db.json` written by hand with one identity twice is `BrokenDatabase` where it is read (`all_apart`).
-  Changing the items of a list in another order (`orderBy`) in a loop was `E0303` until G23 (SPEC §7.46.17). The test has to come before the change, since that is where the build asks (a rule, not a gap).
+  Changing the items of a list in another order (`orderBy`) in a loop was `E0303` until G24 (SPEC §7.46.17). The test has to come before the change, since that is where the build asks (a rule, not a gap).
 - Before that: "Save changed orders explicitly" (Niklas 2026-12-25: "explicit saves i think"; SPEC §7.28.3, §7.52.1), in one pull request, done:
   `FileDb.save(order)` is the only way a change is kept, for both stores and wherever the order comes from (a loop, a list, an option, another command); an action changes
   what its name holds and no store. A command that changes a store names it in its `uses`, always. `save` replaces the order the store has with that identity and fails with `NotFound` where
@@ -689,7 +689,7 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
     may hold the same aggregate for all the build knows after the first
     round, so `a.add(1)` puts `b` out of date (`E0303`).
   - A list put in another order (`orders |> orderBy(...)`) and then walked by a
-    loop that changes the items was `E0303`; it is accepted since G23.
+    loop that changes the items was `E0303`; it is accepted since G24.
   - (Closed 2026-12-28 by "Save changed orders explicitly": a command that changes a store
     names it in its `uses` block, and a command that only calls actions on an order it is given cannot fail with `NotFound`.)
   Left by 3a-1 (rule 9):

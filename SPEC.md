@@ -6783,7 +6783,7 @@ positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
 One proof reads at most 100,000 rounds this way (a list of 316 items
 counted inside `all` over it; 20,000 before Y2a), and reads at most 2,000,000 items of lists
-again in them (G23: a list that gets items in every round is not read again for each, but one
+again in them (G24: a list that gets items in every round is not read again for each, but one
 that is built anew in every round and grows is; before, such a build may not have ended. Where
 another name keeps the list as it was, its items are copied, and 32 of them count as one);
 past that, when the numbers are too far
@@ -8378,7 +8378,7 @@ the comparisons above, for which an `invariants` block says it.
 them holds of each round that is reached) and `rounds_keep_more` (what was proved first is not proved again with more). That each script asks these is trusted, as for every
 proof (§7.19.4).]**
 
-7.46.17 **A list built anew may have the same items in another order (G23, 2026-12-29).** `orderBy` puts each item of a list in its place among those before it, so a loop builds
+7.46.17 **A list built anew may have the same items in another order (G24, 2026-12-29).** `orderBy` puts each item of a list in its place among those before it, so a loop builds
 a new list in every round. That nothing got lost and nothing came twice had to be believed, or was `E0311`:
 
 ```entia
