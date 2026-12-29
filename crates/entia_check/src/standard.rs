@@ -1765,8 +1765,7 @@ pub fn problems() -> Vec<String> {
                 .as_ref()
                 .is_some_and(|f| f.intrinsic.is_none())
                 || syntax.decl.as_ref().is_some_and(|d| {
-                    d.kind == DeclKind::Shape
-                        || (d.kind == DeclKind::Value && d.intrinsic.is_none())
+                    matches!(d.kind, DeclKind::Shape | DeclKind::Value) && d.intrinsic.is_none()
                 })
         })
         .map(|(path, syntax)| crate::File { path, syntax })
