@@ -1,0 +1,3 @@
+function isLate(o: Order): Bool {
+    return o.life is LateLife
+}

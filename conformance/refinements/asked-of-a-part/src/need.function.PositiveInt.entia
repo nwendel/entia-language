@@ -1,0 +1,3 @@
+function need(n: PositiveInt): Int {
+    return n
+}

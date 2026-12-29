@@ -1,0 +1,34 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.1"
+  ],
+  "description": "Always true, a sibling and what fits no `Payment` stay errors where a choice is refined, and so does what a function gives for everything it is given.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0226",
+      "file": "always.function.BigPay.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "coin.function.Coin.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "forAll.function.function.entia",
+      "line": 2,
+      "column": 17
+    },
+    {
+      "code": "E0226",
+      "file": "sibling.function.OtherPay.entia",
+      "line": 2,
+      "column": 17
+    }
+  ]
+}

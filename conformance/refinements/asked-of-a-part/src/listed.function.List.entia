@@ -1,0 +1,6 @@
+function listed(ns: List<Int>): Int {
+    if ns is FewOf {
+        return fewOf(ns)
+    }
+    return 0
+}

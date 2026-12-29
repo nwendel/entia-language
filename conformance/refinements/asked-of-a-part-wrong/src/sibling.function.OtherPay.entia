@@ -1,0 +1,3 @@
+function sibling(p: OtherPay): Bool {
+    return p is BigPay
+}

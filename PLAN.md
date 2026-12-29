@@ -113,10 +113,10 @@ Done before it, the newest first:
 
 - "Test a value's rules with `is`" (Niklas 2026-12-25: "queue it"; G33, SPEC §7.61.1). The rule: `e is R` asks whether `e` keeps the rules of the refinement `R`, for everything that `R` refines
   and in every place where `is` can be written, and where it is true `e` counts as an `R`. Done, in one pull request: `if text is OrderNo { ... }`, `n is not PositiveInt`, `n is Small or Large`, an enumeration
-  (`text is AuditOption`), a refinement of a value, a choice or a function type, and one of the few things that something can be (`found is PositiveInt` for an `Option<Int>`, a `GoldCard` that refines a case, what `try` gave). It works in
+  (`text is AuditOption`), a refinement of a value, a choice, a state or a function type, a `Card` asked for a refinement of `Payment`, an `Employee` for one of `Person`, and one of the few things that something can be (`found is PositiveInt` for an `Option<Int>`, a `GoldCard` that refines a case, what `try` gave). It works in
   rules, tests, lambdas and loops of every body; `texts |> where(lambda text => text is OrderNo)` is a `List<OrderNo>`. Nothing is converted: `n is PositiveInt` with a text is an error (Niklas: "perfect").
   The prover and Lean needed nothing new for it: such a test is a function of the program there.
-  Limits there will always be: `when` does not take refinements, since a value may keep the rules of several or of none; and a refinement whose rules ask for itself is `E0248`.
+  Limits there will always be: `when` does not take refinements, since a value may keep the rules of several or of none; and a refinement whose rules ask for itself is `E0248`; and what a function gives for everything it can be given cannot be asked in a run.
 - "Let constants hold only values" (Niklas 2026-12-29: "not sure if we should allow non-value constants tbh", then "yes"; G29, SPEC §7.42.2). The rule: a constant is a value or a function and holds
   nothing else, however deep; never an aggregate or an entity. Done, in one pull request, for a constant on its own, of a type, with its type written or not, and one that a shape asks for:
   `constant firstOrder := Order.create(1)` and `constant all: List<Order> := []` are `E0298` (`E0232` for an entity). `Identity<Order>`, functions that take or give an order, and `Order.create(1).total` stay allowed.

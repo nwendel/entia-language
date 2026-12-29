@@ -1,0 +1,3 @@
+function fewOf(p: FewOf): Int {
+    return 9
+}

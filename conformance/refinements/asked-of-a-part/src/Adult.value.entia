@@ -1,0 +1,5 @@
+value Adult refines Person {
+    invariants {
+        adult: value.age >= 18
+    }
+}

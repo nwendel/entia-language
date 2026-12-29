@@ -1,0 +1,3 @@
+value Job {
+    title: String
+}

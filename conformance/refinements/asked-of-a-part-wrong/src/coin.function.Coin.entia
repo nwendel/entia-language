@@ -1,0 +1,3 @@
+function coin(p: Coin): Bool {
+    return p is BigPay
+}

@@ -4,6 +4,8 @@
 //! ask it in one way, and what they tell is known where it holds.
 
 use super::Expect;
+use super::fitting::Way;
+use super::holding::Asks;
 use super::known::{Fact, Facts, Said, either, has, is_place, is_read, reads};
 use super::{
     Added, Checker, Cx, Expr, IDENTITY_VALUE, Places, Scope, Signature, Stmt, Typed, by_identity,
@@ -38,9 +40,10 @@ enum Few {
 enum Named {
     /// The one of the few with this number.
     One(usize),
-    /// What keeps the rules of these refinements: all of it, or what it is
-    /// where it is the one with this number.
-    Kept(Option<usize>, Vec<usize>),
+    /// What becomes one of a refinement in one of these ways, and keeps the rules
+    /// it has to keep for that: all of it, or what it is where it is the one of
+    /// the few with this number.
+    Kept(Vec<(Option<usize>, Way)>),
 }
 
 impl Few {
@@ -989,9 +992,10 @@ impl<'a> Checker<'a> {
         }))
     }
 
-    /// Where `of` is a function, also one that has no type by itself, as a lambda
-    /// and the name of a function, and `cases` name a refinement of a function
-    /// type: it is read as one of that type. `None` where it is not so.
+    /// Where `of` is a function and `cases` name a refinement: it is read as one of
+    /// the function type that is refined, also one that has no type by itself, as a
+    /// lambda and the name of a function, or else as what it is. `None` where it is
+    /// not so.
     fn asked_function(
         &mut self,
         cx: &Cx<'_, 'a>,
@@ -1000,14 +1004,22 @@ impl<'a> Checker<'a> {
         cases: &[&Pattern],
         when: bool,
     ) -> Option<Option<Asked>> {
-        let mut refined = cases.iter().filter_map(|c| self.refinement_named(c));
-        let ty = refined.find_map(|ty| match ty.plain() {
-            Ty::Function { .. } => Some(ty.plain().clone()),
-            _ => None,
-        })?;
-        if when || !matches!(self.peek(cx, scope, of), None | Some(Ty::Function { .. })) {
+        let refined: Vec<Ty> = (cases.iter())
+            .filter_map(|c| self.refinement_named(c))
+            .collect();
+        if when || refined.is_empty() {
             return None;
         }
+        let of_function = refined.iter().find_map(|ty| match ty.plain() {
+            Ty::Function { .. } => Some(ty.plain().clone()),
+            _ => None,
+        });
+        // One that may be a case of what is refined is read as what it is.
+        let ty = match (self.peek(cx, scope, of), of_function) {
+            (None | Some(Ty::Function { .. }), Some(ty)) => ty,
+            (Some(ty @ Ty::Function { .. }), None) => ty,
+            _ => return None,
+        };
         let of_type = self.check(cx, scope, of, &ty).expr;
         Some(of_type.map(|read| Asked {
             few: Few::Value(ty.clone()),
@@ -1030,7 +1042,9 @@ impl<'a> Checker<'a> {
         if let Some(asked) = self.asked_function(cx, scope, of, cases, when) {
             return asked;
         }
-        if let Some(asked) = self.asked_state(cx, scope, of, cases, quiet) {
+        // A dimension of which a refinement is asked is read as the value it is.
+        let kept = !when && cases.iter().any(|c| self.refinement_named(c).is_some());
+        if !kept && let Some(asked) = self.asked_state(cx, scope, of, cases, quiet) {
             return asked;
         }
         let text = called(of);
@@ -1192,32 +1206,62 @@ impl<'a> Checker<'a> {
             .filter(|ty| matches!(ty, Ty::Refined { .. }))
     }
 
-    /// What `pattern` names of `asked` where it is a refinement of its type or of
-    /// one of the few it can be: of that which is refined in the fewest steps.
+    /// What `pattern` names of `asked` where it is a refinement that `asked`
+    /// becomes where its rules hold, or else that some of the few it can be become:
+    /// what a call takes of the same value (SPEC.md §7.61.1).
     fn kept_of(&self, asked: &Asked, pattern: &Pattern) -> Option<Named> {
         let asks = self.refinement_named(pattern)?;
-        let mut parts = vec![(None, asked.ty.clone())];
-        match &asked.few {
-            Few::Option(inner) => parts.push((Some(1), Some(inner.clone()))),
-            Few::Choice(choice) => {
-                let cases = self.choice_cases(choice).into_iter().enumerate();
-                parts.extend(cases.map(|(k, ty)| (Some(k), ty)));
-            }
-            Few::Tried(cases) => {
-                let cases = cases.iter().enumerate();
-                parts.extend(cases.map(|(k, (ty, _))| (Some(k), Some(ty.clone()))));
-            }
-            Few::Enumeration(..) | Few::State { .. } | Few::Value(_) => {}
-        }
+        let parts: Vec<(usize, Ty)> = match &asked.few {
+            Few::Option(inner) => vec![(1, inner.clone())],
+            Few::Choice(choice) => (self.choice_cases(choice).into_iter().enumerate())
+                .filter_map(|(k, ty)| Some((k, ty?)))
+                .collect(),
+            Few::Tried(cases) => (cases.iter().enumerate())
+                .map(|(k, (ty, _))| (k, ty.clone()))
+                .collect(),
+            Few::Enumeration(..) | Few::State { .. } | Few::Value(_) => Vec::new(),
+        };
         // One that is itself one of the few is that one.
-        if parts.iter().any(|(_, ty)| ty.as_ref() == Some(&asks)) {
+        if parts.iter().any(|(_, ty)| *ty == asks) {
             return None;
         }
-        (parts.into_iter())
-            .filter_map(|(k, ty)| Some((k, self.narrowing(&ty?, &asks)?)))
-            .filter(|(_, steps)| !steps.is_empty())
-            .min_by_key(|(_, steps)| steps.len())
-            .map(|(k, steps)| Named::Kept(k, steps))
+        let mut ways = Vec::new();
+        if let Some(ty) = &asked.ty {
+            if self.never_asked(ty, &asks) {
+                return None;
+            }
+            ways.extend(self.way(ty, &asks).map(|way| (None, way)));
+        }
+        if ways.is_empty() {
+            let each = parts.iter().map(|(k, ty)| (Some(*k), self.way(ty, &asks)));
+            ways.extend(each.filter_map(|(k, way)| Some((k, way?))));
+        }
+        let asked = !ways.is_empty() && !ways.iter().any(|(_, way)| self.for_every_input(way));
+        asked.then_some(Named::Kept(ways))
+    }
+
+    /// Whether what is a `ty` by its type is always one of the refinement `asks`,
+    /// or is one of another refinement of the same base.
+    fn never_asked(&self, ty: &Ty, asks: &Ty) -> bool {
+        match self.way(ty, asks) {
+            Some(way) => !self.proves(&way),
+            None => super::siblings(ty, asks).is_some(),
+        }
+    }
+
+    /// Whether something is to be proved of what a function gives for whatever it
+    /// is given, which no run can ask.
+    fn for_every_input(&self, way: &Way) -> bool {
+        let such = |way: &Way| {
+            matches!(
+                way,
+                Way::Remade {
+                    found: Ty::Function { .. },
+                    ..
+                }
+            ) && self.proves(way)
+        };
+        self.any_way(way, &such, &mut Vec::new())
     }
 
     /// A report that `asked`, a value of type `ty`, cannot be asked whether it
@@ -1249,20 +1293,27 @@ impl<'a> Checker<'a> {
         };
         let base = ty_text(&base);
         let target = self.refinement_named(pattern).expect("found above");
-        let message = if self.narrowing(ty, &target).is_some() {
+        let way = self.way(ty, &target);
+        let message = if way.as_ref().is_some_and(|way| self.for_every_input(way)) {
+            format!(
+                "{text} has the type `{found}`; whether it is `{written}` hangs on what a function \
+                 in it gives for everything it can be given, which no run can ask"
+            )
+        } else if way.is_some() {
             format!(
                 "{text} has the type `{found}`, so it is always `{written}`: leave the test out"
             )
-        } else if ty.plain() == target.plain() && matches!(ty, Ty::Refined { .. }) {
+        } else if let Some(siblings) = super::siblings(ty, &target) {
+            let shared = ty_text(&siblings.base);
             format!(
                 "{text} has the type `{found}`, and `{written}` refines `{base}`: neither of the two \
                  refines the other, so they do not mix; to ask it on purpose, name the value with \
-                 a `let` of the type `{base}` first"
+                 a `let` of the type `{shared}` first"
             )
         } else {
             format!(
                 "{text} has the type `{found}`, and `{written}` refines `{base}`: `is` asks about \
-                 the rules only, so the type must be one that `{written}` refines"
+                 the rules only, so the type must be one that fits `{base}`"
             )
         };
         self.report(
@@ -1276,6 +1327,13 @@ impl<'a> Checker<'a> {
     fn which(&mut self, scope: &Scope<'_>, asked: &Asked, pattern: &Pattern) -> Option<usize> {
         let written = pattern_text(pattern);
         if let Few::Value(ty) = &asked.few {
+            self.not_a_refinement_of(scope, asked, ty, pattern);
+            return None;
+        }
+        if let (Some(ty), Some(asks)) = (&asked.ty, self.refinement_named(pattern))
+            && !self.names_of(&asked.few).contains(&written)
+            && self.never_asked(ty, &asks)
+        {
             self.not_a_refinement_of(scope, asked, ty, pattern);
             return None;
         }
@@ -1479,11 +1537,34 @@ impl<'a> Checker<'a> {
 
     /// Whether `of`, which `asked` reads, is what `named` says.
     fn is_named(&mut self, few: &Few, of: &Expr, named: &Named) -> Option<Expr> {
-        let (k, refinements) = match named {
+        let ways = match named {
             Named::One(k) => return self.is_number(few, of.clone(), *k),
-            Named::Kept(None, refinements) => return self.keeps_rules(refinements, of),
-            Named::Kept(Some(k), refinements) => (*k, refinements),
+            Named::Kept(ways) => ways,
         };
+        (ways.iter())
+            .map(|(k, way)| match k {
+                None => self.keeps(way, of.clone()),
+                Some(k) => self.is_and_keeps(few, of, *k, way),
+            })
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .reduce(|a, b| Expr::Or(Box::new(a), Box::new(b)))
+    }
+
+    /// Whether `of` keeps all it has to keep to become another as `way` says.
+    fn keeps(&mut self, way: &Way, of: Expr) -> Option<Expr> {
+        // A body that is read for every type makes no function.
+        if self.witnessing.is_some() && self.remakes(way) {
+            return None;
+        }
+        match self.proves(way) {
+            true => self.holds(way, Asks::All, of),
+            false => Some(Expr::Bool(true)),
+        }
+    }
+
+    /// Whether `of` is number `k` of what it can be, and keeps what `way` asks.
+    fn is_and_keeps(&mut self, few: &Few, of: &Expr, k: usize, way: &Way) -> Option<Expr> {
         let held = match few {
             Few::Option(_) => Expr::Held(Box::new(of.clone())),
             Few::Choice(choice) => Expr::CaseOf {
@@ -1495,8 +1576,10 @@ impl<'a> Checker<'a> {
             Few::Enumeration(..) | Few::State { .. } | Few::Value(_) => return None,
         };
         let is = self.is_number(few, of.clone(), k)?;
-        let keeps = self.keeps_rules(refinements, &held)?;
-        Some(Expr::And(Box::new(is), Box::new(keeps)))
+        Some(match self.keeps(way, held)? {
+            Expr::Bool(true) => is,
+            keeps => Expr::And(Box::new(is), Box::new(keeps)),
+        })
     }
 
     fn asks_one_of(&mut self, asked: &Asked, named: &[Named]) -> Option<Expr> {

@@ -1,0 +1,5 @@
+value FewOf refines Many {
+    invariants {
+        few: value is List<PositiveInt> implies count(value) < 3
+    }
+}

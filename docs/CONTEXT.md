@@ -6252,6 +6252,7 @@ SPEC §7.61.1; asked for by Niklas ("queue it").
 
 - **One rule**: `e is R` is what the rules of `R` say of `e`, for everything that `R` refines. An enumeration is a refinement, so `text is AuditOption` came with it, and so did a refinement of one of the few
   things that something can be (`found is PositiveInt` for an `Option<Int>`).
+- **What a call takes, `is` asks**: `e is R` is allowed where `e` fits an `R` with something to prove, by the one rule for what fits (§7.63), and asks what would have to be proved. So a `Card` is asked whether it is a `BigPay` that refines `Payment`.
 - **Never a conversion, never a quiet `false`** (Niklas 2026-12-25, "perfect"): `n is PositiveInt` with a `String` is a build error, since no `String` can be one. For the same reason what is always true is one.
 - **The type stays** (Claude's pick): after `text is OrderNo`, `text` is still a `String`, of which it is proved that it fits an `OrderNo`. Had it become one, a value that is known to be of two refinements would need two types,
   and `text = other` would be an error between siblings inside the `if` only.

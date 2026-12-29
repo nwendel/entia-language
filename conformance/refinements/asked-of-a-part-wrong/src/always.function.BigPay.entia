@@ -1,0 +1,3 @@
+function always(p: BigPay): Bool {
+    return p is BigPay
+}

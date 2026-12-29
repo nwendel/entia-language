@@ -1,0 +1,11 @@
+action Order.close(day: Int) {
+    if self.life is not LateLife {
+        return
+    }
+    if self.life is Open {
+        self.life := Closed {
+            by := late(self.life)
+            day := day
+        }
+    }
+}

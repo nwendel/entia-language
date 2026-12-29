@@ -1,0 +1,6 @@
+function another(p: Payment): Int {
+    if p is Card and p is not BigPay {
+        return big(p)
+    }
+    return 0
+}

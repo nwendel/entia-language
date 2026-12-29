@@ -1,0 +1,7 @@
+function both(p: Payment): List<Bool> {
+    return [
+        p is GoldCard and p is BigPay,
+        p is BigPay and p is GoldCard,
+        p is Card implies p is not BigPay
+    ]
+}

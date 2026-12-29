@@ -1,0 +1,3 @@
+function mixed(m: Mixed): Bool {
+    return m is BigPay
+}

@@ -1,0 +1,6 @@
+value BigPay refines Payment {
+    invariants {
+        big: value is Card implies value.number > 40
+        bigCash: value is Cash implies value.amount > 40
+    }
+}

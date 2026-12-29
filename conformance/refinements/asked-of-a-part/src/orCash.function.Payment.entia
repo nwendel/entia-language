@@ -1,0 +1,8 @@
+function orCash(p: Payment): Int {
+    if p is Cash {
+        return 0
+    } else if p is BigPay {
+        return big(p) + p.number
+    }
+    return -1
+}

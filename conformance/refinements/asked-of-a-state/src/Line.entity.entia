@@ -1,0 +1,8 @@
+entity Line {
+    identity code: Int
+    life: Life
+
+    invariants {
+        good: life is Closed or LateLife
+    }
+}

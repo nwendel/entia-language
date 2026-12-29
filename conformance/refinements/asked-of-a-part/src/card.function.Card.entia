@@ -1,0 +1,6 @@
+function card(c: Card): Int {
+    if c is BigPay {
+        return big(c)
+    }
+    return 0
+}

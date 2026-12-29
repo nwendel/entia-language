@@ -1,0 +1,6 @@
+value LateLife refines Life {
+    invariants {
+        late: value is Open implies value.by > 3
+        lateDay: value is Closed implies value.day > 3
+    }
+}

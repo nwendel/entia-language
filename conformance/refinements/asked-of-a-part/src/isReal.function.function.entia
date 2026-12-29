@@ -1,0 +1,3 @@
+function isReal(g: function(Int): Int): Bool {
+    return g is RealFun
+}

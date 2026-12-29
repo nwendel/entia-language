@@ -1,0 +1,25 @@
+command go(n: Int) {
+    uses {
+        Console
+    }
+
+    let one := Card {
+        number := n
+    }
+    let cash := Cash {
+        amount := n
+    }
+    Console.write("{orCash(one)} {orCash(cash)} {cases(one)} {cases(cash)}")
+    Console.write(
+        "{count(both(one) |> where(lambda b => b))} {count(both(cash) |> where(lambda b => b))}"
+    )
+    Console.write("{ageOf(Employee { age := n, title := "a" })}")
+    Console.write("{card(one)} {maybe(one)} {maybe(none)}")
+    Console.write("{mixed(one)} {mixed(cash)} {mixed(Coin { size := n })}")
+    Console.write("{inside(n)} {listed([1, n])} {listed([1, n, 3])}")
+    Console.write("{isReal(lambda x => x + n)}")
+    let made := try half(n)
+    if made is BigPay {
+        Console.write("made {made.number} {big(made)}")
+    }
+}

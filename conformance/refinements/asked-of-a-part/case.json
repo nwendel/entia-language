@@ -1,0 +1,41 @@
+{
+  "milestone": "G33",
+  "spec": [
+    "7.61.1",
+    "7.63.1",
+    "7.31.4"
+  ],
+  "description": "What a call takes as an `R` is asked with `is R`: a `Card` for a refinement of the choice `Payment`, also after another test, in either order and in a `when`; a combination for a refinement of one side; a number for a refinement of a choice that holds a refined number; a list for its items; a function that is a case; and those of the few that fit, also of what `try` gave.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "go",
+      "arguments": [
+        "3"
+      ],
+      "stdout": "-1 0 2 3\n1 1\n0\n0 0 0\nfalse false false\n10 9 0\ntrue\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "50"
+      ],
+      "stdout": "51 0 1 11\n0 1\n50\n1 1 0\ntrue true false\n0 9 0\ntrue\nmade 50 1\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "150"
+      ],
+      "stdout": "151 0 1 11\n2 1\n150\n1 1 0\ntrue true false\n0 9 0\ntrue\nmade 150 1\n"
+    },
+    {
+      "command": "go",
+      "arguments": [
+        "-1"
+      ],
+      "stdout": "-1 0 2 3\n1 1\n0\n0 0 0\nfalse false false\n0 0 0\ntrue\n"
+    }
+  ]
+}
