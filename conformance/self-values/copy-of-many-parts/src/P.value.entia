@@ -1,0 +1,18 @@
+value P {
+    f0: Option<Int>
+    f1: Option<Int>
+    f2: Option<Int>
+    f3: Option<Int>
+    f4: Option<Int>
+    f5: Option<Int>
+    f6: Option<Int>
+    f7: Option<Int>
+    f8: Option<Int>
+    f9: Option<Int>
+    f10: Option<Int>
+    f11: Option<Int>
+    f12: Option<Int>
+    f13: Option<Int>
+    f14: Option<Int>
+    f15: Option<Int>
+}

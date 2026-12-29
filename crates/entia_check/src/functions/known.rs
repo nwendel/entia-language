@@ -84,9 +84,14 @@ pub(super) enum Step {
     Part,
 }
 
-/// How much is known at most of a copy of a value. One written with another in it
-/// twice, and that one with a third in it twice, has twice as many parts for each.
-const MOST_COPIED: usize = 200;
+/// How much is known at most of a copy of a value, but for what is up to
+/// [`FIELDS_COPIED`] fields deep in it. Where nothing is shared, each is written
+/// somewhere; but a value with another in it twice, and that one with a third in it
+/// twice, has twice as many for each.
+const MOST_COPIED: usize = 1000;
+
+/// How deep in fields all is known of a copy.
+const FIELDS_COPIED: usize = 3;
 
 /// The part that `e` is read of, where it is a part.
 fn part_of(e: &Expr) -> Option<&Expr> {
@@ -102,11 +107,44 @@ fn part_of(e: &Expr) -> Option<&Expr> {
     }
 }
 
+/// `of`, which reads a part of `from`, as it is read of `to`; `Err` where that is not
+/// to be seen from the parts alone.
+fn moved(of: &Expr, from: &Expr, to: &Expr) -> Result<Option<Expr>, ()> {
+    let mut around = 0;
+    let mut e = of;
+    while e != from {
+        match part_of(e) {
+            Some(inner) => {
+                around += 1;
+                e = inner;
+            }
+            None if matches!(e, Expr::Param(_) | Expr::Let(_)) => return Ok(None),
+            None => return Err(()),
+        }
+    }
+    let mut out = of.clone();
+    let mut place = &mut out;
+    for _ in 0..around {
+        place = place.children_mut().pop().expect("what it is a part of");
+    }
+    place.clone_from(to);
+    Ok(Some(out))
+}
+
 /// Of `facts` those of the parts that are least deep.
 fn nearest(mut facts: Facts) -> Facts {
     if facts.len() > MOST_COPIED {
-        facts.sort_by_cached_key(|f| std::iter::successors(Some(&f.of), |e| part_of(e)).count());
-        facts.truncate(MOST_COPIED);
+        let places = |f: &Fact| {
+            let places = std::iter::successors(Some(&f.of), |e| part_of(e));
+            places.map(|e| matches!(e, Expr::Field { .. })).collect()
+        };
+        let depth = |f: &Fact| {
+            let places: Vec<bool> = places(f);
+            (places.iter().filter(|field| **field).count(), places.len())
+        };
+        facts.sort_by_cached_key(depth);
+        let near = facts.partition_point(|f| depth(f).0 <= FIELDS_COPIED);
+        facts.truncate(near.max(MOST_COPIED));
     }
     facts
 }
@@ -625,14 +663,19 @@ impl Known {
                 _ => None,
             })
         };
-        let facts = (self.here.facts.iter())
-            .filter(|fact| has(&fact.of, from))
-            .filter_map(|fact| {
-                let rest = within(&fact.of, &Expr::Bool(true))?;
-                (rest != fact.of && !changed(&rest)).then_some(())?;
-                let of = within(&fact.of, to)?;
-                Some(Fact { of, ..fact.clone() })
-            });
+        let facts = (self.here.facts.iter()).filter_map(|fact| {
+            match moved(&fact.of, from, to) {
+                Ok(of) => {
+                    let (left, asked) = (fact.left.clone(), fact.asked.clone());
+                    return of.map(|of| Fact { of, left, asked });
+                }
+                Err(()) => has(&fact.of, from).then_some(())?,
+            }
+            let rest = within(&fact.of, &Expr::Bool(true))?;
+            (rest != fact.of && !changed(&rest)).then_some(())?;
+            let of = within(&fact.of, to)?;
+            Some(Fact { of, ..fact.clone() })
+        });
         nearest(facts.collect())
     }
 

@@ -109,7 +109,7 @@ Done before it, the newest first:
   3. Done: an entity that owns itself (`inner: List<Task>` in `Task`), which is refused (`E0900`), made `entia check` end with a stack overflow
      where a body needed its rules, as an action with a loop over them does. The rules of the entities in an entity are gone into once for each type.
      And a value that holds the same one twice, and that one another twice (`let b := Tree { left := a, right := a }`), took three times as long to check for each level,
-     ten levels 20 seconds; now sixteen take 2.
+     ten levels 20 seconds; now ten take 1, sixteen 6.
   Left, each for good reason:
   - A type that is itself by what it *is*, not by what it holds, stays refused (`E0208`; `value Ping is Pong or Int` with `value Pong is Ping or String`): a limit there will
     always be, as `3` would be a `Ping` in as many ways as one likes.
@@ -1381,6 +1381,11 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- Should a constant on a type always be of that type (`Language.english` a `Language`), now that one can stand on its own (`maxOrderLines` in place of `Order.maxLines`)? Open
+  (Niklas 2026-12-29: "not right now, just something to think about"). It would take away `Order.maxLines := 50`, and a shape could only ask for a constant of the type itself.
+- Decided, not to be built: a rule in `invariants` or `requires` does not count on the rules above it being true (Niklas 2026-12-29: "i think order should not matter"). A rule says itself
+  when it applies, with `implies`. In one way the order does matter today: a rule may read what the rules above it say is there (SPEC §7.12.11), so with `n: Option<Int>` the rule `big: n > 3` is
+  right after `there: not (n is none)` and `E0226` before it. Whether that changes is not decided.
 - A constant whose rule makes a list of 40,000 to 60,000 items one by one takes `entia check` over 50 seconds, while 30,000 and 200,000 are quick (found in the review of PR 116,
   2026-12-28; it was so before). The cause is not known.
 - Queries of a database and what a command has changed (Niklas 2026-12-28: "some of the loading stuff might get tricky when we start to do queries"). A query
