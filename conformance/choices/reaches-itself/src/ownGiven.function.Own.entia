@@ -1,0 +1,3 @@
+function ownGiven(given: Own): Own {
+    return true
+}

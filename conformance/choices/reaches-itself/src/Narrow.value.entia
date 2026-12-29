@@ -1,0 +1,5 @@
+value Narrow refines Wide {
+    invariants {
+        same: value = value
+    }
+}

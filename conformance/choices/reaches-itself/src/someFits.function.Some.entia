@@ -1,0 +1,3 @@
+function someFits(given: Some): Some {
+    return [given, []]
+}

@@ -1,0 +1,12 @@
+function groups(): List<Mixed> {
+    return [
+        group(Group {
+            items := [
+                1,
+                Group {
+                    items := [2]
+                }
+            ]
+        })
+    ]
+}

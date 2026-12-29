@@ -1,0 +1,19 @@
+{
+  "milestone": "G22",
+  "spec": [
+    "7.63.1"
+  ],
+  "description": "A value that is of the choice expected already stays as it is, whatever cases it has that take it too: `Wide` has the case `Basic`, which takes a list as well, and a `Wide` holding a `List<Basic>` is given back, kept and listed as that.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "all",
+      "stdout": "{\"function\":\"all\",\"result\":\"ok\",\"value\":[{\"List<Basic>\":[{\"Bool\":true}]},{\"List<Basic>\":[{\"Bool\":true}]},{\"List<Basic>\":[{\"Bool\":true}]},{\"List<Basic>\":[{\"Bool\":true}]}]}\n"
+    },
+    {
+      "command": "equal",
+      "stdout": "{\"function\":\"equal\",\"result\":\"ok\",\"value\":true}\n"
+    }
+  ]
+}

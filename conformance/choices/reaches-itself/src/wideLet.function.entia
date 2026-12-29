@@ -1,0 +1,4 @@
+function wideLet(): Int {
+    let made: Wide := true
+    return 1
+}

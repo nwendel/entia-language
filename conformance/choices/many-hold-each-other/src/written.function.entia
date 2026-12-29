@@ -1,0 +1,3 @@
+function written(): Part9 {
+    return true
+}

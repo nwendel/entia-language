@@ -1,0 +1,3 @@
+function someSame(given: Some): Bool {
+    return given = true
+}

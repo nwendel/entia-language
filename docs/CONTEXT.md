@@ -6088,3 +6088,10 @@ SPEC §7.46.16; step 2 of the list work (Niklas 2026-12-26: "We are really strug
 - **A loop of no rounds has no last round.** What was guessed of the round's number or of the items walked so far was first taken to hold after every loop; with `1 to count(xs) - 1` and an empty list that proved
   something false (found by random programs, `loops/not-what-rounds-keep`). It holds after the loop only where a round ran.
 - **A guess about a function is not read inside its own guess**, and a guess has a limit on its size: a long row of `if`s doubles it for each one.
+
+## A value may contain itself (decided 2026-12-25, built from 2026-12-28)
+
+A menu with submenus could be written through a `List`, but a tree with `left: Option<Tree>` was refused: a limit by place. Niklas: "queue it". SPEC §5.3, §7.29.4.
+
+- **Whether a choice takes a value is asked of each choice once** (Claude). A case that takes the value only by holding the same choice again is no answer to which case
+  it is. So the check ends, and `3` is a `Positive` in `value Note is Option<Note> or Positive`, with nothing to choose between.

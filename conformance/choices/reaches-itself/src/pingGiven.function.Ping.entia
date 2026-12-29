@@ -1,0 +1,3 @@
+function pingGiven(given: Ping): Ping {
+    return true
+}

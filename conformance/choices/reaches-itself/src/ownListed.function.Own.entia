@@ -1,0 +1,3 @@
+function ownListed(given: Own): Own {
+    return [given, [], true]
+}

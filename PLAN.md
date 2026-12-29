@@ -77,9 +77,9 @@ Running:
   where nobody can guess. In four pull requests:
   1. Done: the guesses, for every loop in functions, commands, constructors, actions and deletions, in loops in loops, and in functions that are called: the highest of a list, running totals,
      a sorted list that a `where`, an insert or `orderBy` leaves sorted, what a call in a round needs of the rounds before, what a round returns, how the numbers and lengths of lists
-     that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 135 of the 172 true promises of the trials about loops that
+     that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 136 of the 172 true promises of the trials about loops that
      change what they read are accepted, was 87. The one way the prover had for an aggregate's invariants in an action's loop is the
-     same path. A promise that cannot be proved may take up to twice as long to refuse.
+     same path. A promise that cannot be proved takes longer to refuse: a fifth to two thirds longer for the slowest known.
   2. Open, next: a list built anew has the same items as another in a different order, or some of them, each once: `orderBy`, `reversed`, an item put in its place. With it the sum of a sorted list, changing orders
      in a loop over `FileDb.all() |> orderBy(...)` (`E0303` today), and the counts of `countBy` that add up to the count of the list. Also here: a loop that reads its list in another way than one item after the other
      (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today.
@@ -87,6 +87,16 @@ Running:
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute.
   4. Open: `firstItems` in `standard` (Niklas 2026-12-28: "an ordinary function"), so that a written rule can say "the items so far": `marks |> firstItems(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.
+- "Let values contain themselves" (Niklas 2026-12-25: "queue it"; G22, 7 below). The rule for the whole build: a value may hold itself, directly or through others,
+  wherever a value of it can be made, that is, where it can end: an empty list, a `none`, another case, another state. One that can never be made is refused.
+  One rule for a `List`, an `Option`, a choice and a state. In several pull requests:
+  1. Done: a choice that reaches itself (`value Own is Own or Int`, two choices with each other as a case, `value Maybe is Option<Maybe> or Int`, a refinement of a
+     choice as its case) is still refused, and no longer makes `entia check` end with a stack overflow where a body gives it a value that fits no case. The rule: whether a
+     choice takes a value is asked of each choice once, in every place that asks. Before it, `entia run` in a folder with such a choice crashed.
+     Found on the way and fixed: a value that was of the choice expected already could change its case when it was given back (`value Basic is Bool or List<Basic> or List<Int>`,
+     `value Wide is List<Basic> or Basic`: a `Wide` holding a `List<Basic>` became one holding a `Basic`, not equal to the one it was). And checking two groups of choices
+     that hold each other took longer for each way from one to another; each pair of types is asked of once now.
+  2. Open: the rule itself, in the checker, the run, the prover and Lean.
 
 Done before it, the newest first:
 

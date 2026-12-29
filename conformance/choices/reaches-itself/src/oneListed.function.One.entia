@@ -1,0 +1,3 @@
+function oneListed(given: One): One {
+    return [given, [], true]
+}

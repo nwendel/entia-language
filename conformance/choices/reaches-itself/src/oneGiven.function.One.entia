@@ -1,0 +1,3 @@
+function oneGiven(given: One): One {
+    return true
+}
