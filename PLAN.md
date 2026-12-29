@@ -104,7 +104,16 @@ Running:
 
 Done before it, the newest first:
 
-- "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
+- "Let constants stand on their own" (Niklas 2026-12-28: "the idea that constants always hang off a type is probably a mistake since i am forced to have empty types
+  just to hold some of them", 2026-12-29: "yes go with this"; G23, SPEC §7.42). The rule for the whole build: a constant is declared, imported, used, checked and run in one
+  way, and the type before its name is optional. Done, in one pull request: `constant workingDays := [1, 2, 3, 4, 5]` in `workingDays.constant.entia`, used as `workingDays` in every
+  body and rule, imported as `constant workingDays`. It shares its name with no function or command. What is nearer goes first (a parameter, a `let`, a field in a rule),
+  by the rule there was for a function given by its name. With it: a constant of a type that is a function can be called, `Int.small(2)` and `2 |> Int.small()`, as every other value that is one, also one that a shape
+  asks for, whose type may have the type parameter in it (`constant Item.next: function(Item): Item`). A constant and a constructor of one name (`Order.create`) are `E0200`.
+  Found on the way and fixed: a constant of a type with the name `constant` (`Cup.constant`) was not seen as one, so its rules were not checked.
+  `constantsOf()` still gives the constants that belong to the type. The AUDIT and SDQ app has four empty values that only hold constants; they go in "Rework the AUDIT console app".
+  Limit there will always be: like functions, two folders cannot each have one of the same name (SPEC §1.5.6).
+- Before that: "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
   the whole build: look for work that is done for nothing and take it out, so that `entia check` and `entia run` are faster too, and drop no test and no check. In
   three pull requests:
   1. Done: a run makes machine code only for what it uses. Of a small `entia run` two thirds of the work was making it for the whole program,
@@ -3069,6 +3078,8 @@ current queue is in "Now and next".)
       puts the value in the body is tested (conformance, both
       executors run the folded form), not proved in Lean; private
       constants; constants of `List<Int>`.
+- [x] G23 A constant may stand on its own (SPEC §7.42.1, §7.42.3; Niklas 2026-12-29, changes "only on a type"
+      of N1): `constant workingDays := [1, 2, 3, 4, 5]`. Cases `constants/alone*`.
 - [x] N3 A constant's type is optional, like `let` (SPEC §7.42.1,
       Niklas 2026-12-14, "Type optional, like let"): `constant
       Questionnaire.audit := Questionnaire { ... }`; `: Type` only where

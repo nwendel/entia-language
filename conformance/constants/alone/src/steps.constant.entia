@@ -1,0 +1,2 @@
+/// The steps of a discount.
+constant steps := [1, 2, 3]

@@ -1,0 +1,3 @@
+function misspelledAlone(): Bool {
+    return smal(2)
+}

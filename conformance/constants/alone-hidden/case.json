@@ -1,0 +1,12 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.3", "7.39.3"],
+  "description": "What is nearer goes before a constant on its own of the same name: a parameter, a `let`, a loop's or a lambda's name, a field in the rules of its type, `value` and `result`. In an action the field is `self.total`, so `total` is the constant.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {"command": "main", "output": {"function": "main", "result": "ok", "value": 1007}},
+    {"command": "go", "output": {"command": "go", "result": "ok", "aggregates": [{"aggregate": "Order", "number": 1, "total": 8}]}},
+    {"command": "loops", "output": {"function": "loops", "result": "ok", "value": [2, 4, 13, 7, 4]}}
+  ]
+}

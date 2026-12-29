@@ -1,0 +1,1 @@
+constant Int.sm lambda n: Int => n < 3

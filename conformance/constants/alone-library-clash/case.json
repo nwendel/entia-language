@@ -1,0 +1,9 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1", "1.5.3.1"],
+  "description": "A file that imports a function of the standard library does not see a constant of the same name too.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0200", "file": "size.function.entia", "line": 2, "column": 5}
+  ]
+}

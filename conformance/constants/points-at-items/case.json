@@ -137,6 +137,13 @@
     },
     {
       "code": "E0310",
+      "file": "Straight.constant.constant.entia",
+      "line": 9,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
       "file": "Straight.made.constant.entia",
       "line": 2,
       "column": 13,

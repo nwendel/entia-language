@@ -1,0 +1,3 @@
+function unknown<Item: Type>(item: Item): Bool {
+    return Item.small(2)
+}

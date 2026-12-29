@@ -1,0 +1,11 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.3", "7.50.3"],
+  "description": "A constant that is a function is called by its name, `small(2)`, `2 |> small()` and, for one of a type, `Int.small(2)`, and given where a function is expected; so is a function that a constant keeps in a field.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {"command": "main", "output": {"function": "main", "result": "ok", "value": [1, 2]}},
+    {"command": "kept", "output": {"function": "kept", "result": "ok", "value": true}}
+  ]
+}

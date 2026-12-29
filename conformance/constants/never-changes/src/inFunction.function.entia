@@ -1,0 +1,6 @@
+function inFunction(): Int {
+    days.append(3)
+    Int.days.append(3)
+    Int.days := []
+    return 1
+}

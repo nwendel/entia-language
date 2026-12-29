@@ -1,0 +1,1 @@
+constant Int.next := lambda n: Int => n + 10

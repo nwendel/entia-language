@@ -1,0 +1,10 @@
+constructor Order.create(number: Identity<Order>) {
+    requires {
+        few: number.value < limit
+    }
+
+    return Order {
+        number := number
+        total := limit - 2
+    }
+}

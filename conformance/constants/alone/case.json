@@ -1,0 +1,14 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1", "7.42.3", "7.42.6", "12.8"],
+  "description": "A constant may stand on its own, with no type before its name: `constant limit: Int := 100` in `limit.constant.entia`, used as `limit` in every body, in the rules of a value, a refinement and an aggregate, in a text, and as what `when` looks at, and run by its name.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {"command": "main", "output": {"function": "main", "result": "ok", "value": [101, 102, 103, 205]}},
+    {"command": "go", "output": {"command": "go", "result": "ok", "aggregates": [{"aggregate": "Order", "number": 1, "total": 99}]}},
+    {"command": "greet", "output": {"function": "greet", "result": "ok", "value": "Hi you, 2 of 100"}},
+    {"command": "steps", "output": {"function": "steps", "result": "ok", "value": [1, 2, 3]}},
+    {"command": "limit", "output": {"function": "limit", "result": "ok", "value": 100}}
+  ]
+}

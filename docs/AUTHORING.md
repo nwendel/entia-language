@@ -1098,12 +1098,18 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
   shape `Described<Item: Type>` can then ask for `function describe(of: Item): String`.
 - See `examples/ordered`.
 
-## Constants: named values of a type
+## Constants: named values
 
 - `constant Int.zero := 0` in `Int.zero.constant.entia`, used as
-  `Int.zero` (SPEC.md §7.42). A constant always belongs to a type (any
-  type the file sees, also `Int`); its type may be another:
+  `Int.zero` (SPEC.md §7.42), belongs to the type before the dot (any
+  type the file sees, also `Int`); its own type may be another:
   `constant Order.maxLines := 50`.
+- `constant workingDays := [1, 2, 3, 4, 5]` in
+  `workingDays.constant.entia`, used as `workingDays`, stands on its own.
+  Write it so unless the constant is one of a type or says something about
+  it; never declare an empty value only to hold constants. A parameter,
+  `let` or field in a rule of the same name is meant first. No function or
+  command has its name.
 - Its type is what the value says, as for a `let`; write `: Type` only
   where the value cannot tell it: `constant Decimal.zero: Decimal := 0`,
   `constant Order.note: Option<String> := none`, `constant Order.none:
@@ -1115,7 +1121,7 @@ function largest<Item: Ordered>(a: Item, b: Item): Item {
   `constant Order.maxDiscount := Order.steps |> sum(lambda step => step)`,
   `Order.maxDiscount` is 35 to the proofs.
 - Import one of another folder or of `standard` by its own entry:
-  `constant Int.zero`.
+  `constant Int.zero`, `constant workingDays`.
 - A shape may ask for one: `shape Addable<Item: Type> { operator "+"(a:
   Item, b: Item): Item` / `constant Item.zero: Item }` (in `standard`).
   In `function total<Item: Addable>(...)`, `Item.zero` is `Int.zero`

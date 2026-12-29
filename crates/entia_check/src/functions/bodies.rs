@@ -1233,8 +1233,9 @@ impl<'a> Checker<'a> {
         let names = (scope.params.iter().chain(&scope.lets))
             .map(|(n, _)| *n)
             .filter(|n| !n.is_empty() && *n != OWN);
+        let constants = self.names().constants_alone(scope.path);
         report(format!("`{}` is not {}", name.text, scope.names))
-            .with_fix(suggestion(name, names.collect::<Vec<_>>()))
+            .with_fix(suggestion(name, names.chain(constants).collect::<Vec<_>>()))
     }
 
     /// The type of the field `self.field` that `place` goes on from, with
@@ -1248,7 +1249,20 @@ impl<'a> Checker<'a> {
 
     /// A change of a place that this body does not own: `E0252`, or in an
     /// action `E0225` for a name that should be a loop's.
-    fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
+    pub(super) fn not_owned(&mut self, scope: &Scope<'_>, place: &ValueExpr) {
+        if let Some(constant) = place.constant() {
+            self.report(
+                Diagnostic::new(
+                    Code::NotAVar,
+                    scope.path,
+                    place.span,
+                    format!("`{constant}` is a constant, which never changes"),
+                )
+                .with_expected("a `var` in scope")
+                .with_found(constant),
+            );
+            return;
+        }
         let root = root(place).unwrap_or(Name {
             text: "value".to_string(),
             span: place.span,

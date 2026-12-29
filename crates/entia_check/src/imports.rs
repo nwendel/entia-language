@@ -241,6 +241,13 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
             out.push(Reference { span, target });
         }
     };
+    // A name that means a constant on its own (SPEC.md §7.42.3).
+    let constant = |name: &str, span: Span| {
+        let named = &source.file.syntax.constants_named;
+        named.iter().find(|n| n.span == span)?;
+        let found = names.constant_alone(path, name, false)?;
+        Some(found.target.clone())
+    };
     for node in source.tree.descendants() {
         match node.kind() {
             SyntaxKind::Type | SyntaxKind::RecordExpr => {
@@ -258,6 +265,26 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
             // of the aggregate or entity named (SPEC.md §7.16.2). An effect
             // is named in a `uses` block.
             SyntaxKind::OperationCallExpr => {
+                // `Int.small(3)`, a call of what a constant is.
+                if let (Some(owner), Some(name)) = (
+                    first_token(&node, SyntaxKind::UpperName),
+                    first_token(&node, SyntaxKind::LowerName),
+                ) {
+                    let span = Span {
+                        start: span_of(&index, &owner).start,
+                        end: span_of(&index, &name).end,
+                    };
+                    let named = &source.file.syntax.constants_named;
+                    if named.iter().any(|n| n.span == span) {
+                        if !own.contains(owner.text())
+                            && let Some(found) = names.constant(path, owner.text(), name.text())
+                        {
+                            let target = found.target.clone();
+                            out.push(Reference { span, target });
+                        }
+                        continue;
+                    }
+                }
                 if let Some(token) = first_token(&node, SyntaxKind::UpperName)
                     && !(names.at(path, &token)).is_some_and(|d| d.target.concept == "effect")
                 {
@@ -316,6 +343,10 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
                 };
                 let name = token.text();
                 let span = span_of(&index, &token);
+                if let Some(target) = constant(name, span) {
+                    out.push(Reference { span, target });
+                    continue;
+                }
                 let target = match picked(names, choices, path, span, name) {
                     Some(picked) => picked,
                     None if local.contains(name) || names.is_command(path, name) => None,
@@ -333,6 +364,10 @@ fn references(source: &Source<'_>, names: &Names, choices: &Choices) -> Vec<Refe
                     continue;
                 };
                 let span = span_of(&index, &token);
+                if let Some(target) = constant(token.text(), span) {
+                    out.push(Reference { span, target });
+                    continue;
+                }
                 if let Some(Some(target)) = picked(names, choices, path, span, token.text()) {
                     out.push(Reference { span, target });
                 }

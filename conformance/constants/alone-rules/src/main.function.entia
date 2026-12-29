@@ -1,0 +1,5 @@
+function main(): Cup {
+    return Cup {
+        size := limit
+    }
+}

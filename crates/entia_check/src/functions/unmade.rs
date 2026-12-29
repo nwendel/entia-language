@@ -7,7 +7,7 @@ use super::known::is_place;
 use super::{Checker, Cx, Expr, Places, Scope, Typed, names_read};
 use crate::generics::type_text;
 use entia_diagnostics::Span;
-use entia_syntax::ast::{Pattern, ValueExpr, ValueExprKind};
+use entia_syntax::ast::{Pattern, ValueExpr, ValueExprKind, constant_function_name};
 
 /// `e` without where it is written: two that are written alike are one. But a
 /// `lambda` is a function of its own wherever one is.
@@ -56,7 +56,7 @@ fn as_written(e: &ValueExpr) -> String {
             format!("is {}", cases.collect::<Vec<_>>().join(" or "))
         }
         Kind::Else { .. } => "else".to_string(),
-        Kind::Constant { owner, name } => format!("{}.{}", owner.text, name.text),
+        Kind::Constant { owner, name } => constant_function_name(owner.as_ref(), name),
         Kind::Operation { effect, name, .. } => format!("call {}.{}", effect.text, name.text),
     };
     let parts: Vec<String> = e.parts().into_iter().map(as_written).collect();
