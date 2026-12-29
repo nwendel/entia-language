@@ -1,0 +1,3 @@
+command pipedConstructor() {
+    let order := 1 |> Order.create()
+}

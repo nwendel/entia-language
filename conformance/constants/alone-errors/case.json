@@ -1,0 +1,20 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1", "7.42.2", "7.42.3", "7.17.4", "7.12.11"],
+  "description": "A constant on its own has the rules of one of a type: the name of its file, a type its value tells, no use of itself, its type kept. It never changes, and one that is no function is not called. A name that is no constant either is reported as before.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0225", "file": "Order.bump.action.entia", "line": 2, "column": 19},
+    {"code": "E0226", "file": "called.function.entia", "line": 2, "column": 12},
+    {"code": "E0226", "file": "calledOfType.function.entia", "line": 2, "column": 12},
+    {"code": "E0252", "file": "changes.function.entia", "line": 2, "column": 5},
+    {"code": "E0252", "file": "changes.function.entia", "line": 3, "column": 5},
+    {"code": "E0249", "file": "empty.constant.entia", "line": 1, "column": 19},
+    {"code": "E0248", "file": "loop.constant.entia", "line": 1, "column": 10},
+    {"code": "E0240", "file": "misspelled.function.entia", "line": 2, "column": 12},
+    {"code": "E0249", "file": "nothing.constant.entia", "line": 1, "column": 21},
+    {"code": "E0248", "file": "ping.constant.entia", "line": 1, "column": 10},
+    {"code": "E0226", "file": "text.constant.entia", "line": 1, "column": 23},
+    {"code": "E0213", "file": "wrongFile.constant.entia", "line": 1, "column": 10}
+  ]
+}

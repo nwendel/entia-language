@@ -1,0 +1,10 @@
+function main(): List<Int> {
+    let cup := Cup {
+        size := limit - 1
+    }
+    var sum := cup.size
+    for each step in steps {
+        sum := sum + step
+    }
+    return pick(sum, steps) |> select(lambda step => step + limit)
+}

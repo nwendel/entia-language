@@ -1,0 +1,8 @@
+constant cups := [
+    Cup {
+        size := 1
+    },
+    Cup {
+        size := limit + 2
+    }
+]

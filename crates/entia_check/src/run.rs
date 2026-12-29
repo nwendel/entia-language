@@ -1864,14 +1864,15 @@ pub fn declared_name(name: &str) -> &str {
 }
 
 /// The name by which a function without parameters is run: `total` for the one
-/// of `total.function.entia`. A constant keeps its whole name, by which one of
+/// of `total.function.entia`, `howTrue` for the constant of
+/// `howTrue.constant.entia`. A constant of a type keeps its whole name, by which one of
 /// the program differs from one of a library (SPEC.md §1.5.3.1). None for what a
 /// program does not declare: a lambda, or a generic function for its types.
 pub fn export_name(name: &str) -> Option<String> {
     let (called, rest) = name.split_once('.').unwrap_or((name, "function"));
     match called.starts_with(char::is_uppercase) {
         true => (!rest.contains('.')).then(|| name.to_string()),
-        false => (written(rest) == "function" && !called.contains('<'))
+        false => (matches!(written(rest), "function" | "constant") && !called.contains('<'))
             .then(|| written(called).to_string()),
     }
 }
@@ -1889,6 +1890,7 @@ pub fn function_text(name: &str) -> String {
             None => return format!("`{name}`"),
         },
         [called, "function", types @ ..] => (*called, types),
+        [called, "constant"] => (*called, &[][..]),
         _ => return format!("`{name}`"),
     };
     let types: Vec<String> = types.iter().map(|t| format!("`{t}`")).collect();
@@ -2446,6 +2448,8 @@ mod tests {
             name("Int.zero\u{E000}").as_deref(),
             Some("Int.zero\u{E000}")
         );
+        assert_eq!(name("howTrue.constant").as_deref(), Some("howTrue"));
+        assert_eq!(name("howTrue.constant.lambda1"), None);
         assert_eq!(name("go.lambda1"), None);
         assert_eq!(name("Int.zero.lambda1"), None);
         assert_eq!(name("all.function.function<Int>(go.lambda1)"), None);

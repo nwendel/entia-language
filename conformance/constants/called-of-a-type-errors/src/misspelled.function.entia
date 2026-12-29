@@ -1,0 +1,3 @@
+function misspelled(): Bool {
+    return Int.smal(2)
+}

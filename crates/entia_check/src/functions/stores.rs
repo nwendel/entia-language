@@ -414,6 +414,12 @@ impl<'a> Checker<'a> {
                 checker.infer(cx, scope, arg, true);
             }
         };
+        // A call of a list or an action changes what it is of.
+        if of.constant().is_some() {
+            self.not_owned(scope, of);
+            skip(self);
+            return None;
+        }
         // `tags.append(x)` of a list that no aggregate holds.
         if let Some(Ty::List(_)) = self.peek(cx, scope, of) {
             let name = &name.text;

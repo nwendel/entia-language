@@ -1,0 +1,10 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.9"],
+  "description": "`constantsOf()` gives the constants that belong to the type; one on its own belongs to none.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {"command": "main", "output": {"function": "main", "result": "ok", "value": [{"code": "en"}]}}
+  ]
+}

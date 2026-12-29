@@ -1,0 +1,3 @@
+function pick<Item: Type>(item: Item, items: List<Item>): List<Item> {
+    return items |> append(item) |> where(lambda each => count(steps) = 3)
+}

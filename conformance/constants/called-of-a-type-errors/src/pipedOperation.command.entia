@@ -1,0 +1,7 @@
+command pipedOperation() {
+    uses {
+        Console
+    }
+
+    let printed := "a" |> Console.print()
+}

@@ -1,0 +1,7 @@
+action Order.bump() {
+    requires {
+        room: self.total < limit - 1
+    }
+
+    self.total := self.total + count(steps) - 2
+}

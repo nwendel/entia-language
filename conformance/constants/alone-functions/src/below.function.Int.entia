@@ -1,0 +1,3 @@
+function below(n: Int): Bool {
+    return n < limit
+}

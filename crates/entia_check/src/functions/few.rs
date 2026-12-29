@@ -615,7 +615,7 @@ impl<'a> Checker<'a> {
             ValueExprKind::String(text) => (Ty::String, Expr::Text(text.clone())),
             ValueExprKind::Bool(value) => (Ty::Bool, Expr::Bool(*value)),
             ValueExprKind::Constant { owner, name } => {
-                let name = self.constant_name(owner, name)?;
+                let name = self.constant_name(owner.as_ref(), name)?;
                 self.call_of(cx.signatures.get(name.as_str())?, Vec::new())?
             }
             ValueExprKind::Call { name, args, .. } if scope.function(&name.text).is_none() => {

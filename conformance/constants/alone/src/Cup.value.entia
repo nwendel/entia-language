@@ -1,0 +1,7 @@
+value Cup {
+    size: Int
+
+    invariants {
+        small: size < limit
+    }
+}

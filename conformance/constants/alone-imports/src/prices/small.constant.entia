@@ -1,0 +1,1 @@
+constant small := lambda n: Int => n < 3

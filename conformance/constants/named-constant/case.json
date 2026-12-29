@@ -1,0 +1,12 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1"],
+  "description": "`constant` is a name as any other: a constant of a type may have it, and one on its own. (`Cup.constant` was not seen as a constant, so its rules were not checked and no use of it was found.)",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {"command": "main", "output": {"function": "main", "result": "ok", "value": 11}},
+    {"command": "constant", "output": {"function": "constant", "result": "ok", "value": 2}},
+    {"command": "Cup.constant", "output": {"function": "Cup.constant", "result": "ok", "value": {"size": 9}}}
+  ]
+}

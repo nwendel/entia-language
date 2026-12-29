@@ -1,0 +1,1 @@
+constant Int.adder := lambda a: Int, b: Int => a + b
