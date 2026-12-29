@@ -1,0 +1,22 @@
+function ofBoth(first: List<Int>, second: List<Int>): Int {
+    requires {
+        asMany: count(first) = count(second)
+    }
+    ensures {
+        most: first |> all(lambda mark => mark <= result)
+        mostOfSecond: second |> all(lambda mark => mark <= result)
+    }
+
+    var best := 0
+    for each position in 0 to count(first) - 1 {
+        let one := first |> at(position)
+        let other := second |> at(count(second) - 1 - position)
+        if one > best {
+            best := one
+        }
+        if other > best {
+            best := other
+        }
+    }
+    return best
+}

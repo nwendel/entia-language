@@ -1,0 +1,13 @@
+function firstSeen(marks: List<Int>, many: Int): List<Int> {
+    ensures {
+        notLonger: count(result) <= count(marks)
+        notSo: many >= 0 - 20 or not ((marks |> sum(lambda mark => mark * mark * mark)) = 54321)
+    }
+
+    for each position in 0 to many - 1 {
+        if 0 <= position and position < count(marks) {
+            let mark := marks |> at(position)
+        }
+    }
+    return turned(marks)
+}

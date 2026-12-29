@@ -1,0 +1,17 @@
+function oneLeftOut(marks: List<Int>, up: Bool): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var use := marks
+    if up {
+        use := []
+    }
+    var most := 0
+    for each mark in use {
+        if mark > most {
+            most := mark
+        }
+    }
+    return most
+}

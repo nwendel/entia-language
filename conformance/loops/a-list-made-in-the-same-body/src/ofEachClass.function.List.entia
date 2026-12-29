@@ -1,0 +1,15 @@
+function ofEachClass(classes: List<List<Int>>): Int {
+    ensures {
+        most: classes |> all(lambda marks => marks |> all(lambda mark => mark <= result))
+    }
+
+    var most := 0
+    for each marks in classes {
+        for each mark in marks |> orderBy(lambda mark => mark) {
+            if mark > most {
+                most := mark
+            }
+        }
+    }
+    return most
+}

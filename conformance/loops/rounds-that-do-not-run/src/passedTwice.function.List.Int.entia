@@ -1,0 +1,22 @@
+function passedTwice(marks: List<Int>, many: Int): List<Int> {
+    requires {
+        there: many <= count(marks)
+    }
+
+    ensures {
+        notLonger: count(result) <= count(marks)
+        notSo: many >= 0 - 20 or not ((marks |> sum(lambda mark => mark * mark * mark)) = 54321)
+    }
+
+    var some: List<Int> := []
+    for each time in 1 to 2 {
+        some := []
+        for each position in 0 to many - 1 {
+            let mark := marks |> at(position)
+            if mark > 3 {
+                some := putFirst(some, mark)
+            }
+        }
+    }
+    return some
+}

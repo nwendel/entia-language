@@ -17,7 +17,8 @@ the integers and for the numbers the prover reads decimals as):
 - `sumRange_atMost`, `sumRange_atLeast`: `[i <= k]`, `[k <= i]` narrow
   the range;
 - `sumRange_move`, `sumRange_back`: a sum that reads only `i + k`, or only
-  `k - i`, is the sum over the range moved by `k`, or turned round;
+  `k - i`, is the sum over the range moved by `k`, or turned round; and
+  `every_move`, `every_back`: so is what holds of every one of them;
 - `sumRange_split`: a sum over a list that a loop appended to is the sum over
   what it had and the sum over what was appended;
 - `sumRange_made`, `made_count`: a sum over the items that rounds appended is
@@ -31,7 +32,8 @@ the integers and for the numbers the prover reads decimals as):
   of numbers (for the integers).
 - `sumRange_nonneg`, `sumRange_nonpos`: a sum has the sign all its terms
   have (for every ordered ring), and `sumRange_le`: it is at most another
-  over the same numbers where each of its terms is; `sumRange_one`: one of
+  over the same numbers where each of its terms is; `sumRange_more`: also over
+  more numbers, where what they add is not below 0; `sumRange_one`: one of
   numbers from 0 on is at least each of them.
 - `part_ranks`, `sumRange_parts`: rounds that append several items each, and
   the sum over those items (SPEC.md §7.46.13);
@@ -290,6 +292,28 @@ theorem sumRange_move (f : Int → α) (k lo hi : Int) :
     have : lo + (n : Int) + k = lo + k + n := by omega
     rw [this]
 
+/-- What is so of the place `i + k` for every `i` of a range is so of every place of the
+range moved by `k` (SPEC.md §7.46.19). -/
+theorem every_move (p : Int → Prop) (k lo hi : Int) :
+    (∀ i, lo ≤ i → i ≤ hi → p (i + k)) ↔ (∀ j, lo + k ≤ j → j ≤ hi + k → p j) := by
+  constructor
+  · intro h j a b
+    have := h (j - k) (by omega) (by omega)
+    rwa [show j - k + k = j by omega] at this
+  · intro h i a b
+    exact h (i + k) (by omega) (by omega)
+
+/-- What is so of the place `k - i` for every `i` of a range is so of every place of the
+range turned round (SPEC.md §7.46.19). -/
+theorem every_back (p : Int → Prop) (k lo hi : Int) :
+    (∀ i, lo ≤ i → i ≤ hi → p (k - i)) ↔ (∀ j, k - hi ≤ j → j ≤ k - lo → p j) := by
+  constructor
+  · intro h j a b
+    have := h (k - j) (by omega) (by omega)
+    rwa [show k - (k - j) = j by omega] at this
+  · intro h i a b
+    exact h (k - i) (by omega) (by omega)
+
 /-- A sum that reads only `k - i` is the sum over the range turned round. -/
 theorem sumRange_back (f : Int → α) (k lo hi : Int) :
     sumRange (fun i => f (k - i)) lo hi = sumRange f (k - hi) (k - lo) := by
@@ -477,6 +501,25 @@ theorem sumRange_le [LE α] [Std.IsPreorder α] [OrderedAdd α]
       intro hn
       exact OrderedAdd.add_le_add (ih (by omega)) (h (lo + n) (by omega) (by omega))
   exact this _ (by omega)
+
+/-- A sum over some of the numbers of another is at most it, where each of its
+terms is, and what only the other adds is not below 0 (SPEC.md §7.46.19). -/
+theorem sumRange_more [LE α] [Std.IsPreorder α] [OrderedAdd α]
+    (f g : Int → α) (lo hi first last : Int) (hf : first ≤ lo) (hl : hi ≤ last)
+    (h : ∀ i, first ≤ i → i ≤ last → (if lo ≤ i ∧ i ≤ hi then f i else 0) ≤ g i) :
+    sumRange f lo hi ≤ sumRange g first last := by
+  have e : sumRange f lo hi
+      = sumRange (fun i => if lo ≤ i ∧ i ≤ hi then f i else 0) first last := by
+    have split (i : Int) : (if lo ≤ i ∧ i ≤ hi then f i else 0)
+        = (if lo ≤ i then (if i ≤ hi then f i else 0) else 0) := by
+      by_cases a : lo ≤ i <;> by_cases b : i ≤ hi <;> simp [a, b]
+    simp only [split]
+    rw [sumRange_atLeast (fun i => if i ≤ hi then f i else 0), sumRange_atMost]
+    have a : (if first ≥ lo then first else lo) = lo := by split <;> omega
+    have b : (if last ≤ hi then last else hi) = hi := by split <;> omega
+    rw [a, b]
+  rw [e]
+  exact sumRange_le _ g first last h
 
 /-- A sum of numbers from 0 on is at least each of them: a count is at least
 1 where one of its rounds counts. -/
@@ -1279,5 +1322,53 @@ theorem same_items_sum {α β : Type} (add : β → β → β) (zero : β)
   | cons x _ ih => simp [ih]
   | swap x y l => simp [comm (f x)]
   | trans _ _ one two => exact one.trans two
+
+/-- **Never more, whatever each item counts for, is only some of the items (SPEC
+§7.46.19).** For every function `w` that is nowhere below 0, one list counts for at
+most what the other does: then it has some of the items of the other, each at most as
+often, in some order: `zs` leaves items of `ys` out and moves none. -/
+theorem some_items {α : Type} (xs ys : List α)
+    (h : ∀ w : α → Int, (∀ a, 0 ≤ w a) → (xs.map w).sum ≤ (ys.map w).sum) :
+    ∃ zs : List α, xs.Perm zs ∧ zs.Sublist ys := by
+  classical
+  have key : ∀ (a : α) (l : List α),
+      (l.map fun x => if x = a then (1:Int) else 0).sum = l.count a := by
+    intro a l
+    induction l with
+    | nil => simp
+    | cons x l ih =>
+      by_cases hx : x = a
+      · simp [ih, hx]; omega
+      · simp [ih, hx]
+  have counts : ∀ a, xs.count a ≤ ys.count a := by
+    intro a
+    have := h (fun x => if x = a then 1 else 0) (by intro x; by_cases hx : x = a <;> simp [hx])
+    rw [key, key] at this
+    omega
+  clear h key
+  induction ys generalizing xs with
+  | nil =>
+    refine ⟨[], ?_, List.Sublist.refl _⟩
+    cases xs with
+    | nil => exact List.Perm.refl _
+    | cons x xs => have := counts x; simp at this
+  | cons y ys ih =>
+    by_cases hy : y ∈ xs
+    · have split := List.perm_cons_erase hy
+      obtain ⟨zs, perm, sub⟩ := ih (xs.erase y) (by
+        intro a
+        have now := counts a
+        have same := split.count_eq a
+        rw [List.count_cons] at now same
+        omega)
+      exact ⟨y :: zs, split.trans (perm.cons y), sub.cons₂ y⟩
+    · obtain ⟨zs, perm, sub⟩ := ih xs (by
+        intro a
+        have now := counts a
+        rw [List.count_cons] at now
+        by_cases ha : y = a
+        · subst ha; simp [List.count_eq_zero_of_not_mem hy]
+        · simpa [ha] using now)
+      exact ⟨zs, perm, sub.cons y⟩
 
 end Entia.Sums

@@ -1,0 +1,22 @@
+{
+  "milestone": "G28",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "A list that the same body makes of another is only known to have the items that it has: one that is left out, or a list that is not in it, makes the promise false.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "ofOne.function.List.List.entia",
+      "line": 13,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "oneLeftOut.function.List.Bool.entia",
+      "line": 16,
+      "column": 12
+    }
+  ]
+}

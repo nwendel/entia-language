@@ -1,0 +1,21 @@
+function turnedHere(marks: List<Int>): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var turned: List<Int> := []
+    for each mark in marks {
+        var next := [mark]
+        for each before in turned {
+            next := next |> append(before)
+        }
+        turned := next
+    }
+    var most := 0
+    for each mark in turned {
+        if mark > most {
+            most := mark
+        }
+    }
+    return most
+}

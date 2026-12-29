@@ -1,0 +1,9 @@
+{
+  "milestone": "G28",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "A list that a loop, an `if` or a second value of the same name makes of another in the same body is known to be made of it: what is promised of the first one is found in a loop over the last.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

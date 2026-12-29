@@ -1575,6 +1575,37 @@ impl Whole {
         for_every(where_all(&given, said))
     }
 
+    /// Of two sums, one over the rounds of the other and maybe more: that it is at least
+    /// the other where each of its terms is, and none of the rounds that only it has is
+    /// below 0 (`sumRange_more`).
+    fn over_more(&self, other: &Whole) -> String {
+        let zero = rat_text(Rat::int(0), self.sort).expect("0");
+        let when = |one: &Whole, more: &Whole| {
+            let (lo, hi) = (&one.lo, &one.hi);
+            let (from, to) = (&more.lo, &more.hi);
+            let (begins, within) = match from == lo {
+                true => (String::new(), format!("(<= {ROUND} {hi})")),
+                false => (
+                    format!("(<= {from} {lo}) "),
+                    format!("(and (<= {lo} {ROUND}) (<= {ROUND} {hi}))"),
+                ),
+            };
+            format!(
+                "(=> (and {begins}(<= {} {hi}) (<= {hi} {to}) (forall (({ROUND} Int)) (=> (and (<= \
+                 {from} {ROUND}) (<= {ROUND} {to})) (<= (ite {within} {} {zero}) {})))) (<= {} \
+                 {}))",
+                before(lo),
+                one.term,
+                more.term,
+                one.sum,
+                more.sum
+            )
+        };
+        let said = format!("(and {} {})", when(self, other), when(other, self));
+        let given = [&self.given[..], &other.given].concat();
+        for_every(where_all(&given, said))
+    }
+
     /// It, where all of `also` holds too.
     fn where_also(mut self, also: Vec<String>) -> Whole {
         self.given.extend(also);
@@ -2520,7 +2551,9 @@ impl Sums {
         let mut pairs: Vec<(&Whole, &Whole)> = (kept.iter().enumerate())
             .flat_map(|(k, one)| kept[..k].iter().map(move |other| (one, other)))
             .filter(|(one, other)| {
-                (&one.lo, one.sort) == (&other.lo, other.sort) && one.outer() == other.outer()
+                (one.lo == other.lo || one.term == other.term)
+                    && one.sort == other.sort
+                    && one.outer() == other.outer()
             })
             .map(|(one, other)| (*one, *other))
             .collect();
@@ -2533,18 +2566,17 @@ impl Sums {
             }
         }
         let asked = |whole: &Whole| asked.contains(&whole.sum.as_str());
-        // And those over the same rounds: others where there are as many.
+        // And those over the same rounds or of the same term.
         pairs.sort_by_key(|(one, other)| {
             let unasked = [one, other].iter().filter(|w| !asked(w)).count();
-            (one.hi != other.hi, unasked)
+            (one.hi != other.hi && one.term != other.term, unasked)
         });
         pairs.truncate(MOST_COMPARED);
         said.extend((pairs.iter()).map(|(one, other)| {
-            let mut given = other.given.clone();
-            if one.hi != other.hi {
-                given.push(format!("(= {} {})", one.hi, other.hi));
+            match (&one.lo, &one.hi) == (&other.lo, &other.hi) {
+                true => one.against(&other.term, &other.sum, &other.given),
+                false => one.over_more(other),
             }
-            one.against(&other.term, &other.sum, &given)
         }));
         // What is to be proved, where it adds up several sums, or compares one
         // with a number for each round.

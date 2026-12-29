@@ -6183,6 +6183,20 @@ SPEC §7.19.9; decided by Niklas ("i think order should not matter", then "Yes" 
   values. One rule for refinements, values, entities and aggregates, in place of asking which rules lean on what. The price: a rule of an order shows as broken only after what is broken inside the order is mended.
 - **The message says what to write**, with the place as it is written (`self.life is Sent implies ...`); in a body the same message shows an `if`.
 
+## Only some of the items, and lists walked in another way (G28, 2026-12-29)
+
+SPEC §7.46.19; the third piece of step 2 of the list work.
+
+- **"Some of the items, each once" is the same question as "the same items"** (G24), with a weight that is never below 0 and "at most as much" in place of "as much". It is only guessed where all the items are not
+  proved, and never where the rounds are read exactly: that says which items they are, and a list of which only that it has some took the place of it at first and lost proofs.
+- **Any place that is worked out from the number of the round is a way to walk a list**, not a list of ways (from the end, every second one). The items so far are said to be those at the places of the rounds.
+- **What is said of `n - 1 - i` is said of the place itself** (`turned.rs`), in every reading of `all`, `any`, a search and a loop that returns. Not in a sum: that is compared place by place already (V3), and said the other way round it lost a proof. The solver finds what is known of an item by the term that reads it,
+  and a place with something worked out in it is no such term: two loops in each other from the end were proved or not depending on the names in the program, until the last of those readings said it so.
+- **Which list is made of which says only what to guess**, so it is read without regard to the order of the lines: every value a name is given, and every list that a loop walks as it gives it. A list that the rounds
+  around still make is left out of that: what is asked of it there is about more than they have read.
+- **A call is known again where the conditions hold under which it was read**, not only where there were none. Before, a sorted list in an `if` was read anew for each guess, each time with an order of its own, and the
+  proof that these are one used up the steps.
+
 ## A constant holds values and functions only (G29, 2026-12-29)
 
 SPEC §7.42.2; decided by Niklas ("not sure if we should allow non-value constants tbh", then "yes").

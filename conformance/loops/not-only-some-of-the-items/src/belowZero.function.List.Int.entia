@@ -1,0 +1,16 @@
+function belowZero(marks: List<Int>, gone: Int): List<Int> {
+    ensures {
+        notMore: (result |> sum(lambda mark => mark)) <= (marks |> sum(lambda mark => mark))
+    }
+
+    var left: List<Int> := []
+    var found := false
+    for each mark in marks {
+        if not found and mark = gone {
+            found := true
+        } else {
+            left := left |> append(mark)
+        }
+    }
+    return left
+}

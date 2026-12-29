@@ -1,0 +1,15 @@
+function turnedOrNot(marks: List<Int>, limit: Int): List<Int> {
+    ensures {
+        notMoreZeros: result |> count(lambda mark => mark = 0) <= marks |> count(lambda mark => mark = 0)
+        noOther: result |> all(lambda mark => marks |> contains(mark))
+    }
+
+    var out: List<Int> := []
+    if limit < 5 {
+        out := reversed(marks)
+    }
+    for each mark in marks |> orderBy(lambda mark => 0 - mark) {
+        out := reversed(out)
+    }
+    return out
+}

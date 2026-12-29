@@ -1,0 +1,14 @@
+function twice(marks: List<Int>): List<Int> {
+    ensures {
+        notMore: (marks |> all(lambda mark => mark >= 0)) implies (result |> sum(lambda mark => mark)) <= (marks |> sum(lambda mark => mark))
+    }
+
+    var all: List<Int> := []
+    for each mark in marks {
+        if mark = 3 {
+            all := putFirst(all, mark)
+        }
+        all := putFirst(all, mark)
+    }
+    return all
+}

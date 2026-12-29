@@ -1,0 +1,14 @@
+function passedInOrder(marks: List<Int>, least: Int): List<Int> {
+    ensures {
+        theirs: result |> all(lambda mark => marks |> contains(mark))
+        asOften: (result |> count(lambda mark => mark = 7)) <= (marks |> count(lambda mark => mark = 7))
+    }
+
+    var passed: List<Int> := []
+    for each mark in marks {
+        if mark >= least {
+            passed := putInOrder(passed, mark)
+        }
+    }
+    return passed
+}

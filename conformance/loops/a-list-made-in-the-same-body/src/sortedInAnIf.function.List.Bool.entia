@@ -1,0 +1,21 @@
+function sortedInAnIf(marks: List<Int>, up: Bool): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var most := 0
+    if up {
+        for each mark in marks |> orderBy(lambda mark => mark) {
+            if mark > most {
+                most := mark
+            }
+        }
+    } else {
+        for each mark in marks {
+            if mark > most {
+                most := mark
+            }
+        }
+    }
+    return most
+}

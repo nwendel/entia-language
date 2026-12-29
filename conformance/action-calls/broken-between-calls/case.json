@@ -10,11 +10,12 @@
     {
       "code": "E0310",
       "file": "Order.between.action.entia",
-      "line": 3,
-      "column": 19,
+      "line": 4,
+      "column": 5,
       "calls": [],
       "related": [
-        "Order.remove.action.entia:1:14"
+        "Order.remove.action.entia:1:14",
+        "Order.between.action.entia:3:19"
       ]
     },
     {

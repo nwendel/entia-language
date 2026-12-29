@@ -1,0 +1,14 @@
+function fromAnotherNumber(marks: List<Int>, first: Int): Int {
+    ensures {
+        most: marks |> all(lambda mark => mark <= result)
+    }
+
+    var best := 0
+    for each number in first to first + count(marks) - 1 {
+        let mark := marks |> at(number - first)
+        if mark > best {
+            best := mark
+        }
+    }
+    return best
+}

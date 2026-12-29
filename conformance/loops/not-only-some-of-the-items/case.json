@@ -1,0 +1,22 @@
+{
+  "milestone": "G28",
+  "spec": [
+    "7.46.19"
+  ],
+  "description": "A list that has one item twice, and one that has another item, have not only some of the items: what is promised of that is false, and shown with an example.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "belowZero.function.List.Int.entia",
+      "line": 15,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "twice.function.List.entia",
+      "line": 3,
+      "column": 9
+    }
+  ]
+}

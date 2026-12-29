@@ -936,9 +936,10 @@ impl<'p> Unit<'p> {
         let cond = &ending.ret.cond;
         let known = !names.iter().any(|n| cond.contains(n));
         let found = match known {
-            true => format!(
-                "(exists (({round} Int)) (and (and (<= {from} {round}) (<= {round} {to})) {cond}))"
-            ),
+            true => {
+                let (range, cond) = turned::over(round, from, to, cond);
+                format!("(exists (({round} Int)) (and {range} {cond}))")
+            }
             false => {
                 self.approximate = true;
                 let some = self.shared("some round", ending.of);
@@ -975,11 +976,9 @@ impl<'p> Unit<'p> {
         let known = !ending.ret.cond.contains(MARK) && !self.reads_before(&ending.ret.value);
         if known && !Self::reads(&ending.ret.value, &ending.round, since) {
             let (round, cond) = (&ending.round, &ending.ret.cond);
+            let (range, cond) = turned::over(round, range.0, range.1, cond);
             return Ret {
-                cond: format!(
-                    "(exists (({round} Int)) (and (and (<= {} {round}) (<= {round} {})) {cond}))",
-                    range.0, range.1
-                ),
+                cond: format!("(exists (({round} Int)) (and {range} {cond}))"),
                 value: ending.ret.value,
             };
         }
