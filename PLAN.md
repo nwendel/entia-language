@@ -2202,7 +2202,7 @@ step since 2026-12-08; one milestone each:
 - [x] `examples/stress` is a real program (2026-12-12, Niklas picked
       "Make it a real program"): the order flow in today's Entia, checks
       and runs; what the language lacks is cut and listed in GAPS.md
-      (status of G1-G22, new gaps G23-G29).
+      (status of G1-G22, new gaps G23-G28).
 - [ ] Open, noted with Niklas 2026-12-11: `Identity<Item>` and
       `Unidentified<Item>` are filled in by the compiler (accepted magic);
       the language may need a general way to say "the identity of `Item`"
