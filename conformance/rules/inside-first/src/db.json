@@ -1,0 +1,157 @@
+{
+  "Shop": [
+    {
+      "number": 1,
+      "t": 5,
+      "pack": {
+        "Empty": {
+          "note": "a"
+        }
+      },
+      "lines": []
+    },
+    {
+      "number": 2,
+      "t": 0,
+      "pack": {
+        "Empty": {
+          "note": "a"
+        }
+      },
+      "lines": []
+    },
+    {
+      "number": 3,
+      "t": 10,
+      "pack": {
+        "Empty": {
+          "note": "a"
+        }
+      },
+      "lines": []
+    },
+    {
+      "number": 4,
+      "t": 5,
+      "pack": {
+        "Box": {
+          "p": 0
+        }
+      },
+      "lines": []
+    },
+    {
+      "number": 5,
+      "t": 5,
+      "pack": {
+        "Box": {
+          "p": 5
+        }
+      },
+      "lines": [
+        {
+          "code": 1,
+          "status": {
+            "state": "Held",
+            "by": 0
+          },
+          "boxes": []
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "t": 5,
+      "pack": {
+        "Empty": {
+          "note": "a"
+        }
+      },
+      "lines": [
+        {
+          "code": 1,
+          "status": {
+            "state": "Held",
+            "by": 3
+          },
+          "boxes": [
+            {
+              "p": 10
+            }
+          ]
+        },
+        {
+          "code": 2,
+          "status": {
+            "state": "Open"
+          },
+          "boxes": [
+            {
+              "p": 10
+            },
+            {
+              "p": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "t": 10,
+      "pack": {
+        "Empty": {
+          "note": "a"
+        }
+      },
+      "lines": [
+        {
+          "code": 1,
+          "status": {
+            "state": "Open"
+          },
+          "boxes": []
+        },
+        {
+          "code": 1,
+          "status": {
+            "state": "Open"
+          },
+          "boxes": []
+        },
+        {
+          "code": 1,
+          "status": {
+            "state": "Open"
+          },
+          "boxes": []
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "t": 10,
+      "pack": {
+        "Empty": {
+          "note": "a"
+        }
+      },
+      "lines": [
+        {
+          "code": 1,
+          "status": {
+            "state": "Open"
+          },
+          "boxes": []
+        },
+        {
+          "code": 2,
+          "status": {
+            "state": "Open"
+          },
+          "boxes": []
+        }
+      ]
+    }
+  ]
+}

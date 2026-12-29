@@ -1,0 +1,6 @@
+value Five refines Ten {
+    invariants {
+        rest: remainder(remainder(10, value) + 5, value) = 0
+        small: value < 6
+    }
+}

@@ -1,0 +1,10 @@
+entity Line {
+    identity code: Int
+    status: Life
+    boxes: List<Box>
+
+    invariants {
+        held: status is Held implies remainder(10, by) = 0
+        boxed: boxes |> all(lambda b => remainder(20, b.p) = 0)
+    }
+}

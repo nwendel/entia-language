@@ -1,0 +1,337 @@
+{
+  "milestone": "G27",
+  "spec": [
+    "7.37.1",
+    "7.19.9",
+    "7.26.6"
+  ],
+  "description": "The rules of a value are worked out only when all that it has inside is sound, for what they need is proved for such values: a rule here that divides by what is inside would end the run otherwise. Of what a store gives (`show`) and of arguments (`h`): a refinement of a refinement of a refinement, in an option, a value in a choice, the field of a state, an element of a list, and two lines with one identity, which `once` counts on. A value beside a broken one is checked all the same (`show 6`).",
+  "verdict": "accepted",
+  "diagnostics": [
+    {
+      "code": "W0301",
+      "file": "Life.state.entia",
+      "line": 4,
+      "column": 5
+    }
+  ],
+  "run": [
+    {
+      "command": "show",
+      "arguments": [
+        "1"
+      ],
+      "stdout": "1\n"
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "2"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "2",
+                "field": "t",
+                "type": "Pos",
+                "invariant": "pos"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "3"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "3",
+                "field": null,
+                "type": "Shop",
+                "invariant": "x"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "4"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "4",
+                "field": "pack.p",
+                "type": "Pos",
+                "invariant": "pos"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "5"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "5",
+                "field": "lines[1].status.by",
+                "type": "Pos",
+                "invariant": "pos"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "6"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "6",
+                "field": "lines[1]",
+                "type": "Line",
+                "invariant": "held"
+              },
+              {
+                "operation": "FileDb.get",
+                "identity": "6",
+                "field": "lines[2].boxes[1].p",
+                "type": "Pos",
+                "invariant": "pos"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "7"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "7",
+                "field": "lines[1]",
+                "type": "Line",
+                "invariant": "uniqueIdentity"
+              },
+              {
+                "operation": "FileDb.get",
+                "identity": "7",
+                "field": "lines[1]",
+                "type": "Line",
+                "invariant": "uniqueIdentity"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "show",
+      "arguments": [
+        "8"
+      ],
+      "output": {
+        "command": "show",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "operation": "FileDb.get",
+                "identity": "8",
+                "field": null,
+                "type": "Shop",
+                "invariant": "x"
+              },
+              {
+                "operation": "FileDb.get",
+                "identity": "8",
+                "field": null,
+                "type": "Shop",
+                "invariant": "few"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "h",
+      "arguments": [
+        "0",
+        "1"
+      ],
+      "output": {
+        "command": "h",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "parameter": "t",
+                "type": "Pos",
+                "invariant": "pos"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "h",
+      "arguments": [
+        "5",
+        "0"
+      ],
+      "output": {
+        "command": "h",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "parameter": "u",
+                "type": "Pos",
+                "invariant": "pos"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "h",
+      "arguments": [
+        "3",
+        "5"
+      ],
+      "output": {
+        "command": "h",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "parameter": "t",
+                "type": "Ten",
+                "invariant": "fits"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "h",
+      "arguments": [
+        "10",
+        "3"
+      ],
+      "output": {
+        "command": "h",
+        "result": "failed",
+        "failure": {
+          "name": "BrokenInvariant",
+          "fields": {
+            "broken": [
+              {
+                "parameter": "t",
+                "type": "Five",
+                "invariant": "rest"
+              },
+              {
+                "parameter": "t",
+                "type": "Five",
+                "invariant": "small"
+              },
+              {
+                "parameter": "u",
+                "type": "Ten",
+                "invariant": "fits"
+              }
+            ]
+          }
+        },
+        "aggregates": []
+      }
+    },
+    {
+      "command": "h",
+      "arguments": [
+        "5",
+        "10"
+      ],
+      "stdout": "15\n"
+    }
+  ]
+}

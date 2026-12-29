@@ -6179,4 +6179,6 @@ SPEC §7.19.9; decided by Niklas ("i think order should not matter", then "Yes" 
 - **Together they are known in the body**, and what they say together may hang on several of them. So they are told until nothing new is learned, and a side of a test that is known not to be so is left out; else a rule
   that had to be written with `implies` would tell the body less than it did.
 - **What a rule itself asks of the caller stays with that rule** (`self.lines[key]` in a rule of an action): the caller proves it, whatever the other rules say. Within the rule it is known.
+- **What is inside a value comes before its own rules** (found in review; on main it crashed): in data from outside a rule is worked out only when all that its value has inside is sound, since what the rule needs is proved for such
+  values. One rule for refinements, values, entities and aggregates, in place of asking which rules lean on what. The price: a rule of an order shows as broken only after what is broken inside the order is mended.
 - **The message says what to write**, with the place as it is written (`self.life is Sent implies ...`); in a body the same message shows an `if`.

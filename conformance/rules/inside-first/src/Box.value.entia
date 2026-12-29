@@ -1,0 +1,7 @@
+value Box {
+    p: Pos
+
+    invariants {
+        fits: remainder(10, p) = 0
+    }
+}

@@ -1,0 +1,9 @@
+command show(number: Identity<Shop>) {
+    uses {
+        FileDb
+        Console
+    }
+
+    let shop := FileDb.get(number)
+    Console.write("{shop.number.value}")
+}

@@ -3205,8 +3205,8 @@ function above(n: Option<Int>): Int {
 - **What a caller is told**: where several rules of one call do not hold, those that follow from one that is
   reported need not be reported too, so which are named may hang on the order; that something is, does not.
 
-Since every rule has a meaning whatever the others say, each can be worked out where data is read
-(§7.37.2) and all that are broken are listed. `check_order` in `proofs/Entia/Core/Results.lean` is that in Lean: with the rules of
+Since every rule of a block has a meaning whatever the others say, all of them are worked out where
+data is read, once what is inside the value is sound (§7.37.1), and all that are broken are listed. `check_order` in `proofs/Entia/Core/Results.lean` is that in Lean: with the rules of
 every type in another order, the same are broken.
 
 7.20 **Operators of the program (decided 2026-12-09, X6).** A program can
@@ -4551,8 +4551,8 @@ word is what a store's file would have for the value, without the quotes.
 When one or more arguments are not such a word or break a rule, the run does
 not start and fails with `BrokenInvariant` (CONTEXT "Outside input is checked
 at the boundary"), listing every broken rule of every argument, in the
-order of the parameters and, for one argument, in the order of §7.37.1 (the
-rules of the refinement it refines first): `{ "name": "BrokenInvariant",
+order of the parameters and, for one argument, as §7.37.1 says (the
+rules of the refinement it refines first, and its own only when those hold): `{ "name": "BrokenInvariant",
 "fields": { "broken": [ { "parameter": "day", "type": "Future", "invariant":
 "afterStart" } ] } }`. `type` and `invariant` are the type whose rule it is and the
 rule's name, as in §7.37.2. For a word that is no value of the type under the
@@ -6174,9 +6174,18 @@ there against its type:
   own invariants: those over its states and its owned lists (§7.8), then
   those that read data (§7.44), each kind in the order declared.
 
+**What is inside comes first (2026-12-29, G27).** The own rules of a value are
+worked out only when everything inside it is sound: for a refinement what it
+refines, for a value and an entity every field, for an aggregate its identities
+too. What such a rule needs is proved for sound values only: with `value Pos
+refines Int` that says `value > 0`, a rule `fits: remainder(10, value) = 0` of
+`value Ten refines Pos` divides by it, and has no meaning for `0`. So of `0`
+only the rule of `Pos` is listed. What stands beside a broken value is checked
+all the same, and so are all the rules of one block (§7.19.9).
+
 7.37.2 **`BrokenInvariant`.** When one or more do not hold, the command
 fails at that call with `BrokenInvariant`, as an argument that breaks a
-rule does (§7.26.6), listing every broken one in the order of §7.37.1. Each
+rule does (§7.26.6), listing every broken one that §7.37.1 asks, in its order. Each
 entry names the operation, the identity of the aggregate when the value
 is or is in one, the place inside it when it is not the value itself, the
 type whose rule it is, and the rule's name:
@@ -6186,9 +6195,7 @@ type whose rule it is, and the rule's name:
   { "operation": "FileDb.get", "identity": "A-2", "field": "total",
     "type": "Money", "invariant": "notNegative" },
   { "operation": "FileDb.get", "identity": "A-2", "field": "lines[L1].status.by",
-    "type": "TrimmedNotEmptyString", "invariant": "notEmpty" },
-  { "operation": "FileDb.get", "identity": "A-2", "field": null, "type": "Order",
-    "invariant": "confirmedMeansPicked" } ] } }
+    "type": "TrimmedNotEmptyString", "invariant": "notEmpty" } ] } }
 ```
 
 It is a value like every failure (§7.60.1): `BrokenInvariant` has the list
@@ -6213,9 +6220,10 @@ no invariant rules out does load: an order saved before an action was
 removed is still an order.
 `proofs/Entia/Core/Results.lean` is the check in Lean, on the types and rules of the run
 form (`members`, `refinements` and `invariants`, §11.3). It proves that the list has every broken
-invariant at every place of the value and nothing else (`mem_check`), so
-it is empty exactly when everything holds (`check_nil`), in the order of the places
-(`spots_order`). The reference executor runs this check on what a store gives.
+invariant at every place of the value with nothing broken inside, every identity
+that is there twice, and nothing else (`mem_check`), that
+it is empty exactly when everything holds (`check_nil`), and that what is inside
+a value is checked before its own rules (`checkAt_eq`). The reference executor runs this check on what a store gives.
 
 7.37.4 **Not yet.** A value given by an operation of an effect written in Entia.
 

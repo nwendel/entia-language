@@ -186,7 +186,7 @@ impl<'a> Checker<'a> {
         scope: &mut Scope<'_>,
         rules: impl IntoIterator<Item = &'e Expr>,
     ) {
-        let rules: Vec<&Expr> = rules.into_iter().collect();
+        let mut rules: Vec<&Expr> = rules.into_iter().collect();
         loop {
             let before = scope.known.clone();
             for rule in &rules {
@@ -196,6 +196,8 @@ impl<'a> Checker<'a> {
             if scope.known == before {
                 return;
             }
+            // Rules that each hang on the next one are all told in two rounds.
+            rules.reverse();
         }
     }
 

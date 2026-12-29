@@ -1,0 +1,7 @@
+command h(t: Five, u: Ten) {
+    uses {
+        Console
+    }
+
+    Console.write("{t + u}")
+}

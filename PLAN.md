@@ -105,6 +105,8 @@ Done before it, the newest first:
   two of them (`a is not none implies b is not none` beside `a is not none`), in whatever order.
   Three of the 1,260 test programs leaned on the order, and no example and nothing in `standard`. With the rules of every block turned round, all 278 programs with several rules have the verdict they had.
   Found on the way and fixed: `entia run` crashed where `db.json` had `null` in a field that one rule says is there and the next one read; every rule is worked out on its own now, and the broken ones are listed.
+  The same crash one level out: `0` for a `Ten` that refines a `Pos` (`value > 0`) and divides by it. A value's own rules are worked out only when all that is inside it is sound (SPEC §7.37.1), in the
+  compiled code and in Lean, for refinements, values, entities and aggregates; so a rule of an order is listed only once nothing inside the order is broken.
   Left: where a call breaks several rules, which of them are named may hang on their order, as one that follows from another that is reported need not be reported too. A rule, not a gap (SPEC §7.19.9).
 - "Write `is not` for what a value is not" (Niklas 2026-12-29: "Yes queue it"; G26, SPEC §7.61.1). The rule: `x is not y` is the opposite of `x is y`, in every place and for everything
   that `is` asks about (`none`, what an option holds, a state, a case of a choice or an enumeration, what `try` gave), and the only way to write it. Done, in one pull request: `n is not none`,

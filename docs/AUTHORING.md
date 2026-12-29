@@ -166,8 +166,9 @@ state Payment {
   where the aggregate or another dimension has a field of that name); for a required field from an optional one,
   `owner := self.owner else fallback`. The state before must be one with a transition to
   the new one: test it with `requires` or `if` where it can be another. A field of a
-  state is read as `place.field` in every body, where a test or a rule
-  says which states it can be in (`order.by` in `if order.status is Held { ... }`); a
+  state is read as `place.field` in every body, where a test or
+  the `requires` of the body says which states it can be in (`order.by` in
+  `if order.status is Held { ... }`; in a rule, `status is Held implies by > 0`); a
   field some of those states lack is an `Option`.
 - Any expression that gives a state may be set too: `let before := self.lifecycle`
   and later `self.lifecycle := before`, a parameter, a function's result, also as
@@ -919,6 +920,13 @@ function add(a: Money, b: Money): Money {
 }
 ```
 
+- Each rule is read on its own, in `requires`, `ensures` and every
+  `invariants`, so their order never matters and none leans on another one.
+  A rule about something that may not be there, or that only counts in some
+  state, says so itself: `big: n is not none implies n > 3`, also beside
+  `there: n is not none`; `count(sizes) > 0 implies at(sizes, 0) > 0`. The
+  body knows what all the rules of its `requires` say together (SPEC.md
+  §7.19.9).
 - Where a value is built (`Money { ... }`) or copied (`m with { ... }`),
   its invariants must follow from what is known there. Where a function
   is called, every rule in its `requires` block must. The block is the
