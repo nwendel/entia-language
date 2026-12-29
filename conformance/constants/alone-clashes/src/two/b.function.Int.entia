@@ -1,0 +1,3 @@
+function b(n: Int): Int {
+    return n
+}

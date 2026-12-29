@@ -19,7 +19,10 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// Where the files of the libraries are in a program.
-const LIBRARIES: &str = ".entia/libraries/";
+pub(crate) const LIBRARIES: &str = ".entia/libraries/";
+
+/// What `Name.name(...)` may be a constructor or an operation of.
+const OPERATED: [&str; 3] = ["effect", "aggregate", "entity"];
 
 /// The folder of a file, `/`-separated; empty for the root folder.
 pub(crate) fn folder_of(path: &str) -> &str {
@@ -103,13 +106,14 @@ pub(crate) enum Space {
     /// `Int.zero`.
     Constant,
     /// The functions, which several parameter types tell apart; and the
-    /// commands, which nothing does.
+    /// commands and the constants on their own, which nothing does.
     Function,
     Operator,
 }
 
-fn space_of(concept: &str) -> Space {
-    match concept {
+fn space_of(target: &Target) -> Space {
+    match target.concept.as_str() {
+        "constant" if !target.name.contains('.') => Space::Function,
         "constant" => Space::Constant,
         "function" | "command" => Space::Function,
         "operator" => Space::Operator,
@@ -171,11 +175,9 @@ fn declared_in(origin: &str, path: &str, syntax: &SourceFile, library: bool) -> 
     // (SPEC.md §7.42.4).
     if let Some(constant) = &syntax.constant {
         let mut found = one("constant", &constant.name);
-        found.target.name = format!(
-            "{}.{}",
-            written(&constant.owner.text),
-            written(&constant.name.text)
-        );
+        if let Some(owner) = &constant.owner {
+            found.target.name = format!("{}.{}", written(&owner.text), found.target.name);
+        }
         return vec![found];
     }
     if let Some(command) = &syntax.command {
@@ -227,7 +229,7 @@ fn library_names() -> &'static HashSet<(Space, &'static str)> {
     static FOUND: OnceLock<HashSet<(Space, &'static str)>> = OnceLock::new();
     FOUND.get_or_init(|| {
         (of_libraries().iter())
-            .map(|d| (space_of(&d.target.concept), d.target.name.as_str()))
+            .map(|d| (space_of(&d.target), d.target.name.as_str()))
             .collect()
     })
 }
@@ -249,6 +251,9 @@ pub(crate) fn declares(files: &[File<'_>], name: &str) -> bool {
         .iter()
         .filter(|file| !file.path.starts_with(LIBRARIES)))
     .any(|file| {
+        if file.syntax.constant.is_some() {
+            return false;
+        }
         let function = file.syntax.function.as_ref().map(|f| &f.name);
         let of = function.or(file.syntax.command.as_ref().map(|c| &c.name));
         of.is_some_and(|of| ast::called_name(&of.text) == name)
@@ -327,7 +332,7 @@ impl Names {
         for key in &found.keys {
             self.keys.entry(key.clone()).or_insert(at);
         }
-        let space = space_of(&found.target.concept);
+        let space = space_of(&found.target);
         (self.by_name)
             .entry((space, found.target.name.clone()))
             .or_default()
@@ -344,7 +349,7 @@ impl Names {
     }
 
     pub(crate) fn declares(&self, target: &Target) -> bool {
-        self.of(space_of(&target.concept), &target.name)
+        self.of(space_of(target), &target.name)
             .any(|d| d.target == *target)
     }
 
@@ -423,7 +428,7 @@ impl Names {
                 return self.owner(path, name, constant.text());
             }
             SyntaxKind::UsesEntry => &["effect"],
-            SyntaxKind::OperationCallExpr => &["effect", "aggregate", "entity"],
+            SyntaxKind::OperationCallExpr => &OPERATED,
             SyntaxKind::TypeParameter => &["shape"],
             _ => return Some(means),
         };
@@ -447,6 +452,16 @@ impl Names {
         seen.or(Some(means))
     }
 
+    /// Whether the type that `owner` is in `owner.name` has no operations or
+    /// constructors: a value, a type of the library.
+    pub(crate) fn has_only_constants(&self, path: &str, owner: &str, name: &str) -> bool {
+        let operated = |d: &Declaration| OPERATED.contains(&&*d.target.concept);
+        (self.owner(path, owner, name)).is_some_and(|means| {
+            !operated(means)
+                && (self.sees(path, &means.target) || !self.of(Space::Upper, owner).any(operated))
+        })
+    }
+
     /// What `owner.name` means in a file: a constant, or the enumeration that
     /// it is a case of (SPEC.md §7.42.4, §7.53.6).
     pub(crate) fn constant(&self, path: &str, owner: &str, name: &str) -> Option<&Declaration> {
@@ -468,7 +483,7 @@ impl Names {
     /// What an import could name besides `target` that a file cannot tell from
     /// it.
     pub(crate) fn others_of(&self, target: &Target) -> impl Iterator<Item = &Target> {
-        let space = space_of(&target.concept);
+        let space = space_of(target);
         let mine = self.of(space, &target.name).find(|d| d.target == *target);
         (self.of(space, &target.name))
             .filter(move |d| {
@@ -537,7 +552,37 @@ impl Names {
     /// sees that one, or the program has none.
     pub(crate) fn means_library(&self, path: &str, name: &str) -> bool {
         self.sees_library_function(path, name)
-            || !(self.of(Space::Function, name)).any(|d| !d.target.of_library())
+            || !(self.of(Space::Function, name))
+                .any(|d| !d.target.of_library() && d.target.concept != "constant")
+    }
+
+    /// The constant on its own that `name` means in a file, where nothing in
+    /// the body has that name (SPEC.md §7.42.3). In `name(a)`, which is
+    /// `called`, a function goes first, and of what the file does not see any.
+    pub(crate) fn constant_alone(
+        &self,
+        path: &str,
+        name: &str,
+        called: bool,
+    ) -> Option<&Declaration> {
+        let is_constant = |d: &Declaration| d.target.concept == "constant";
+        self.meant(path, self.of(Space::Function, name))
+            .filter(|d| is_constant(d))
+            .filter(|d| {
+                let seen = self.sees(path, &d.target);
+                let other = |d: &Declaration| !seen || self.sees(path, &d.target);
+                let mut functions = self.of(Space::Function, name).filter(|d| !is_constant(d));
+                !called || !functions.any(other)
+            })
+    }
+
+    /// The constants on their own that a file sees.
+    pub(crate) fn constants_alone(&self, path: &str) -> impl Iterator<Item = &str> {
+        (self.declared.iter())
+            .map(|d| &d.target)
+            .filter(|t| t.concept == "constant" && space_of(t) == Space::Function)
+            .filter(move |t| self.sees(path, t))
+            .map(|t| t.name.as_str())
     }
 
     /// The commands of the program that a call in `path` can name: those with
@@ -559,8 +604,8 @@ impl Names {
 
     /// Whether a file that sees both `a` and `b` could not tell them apart.
     fn alike(&self, a: &Declaration, b: &Declaration) -> bool {
-        let space = space_of(&a.target.concept);
-        if space != space_of(&b.target.concept) || a.target.name != b.target.name {
+        let space = space_of(&a.target);
+        if space != space_of(&b.target) || a.target.name != b.target.name {
             return false;
         }
         match (space, &a.target.params, &b.target.params) {
@@ -587,7 +632,7 @@ impl Names {
                         && (p.iter().zip(q))
                             .all(|(x, y)| self.param_type(a, x) == self.param_type(b, y))
             }
-            // A command and a function.
+            // A command or a constant, and a function.
             _ => true,
         }
     }
@@ -600,7 +645,7 @@ impl Names {
         import: &Target,
         others: &[&Target],
     ) -> Option<&'n Declaration> {
-        let space = space_of(&import.concept);
+        let space = space_of(import);
         let mine = (self.of(space, &import.name)).find(|d| d.target == *import)?;
         let own = dotted(folder_of(path));
         (self.of(space, &import.name)).find(|d| {
@@ -613,8 +658,15 @@ impl Names {
 
 /// The files of a program lowered together (SPEC.md §7.24.5): functions that
 /// share a name are told apart, and so are the declarations of the program
-/// from those of a library with the same name.
+/// from those of a library with the same name; and the names that mean a
+/// constant on its own are uses of it (SPEC.md §7.42.3).
 pub fn lower(files: &[&ParsedFile]) -> Vec<SourceFile> {
+    let mut out = told_apart(files);
+    crate::alone::resolve(files, &mut out);
+    out
+}
+
+fn told_apart(files: &[&ParsedFile]) -> Vec<SourceFile> {
     let of_program = |f: &ParsedFile| !f.file.starts_with(LIBRARIES);
     let mut shared = ast::shared_function_names(files.iter().map(|f| f.stem()));
     // One beside others of a library, also where nothing uses those, is one of
@@ -635,7 +687,7 @@ pub fn lower(files: &[&ParsedFile]) -> Vec<SourceFile> {
     // Whether a library has the name too.
     let taken = |f: &ParsedFile, syntax: &SourceFile| {
         declared_in("", &f.file, syntax, false).iter().any(|d| {
-            let space = space_of(&d.target.concept);
+            let space = space_of(&d.target);
             match d.target.params {
                 Some(_) => library_stems().contains(f.stem()),
                 None => {
@@ -737,7 +789,7 @@ fn others(file: &ParsedFile, names: &Names) -> HashMap<usize, usize> {
         }
         if !matches!(
             node.kind(),
-            SyntaxKind::ConstantExpr | SyntaxKind::ConstantDecl
+            SyntaxKind::ConstantExpr | SyntaxKind::OperationCallExpr | SyntaxKind::ConstantDecl
         ) {
             continue;
         }

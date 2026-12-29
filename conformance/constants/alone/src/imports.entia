@@ -1,0 +1,22 @@
+import standard {
+    type Option
+    value Int
+    value String
+    shape Type
+    operator "+"(Int, Int)
+    operator "-"(Int, Int)
+    operator "<"(Int, Int)
+    operator "="(Item, Item)
+}
+
+import standard.collections {
+    type List
+    function append(List, Item)
+    function count(List)
+    function select(List, function)
+    function where(List, function)
+}
+
+import standard.entities {
+    type Identity
+}

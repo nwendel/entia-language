@@ -1,0 +1,8 @@
+function main(): Int {
+    let before := total
+    if before > 3 {
+        let total := 1
+        return same(total) * 1000 + before
+    }
+    return total
+}

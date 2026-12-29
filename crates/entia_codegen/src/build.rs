@@ -470,9 +470,10 @@ pub fn compile_to_run(program: &Program, run: &[&str]) -> Vec<u8> {
 /// that is false ends the run: it fails with `BrokenRule` and the number
 /// of its check among those returned.
 pub fn compile_checked(program: &Program, checked: &[usize]) -> (Vec<u8>, Vec<Check>) {
-    let run: Vec<&str> = (checked.iter())
-        .map(|&k| program.functions[k].name.as_str())
+    let run: Vec<String> = (checked.iter())
+        .filter_map(|&k| export_name(&program.functions[k].name))
         .collect();
+    let run: Vec<&str> = run.iter().map(String::as_str).collect();
     compile_with(program, checked, Some(&run))
 }
 

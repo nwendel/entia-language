@@ -1,0 +1,11 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1", "1.5.3.1"],
+  "description": "A constant on its own may have the name of a function of the standard library in files that do not see that one.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {"command": "main", "output": {"function": "main", "result": "ok", "value": 3}},
+    {"command": "size", "output": {"function": "size", "result": "ok", "value": 1}}
+  ]
+}

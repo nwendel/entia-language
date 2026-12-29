@@ -1,0 +1,3 @@
+action Order.bump() {
+    self.total := total + 1
+}

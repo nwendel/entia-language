@@ -1158,7 +1158,7 @@ fn check_program(
         let ran_rules: Vec<String> = folded
             .ran_rules
             .iter()
-            .map(|&k| program.functions[k].name.clone())
+            .map(|&k| run_name(&program.functions[k].name))
             .collect();
         let mut failed = folded.diagnostics;
         // A run that trapped met a rule broken inside a function or lambda
@@ -1306,7 +1306,7 @@ fn check_constants(
             if makes.iter().any(|n| n == name) {
                 return constants::Run::Proved;
             }
-            match runner.run(name) {
+            match runner.run(&run_name(name)) {
                 Ok(output) => constants::Run::Output(output),
                 Err(e)
                     if e.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::OutOfFuel) =>
@@ -1328,13 +1328,14 @@ fn work_out_constants(
     program: &mut entia_check::run::Program,
     only: Option<&[usize]>,
 ) -> Result<Vec<Diagnostic>, String> {
-    let run: Vec<&str> = (constants::indices(program).into_iter())
+    let run: Vec<String> = (constants::indices(program).into_iter())
         .filter(|k| only.is_none_or(|only| only.contains(k)))
-        .map(|k| program.functions[k].name.as_str())
+        .map(|k| run_name(&program.functions[k].name))
         .collect();
     if run.is_empty() {
         return Ok(Vec::new());
     }
+    let run: Vec<&str> = run.iter().map(String::as_str).collect();
     let module = entia_codegen::compile_to_run(program, &run);
     let runner =
         Runner::new(&module).map_err(|e| format!("cannot work out the constants: {e:?}"))?;
@@ -1343,7 +1344,7 @@ fn work_out_constants(
         program,
         only,
         &[],
-        |name| match runner.run(name) {
+        |name| match runner.run(&run_name(name)) {
             Ok(output) => constants::Run::Output(output),
             Err(e) => constants::Run::Trapped(format!("cannot work out `{name}`: {e:?}")),
         },
@@ -1355,18 +1356,19 @@ fn work_out_constants(
     })
 }
 
-/// The place of the name of each constant.
+/// The name by which the function that a constant is runs.
+fn run_name(name: &str) -> String {
+    export_name(name).unwrap_or_else(|| name.to_string())
+}
+
+/// The place of the name of each constant, by the function it is.
 fn constant_spans(front: &FrontEnd) -> Vec<(String, entia_diagnostics::Span)> {
     front.with_files(|files| {
         files
             .iter()
             .filter_map(|f| {
                 let constant = f.syntax.constant.as_ref()?;
-                let span = entia_diagnostics::Span {
-                    start: constant.owner.span.start,
-                    end: constant.name.span.end,
-                };
-                Some((constant.full_name(), span))
+                Some((constant.function_name(), constant.span()))
             })
             .collect()
     })
@@ -1494,7 +1496,7 @@ fn recheck_constants(
         .filter_map(|((k, _), outcome)| {
             let function = &program.functions[*k];
             reference::disagreement(
-                &function.name,
+                &run_name(&function.name),
                 &function.path,
                 span_of(spans, &function.name),
                 outcome,

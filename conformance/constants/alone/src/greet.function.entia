@@ -1,0 +1,10 @@
+function greet(): String {
+    when best {
+        is Low {
+            return "low"
+        }
+        is High {
+            return "{greeting} {nobody else "you"}, {best.by} of {limit}"
+        }
+    }
+}

@@ -1,0 +1,7 @@
+value Box {
+    total: Int
+
+    invariants {
+        small: total < 5
+    }
+}

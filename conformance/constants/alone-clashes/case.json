@@ -1,0 +1,12 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1", "1.5.4"],
+  "description": "A constant on its own shares its name with no other constant, function, whatever its parameters, or command of the program.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0200", "file": "d.constant.entia", "line": 1, "column": 10},
+    {"code": "E0200", "file": "two/a.constant.entia", "line": 1, "column": 10},
+    {"code": "E0200", "file": "two/b.function.Int.entia", "line": 1, "column": 10},
+    {"code": "E0200", "file": "two/c.constant.entia", "line": 1, "column": 10}
+  ]
+}

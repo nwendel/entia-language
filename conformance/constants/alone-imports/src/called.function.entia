@@ -1,0 +1,3 @@
+function called(): Bool {
+    return small(1) and Int.small(1)
+}

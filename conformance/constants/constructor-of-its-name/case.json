@@ -1,0 +1,9 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1"],
+  "description": "A constant and a constructor do not share a name: `Order.create(1)` is a call of one of them.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0200", "file": "Order.create.constant.entia", "line": 1, "column": 10}
+  ]
+}

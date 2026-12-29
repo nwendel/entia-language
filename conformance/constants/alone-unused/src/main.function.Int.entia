@@ -1,0 +1,7 @@
+import prices {
+    constant limit
+}
+
+function main(limit: Int): Int {
+    return limit
+}

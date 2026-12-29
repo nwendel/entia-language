@@ -1,0 +1,3 @@
+function small(): Small {
+    return limit - 1
+}

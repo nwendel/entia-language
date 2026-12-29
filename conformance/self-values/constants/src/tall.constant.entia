@@ -1,0 +1,4 @@
+constant tall := Tree {
+    number := 3
+    left := Tree.big
+}

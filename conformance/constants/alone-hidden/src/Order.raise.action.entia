@@ -1,0 +1,3 @@
+action Order.raise() {
+    self.total := self.total + total
+}

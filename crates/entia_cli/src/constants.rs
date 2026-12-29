@@ -9,17 +9,13 @@ use entia_check::run::{
 };
 use entia_codegen::{Check, CheckedRule};
 use entia_diagnostics::{Code, Diagnostic, Rule, Span, unmarked};
+use entia_syntax::ast::{constant_text, is_constant_name};
 use serde::Deserialize;
 use serde_json::Value;
 
-/// Whether a function of the run form is a constant: only a constant's
-/// name, `Int.zero`, starts with a capital; a lambda written in it is
-/// `Int.zero.lambda1`.
+/// Whether a function of the run form is a constant.
 fn is_constant(function: &Function) -> bool {
-    let name = &function.name;
-    function.role == Role::Plain
-        && name.starts_with(|c: char| c.is_ascii_uppercase())
-        && name.matches('.').count() == 1
+    function.role == Role::Plain && is_constant_name(&function.name)
 }
 
 /// The program's constants, by their index among its functions.
@@ -121,7 +117,7 @@ pub fn fold(
                     span_of(&function.name),
                     format!(
                         "working out the constant `{}` fails: {failure}",
-                        function.name
+                        constant_text(&function.name)
                     ),
                 )
                 .with_expected("a value")

@@ -1,0 +1,3 @@
+function pong(): Int {
+    return ping
+}

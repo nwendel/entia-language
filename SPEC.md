@@ -67,7 +67,7 @@ declaration is `E0100`.
 1.3.1 **File names (decided 2026-12-09).** Every file is named
 `name.concept.entia`, and a function or an operator adds the types of its
 parameters, in order: `name.concept.Type1.Type2.entia`. `name` is the
-declared name (for an action or a constant its dotted name `Aggregate.name`, §7.12.9, §7.42.1;
+declared name (for an action or a constant of a type its dotted name `Aggregate.name`, §7.12.9, §7.42.1;
 for an operator the word of §7.20.2), `concept` is the word that starts the
 declaration (`value`, `shape`, `aggregate`, `entity`, `action`, `command`,
 `function`, `operator`, `state`, `deployable`, `constant`, `enumeration`; `type` for an `intrinsic type`, §7.21.1), and a
@@ -82,6 +82,7 @@ OrderLine.entity.entia             entity OrderLine { ... }
 OrderLifecycle.state.entia         state OrderLifecycle { ... }
 Order.confirm.action.entia         action Order.confirm() { ... }
 Int.zero.constant.entia            constant Int.zero := 0
+workingDays.constant.entia         constant workingDays := [ ... ]
 AuditOption.enumeration.entia      enumeration AuditOption refines String { ... }
 shipOrder.command.entia            command shipOrder() { ... }
 total.function.entia               function total(): Int { ... }
@@ -248,7 +249,9 @@ command find(order: Int) {
     §1.3.1 writes them, or one of which has none (§7.24.5);
   - they are operators of one symbol whose parameters have the same types; one for a
     refinement is not one for its base (§7.20.3);
-  - one is a command of the folder and the other a function of its name.
+  - one is a command of the folder and the other a function of its name;
+  - one is a constant on its own (§7.42.1) and the other a function, a command or a
+    constant of its name.
 - A use of a declaration of another folder or of a library that its file
   does not import is `E0262 not-imported`, at the name (at the operator
   for an operator), once per declaration and file. Its message names the
@@ -403,7 +406,7 @@ file          = { import } [ declaration ] ;
 import        = "import" lowerName { "." lowerName } "{" { import_entry NL } "}" ;   (* §1.5 *)
 import_entry  = ( "value" | "shape" | "state" | "entity" | "aggregate" | "enumeration"
                 | "type" | "effect" ) UpperName
-              | "constant" UpperName "." lowerName                 (* §7.42.4 *)
+              | "constant" [ UpperName "." ] lowerName             (* §7.42.4 *)
               | "function" lowerName parameter_types
               | "operator" String parameter_types ;                (* §1.5.1 *)
 parameter_types = "(" [ parameter_type { "," parameter_type } ] ")" ;
@@ -438,7 +441,7 @@ state_decl    = "state" UpperName "{" { state_member NL } "}" ;    (* §7.1 *)
 state_member  = [ "start" ] UpperName "{" { field NL } "}"
               | "transitions" "{" { state_set "to" UpperName NL } "}" ;   (* §7.1.1 *)
 state_set     = UpperName { "or" UpperName } ;
-constant_decl = "constant" UpperName "." lowerName [ ":" type ] ":=" expression ;   (* §7.42.1 *)
+constant_decl = "constant" [ UpperName "." ] lowerName [ ":" type ] ":=" expression ;   (* §7.42.1 *)
 deployable_decl = "deployable" lowerName "{" { lowerName ":=" lowerName NL } "}" ;  (* §13.1 *)
 
 type          = UpperName [ "<" type { "," type } ">" ]
@@ -480,7 +483,8 @@ names_set     = binding ":=" expression
 places_set    = place ":=" expression
               | place "," places_set "," expression ;
 binding       = lowerName [ ":" type ] ;
-place         = ( lowerName | "self" ) { "." lowerName | index } ;   (* self: §7.12.11 *)
+place         = ( lowerName | "self" | UpperName "." lowerName )
+                { "." lowerName | index } ;                        (* self: §7.12.11; a constant is E0252 *)
 if            = "if" expression "{" block "}" [ "else" ( if | "{" block "}" ) ] ;
 patterns      = pattern { "or" pattern } ;                         (* §7.61.1 *)
 pattern       = type                                               (* a state, a case of a choice,
@@ -508,13 +512,14 @@ postfix_step  = "." lowerName [ args ]                             (* a field, o
               | args                                               (* a call of what this gives, §7.50.3 *)
               | index
               | "|>" lowerName args                                (* §7.38 *)
-              | "|>" ( lowerName | "self" ) "." lowerName { "." lowerName } args
+              | "|>" ( lowerName | "self" | UpperName ) "." lowerName { "." lowerName } args
               | "|>" "(" expression ")" { "." lowerName } args   (* §7.50.3 *)
               | "with" "{" lowerName ":=" expression NL { lowerName ":=" expression NL } "}" ;
 primary       = Integer | Decimal | String | text | "true" | "false" | "none"
               | lowerName [ args ]
               | "self"                                             (* what an action is of, §7.12.11 *)
-              | UpperName "." lowerName [ args ]                   (* a constant, or a call of an
+              | UpperName "." lowerName [ args ]                   (* a constant or a call of one that is
+                                                                      a function, a call of an
                                                                       operation or a constructor *)
               | UpperName [ type_arguments ] "{" { lowerName ":=" expression NL } "}"
               | UpperName                                          (* a value or a state without fields, §7.29.1 *)
@@ -2595,8 +2600,8 @@ function demoMoney(): Money {
 7.17.1 **Declaration.** `function name(params): Type { lets, return result }` is
 a top-level declaration, one per file (§1.3); `name` is a lowerName and
 the file is `name.function.Types.entia`, with the types of the parameters
-(§1.3.1, `E0213`): `total.function.Order.entia`. Function and command
-names are unique in the program, together (`E0200`). A function may sit in
+(§1.3.1, `E0213`): `total.function.Order.entia`. The names of functions, commands
+and constants on their own (§7.42.1) are unique in the program, together (`E0200`). A function may sit in
 any directory. Parameter names are unique (`E0221`, at the second). A
 parameter type and the result type follow §5.2; an entity or an aggregate
 may be a parameter or the result, also inside `List` or `Option` (X1b,
@@ -2728,7 +2733,7 @@ function fibonacciLoop(n: Int): Int {
 | `Name { field := a }`, `Name` | a new value; one without fields (§7.29.1) |
 | `[a, b]` | a list |
 | `lambda a, b => c` | a function, as far as `c` goes (§7.39.2); `( )` around it inside a larger expression |
-| `name`, a literal, `(a)` | a parameter or let; `none`, `true`, `false`, numbers and strings as in §7.16.3 |
+| `name`, a literal, `(a)` | a parameter or let, or a constant on its own (§7.42.3); `none`, `true`, `false`, numbers and strings as in §7.16.3 |
 
 A comparison does not chain: `a < b < c` and `a = b = c` are `E0100` at the
 second operator. `==` is `E0100` with a `fix` to `=`. `with` is a word
@@ -2758,8 +2763,9 @@ It shows where an expression makes aggregates (§12.4.1), where it calls a
 command (§7.26.4), and in which `Overflow` ends a run.
 
 7.17.4 **Names.** A lowerName used as a value names a parameter or an
-earlier let of the function (`E0240 unknown-name`, at the name, with a
-`fix` to the closest such name). A call
+earlier let of the function, else a constant on its own (§7.42.3) or a function
+(§7.39.3) (`E0240 unknown-name`, at the name, with a
+`fix` to the closest parameter, let or constant). A call
 names a function of the program (`E0247 unknown-function`, at the name,
 with a `fix` to the closest function) and gives one argument per parameter,
 in order (`E0230`, at the closing `)`).
@@ -6194,16 +6200,16 @@ function shout(name: String): Int {
 
 7.38.1 **Form.** `|>` is one token (§2.6). It follows an expression and is
 followed by a call: `name(arguments)` of a function (§7.17.4), or of what
-gives one, a field or anything between parentheses (`rule.score(arguments)`,
-`(steps |> at(1))(arguments)`, §7.50.3); anything
+gives one, a constant, a field or anything between parentheses (`Int.small(arguments)`,
+`rule.score(arguments)`, `(steps |> at(1))(arguments)`, §7.50.3); anything
 else after it is `E0100`. The left side goes into the first arguments
 written after it: `3 |> adder(4)()` calls `adder(3, 4)`, and then what that
 gives; to give 3 to what `adder(4)` gives, write `3 |> (adder(4))()`. It binds as `.field` and `with` do, tighter
 than every operator, and to the left: `a |> f() |> g()` is `g(f(a))`,
 `lines |> count() > 0` compares the count, and `a + b |> f()` is `a +
 f(b)`; a left side with an operator is written in parentheses, `(a + b)
-|> f()`. An operation of an effect (§7.26.4) and an action (§7.28.2) are
-not called this way.
+|> f()`. An operation of an effect (§7.26.4), a constructor (§7.25.1) and an action (§7.28.2) are
+not called this way: `Type.name(arguments)` after `|>` is a constant (`E0295` where there is none).
 
 7.38.2 **Meaning.** The expression on the left is the first argument of the
 call, before the arguments written. Everything about a call holds for it
@@ -6579,10 +6585,12 @@ against the question's) reads the inner rounds for each pair.
 
 7.42 **Constants (decided 2026-12-12, N1).** Niklas, 2026-12-12: a
 zero for a generic `sum` "looks more like a constant" than a function
-`zero()`. He picked constants **only on a type** (no free-standing
-ones), values that are expressions "but only constant expressions
+`zero()`. He picked values that are expressions "but only constant expressions
 proven at build", and running Entia code while building ("like comp
-time in some language but without the keyword").
+time in some language but without the keyword"). Until 2026-12-29 a constant
+always belonged to a type. That "is probably a mistake since i am forced to
+have empty types just to hold some of them" (Niklas, 2026-12-28), so since
+then (G23) one may also stand on its own, as a function does.
 
 ```
 /// Int.zero.constant.entia
@@ -6590,11 +6598,20 @@ constant Int.zero := 0
 
 /// Order.maxDiscount.constant.entia
 constant Order.maxDiscount := Order.discountSteps |> sum(lambda step => step)
+
+/// workingDays.constant.entia
+constant workingDays := [1, 2, 3, 4, 5]
 ```
 
-7.42.1 **Declaring.** `constant Type.name := expression`, or with the
-constant's type written, `constant Type.name: Type := expression`, one
-per file, in `Type.name.constant.entia` (§1.3; another name is `E0213`).
+7.42.1 **Declaring.** `constant Type.name := expression` declares a constant
+**of a type**, and `constant name := expression` one **on its own**; with the
+constant's type written, `constant Type.name: Type := expression` and
+`constant name: Type := expression`. One is declared
+per file, in `Type.name.constant.entia` or `name.constant.entia` (§1.3; another name is `E0213`).
+Which to write is up to the program. A guide: of a type where the constant is one of
+that type or says something about it (`Int.zero`, `Language.english`,
+`Order.maxLines`), otherwise on its own. Everything below is the same for both
+where nothing else is said.
 The type is written only where the value cannot tell it, exactly as for a
 `let` (decided by Niklas, 2026-12-14: "Type optional, like let",
 §7.17.2): without it the constant has the type its value has where the
@@ -6610,7 +6627,7 @@ the value is `E0249` as in a `let`. A constant that uses other
 constants without their type written gets its type after theirs; a
 cycle is `E0248` (§7.42.2).
 `constant` is a word with this meaning only at the start of a file and
-in a shape (§7.42.5). The type before the dot is the type the constant
+in a shape (§7.42.5). The type before the dot, where there is one, is the type the constant
 **belongs to**: any type the file sees (§1.5), a value, an entity, an
 aggregate, a choice or a type of the standard library, so a program may
 write `constant Int.secondsPerDay := 86400`. An unknown type is
@@ -6622,7 +6639,11 @@ name, `Int.zero` in two files of the program, are `E0200`; a program's
 (§1.5.4). In `Int.zero` the `Int` is the one that the file sees, and where it
 sees none, the one of the `Int.zero` that it sees. A constant and a field of
 its type may share a name: a field is read through a value, a constant through
-the type.
+the type. A constant and a constructor may not (`E0200`): `Order.create(1)` is a call of the one or of
+the other. The name of a constant on its own is among those of functions and commands: a
+program has one declaration of it (`E0200`), as of a function without
+parameters (§7.24.5), and it may have the name of a function of the standard
+library in the files that do not see that one (§1.5.3.1).
 
 7.42.2 **The value.** Any expression of a function (§7.17) without its
 names: a constant has no parameters and no lets (a name is `E0240`).
@@ -6635,14 +6656,40 @@ checked by running it (§7.42.6.2), and one that is false is `E0310`. A constant
 through other constants or functions, is `E0248`, at the first in the
 cycle.
 
-7.42.3 **Using.** `Type.name` is an expression wherever one may stand,
-in functions, commands and other constants: `Int.zero`,
-`Order.maxDiscount`. The type before the dot is not a value: `Money.zero`
+7.42.3 **Using.** `Type.name`, or `name` for a constant on its own, is an
+expression wherever one may stand,
+in functions, commands, actions, rules and other constants: `Int.zero`,
+`Order.maxDiscount`, `workingDays`. The type before the dot is not a value: `Money.zero`
 names the constant, never a field. A name that is no constant of that
 type is `E0295 unknown-constant`.
 
+A `name` is a constant on its own only where nothing nearer has it, by the rule for a function
+given by its name (§7.39.3): a parameter, a `let`, a `var`, the name of a loop or of a
+lambda, and in the rules of a declaration a field, is meant first.
+
+```
+constant total := 7
+
+function next(total: Int): Int {
+    return total + 1
+}
+```
+
+is a function that adds 1 to what it is given. In an action, where what is of
+the aggregate is written `self.total`, `total` is the constant; where the file sees no such
+constant, it is `E0225` with that as the `fix` (§7.12.11).
+
+A constant never changes: a line that gives it, or a field or an item of it, a new value, or that calls
+`append`, `remove` or an action on it, is `E0252`.
+One that is a function (`constant small := lambda n: Int => n < 3`,
+`constant Int.small := ...`) is called as any value that is one (§7.50.3), `small(2)` and
+`Int.small(2)`, and given where a function is expected; one that is none is `E0226`
+before `(`, so `workingDays()` is an error. `Type.name(...)` that is no constructor, and no operation of an
+effect, is the call of a constant, `E0295` where the type has none of that name. In a call `name(...)` a function that the file sees
+goes before a constant that it does not see.
+
 7.42.4 **Imports.** A constant of another folder or of the standard
-library is imported by its own entry, `constant Int.zero`; importing the
+library is imported by its own entry, `constant Int.zero` or `constant workingDays`; importing the
 type does not bring its constants (§1.5.1). A constant of the same
 folder needs no entry. A constant a shape asks for (§7.42.5) and finds
 for a type needs no entry, as an operator it asks for.
@@ -6656,7 +6703,8 @@ import standard {
 
 7.42.5 **Shapes ask for constants.** A shape with a type parameter may
 ask for a constant of it: `constant Item.zero: Item`, without a value
-(`E0100` with one). Any other type before the dot is `E0226`; a name
+(`E0100` with one). Its type is any type, `Item` in it or not: `constant Item.all: List<Item>`,
+`constant Item.next: function(Item): Item`, which is called as `Item.next(item)`. Any other type before the dot is `E0226`; a name
 asked for twice is `E0200`. A type fits the shape only when it has every
 constant the shape asks for, of the type asked for with the type in
 place of `Item` (§7.24.3, `E0226` naming what is missing). In a function
@@ -6681,8 +6729,8 @@ function total<Item: Addable>(items: List<Item>): Item {
 ```
 
 7.42.6 **Worked out when the program is built.** A constant is checked
-and compiled as a function without parameters whose name is
-`Type.name`; a use is a call of it. When the program has no other error:
+and compiled as a function without parameters, whose name in the run form is
+`Type.name`, or `name.constant` for one on its own, so that it is no function's; a use is a call of it. When the program has no other error:
 first every constant is run once, as `entia run` runs a function without
 parameters (§12.8), and the run checks the constant's own rules
 (§7.42.2, §7.42.6.2); then the body of each becomes the value it gave,
@@ -6692,7 +6740,7 @@ constant exactly: with the value above, a rule `discount <= 35` holds
 for `Order.maxDiscount`. A run that fails (an `Int` that overflows,
 §7.17.3) is `E0296 constant-fails`, at the constant, naming the
 failure. Functions are total (§7.19), so working out a constant always
-ends. `entia run <folder> Int.zero` runs a constant as a function
+ends. `entia run <folder> Int.zero`, or `entia run <folder> workingDays`, runs a constant as a function
 (§12.8). A value the run form cannot write as a literal (an entity)
 stays a body that runs at each use; the proofs then read the body. So a
 constant that holds an aggregate makes one at each use (§12.4.1), and one that
@@ -6899,7 +6947,7 @@ intrinsic function constantsOf<Item: Type>(): List<Item> {
 ```
 
 imported as `function constantsOf()`. It gives every constant that
-**belongs to** the type (§7.42.1) and **is** of that type: for
+**belongs to** the type (§7.42.1) and **is** of that type, so never one on its own: for
 
 ```
 /// Language.english.constant.entia
@@ -8933,7 +8981,7 @@ name say it themselves (§7.39.2, §7.39.3), and a list is of the type its first
 item that says one has: `[double, lambda n => n + 1]`.
 
 7.50.3 **Calling it.** What gives a function is called where it stands, with
-its arguments between `(` and `)`: a name, `next(3)`; a field,
+its arguments between `(` and `)`: a name, `next(3)`; a constant, `Int.small(3)`; a field,
 `rule.score(3)`; a call, `pick(true)(3)`; anything between parentheses,
 `(steps |> at(1))(3)`. The call is an expression of the function type's
 result. It has as many arguments as the type has parameters
@@ -11901,8 +11949,8 @@ store on a `db.json` changed at random, its text included, and `state_differenti
 random program shows.
 
 12.8 **Running a function (X1).** `entia run [<dir>] <name>` also takes
-the name of a function without parameters; commands and functions share
-one set of names (§7.17.1). Without a name, the list that is printed names
+the name of a function without parameters or of a constant (§7.42.6); commands, functions and
+constants on their own share one set of names (§7.17.1). Without a name, the list that is printed names
 the commands and then the functions without parameters. Naming a function
 that has parameters exits with 2. The compiled module exports each
 function without parameters under its name, like a command (§12.5); the

@@ -1,0 +1,9 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.2", "7.42.6.2"],
+  "description": "A rule that a constant on its own breaks is `E0310`, at the value inside it that breaks the rule.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0310", "file": "cups.constant.entia", "line": 6, "column": 17}
+  ]
+}

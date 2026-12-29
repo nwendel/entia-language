@@ -109,7 +109,10 @@ impl Steps<'_> {
     fn receiver(&mut self, e: &mut ValueExpr, out: &mut Vec<Statement>) {
         match &mut e.kind {
             ValueExprKind::Group(inner) => self.receiver(inner, out),
-            ValueExprKind::FieldCall { of, .. } if of.ungrouped().path_text().is_none() => {
+            // A constant has one, and is what an error is about.
+            ValueExprKind::FieldCall { of, .. }
+                if of.ungrouped().path_text().is_none() && of.constant().is_none() =>
+            {
                 self.keep(of, out)
             }
             _ => {}

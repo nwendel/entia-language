@@ -1,0 +1,7 @@
+function same(total: Int): Int {
+    ensures {
+        same: result = total
+    }
+
+    return total
+}

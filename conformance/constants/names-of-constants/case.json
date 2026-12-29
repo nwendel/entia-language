@@ -1,0 +1,12 @@
+{
+  "milestone": "G23",
+  "spec": ["7.42.1"],
+  "description": "What follows `constant` is a name, and the error is there where it is none.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {"code": "E0100", "file": "alone.constant.entia", "line": 2, "column": 1},
+    {"code": "E0100", "file": "missing.constant.entia", "line": 1, "column": 10},
+    {"code": "E0100", "file": "number.constant.entia", "line": 1, "column": 10},
+    {"code": "E0100", "file": "state.constant.entia", "line": 1, "column": 10}
+  ]
+}

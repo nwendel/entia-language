@@ -1,0 +1,7 @@
+function tallest(): Int {
+    ensures {
+        three: result = 3
+    }
+
+    return tall.number
+}

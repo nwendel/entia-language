@@ -4,7 +4,7 @@
     "7.65",
     "7.42.6"
   ],
-  "description": "Constants that hold values of their own type.",
+  "description": "Constants that hold values of their own type, one of them a constant on its own.",
   "verdict": "accepted",
   "diagnostics": [],
   "run": [
@@ -15,6 +15,10 @@
     {
       "command": "n",
       "stdout": "{\"function\":\"n\",\"result\":\"ok\",\"value\":1}\n"
+    },
+    {
+      "command": "tallest",
+      "stdout": "{\"function\":\"tallest\",\"result\":\"ok\",\"value\":3}\n"
     }
   ]
 }
