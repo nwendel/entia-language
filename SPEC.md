@@ -7243,7 +7243,9 @@ by its name.
   what is known of how it came about. The same goes for the program's constants: a proof
   is tried first with a constant as a value about which its type's rules are known
   alone (its `invariants`, proved once for the constant, §7.42.6), and what is written in it is read where that is
-  not enough. So a rule about `formOf(sent.form)` is proved without a look at the
+  not enough. Before both it is tried with what the functions that the body calls
+  call in their turn not read at all where that has a loop: only that the same call gives the same.
+  `kinds(a) < kinds(b)` is an order whatever `kinds` does, and what its loops do is much to know. So a rule about `formOf(sent.form)` is proved without a look at the
   questions of any form, in the same time for two forms and for forty, and one about the
   points of `Form.habits` still reads them. The order changes no answer that a
   proof without a limit would give: each try is a proof on its own, from
@@ -7330,6 +7332,9 @@ is proved, and the same promise with `n > 1` is `E0311`.
   guessed (§7.46.16): `max` of a list of texts is checked in half a second and not in seven.
 - **A real order.** `max` and the three like it are proved for each type they are used with, by the `<` of that type (§7.24.3). Where that `<` is no real order there is no highest item (Niklas, 2026-12-29: a build error):
   `a < b` and `b < c` and not `a < c`, or `a < a`. A real order is any by which a type may be sorted, two that are neither less nor greater than each other included.
+- **A real order that is not proved.** `f(a) < f(b)` is always proved, whatever `f` does, and so are orders by several fields and by lists compared by position that `return` as soon as they know. Of any code it cannot always
+  be proved that it is a real order, so one that keeps its answer in flags, or counts the position in a `var` of its own beside `for each part in a.parts`, is `E0311` at that `<`: write it so that it returns at once and goes
+  `for each i in 0 to count(a.parts) - 1`, or write the loop of `max` in the program, which promises nothing. `orderBy` takes any `<`.
 - **At what the program gave.** A promise of a function of `standard` that does not hold for a type, or is not proved, is reported at the operator or function of the program that the shape asks for, with what is promised as another place:
 
 ```

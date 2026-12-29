@@ -1,0 +1,3 @@
+function newest(versions: List<Version>): Option<Version> {
+    return versions |> maxOrNone()
+}

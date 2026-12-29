@@ -6266,7 +6266,8 @@ SPEC §7.43.6. Niklas: it "should have been there from the start".
 
 - **A promise adds to the body, it does not replace it** (§7.43.4), so it can cost: what is always known makes programs that are refused slower. Each promise was measured on the questionnaire app and a quarter of
   the test programs that use these functions, and those that cost and helped nothing were left out.
-- **The hard loops are proved by hand, once, in `standard`**: with `invariants` in `max` and `orderBy` nothing hangs on guessing, `max` of texts takes 0.3 seconds and not 6, and a `<` that calls a function with a loop is proved, which it was not by guessing.
+- **The hard loops are proved by hand, once, in `standard`**: with `invariants` in `max` and `orderBy` nothing hangs on guessing, `max` of texts takes 0.3 seconds and not 6.
+- **`f(a) < f(b)` is an order whatever `f` does**, so a proof is tried first with what a called function calls in its turn not read where it has a loop (`Reading::Kept`, §7.43.5). A `<` that has such a loop itself is read, and not every real order is proved then: `E0311`, which says what to do.
 - **A `<` that is no real order is a build error for `max` and `min`** (Niklas, 2026-12-29). `orderBy` takes it still, as it promises only the count.
 - **Reported at the program's `<`**: `standard` is right for every type that has what a shape means, and nobody can change it. One rule for all of `standard` (`at_what_was_given`), with no name in it.
 

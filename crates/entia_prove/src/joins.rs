@@ -72,6 +72,10 @@ pub(super) struct Way {
 /// One way of reading a body.
 #[derive(Clone, Copy)]
 pub(super) enum Reading {
+    /// Whole, where what a function that is called calls in its turn is not read when
+    /// it has a loop: the same call gives the same, and no more is known of what it
+    /// gives (SPEC.md §7.43.5). `f(x) < f(y)` is an order whatever `f` does.
+    Kept,
     /// Whole, with what is made of nothing as a value like any other (SPEC.md
     /// §7.43.5): what a proof does not need of it costs nothing then, however much
     /// it holds.
@@ -85,8 +89,9 @@ pub(super) enum Reading {
 }
 
 /// The ways of reading a body before all is read of it, each for what those
-/// before it leave. All but the first are for a body with more than one `if`.
-const READINGS: [Reading; 5] = [
+/// before it leave. All but the first two are for a body with more than one `if`.
+const READINGS: [Reading; 6] = [
+    Reading::Kept,
     Reading::ByValue,
     Reading::Whole,
     Reading::Settling(Way {
@@ -107,7 +112,8 @@ impl Reading {
     /// Those `body` is read in.
     pub(super) fn all(body: &[FnStmt]) -> impl Iterator<Item = Reading> {
         let rows = has_rows(body);
-        (READINGS.into_iter()).filter(move |r| rows || matches!(r, Reading::ByValue))
+        (READINGS.into_iter())
+            .filter(move |r| rows || matches!(r, Reading::Kept | Reading::ByValue))
     }
 
     /// What `read` gives of a body this way, given how it is to read constants:
@@ -117,6 +123,9 @@ impl Reading {
         self,
         read: impl Fn(Constants) -> (Unit<'p>, T),
     ) -> Option<(Unit<'p>, T)> {
+        if let Reading::Kept = self {
+            return Some(read(Constants::Read)).filter(|(unit, _)| unit.kept_for_every);
+        }
         if !matches!(self, Reading::ByValue) {
             return Some(read(Constants::Read));
         }
@@ -145,6 +154,7 @@ impl Reading {
             unit.joins = Some(Joins::new(body, assumed.to_vec(), way));
         }
         unit.sums.quick = matches!(self, Reading::Whole);
+        unit.keeps_calls = body.filter(|_| matches!(self, Reading::Kept));
     }
 }
 
@@ -360,7 +370,7 @@ pub(super) fn proved_in_rows<'p>(
                 continue;
             }
             if !proved.contains(&key) {
-                let alike = (unit.repeats(&obligation.term))
+                let alike = (unit.keeps_calls.is_none() && unit.repeats(&obligation.term))
                     .then(|| Compared::read(again, program, subject, settled))
                     .and_then(|again| again.alike(index, obligation))
                     .map(|(_, script)| Proof::new("", script, &[]));
@@ -412,7 +422,7 @@ pub(super) fn proved_in_rows<'p>(
             }
         }
         // Once more, with what is asked further on looked for on the way.
-        if !missing {
+        if !missing && unit.keeps_calls.is_none() {
             return InRows {
                 proved,
                 resting,
@@ -1068,7 +1078,20 @@ impl<'p> Unit<'p> {
         if self.joins.is_some() {
             return self.settled_proof(index, assumed, obligation, Steps::All);
         }
+        // Of what reads none of the calls that were kept the next readings know more. A
+        // loop's is asked all the same: what comes after may rest on it.
+        let kept = |o: &Obligation| o.term.contains("kept ");
+        if self.keeps_calls.is_some()
+            && !(kept(obligation)
+                || matches!(obligation.goal, Goal::Loop { .. })
+                    && self.obligations.iter().any(kept))
+        {
+            return None;
+        }
         let script = self.script(index, assumed, obligation);
+        if self.keeps_calls.is_some() {
+            return proved_within(&script, BUDGET / 50).then(|| Proof::new("", script, &[]));
+        }
         if let Constants::Values(_) = self.constants {
             if self.is_open(obligation, &script) {
                 return None;

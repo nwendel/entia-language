@@ -116,6 +116,8 @@ Done before it, the newest first:
   promise something, beside `where`, `select` and `first`, which did. All are proved without a guess: `max` and the three like it and `orderBy` have the `invariants` for it written in `standard`.
   `max` or `min` of a type whose `<` is no real order is a build error (Niklas: "Yes, make it a build error"), reported at that `<`, as is anything `standard` promises that does not hold for what a program gives it.
   The questionnaire app takes as long to check as before (8 seconds).
+  A limit there will always be: a `<` that is a real order may be one that is not proved to be, and `max` and `min` with it are then `E0311`, which says what to do. Found so: lists compared with the answer kept in flags, or with a position
+  counted beside `for each part in a.parts`; the same by position with `return` is proved, and so is `f(a) < f(b)` whatever `f` does.
   Left out, limits there will be as long as a promise costs more than it gives: what each count of `countBy` is, that each of its keys comes once, and how many items `where` keeps (with them the questionnaire app takes over 30 seconds, was 8, and
   that of `where` is not proved in every use); that `count` with a function is from 0 to the number of items (known from its loop anyway; a tenth slower where a program is refused); that `max` gives one of the items, as an `Ordered` type has no `=`,
   and said with `<` it is not proved for a `<` that adds up a list. Nothing for `all` and `any`, in which promises are written, and `sum`. That `orderBy` is in order: "Noted for later".

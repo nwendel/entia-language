@@ -1,0 +1,3 @@
+value Marks {
+    each: List<Int>
+}

@@ -1,0 +1,3 @@
+function inOrder(all: List<Marks>): List<Marks> {
+    return all |> orderBy(lambda marks => marks)
+}

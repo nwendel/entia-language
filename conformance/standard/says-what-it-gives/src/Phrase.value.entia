@@ -1,0 +1,3 @@
+value Phrase {
+    words: List<String>
+}

@@ -861,6 +861,12 @@ struct Unit<'p> {
     compares_calls: bool,
     /// Whether there were two to compare.
     compared_calls: bool,
+    /// The body that is read where what a function it calls calls in its turn is a value
+    /// of which only its arguments are known, if that has a loop
+    /// ([`joins::Reading::Kept`]).
+    keeps_calls: Option<&'p Function>,
+    /// Whether one was kept so in a reading "for every position".
+    kept_for_every: bool,
     /// What is known of what the program's constants hold.
     constants: Constants,
     /// Those met of which nothing is known ([`Constants::Values`]).
@@ -2363,6 +2369,8 @@ impl<'p> Unit<'p> {
             met: HashMap::new(),
             compares_calls: false,
             compared_calls: false,
+            keeps_calls: None,
+            kept_for_every: false,
             constants: Constants::Read,
             unknown_constants: Vec::new(),
             given: open::Given::default(),
@@ -2605,6 +2613,8 @@ impl<'p> Unit<'p> {
             met: after.met,
             compares_calls: after.compares_calls,
             compared_calls: after.compared_calls,
+            keeps_calls: after.keeps_calls,
+            kept_for_every: after.kept_for_every,
             lists_compared: after.lists_compared,
             further: after.further,
             said_at: after.said_at,
@@ -5698,6 +5708,13 @@ impl<'p> Unit<'p> {
         })
     }
 
+    /// Whether what is read is in a function that the body calls, where what that one
+    /// calls is not read ([`joins::Reading::Kept`]).
+    fn is_called_inside(&self) -> bool {
+        let read = self.stack.last().map(|r| self.function(r.function));
+        (self.keeps_calls.zip(read)).is_some_and(|(body, read)| !std::ptr::eq(body, read))
+    }
+
     /// The result of a call: the callee's body on the arguments. A call
     /// to a function that is being read already (a function that calls
     /// itself, SPEC.md §7.17.4) is not read through: its result is a
@@ -5705,6 +5722,10 @@ impl<'p> Unit<'p> {
     fn call(&mut self, function: usize, args: Vec<Sym>) -> Sym {
         let callee = self.function(function);
         if self.rules.is_given(function) {
+            return self.kept_call(function, &args);
+        }
+        if self.is_called_inside() && guess::has_loop(&callee.body) {
+            self.kept_for_every |= self.bound > 0;
             return self.kept_call(function, &args);
         }
         // The call of a function kept in a field that is not known
@@ -13267,7 +13288,8 @@ fn at_what_was_given(program: &Program, function: &Function, diagnostics: &mut [
             ),
             (false, _) => format!(
                 "cannot prove that `{called}` for `{types}` keeps its promise `{}` with this \
-                 {with}",
+                 {with}: it may be right, so write it in a simpler way, or a loop of your own in \
+                 place of `{called}`",
                 rule.name
             ),
         };

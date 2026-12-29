@@ -1,0 +1,19 @@
+{
+  "milestone": "G34",
+  "spec": [
+    "7.43.6"
+  ],
+  "description": "A `<` that is a real order may be one that is not proved to be: `max` with it is `E0311` at that `<`, saying what to do. The same order that returns as soon as it is known is proved, and `orderBy` takes both.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "lessThan.operator.Marks.Marks.entia",
+      "line": 2,
+      "column": 10,
+      "related": [
+        ".entia/libraries/standard/collections/maxOrNone.function.List.entia:5:9"
+      ]
+    }
+  ]
+}

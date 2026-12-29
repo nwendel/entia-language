@@ -23,6 +23,7 @@ import standard.collections {
     function all(List, function)
     function at(List, Int)
     function count(List)
+    function countBy(List, function)
     function firstOrNone(List, function)
     function max(List)
     function maxOrNone(List)

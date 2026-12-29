@@ -1,0 +1,3 @@
+value Version {
+    parts: List<Int>
+}

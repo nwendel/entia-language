@@ -1,0 +1,3 @@
+function best(all: List<Marks>): Option<Marks> {
+    return all |> maxOrNone()
+}
