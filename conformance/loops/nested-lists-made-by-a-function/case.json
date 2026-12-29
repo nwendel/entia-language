@@ -1,0 +1,9 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "A list that a function of the program builds in a loop in a loop has as many items as the lists together, with no rule written.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

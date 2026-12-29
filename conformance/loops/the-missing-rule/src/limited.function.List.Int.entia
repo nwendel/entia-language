@@ -1,0 +1,7 @@
+function limited(marks: List<Int>, total: Int): Int {
+    requires {
+        few: total <= count(marks) * 4
+    }
+
+    return total
+}

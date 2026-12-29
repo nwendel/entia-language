@@ -1332,6 +1332,23 @@ pub struct Ensures {
     pub site: usize,
 }
 
+/// How a loop is written, for an error that says what its rounds should keep
+/// (SPEC.md §7.46.22): where, and the name of each let slot there, empty for one that
+/// has none. Says nothing of what is run.
+#[derive(Debug, Clone, Default)]
+pub struct Looped {
+    pub at: Option<Span>,
+    pub names: Vec<String>,
+}
+
+impl PartialEq for Looped {
+    fn eq(&self, _: &Looped) -> bool {
+        true
+    }
+}
+
+impl Eq for Looped {}
+
 /// `invariant name { expression }` of a loop (SPEC.md §7.19.7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoopInvariant {
@@ -1367,6 +1384,8 @@ pub enum FnStmt {
         /// find out which they do (SPEC.md §7.13.5); not run.
         #[serde(skip)]
         keeps: Vec<LoopInvariant>,
+        #[serde(skip)]
+        written: Looped,
         body: Vec<FnStmt>,
     },
     /// Runs `then` when `cond` is true and `otherwise` (empty without an

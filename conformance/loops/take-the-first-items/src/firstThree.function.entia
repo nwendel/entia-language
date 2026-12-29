@@ -1,0 +1,7 @@
+function firstThree(): Bool {
+    ensures {
+        so: result
+    }
+
+    return ([5, 6, 7, 8] |> take(3)) = [5, 6, 7] and ([5] |> take(3)) = [5] and ([5] |> take(-1)) = []
+}

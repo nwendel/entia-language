@@ -1966,9 +1966,17 @@ fn tested<'e>(program: &'e Proving<'_>, e: &'e Expr) -> Option<(&'e Expr, Vec<&'
     }
 }
 
-/// How Entia writes `e`, its parameters called `names`; `None` for what
+/// What the parameters and the let slots of an expression are called.
+#[derive(Default)]
+pub(super) struct Called<'a> {
+    pub(super) params: &'a [String],
+    /// Empty for one without a name.
+    pub(super) lets: &'a [String],
+}
+
+/// How Entia writes `e`, whose parameters and slots are called `names`; `None` for what
 /// this does not write.
-fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String> {
+pub(super) fn expr_text(program: &Proving<'_>, names: &Called<'_>, e: &Expr) -> Option<String> {
     let inner = |e: &Expr| -> Option<String> {
         let text = expr_text(program, names, e)?;
         Some(match bare(e) {
@@ -1994,7 +2002,12 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
         Expr::Bool(b) => b.to_string(),
         Expr::Int(n) => n.to_string(),
         Expr::Dec(d) => d.clone(),
-        Expr::Param(k) => names.get(*k)?.clone(),
+        Expr::Param(k) => names.params.get(*k)?.clone(),
+        Expr::Let(k) => names.lets.get(*k).filter(|name| !name.is_empty())?.clone(),
+        Expr::ListAt { of, position, .. } => {
+            let position = expr_text(program, names, position)?;
+            format!("{} |> at({position})", inner(of)?)
+        }
         Expr::Neg { of, .. } => format!("-{}", inner(of)?),
         Expr::Arith {
             op, left, right, ..
@@ -2058,14 +2071,26 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
             if let Some(open) = name.rfind(">(") {
                 let given = name.get(open + 2..name.len() - 1)?;
                 let lambda = program.functions.iter().find(|f| f.name == given)?;
-                let ([list], [param], [FnStmt::Return(body)]) = (
+                let ([list, held @ ..], [params @ .., param], [FnStmt::Return(body)]) = (
                     args.as_slice(),
                     lambda.params.as_slice(),
                     lambda.body.as_slice(),
                 ) else {
                     return None;
                 };
-                let body = expr_text(program, std::slice::from_ref(&param.name), body)?;
+                // What it reads of what is around it is given first.
+                if held.len() != params.len() {
+                    return None;
+                }
+                let mut within: Vec<String> = (held.iter())
+                    .map(|e| expr_text(program, names, e))
+                    .collect::<Option<_>>()?;
+                within.push(param.name.clone());
+                let named = Called {
+                    params: &within,
+                    lets: &[],
+                };
+                let body = expr_text(program, &named, body)?;
                 format!(
                     "{} |> {base}(lambda {} => {body})",
                     expr_text(program, names, list)?,
@@ -2090,10 +2115,13 @@ fn expr_text(program: &Proving<'_>, names: &[String], e: &Expr) -> Option<String
 /// `lines |> sum(lambda line => line.price)`, `lines |> all(...)`), and the
 /// count of each of its lists.
 fn written_terms(program: &Proving<'_>, aggregate: &Owner<'_>) -> Vec<Term> {
-    let names = vec![String::new()];
+    let named = Called {
+        params: &[String::new()],
+        lets: &[],
+    };
     let mut out: Vec<Term> = Vec::new();
     let mut push = |expr: &Expr| {
-        let Some(text) = expr_text(program, &names, expr) else {
+        let Some(text) = expr_text(program, &named, expr) else {
             return;
         };
         if !out.iter().any(|t| t.text == text) {

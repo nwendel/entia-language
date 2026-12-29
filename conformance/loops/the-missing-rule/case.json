@@ -1,0 +1,37 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "What a loop would have to keep for what is not proved is said at the loop: for a promise, for what a call after it needs, and in a function that is called.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "called.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "counted.function.List.entia:5:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "scored.function.List.entia",
+      "line": 3,
+      "column": 9,
+      "related": [
+        "scored.function.List.entia:9:14"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "used.function.List.entia",
+      "line": 13,
+      "column": 12,
+      "related": [
+        "used.function.List.entia:5:14"
+      ]
+    }
+  ]
+}

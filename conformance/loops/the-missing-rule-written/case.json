@@ -1,0 +1,9 @@
+{
+  "milestone": "G32",
+  "spec": [
+    "7.46.22"
+  ],
+  "description": "A rule written in ordinary Entia for what the rounds keep proves what was not proved without it.",
+  "verdict": "accepted",
+  "diagnostics": []
+}
