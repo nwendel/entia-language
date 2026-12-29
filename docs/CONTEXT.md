@@ -6196,3 +6196,13 @@ SPEC §7.46.19; the third piece of step 2 of the list work.
   around still make is left out of that: what is asked of it there is about more than they have read.
 - **A call is known again where the conditions hold under which it was read**, not only where there were none. Before, a sorted list in an `if` was read anew for each guess, each time with an order of its own, and the
   proof that these are one used up the steps.
+
+## Counts by key add up, and what a loop gives is known for every item (G29, 2026-12-29)
+
+SPEC §7.46.20; the fourth piece of step 2 of the list work.
+
+- **Two rules about sums, none about `countBy`**: a sum in a sum either way round, and "only the first of several rounds adds something". Its total, its total by key, and a table added up by rows or by columns all
+  follow from these.
+- **A sum in a sum is read from the function that it is worked out with**, not from the sums that were compared before: those are written as they were first read, and a list that got one more item was not found among them.
+- **What is asked inside a `lambda` takes the one path of what is asked of a call** (`asked_of_calls`), with a name of its own for the item. What was missing was only the asking: loops of a call there were read for every item already.
+- **Which of two things it is, is guessed by each `Bool` that the rounds change**, and by nothing else: a test on a number would be as many guesses as there are numbers.

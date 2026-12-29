@@ -1,0 +1,7 @@
+function countedLong(words: List<Word>): Int {
+    ensures {
+        asMany: result = (words |> count(lambda word => word.size > 5))
+    }
+
+    return words |> where(lambda word => word.size > 5) |> countBy(lambda word => word.text) |> sum(lambda each => each.count)
+}

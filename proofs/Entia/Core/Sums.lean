@@ -30,6 +30,9 @@ the integers and for the numbers the prover reads decimals as):
   numbers it uses, and write the sum with it: that assumes nothing.
 - `sumRange_indicator`: a sum of 0s and 1s is between 0 and the number
   of numbers (for the integers).
+- `sumRange_swap`: a sum in a sum added up in the other order, and
+  `sumRange_first`: of several rounds only the first adds something, as
+  `countBy` counts (SPEC.md §7.46.20).
 - `sumRange_nonneg`, `sumRange_nonpos`: a sum has the sign all its terms
   have (for every ordered ring), and `sumRange_le`: it is at most another
   over the same numbers where each of its terms is; `sumRange_more`: also over
@@ -375,6 +378,34 @@ theorem sumRange_swap (f : Int → Int → α) (a b c d : Int) :
 theorem sumRange_congr (f g : Int → α) (lo hi : Int)
     (h : ∀ i, lo ≤ i → i ≤ hi → f i = g i) : sumRange f lo hi = sumRange g lo hi :=
   sumN_congr f g lo _ (fun i a b => h i a (by omega))
+
+theorem sumN_count_nonneg (p : Int → Prop) [DecidablePred p] (lo : Int) (n : Nat) :
+    0 ≤ sumN (fun i => if p i then (1 : Int) else 0) lo n := by
+  induction n with
+  | zero => simp [sumN]
+  | succ n ih => simp only [sumN]; split <;> omega
+
+/-- Of the rounds that keep `p`, those before which none does add `c`: that is
+once, where there is one (`countBy` counts a key for the first item with it;
+SPEC.md §7.46.20). -/
+theorem sumRange_first (p : Int → Prop) [DecidablePred p] (c : α) (lo hi : Int) :
+    sumRange (fun i => if sumRange (fun j => if p j then (1 : Int) else 0) lo (i - 1) = 0
+        then (if p i then c else 0) else 0) lo hi
+      = if 1 ≤ sumRange (fun i => if p i then (1 : Int) else 0) lo hi then c else 0 := by
+  unfold sumRange
+  generalize (hi - lo + 1).toNat = n
+  induction n with
+  | zero => simp [sumN]
+  | succ n ih =>
+    have e : (lo + (n : Int) - 1 - lo + 1).toNat = n := by omega
+    have pos := sumN_count_nonneg p lo n
+    simp only [sumN, ih, e]
+    by_cases z : sumN (fun i => if p i then (1 : Int) else 0) lo n = 0
+    · by_cases h : p (lo + n) <;> simp [z, h] <;> grind
+    · have one : 1 ≤ sumN (fun i => if p i then (1 : Int) else 0) lo n := by omega
+      have more : 1 ≤ sumN (fun i => if p i then (1 : Int) else 0) lo n
+          + (if p (lo + n) then 1 else 0) := by split <;> omega
+      rw [if_pos one, if_neg z, if_pos more]; grind
 
 /-- A sum over the `n` items that rounds `lo` to `hi` appended, of `g` of the
 round that gave each, is the sum over those rounds of `g` where one appended:

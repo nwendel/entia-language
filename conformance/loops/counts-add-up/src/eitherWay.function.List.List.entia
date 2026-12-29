@@ -1,0 +1,23 @@
+function eitherWay(marks: List<Int>, limits: List<Int>): Bool {
+    ensures {
+        same: result
+    }
+
+    var byMark := 0
+    for each mark in marks {
+        for each limit in limits {
+            if mark < limit {
+                byMark := byMark + mark - limit
+            }
+        }
+    }
+    var byLimit := 0
+    for each limit in limits {
+        for each mark in marks {
+            if mark < limit {
+                byLimit := byLimit + mark - limit
+            }
+        }
+    }
+    return byMark = byLimit
+}

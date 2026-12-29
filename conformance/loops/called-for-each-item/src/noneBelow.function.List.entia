@@ -1,0 +1,7 @@
+function noneBelow(schools: List<List<List<Int>>>): Bool {
+    ensures {
+        so: not result
+    }
+
+    return schools |> any(lambda classes => classes |> any(lambda marks => highest(marks) < 0))
+}

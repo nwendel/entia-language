@@ -1,0 +1,7 @@
+function joined(first: List<Int>, second: List<Int>): List<Int> {
+    var all := first
+    for each mark in second {
+        all := all |> append(mark)
+    }
+    return all
+}

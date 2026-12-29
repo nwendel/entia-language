@@ -44,6 +44,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::{guess, names_of, near};
 
+mod exchanged;
+
 /// An s-expression of SMT-LIB text.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum S {
@@ -334,11 +336,13 @@ fn norm_inner(s: &S, round: &str, lifts: &mut usize) -> Option<Poly> {
         _ => return Some(Poly::atom(Atom::Term(print(s)))),
     };
     let args = &items[1..];
-    let whole = matches!(head, "+" | "-" | "*" | "/" | "ite")
-        || head
-            .strip_prefix('|')
-            .is_some_and(|h| h.starts_with(WEIGHT));
-    if !whole && let Some(lifted) = lift(s, round) {
+    let whole = matches!(head, "+" | "-" | "*" | "/" | "ite");
+    // What an item counts for stays one, but for which list it is of by its place.
+    let weight = (head.strip_prefix('|')).is_some_and(|h| h.starts_with(WEIGHT));
+    if !whole
+        && let Some(lifted) = lift(s, round)
+        && (!weight || by_place(&lifted, round))
+    {
         *lifts = lifts.checked_sub(1)?;
         return norm(&lifted, round, lifts);
     }
@@ -429,6 +433,16 @@ fn lift(t: &S, round: &str) -> Option<S> {
         put(t, &inner, a),
         put(t, &inner, b),
     ]))
+}
+
+/// Whether `s` is an `if` by which places the round is at: before or from another on.
+fn by_place(s: &S, round: &str) -> bool {
+    let S::List(items) = s else { return false };
+    let Some(S::List(test)) = items.get(1) else {
+        return false;
+    };
+    matches!(test.as_slice(), [S::Atom(op), S::Atom(place), end]
+        if op == "<" && place == round && !print(end).contains(round))
 }
 
 /// `[c]` as a polynomial in the indicators of the conditions `c` is made
@@ -1353,6 +1367,8 @@ pub struct Sums {
     pub leaned: bool,
     /// The names that stand for how many of something there are.
     pub counts: HashSet<String>,
+    /// Whether a sum is worked out in the other order now ([`Sums::exchange`]).
+    exchanging: bool,
     /// Whether a list that rounds appended to is read as one, not as the
     /// items it had and theirs ([`Sums::joined`]).
     as_one: bool,
@@ -3083,6 +3099,9 @@ impl Sums {
         {
             return Some(sum);
         }
+        if let Some(sum) = self.once((lo, hi), round, term, sort) {
+            return Some(sum);
+        }
         // An item removed: the sum of the list before, less what it had.
         if term.contains(&format!("(< {round} ")) {
             let read = simple_places(term, round);
@@ -3240,6 +3259,7 @@ impl Sums {
         }
         let sum = sum_text(parts, sort);
         self.whole((lo, hi), round, term, sort, &sum);
+        self.exchange((lo, hi), round, term, sort, &sum);
         Some(sum)
     }
 
@@ -3318,6 +3338,11 @@ impl Sums {
                     atoms.remove(i);
                 }
                 None => i += 1,
+            }
+        }
+        for atom in &mut atoms {
+            if let Atom::Ind(c) = atom {
+                *c = exchanged::round_first(std::mem::take(c), round);
             }
         }
         let text = product(&atoms, sort);

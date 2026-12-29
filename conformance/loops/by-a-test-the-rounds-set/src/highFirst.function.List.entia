@@ -1,0 +1,16 @@
+function highFirst(marks: List<Int>): List<Int> {
+    ensures {
+        hasAll: marks |> all(lambda mark => result |> contains(mark))
+        sameSum: (result |> sum(lambda mark => mark)) = (marks |> sum(lambda mark => mark))
+    }
+
+    var next: List<Int> := []
+    for each mark in marks {
+        if mark > 5 {
+            next := [mark] |> joined(next)
+        } else {
+            next := next |> append(mark)
+        }
+    }
+    return next
+}

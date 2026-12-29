@@ -88,13 +88,15 @@ Running:
   3. Done (G28, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
      from another number on, every second one, two lists at once); and which list is made of which is read from all that the body has made so far: a sorted copy written out in the same body, a `var` that is set
      twice, a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, a sorted list inside an `if` or another loop. 164 of the 172 trials' promises are accepted.
-  4. Open, next: the counts of `countBy` that add up to the count of the list; and a function with a loop that is called for each item of a list, where today only its own `ensures` are known
-     (`classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))`, or a turned list in such an `all`): what is asked of it there is to be asked of its body, proved, and known for every item.
-     Also a list without its first item (`dropOne`), and a turned list of two joined ones being the two turned ones joined the other way round.
-  5. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
+  4. Done (G29, SPEC §7.46.20): the counts of `countBy` add up to the count of the list, also by key, for what `where` leaves and for a list that got one more item, and two sums in each other are the same either way
+     round; a function with a loop that is called for each item of a list needs no `ensures` of its own (`classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))`); a list without the first
+     item that is `d` has as many items or one less; and a loop may put an item first in one round and last in the next. 165 of the 172 trials' promises are accepted.
+     Left, a limit there will always be: what the counts of a `countBy` written by hand with `contains` add up to, those of `joined(marks, others) |> countBy(...)` where no function in between promises them of its list, and that the highest of two lists that have the same items in another order is the same.
+  5. Open, next: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
      takes 3 seconds, eight deep 30, and twelve deep did not end in a minute. The same for calls in calls, each given a list of what
      the one in it gives, which take twice as long for each one more: `some([some([some([3])])])` fourteen deep, compared with another such, does not end in a minute.
      A random program with six loops, some in others, that is refused takes 25 seconds, was 7.5 before piece 2.
+     A list built in a loop in a loop by a function instead of `append` (`out := putFirst(out, mark)` for each mark of each class): that it has as many items as the classes together is `E0311`.
      And what "Make the state check and proofs faster" left (above): a need that hangs on a rule through a loop that makes a list, and what the loops of a long command have in common.
   6. Open: `take` in `standard`, as in LINQ (Niklas 2026-12-28: "an ordinary function"; the name 2026-12-29), so that a written rule can say "the items so far": `marks |> take(position + 1) |> all(...)`; and an error for
      a loop that says which rule is missing.

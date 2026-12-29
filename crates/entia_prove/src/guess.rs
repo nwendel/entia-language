@@ -2162,30 +2162,65 @@ impl<'p> Guesser<'p> {
         is
     }
 
-    /// Says to the functions that `e` calls what it asks of their results.
+    /// Says to the functions that `e` calls what it asks of their results, also of those
+    /// that are called for each item of a list, whatever is around them.
     fn asked_of_calls(&mut self, e: &Expr) {
-        let mut calls = Vec::new();
-        fn outside<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
-            if let Expr::Call { .. } = e {
-                out.push(e);
-            }
-            for (part, own) in parts_of(e) {
-                if own == 0 {
-                    outside(part, out);
+        self.asked_inside(e);
+        let mut left = vec![self.unfolded(e)];
+        let mut items = 0;
+        while let Some(e) = left.pop() {
+            every_expr(&e, &mut |part| {
+                // The item is a value of which nothing is known, a name of its own.
+                if let Expr::ListAll { item, .. } | Expr::Once { item, .. } = part
+                    && self.calls_asked(item)
+                {
+                    items += 1;
+                    left.push(on_item(item, &Expr::Let(RESULT + items)));
                 }
+            });
+            if items > 0 {
+                self.asked_inside(&e);
             }
         }
-        outside(e, &mut calls);
+    }
+
+    /// Whether `e` calls a function that something is asked of.
+    fn calls_asked(&self, e: &Expr) -> bool {
+        let mut is = false;
+        every_expr(e, &mut |e| {
+            is = is
+                || matches!(e, Expr::Call { function, .. } if self.is_asked(At::Function(*function)));
+        });
+        is
+    }
+
+    /// The same of the calls in `e` that read nothing which only an item of a list in
+    /// `e` says.
+    fn asked_inside(&mut self, e: &Expr) {
+        fn within(e: &Expr, inside: usize, out: &mut Vec<Expr>) {
+            if let Expr::Call { .. } = e {
+                let mut read = BTreeSet::new();
+                params_read(e, 0, &mut read);
+                if read.first().is_none_or(|k| *k >= inside) {
+                    out.push(e.map_params(&|k| k - inside));
+                }
+            }
+            for (part, own) in parts_of(e) {
+                within(part, inside + own, out);
+            }
+        }
+        let mut calls = Vec::new();
+        within(e, 0, &mut calls);
         for call in calls {
-            let Expr::Call { function, args, .. } = call else {
+            let Expr::Call { function, args, .. } = &call else {
                 unreachable!("a call");
             };
-            if !self.is_asked(At::Function(*function)) || e == call {
+            if !self.is_asked(At::Function(*function)) || *e == call {
                 continue;
             }
             self.asked_of(
                 At::Function(*function),
-                Some(call),
+                Some(&call),
                 args,
                 std::slice::from_ref(e),
             );
@@ -2655,6 +2690,9 @@ impl<'p> Guesser<'p> {
         // What is asked holds after a round where the loops in it are asked for
         // it; what is guessed of numbers they guess of their own.
         let mut ends = guesses.clone();
+        for e in self.by_flags(walk, live, &ends, written) {
+            self.guess(walk, &mut guesses, e);
+        }
         for e in self.numbers(walk, live) {
             self.guess(walk, &mut guesses, e);
         }
@@ -2998,6 +3036,37 @@ impl<'p> Guesser<'p> {
             of: boxed(list.clone()),
             item: boxed(item),
         })
+    }
+
+    /// Of what is asked to be one thing or another: which of them it is, by the tests
+    /// that the rounds set (`gone` in a loop that leaves out the first `d` it finds).
+    /// Not by one that a written rule of the loop reads: that says what it stands for.
+    fn by_flags(
+        &self,
+        walk: &Walk<'_>,
+        live: &Live,
+        asked: &[Expr],
+        written: &[Expr],
+    ) -> Vec<Expr> {
+        let said = |flag: usize| written.iter().any(|e| reads_let(e, &|k| k == flag));
+        let mut flags: Vec<usize> = (walk.changed.iter().copied())
+            .filter(|k| live.contains_key(k) && !said(*k))
+            .filter(|k| matches!(self.function.let_types[*k].plain(), Ty::Bool))
+            .collect();
+        flags.sort_unstable();
+        flags.truncate(MOST_BESIDE);
+        let mut out = Vec::new();
+        for flag in flags {
+            for e in asked {
+                let Expr::Or(one, other) = e else { continue };
+                for is in [one, other] {
+                    for when in [Expr::Let(flag), Expr::Not(boxed(Expr::Let(flag)))] {
+                        out.push(Expr::Implies(boxed(when), is.clone()));
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Guesses about the numbers the rounds change and how many items the lists

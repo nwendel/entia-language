@@ -1,0 +1,17 @@
+import standard {
+    value Int
+    operator "and"(Bool, Bool)
+    operator "="(Item, Item)
+    operator ">"(Int, Int)
+    operator "-"(Int, Int)
+    operator "not"(Bool)
+    operator "or"(Bool, Bool)
+}
+import standard.collections {
+    type List
+    function all(List, function)
+    function append(List, Item)
+    function contains(List, Item)
+    function count(List)
+    function sum(List, function)
+}

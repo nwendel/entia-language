@@ -1,0 +1,7 @@
+function countedMore(marks: List<Int>): Int {
+    ensures {
+        asMany: result = count(marks)
+    }
+
+    return marks |> countBy(lambda mark => mark) |> sum(lambda each => each.count + 1)
+}

@@ -1,0 +1,7 @@
+function sameTurned(classes: List<List<Int>>): Bool {
+    ensures {
+        so: result
+    }
+
+    return classes |> all(lambda marks => (turned(marks) |> sum(lambda mark => mark)) = (marks |> sum(lambda mark => mark)))
+}

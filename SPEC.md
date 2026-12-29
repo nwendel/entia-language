@@ -8525,6 +8525,39 @@ function without(marks: List<Int>, gone: Int): List<Int> {
 another is at most it, where each of its terms is and the other rounds are not below 0), `every_back` and `every_move` (what is so of
 each place read from the end, or from another number on, is so of each of the places). That each script asks these is trusted, as for every proof (§7.19.4).]**
 
+7.46.20 **Counts by key add up, and what a loop gives is known for every item (G29, 2026-12-29).** All of these were `E0311`:
+
+```entia
+function counted(words: List<Word>): Int {
+    ensures {
+        asMany: result = count(words)
+    }
+
+    return words |> countBy(lambda word => word.text) |> sum(lambda each => each.count)
+}
+
+function noneAbove(classes: List<List<Int>>): Bool {
+    ensures {
+        so: result
+    }
+
+    return classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))
+}
+```
+
+- **A sum in a sum may be added up in the other order.** What each round adds up over a list is, for each item of that list, what the rounds add up for it. Whether it is written with
+  `sum`, `count`, or as two loops in each other.
+- **Of what several rounds would add, only the first adds something**, where each asks that no round before did the same: that is added once, where one of the rounds does at all. So `countBy`, which counts a key at
+  the first item with it, counts each item once, and its counts add up to how many items there are. The prover knows neither `countBy` nor any other name: a loop that does the same is read the same.
+- **What is asked inside a `lambda` is asked of the functions it calls**, as elsewhere (§7.46.16): `highest`, which has a loop and no `ensures`, is asked that no item is above what it gives. That is guessed about its loop,
+  used where it is proved, and known then for each item of `classes`, however deep the `all`, `any`, `sum` and `where` are in each other.
+- **One thing or another, by a test that the rounds set.** Where a promise is `a or b` and the rounds change a `Bool`, it is guessed which of the two it is where that is true and where it is false. So a list without
+  the first item that is `gone` has as many items, or one less: which of them, `found` says. A `Bool` that a written rule of the loop reads is left to that rule.
+- **Items put first or last.** What an item of a list made of two others counts for (§7.46.17) is that of the one it comes from, by its place. So a loop may put an item first in one round and last in the next.
+
+**[Lean: `sumRange_swap` (two sums in each other, either way round) and `sumRange_first` (what only the first of the rounds that keep something adds is added once, where one keeps it). That each script asks these is
+trusted, as for every proof (§7.19.4).]**
+
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
 assumes the invariants before it and proves them after it. An example

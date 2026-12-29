@@ -1,0 +1,3 @@
+function withWord(tally: Tally, word: String): Tally {
+    return Tally { words := tally.words |> append(word) }
+}
