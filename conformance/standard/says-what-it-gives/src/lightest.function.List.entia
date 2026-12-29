@@ -1,0 +1,11 @@
+function lightest(items: List<Weight>): Weight {
+    requires {
+        some: count(items) >= 1
+    }
+
+    ensures {
+        noneBelow: items |> all(lambda item => not (item < result))
+    }
+
+    return items |> min()
+}

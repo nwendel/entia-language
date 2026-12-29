@@ -852,6 +852,7 @@ impl Gen<'_> {
             fails: Vec::new(),
             pasted: Vec::new(),
             read_names: Default::default(),
+            declared: None,
             role: Role::Plain,
             refined: Default::default(),
         };

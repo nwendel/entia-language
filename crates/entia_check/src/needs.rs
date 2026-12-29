@@ -437,6 +437,7 @@ fn asks_of(k: usize, f: &Function, body: Vec<FnStmt>, next: usize) -> (Asking, V
         body: body.clone(),
         commits: Vec::new(),
         fails: Vec::new(),
+        declared: None,
         role: Role::Asks { of: k, which },
         refined: Refined {
             params: f.refined.params.clone(),

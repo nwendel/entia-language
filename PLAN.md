@@ -111,6 +111,14 @@ Running:
 
 Done before it, the newest first:
 
+- "Let list functions say what they give" (Niklas 2026-12-29: it "should have been there from the start"; G34, SPEC §7.43.6). The rule: every function of `standard/collections` with a body promises, in ordinary Entia,
+  what is true and useful of its result, unless that makes programs slower to check without helping any. Done, in one pull request: `max`, `min`, `maxOrNone`, `minOrNone`, `firstOrNone`, `take`, `contains`, `allPaired`, `orderBy` and `countBy`
+  promise something, beside `where`, `select` and `first`, which did. All are proved without a guess: `max` and the three like it and `orderBy` have the `invariants` for it written in `standard`.
+  `max` or `min` of a type whose `<` is no real order is a build error (Niklas: "Yes, make it a build error"), reported at that `<`, as is anything `standard` promises that does not hold for what a program gives it.
+  The questionnaire app takes as long to check as before (8 seconds).
+  Left out, limits there will be as long as a promise costs more than it gives: what each count of `countBy` is, that each of its keys comes once, and how many items `where` keeps (with them the questionnaire app takes over 30 seconds, was 8, and
+  that of `where` is not proved in every use); that `count` with a function is from 0 to the number of items (known from its loop anyway; a tenth slower where a program is refused); that `max` gives one of the items, as an `Ordered` type has no `=`,
+  and said with `<` it is not proved for a `<` that adds up a list. Nothing for `all` and `any`, in which promises are written, and `sum`. That `orderBy` is in order: "Noted for later".
 - "Test a value's rules with `is`" (Niklas 2026-12-25: "queue it"; G33, SPEC §7.61.1). The rule: `e is R` asks whether `e` keeps the rules of the refinement `R`, for everything that `R` refines
   and in every place where `is` can be written, and where it is true `e` counts as an `R`. Done, in one pull request: `if text is OrderNo { ... }`, `n is not PositiveInt`, `n is Small or Large`, an enumeration
   (`text is AuditOption`), a refinement of a value, a choice, a state or a function type, a `Card` asked for a refinement of `Payment`, an `Employee` for one of `Person`, and one of the few things that something can be (`found is PositiveInt` for an `Option<Int>`, a `GoldCard` that refines a case, what `try` gave). It works in
@@ -1430,6 +1438,8 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- A simple, foolproof way to write a rule in a loop (Niklas 2026-12-29: "we need a simple fool proof solution here eventually"). What it has to meet (Claude's wording): one can read a rule once and know if it is right. Known so far:
+  `marks |> take(i + 1) |> all(...)` was hard for him to read, he does not want to be made to name the items so far in the first line of the loop, and he would rather write `for each mark in marks` than an index.
 - Three builds that prove more about loops, taken out of the queue (Niklas 2026-12-29: "I am worried that we are spending too much time on the
   guessing stuff for the rules"; working rule 12 says when such work comes up again). Their scope as it was:
   - "Prove that sorted lists are in order": that each item of what `orderBy` gives is not after the next, with no help. In the trial it took five

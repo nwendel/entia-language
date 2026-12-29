@@ -1,0 +1,7 @@
+function smallest(sizes: List<Size>): Size {
+    requires {
+        some: count(sizes) >= 1
+    }
+
+    return sizes |> min()
+}

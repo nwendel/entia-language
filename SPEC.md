@@ -6495,7 +6495,7 @@ lines |> where(lambda line => line.quantity > 0) |> sum(lambda line => line.pric
 `first(items, test)` (Y1) is the first item for which `test` gives true,
 for a list in which `any` finds one (§7.43.6). `where` promises that its
 list is not longer than `items`, and `select` that its list has as many
-items (§7.43.6).
+items; what each of these functions promises is in §7.43.6.
 
 7.41.1 **As the program's own.** Each of these is a file of the
 standard library with a body, and a program has it as if one of its own
@@ -6535,7 +6535,8 @@ function contains<Item: Value>(items: List<Item>, item: Item): Bool
   count(items) >= 1`, proved at the call (§7.19.3): of a list written in
   the function it is known, of another list say it first (`if
   count(prices) >= 1`). `minOrNone` and `maxOrNone` have no rule and
-  give `none` for an empty list.
+  give `none` for an empty list. They promise that no item is greater
+  (less) than what they give, so the `<` must be a real order (§7.43.6).
 - `orderBy` gives the items from the least to the greatest of what `of`
   gives for each; items for which it gives the same keep their order.
 - `contains` is whether an item of the list `=` `item`; for lists of
@@ -7307,6 +7308,35 @@ function positive(numbers: List<Int>): List<Int> {
 
 is proved, and the same promise with `n > 1` is `E0311`.
 
+**Each function says what it gives (G34, 2026-12-29).** Niklas, 2026-12-29, of promises for the list functions: they "should have been there from the start". A function of
+`standard/collections` with a body promises what is true and useful of its result, in ordinary Entia, so that one can read what it gives and a proof can start from it:
+
+| Function | Promises |
+|---|---|
+| `max`, `min` | `highest: items \|> all(lambda item => not (result < item))`; `lowest` with `item < result` |
+| `maxOrNone`, `minOrNone` | the same where the result is not `none`; `noneWhenEmpty: result is none implies count(items) = 0` |
+| `first` | `passes: test(result)` |
+| `firstOrNone` | `passes: result is not none implies test(result)`; `noneWhenNone: result is none implies not (items \|> any(test))` |
+| `where` | `notLonger`, `allKept` (above) |
+| `select`, `orderBy` | `sameCount: count(result) = count(items)` |
+| `countBy` | `notLonger: count(result) <= count(items)` |
+| `take` | `asMany: many >= 0 and many <= count(items) implies count(result) = many`; `notLonger: count(result) <= count(items)` |
+| `contains` | `isIn: result = (items \|> any(lambda other => other = item))` |
+| `allPaired` | `sameCount: result implies count(items) = count(others)` |
+
+- **Why nothing of the others.** `all` and `any` are the words that promises are written in. `count` with a function: that it is between 0 and `count(items)` is known from its loop, and saying it as well
+  makes programs that are refused up to a tenth slower. For the same reason `countBy` does not say what each count is, nor `where` how many it keeps. `sum`: `Addable` has no order and no more to say.
+- **Proved without a guess.** The loops of `max`, `min`, `maxOrNone`, `minOrNone` and `orderBy` have the `invariants` they need written in `standard`, so no program that uses them waits for what is
+  guessed (§7.46.16): `max` of a list of texts is checked in half a second and not in seven.
+- **A real order.** `max` and the three like it are proved for each type they are used with, by the `<` of that type (§7.24.3). Where that `<` is no real order there is no highest item (Niklas, 2026-12-29: a build error):
+  `a < b` and `b < c` and not `a < c`, or `a < a`. A real order is any by which a type may be sorted, two that are neither less nor greater than each other included.
+- **At what the program gave.** A promise of a function of `standard` that does not hold for a type, or is not proved, is reported at the operator or function of the program that the shape asks for, with what is promised as another place:
+
+```
+lessThan.operator.Step.Step.entia:2:10: error[E0310] with this `<`, `max` for `Step` does not keep its promise `highest` when count(items) = 3
+    .entia/libraries/standard/collections/max.function.List.entia:8:9: what it promises
+```
+
 7.43.7 **Run form, Lean.** `ensures` is not in the run form (§11.3) and
 nothing is evaluated for it. **[Lean: nothing to state; that the proofs
 are sound is the open obligation of §7.19.4, which now covers the
@@ -7317,8 +7347,8 @@ by Lean with `--certify` (§7.48).]**
 
 7.43.8 **Not yet.** Promises on actions, constructors and commands;
 `ensures` on an intrinsic; a promise of `select` about each item of
-its result (`where` promises `allKept` since Y2a); `orderBy` promises
-nothing yet; a body may not end without a
+its result (`where` promises `allKept` since Y2a); that what `orderBy`
+gives is in order; a body may not end without a
 `return`, so a place that is never reached still returns something
 (`first`). A counterexample shows the count of a list, not its items.
 7.44 **Invariants of an aggregate that read data (V1).** An invariant

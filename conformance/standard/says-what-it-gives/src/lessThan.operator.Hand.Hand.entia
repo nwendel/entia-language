@@ -1,0 +1,3 @@
+operator "<"(a: Hand, b: Hand): Bool {
+    return worth(a) < worth(b)
+}

@@ -1,0 +1,7 @@
+function three(marks: List<Int>): List<Int> {
+    ensures {
+        three: count(result) = 3
+    }
+
+    return marks |> take(3)
+}

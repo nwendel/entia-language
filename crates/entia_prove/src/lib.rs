@@ -15,7 +15,7 @@ use entia_check::core::Ty;
 use entia_check::decided::{self, Asked, Given};
 use entia_check::run::{
     ArithOp, Boxed, Expr, FnStmt, Function, Invariant, LoopInvariant, Need, Needed, OrderOp,
-    OwnRule, Program, Requires, Role, declared_name, function_text,
+    OwnRule, Program, Requires, Role, declared_name, function_text, not_standard,
 };
 use entia_check::standard::StoreOp;
 use entia_diagnostics::{Code, Diagnostic, ExampleValue, Rule, Severity, Span};
@@ -13087,7 +13087,9 @@ fn jobs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> V
             Reads::body(&program.functions[index]),
             move |out| {
                 let subject = function_subject(program, index, false);
+                let before = out.len();
                 prove_subject(program, &subject, settled, out);
+                at_what_was_given(program, &program.functions[index], &mut out[before..]);
             },
         ));
     }
@@ -13205,6 +13207,85 @@ fn failing_jobs<'p>(
         }));
     }
     jobs
+}
+
+/// Says what is wrong in `function`, of the standard library, at what the program
+/// gave it for its types: the operators and functions that a shape asks for (SPEC.md
+/// §7.24.3). The library is right for every type that has what it takes, and it is
+/// not what a program can change.
+fn at_what_was_given(program: &Program, function: &Function, diagnostics: &mut [Diagnostic]) {
+    if diagnostics.is_empty() || not_standard(&function.path) {
+        return;
+    }
+    let mut given: Vec<(&Function, Span)> = Vec::new();
+    let mut see = |e: &Expr| {
+        if let Expr::Call { function, .. } = e
+            && let given_one = &program.functions[*function]
+            && not_standard(&given_one.path)
+            && let Some(at) = given_one.declared
+            && !given.iter().any(|(f, _)| std::ptr::eq(*f, given_one))
+        {
+            given.push((given_one, at));
+        }
+    };
+    guess::every_statement(&function.body, &mut |s| {
+        for e in s.exprs() {
+            guess::every_expr(e, &mut see);
+        }
+    });
+    let Some(((first, at), others)) = given.split_first() else {
+        return;
+    };
+    let named = |f: &Function| {
+        let text = function_text(&f.name);
+        text.split(" for ").next().unwrap_or(&text).to_string()
+    };
+    let called = declared_name(&function.name);
+    // `<List<Int>>` of `max<List<Int>>`, and what is before the functions of
+    // `orderBy<Int, Int>(demo.lambda1)`.
+    let types = &function.name[called.len()..];
+    let types = types.find(">(").map_or(types, |end| &types[..=end]);
+    let types = (types.strip_prefix('<'))
+        .and_then(|types| types.strip_suffix('>'))
+        .unwrap_or(types);
+    for d in diagnostics {
+        let Some(rule) = d.rule.as_ref().filter(|_| d.severity == Severity::Error) else {
+            continue;
+        };
+        let promised = (function.refined.ensures.iter()).find(|e| e.name == rule.name);
+        let Some(promised) = promised else { continue };
+        let with = named(first);
+        d.message = match (d.code == Code::RuleBroken.id(), &d.found) {
+            (true, Some(example)) => format!(
+                "with this {with}, `{called}` for `{types}` does not keep its promise \
+                 `{}` when {example}",
+                rule.name
+            ),
+            (true, None) => format!(
+                "with this {with}, `{called}` for `{types}` does not keep its promise `{}`",
+                rule.name
+            ),
+            (false, _) => format!(
+                "cannot prove that `{called}` for `{types}` keeps its promise `{}` with this \
+                 {with}",
+                rule.name
+            ),
+        };
+        d.file = first.path.clone();
+        d.span = *at;
+        d.related = vec![entia_diagnostics::Related {
+            file: function.path.clone(),
+            span: function.sites[promised.site],
+            message: "what it promises".to_string(),
+        }];
+        for (other, at) in others {
+            *d = (d.clone()).with_related(
+                &other.path,
+                *at,
+                &format!("and with this {}", named(other)),
+            );
+        }
+    }
 }
 
 /// Leaves out what is reported of an action where another one calls it

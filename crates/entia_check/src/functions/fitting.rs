@@ -1168,6 +1168,7 @@ impl<'a> Checker<'a> {
             fails: Vec::new(),
             pasted: Vec::new(),
             read_names: Default::default(),
+            declared: None,
             role: Role::Plain,
             refined: Refined {
                 params: params.iter().map(|(_, ty)| ty.kept()).collect(),

@@ -1,10 +1,20 @@
 /// The least item of a list, or none for an empty list. Of several that are equally small, the first.
 function minOrNone<Item: Ordered>(items: List<Item>): Option<Item> {
+    ensures {
+        noneWhenEmpty: result is none implies count(items) = 0
+        lowest: result is not none implies (items |> all(lambda item => not (item < result)))
+    }
+
     if count(items) = 0 {
         return none
     }
     var least: Item := items |> at(0)
-    for each item in items {
+    for each i in 0 to count(items) - 1 {
+        invariants {
+            lowest: items |> take(i + 1) |> all(lambda item => not (item < least))
+        }
+
+        let item := items |> at(i)
         if item < least {
             least := item
         }

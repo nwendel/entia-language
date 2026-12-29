@@ -1,0 +1,7 @@
+function keys(marks: List<Int>): List<Counted<Int>> {
+    ensures {
+        asMany: count(result) = count(marks)
+    }
+
+    return marks |> countBy(lambda mark => mark)
+}

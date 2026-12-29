@@ -3781,6 +3781,7 @@ impl<'a> Checker<'a> {
             fails: Vec::new(),
             pasted: std::mem::take(&mut self.pasted),
             read_names: Default::default(),
+            declared: None,
             role: match creates {
                 true => Role::Makes(owner.to_string()),
                 false => Role::Plain,
@@ -3865,6 +3866,7 @@ impl<'a> Checker<'a> {
                 fails: Vec::new(),
                 pasted: Vec::new(),
                 read_names: Default::default(),
+                declared: None,
                 role: Role::Makes(owner.to_string()),
                 refined: Refined {
                     params: types,

@@ -1,0 +1,7 @@
+function largest(numbers: List<Int>): Int {
+    requires {
+        some: count(numbers) >= 1
+    }
+
+    return numbers |> max()
+}

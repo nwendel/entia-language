@@ -1,0 +1,7 @@
+function last(steps: List<Step>): Step {
+    requires {
+        some: count(steps) >= 1
+    }
+
+    return steps |> max()
+}

@@ -1,0 +1,3 @@
+operator "<"(a: Bag, b: Bag): Bool {
+    return (a.marks |> sum(lambda mark => mark)) < (b.marks |> sum(lambda mark => mark))
+}

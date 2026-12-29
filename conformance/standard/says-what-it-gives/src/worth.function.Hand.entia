@@ -1,0 +1,10 @@
+function worth(hand: Hand): Int {
+    var points := 0
+    for each mark in hand.marks {
+        points := points * 3 + mark
+        if points > 100 {
+            return points - 50
+        }
+    }
+    return points
+}

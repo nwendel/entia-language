@@ -863,7 +863,7 @@ impl<'p> Reads<'p> {
     }
 }
 
-fn every_expr<'e>(e: &'e Expr, see: &mut dyn FnMut(&'e Expr)) {
+pub(super) fn every_expr<'e>(e: &'e Expr, see: &mut dyn FnMut(&'e Expr)) {
     see(e);
     for part in e.children() {
         every_expr(part, see);

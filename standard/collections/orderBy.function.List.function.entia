@@ -1,10 +1,24 @@
 /// The items of a list from the least to the greatest of what `of` gives for each. Items for which it gives the same keep their order.
 function orderBy<Item: Type, Key: Ordered>(items: List<Item>, of: function(Item): Key): List<Item> {
+    ensures {
+        sameCount: count(result) = count(items)
+    }
+
     var ordered: List<Item> := []
-    for each item in items {
+    for each i in 0 to count(items) - 1 {
+        invariants {
+            sameCount: count(ordered) = i + 1
+        }
+
+        let item := items |> at(i)
         var next: List<Item> := []
         var placed := false
-        for each before in ordered {
+        for each k in 0 to count(ordered) - 1 {
+            invariants {
+                sameCount: placed and count(next) = k + 2 or not placed and count(next) = k + 1
+            }
+
+            let before := ordered |> at(k)
             if not placed and of(item) < of(before) {
                 next := next |> append(item)
                 placed := true

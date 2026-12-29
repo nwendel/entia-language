@@ -4,6 +4,10 @@ function countBy<Item: Type, Key: Value>(
     items: List<Item>,
     of: function(Item): Key
 ): List<Counted<Key>> {
+    ensures {
+        notLonger: count(result) <= count(items)
+    }
+
     var counted: List<Counted<Key>> := []
     for each position in 0 to count(items) - 1 {
         let key := of(items |> at(position))

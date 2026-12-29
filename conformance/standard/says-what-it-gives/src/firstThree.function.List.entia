@@ -1,0 +1,10 @@
+function firstThree(marks: List<Int>): List<Int> {
+    ensures {
+        atMostThree: count(result) <= 3
+    }
+
+    if count(marks) < 3 {
+        return marks
+    }
+    return marks |> take(3)
+}

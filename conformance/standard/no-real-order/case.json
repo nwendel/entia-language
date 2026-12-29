@@ -1,0 +1,37 @@
+{
+  "milestone": "G34",
+  "spec": [
+    "7.43.6"
+  ],
+  "description": "`max` and `min` of a type whose `<` is no real order do not keep their promise: reported at the `<` of the program, once for each function that is used. `orderBy` with it, and `max` of numbers, are accepted.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "lessThan.operator.Size.Size.entia",
+      "line": 2,
+      "column": 10,
+      "related": [
+        ".entia/libraries/standard/collections/min.function.List.entia:8:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "lessThan.operator.Step.Step.entia",
+      "line": 2,
+      "column": 10,
+      "related": [
+        ".entia/libraries/standard/collections/minOrNone.function.List.entia:5:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "lessThan.operator.Step.Step.entia",
+      "line": 2,
+      "column": 10,
+      "related": [
+        ".entia/libraries/standard/collections/max.function.List.entia:8:9"
+      ]
+    }
+  ]
+}

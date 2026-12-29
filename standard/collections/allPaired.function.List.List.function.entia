@@ -5,6 +5,10 @@ function allPaired<Item: Type, Other: Type>(
     others: List<Other>,
     test: function(Item, Other): Bool
 ): Bool {
+    ensures {
+        sameCount: result implies count(items) = count(others)
+    }
+
     if not (count(items) = count(others)) {
         return false
     }

@@ -1,0 +1,16 @@
+function heaviest(): Weight {
+    return [
+        Weight {
+            name := "a"
+            grams := 2
+        },
+        Weight {
+            name := "c"
+            grams := 5
+        },
+        Weight {
+            name := "b"
+            grams := 5
+        }
+    ] |> max()
+}
