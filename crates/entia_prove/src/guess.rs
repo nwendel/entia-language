@@ -17,6 +17,30 @@ pub(super) struct Proving<'a> {
     /// Whether what is proved was not proved without guesses: most of the
     /// proofs that they give are short.
     pub(super) again: bool,
+    /// The lemmas that were not proved without guesses, by what they ask.
+    pub(super) lemmas: Lemmas,
+}
+
+/// Lemmas that were not proved while nothing was guessed. With guesses they are only
+/// tried in a few steps: a proof that the guesses give is short.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Lemmas {
+    unproved: std::sync::Arc<std::sync::Mutex<HashSet<String>>>,
+    /// Whether something is guessed now: no more are kept.
+    guessing: bool,
+}
+
+impl Lemmas {
+    /// Whether what `goal` asks was not proved without guesses.
+    pub(super) fn failed(&self, goal: &str) -> bool {
+        self.guessing && (self.unproved.lock()).is_ok_and(|unproved| unproved.contains(goal))
+    }
+
+    pub(super) fn fails(&self, goal: &str) {
+        if let (false, Ok(mut unproved)) = (self.guessing, self.unproved.lock()) {
+            unproved.insert(goal.to_string());
+        }
+    }
 }
 
 /// The guesses for each loop of a body, by the slot of its name.
@@ -35,6 +59,7 @@ impl<'a> Proving<'a> {
             program,
             kept: Rounds::new(),
             again: false,
+            lemmas: Lemmas::default(),
         }
     }
 
@@ -43,6 +68,7 @@ impl<'a> Proving<'a> {
             program: self.program,
             kept,
             again: self.again,
+            lemmas: self.lemmas.clone(),
         }
     }
 
@@ -314,6 +340,7 @@ pub(super) fn guessed<'a>(
         }
     }
     let mut now = program.with(program.kept.clone());
+    now.lemmas.guessing = true;
     let mut proved = Vec::new();
     for places in height.into_values() {
         let asked = (places.into_iter())
@@ -1805,7 +1832,7 @@ pub(super) fn with_kept_rounds(program: &Program) -> (Proving<'_>, Vec<certify::
 }
 
 /// How many steps the solver may take for the guesses of one body.
-const MOST_STEPS: u64 = 4 * BUDGET as u64;
+const MOST_STEPS: u64 = BUDGET as u64;
 
 /// The proofs of guesses that were looked for.
 #[derive(Default)]
@@ -1839,7 +1866,7 @@ impl Tries {
                 Some(found) => *found,
                 None if self.steps > MOST_STEPS => return None,
                 None => {
-                    let (found, used) = solved_in(&script, BUDGET / 10, models);
+                    let (found, used) = solved_in(&script, BUDGET / 50, models);
                     self.steps += u64::from(used);
                     let found = matches!(found, Direct::Proved(_)).then_some(used);
                     self.known.insert(key, found);

@@ -64,7 +64,7 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
 
-## Now and next (kept current; last updated 2026-12-28)
+## Now and next (kept current; last updated 2026-12-29)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review. Since 2026-12-28 two at a time, as a trial (Niklas: "can some stuff be done in parallel and still avoid too
@@ -72,21 +72,38 @@ much merge conflicts?"): the list work, which is in the prover, beside a build t
 
 Running:
 
-- "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day). The rule for
+- "Prove loops one step at a time" (step 2 of the list work, Niklas 2026-12-27; G21, SPEC §7.46.16). The rule for the whole build: for every loop in every body the prover
+  guesses what stays true from round to round, from what is asked, proves each guess, and uses those that hold, with no name of a function in the prover; `invariants` are written only
+  where nobody can guess. In four pull requests:
+  1. Done: the guesses, for every loop in functions, commands, constructors, actions and deletions, in loops in loops, and in functions that are called: the highest of a list, running totals,
+     a sorted list that a `where`, an insert or `orderBy` leaves sorted, what a call in a round needs of the rounds before, what a round returns, how the numbers and lengths of lists
+     that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 135 of the 172 true promises of the trials about loops that
+     change what they read are accepted, was 87. The one way the prover had for an aggregate's invariants in an action's loop is the
+     same path. A promise that cannot be proved may take up to twice as long to refuse.
+  2. Open, next: a list built anew has the same items as another in a different order, or some of them, each once: `orderBy`, `reversed`, an item put in its place. With it the sum of a sorted list, changing orders
+     in a loop over `FileDb.all() |> orderBy(...)` (`E0303` today), and the counts of `countBy` that add up to the count of the list. Also here: a loop that reads its list in another way than one item after the other
+     (from the end, every second one, two lists at once), of which only the items walked in order are guessed about today.
+  3. Open: loops in loops take ten times as long to check for each loop more around (found by G12): `for each i in 1 to n` seven deep with `v0 := v1` in the innermost and one more such line after each
+     takes 3 seconds, eight deep 30, and twelve deep did not end in a minute.
+  4. Open: `firstItems` in `standard` (Niklas 2026-12-28: "an ordinary function"), so that a written rule can say "the items so far": `marks |> firstItems(position + 1) |> all(...)`; and an error for
+     a loop that says which rule is missing.
+
+Done before it, the newest first:
+
+- "Speed up the GitHub checks" (Niklas 2026-12-27: build speedups "should have been prioritized sooner"; the checks went from 7 to 14.5 minutes in a day and take 7 to 8 now). The rule for
   the whole build: look for work that is done for nothing and take it out, so that `entia check` and `entia run` are faster too, and drop no test and no check. In
-  small pull requests:
+  three pull requests:
   1. Done: a run makes machine code only for what it uses. Of a small `entia run` two thirds of the work was making it for the whole program,
      so it took longer for each command, action and function in the program; working out the constants did the same. A built module holds only what its commands
      and functions use (SPEC §12.5). The checks use a build with some optimization, and Wasmtime no longer checks itself at every step in it.
      The tests still ask of every program they run that the module of the whole program is valid.
-  2. Open: two jobs run the whole conformance suite, one with the compiled code and one with Lean, and each proves every program again. Check each program once
-     and run it both ways, start the programs that take longest first, and divide the jobs evenly.
+  2. Done: each conformance case is checked once and its commands are run both by the compiled code and by Lean; two jobs proved every program each. The suite is
+     divided in two halves, the cases with most runs are started first.
+  3. Done: the four longest tests that compare with Lean run in two jobs, so that no job is much longer than another.
+     Jobs now: `reference-tests`, `reference-long-1` and `-2`, `reference-conformance-1` and `-2` (`scripts/check.sh`). Every test and case runs as before.
   Left to the builds in the prover: most of what remains is the solver looking for proofs that do not exist. Remembering proofs between runs belongs to the
   incremental build (Niklas 2026-12-15 and 2026-12-25).
-
-Done before it, the newest first:
-
-- "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
+- Before that: "Point errors at the wrong list item" (found in the AUDIT and SDQ definitions, 2026-12-28; G19, SPEC §10.4). The rule for the whole build: an error of a
   rule points at the written parts that make it false, for every rule, type, depth and place, read from the bodies of the functions the rule calls, with no name of a
   function or a type in the compiler. In three pull requests:
   1. Done: constants, whose values are all known. The error is at the item, field or argument that breaks the rule, and the others that do it together with that one are listed
@@ -228,8 +245,8 @@ Done before it, the newest first:
      checked against a fixed checksum) instead of compiling Z3, which took 15 to 24 minutes in each of three jobs when a changed
      `Cargo.toml` or `Cargo.lock` emptied the cache; with an empty cache they now build in 1.3 to 3 minutes. `cargo build` and the install scripts on one's own computer compile Z3 as before.
   2. Done: shorter checks. The job "Lean, tests and audited conformance" took 18 to 26 minutes, each part of it already on all four
-     processors. Its three parts now run in jobs of their own (`reference-tests`, `reference-states`, `reference-conformance` in
-     `scripts/check.sh`), with every test and case as before. A run on main is no longer stopped by the next merge: it saves the caches that pull requests start from.
+     processors. Its parts now run in jobs of their own (in `scripts/check.sh`;
+     divided anew 2026-12-28, see above), with every test and case as before. A run on main is no longer stopped by the next merge: it saves the caches that pull requests start from.
 - Before that: "Prove long actions with many ifs" (Niklas 2026-12-26;
   G10, "Left by G10" below, SPEC §7.19.8): each `if` is settled before the next, in every kind of body, so a row of `if`s takes time that grows with their number: 32 that change lines and one total take a few seconds, where 8
   were `E0311`. Before it "Accept more types that fit" (Niklas
@@ -247,13 +264,7 @@ intrinsic.
 
 1. (Done, see above: "Know where a list's items come from".)
 2. (Done, see above: "Prove that the same call gives the same".)
-3. "Prove loops one step at a time": for every loop in every body the prover guesses what stays true from round to round, from
-    what is asked after it, proves each guess, and uses those that hold, as it does today for an aggregate's invariants in an action's loop.
-    `invariants` are written only where nobody can guess, a limit there will always be. From here on it finds by itself that
-    `orderBy` and `reversed` keep the same items; also here: the counts of `countBy` add up to the count of the list.
-    Also here: a list that some rounds make empty (`if d { lines := [] }`) never gets longer than it was, `count(result) <= count(items)`.
-    Also here (found by G12): a small body with loops in loops takes ten times as long to check for each loop more around: `for each i in 1 to n` seven
-    deep with `v0 := v1` in the innermost and one more such line after each takes 3 seconds, eight deep 30, and twelve deep did not end in a minute, with or without the numbers known.
+3. (Running, see above: "Prove loops one step at a time".)
 4. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used

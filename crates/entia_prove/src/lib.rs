@@ -2139,7 +2139,7 @@ impl<'p> Unit<'p> {
             found: Vec::new(),
             own: Vec::new(),
             definitions: Vec::new(),
-            sums: sums::Sums::of(program.again),
+            sums: sums::Sums::of(program),
             unrolled: 0,
             rounded: HashMap::new(),
             named_ints: HashMap::new(),
@@ -7317,8 +7317,15 @@ impl<'p> Unit<'p> {
                 steps = steps.max(proof.as_ref().map_or(0, |(used, _)| *used));
                 proof.is_some()
             };
-            let (mut same, rest): (Vec<_>, Vec<_>) =
-                (given.into_iter()).partition(|same| proved(Some(near::alone(&is(same)))));
+            // One that was not so without guesses is asked with the rest.
+            let lemmas = &self.sums.lemmas;
+            let (mut same, rest): (Vec<_>, Vec<_>) = given.into_iter().partition(|same| {
+                let known = !lemmas.failed(same) && proved(Some(near::alone(&is(same))));
+                if !known {
+                    lemmas.fails(same);
+                }
+                known
+            });
             // Of many that are not, one question tells so.
             let any = |rest: &[&String]| {
                 let each: Vec<&str> = rest.iter().map(|same| same.as_str()).collect();
@@ -9102,7 +9109,7 @@ impl<'p> Unit<'p> {
                 self.learn(format!("(=> {reached} {term})"));
             }
         }
-        self.kept_after(env, slot, (&from, &to), keeps, returned.as_ref());
+        self.kept_after(env, slot, (from, to), keeps, returned.as_ref());
         env.lets[slot] = None;
         if all {
             self.approximate = approximate;
@@ -10187,6 +10194,9 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
             return Answer::Proved(used, Some(proved));
         }
     }
+    if sums.lemmas.failed(goal_of(script)) {
+        return Answer::Unknown;
+    }
     let all = [sums.with_firsts_only(script), sums.with_firsts(script)];
     let mut answer = Answer::Unknown;
     let tries = [Some(script.to_string())].into_iter().chain(all);
@@ -10197,6 +10207,7 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
             return Answer::Proved(used, proved);
         }
     }
+    sums.lemmas.fails(goal_of(script));
     answer
 }
 
@@ -10673,10 +10684,10 @@ fn solve_script(script: &str, sums: &sums::Sums, want: Want) -> Answer {
     // A tenth of the budget where a proof may also be found with more facts: that
     // check comes after.
     let budget = match want {
-        Want::Quick => BUDGET / 10,
         // What was not proved without guesses has a short proof with them, or none;
         // an example was looked for.
-        Want::Proof | Want::Example if sums.again => BUDGET / 5,
+        _ if sums.again => BUDGET / 20,
+        Want::Quick => BUDGET / 10,
         Want::Proof | Want::Example => whole_budget(script),
     };
     let want = match want {

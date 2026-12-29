@@ -1854,6 +1854,65 @@ fn loops_with_many_ways_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(5), "{:?}", took);
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.16): what the rounds of a
+/// loop keep is guessed in seconds, also where a round has a long row of `if`s
+/// (each doubles the ways through it; ten once took minutes), and a promise
+/// that no guess proves is refused in seconds too.
+#[test]
+fn guesses_about_loops_stay_within_budget() {
+    let dir = scratch("guessed-loops");
+    let imports = "import standard {
+    value Int
+    operator \"+\"(Int, Int)
+    operator \"<=\"(Int, Int)
+    operator \">\"(Int, Int)
+}
+
+import standard.collections {
+    type List
+    function all(List, function)
+}
+";
+    std::fs::write(dir.join("imports.entia"), imports).unwrap();
+    let highest = |promise: &str| {
+        let ifs: Vec<String> = (0..12)
+            .map(|k| {
+                format!(
+                    "        if mark > {k} {{\n            seen{k} := seen{k} + mark\n        }}\n"
+                )
+            })
+            .collect();
+        let vars: Vec<String> = (0..12).map(|k| format!("    var seen{k} := 0\n")).collect();
+        format!(
+            "function highest(marks: List<Int>): Int {{
+    ensures {{
+        kept: marks |> all(lambda mark => {promise})
+    }}
+
+    var best := 0
+{}    for each mark in marks {{
+        if mark > best {{
+            best := mark
+        }}
+{}    }}
+    return best
+}}
+",
+            vars.concat(),
+            ifs.concat()
+        )
+    };
+    let file = dir.join("highest.function.List.entia");
+    std::fs::write(&file, highest("mark <= result")).unwrap();
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 0, "{out}");
+    assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+    std::fs::write(&file, highest("mark + mark <= result")).unwrap();
+    let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+    assert_eq!(code, 1, "{out}");
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.14): a promise that two
 /// lists are equal which cannot be proved is refused without looking long for
 /// an example: this one once took over 40 seconds.

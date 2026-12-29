@@ -788,7 +788,8 @@ aggregate invariant hold after every action?". SPEC §7.13.
 - Which invariants the rounds of a loop with a call keep is found by the proofs
   (Claude's choice, under "a smarter prover before more to write"): all of
   them are tried, those not kept are left out until the rest are proved
-  together (`with_kept_rounds` in the prover; Lean `rounds_keep`).
+  together (Lean `rounds_keep`; since G21 one way for every loop, see "What the rounds of a
+  loop keep is guessed").
 - What can call what as a whole (actions, constructors, deletions, commands),
   and whether anything should be private, is to be reviewed with Niklas: "all this
   what can call what needs a bigger think anyways" (PLAN, "To review with
@@ -6071,3 +6072,19 @@ causes: the proof had the fact and drowned in others, and one value had two name
 - **What a second reading of a call names is what the first named**, one name by one, so what is made of it is one value too.
 - **A list that is made empty has the items of what it was** in the prover (none is ever read) and only its count says so. Two places read the items without the count and
   took a loop with `if d { lines := [] }` for one that changes nothing; found by random programs. Whoever adds a reader of made lists must read the count.
+
+## What the rounds of a loop keep is guessed (G21, 2026-12-29)
+
+SPEC §7.46.16; step 2 of the list work (Niklas 2026-12-26: "We are really struggling proving all kinds of stuff for lists it seems").
+
+- **Niklas, 2026-12-28:** hand-written `invariants` and variants on loops "would be ok as long as they follow the expression syntax", "if that helps", and "i don't want to
+  have to express it in a proof language". So guessing comes first, and writing is for where nobody can guess. "The items so far" in a written rule is said with "an ordinary function", `marks |> firstItems(i + 1)`
+  in `standard`, in a loop over positions; no new syntax (his choice on 2026-12-28; not built yet, PLAN "Now and next").
+- **As Liquid Haskell does** (Niklas 2026-12-27: "Take inspiration from them too"): many simple guesses, of which those that are not proved are dropped until the rest hold together. Theirs come from a list of
+  patterns; ours come from what is asked in the program, read backwards to the end of the loop, so that no name of a function is in the prover and an error can later say what was missing.
+- **In two steps:** first guesses from what is asked, then, only for what was dropped, what one round needs of the one before. All at once was several times slower.
+- **A guess is tried on small values first** (`crates/entia_check/src/decided/tried.rs`): it is run, not proved, and only throws guesses away. Nothing is ever accepted because of it.
+- **Only after a proof failed without guesses**, and only for the loops it reads, so a program that needs none costs what it did.
+- **A loop of no rounds has no last round.** What was guessed of the round's number or of the items walked so far was first taken to hold after every loop; with `1 to count(xs) - 1` and an empty list that proved
+  something false (found by random programs, `loops/not-what-rounds-keep`). It holds after the loop only where a round ran.
+- **A guess about a function is not read inside its own guess**, and a guess has a limit on its size: a long row of `if`s doubles it for each one.

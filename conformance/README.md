@@ -107,10 +107,14 @@ audit (SPEC.md §12.7):
 ```
 (cd proofs && lake build)
 ref=$PWD/proofs/.lake/build/bin/entia-ref
-target/debug/entia-conformance --impl "target/debug/entia --audit --executor $ref"
+target/debug/entia-conformance --impl target/debug/entia \
+  --impl "target/debug/entia --audit --executor $ref"
 ```
 
-`scripts/check.sh` runs every case on both.
+With `--impl` given more than once, the first one checks every case, and each
+of them runs the case's commands, on a copy of the program of its own. `--part 1/2`
+is the first half of the cases; together the parts are all of them.
+`scripts/check.sh` runs every case on both, and CI each half in a job of its own.
 
 `IMPLEMENTED` names the milestone the implementation has reached. Cases up to
 it must pass; later cases run as **pending**. They are reported, not failed,

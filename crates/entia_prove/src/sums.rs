@@ -42,7 +42,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::{names_of, near};
+use crate::{guess, names_of, near};
 
 /// An s-expression of SMT-LIB text.
 #[derive(Debug, Clone, PartialEq)]
@@ -1291,6 +1291,7 @@ pub struct Sums {
     pub quick: bool,
     /// Whether it was not proved before, with fewer facts (`Proving::again`).
     pub again: bool,
+    pub lemmas: guess::Lemmas,
     pub prefixes: Vec<Prefix>,
     /// Facts that hold of the functions `P` by how they are chosen (they
     /// assume nothing about the program).
@@ -1951,9 +1952,10 @@ fn below(a: &str, b: &str, known: &[String]) -> bool {
 }
 
 impl Sums {
-    pub fn of(again: bool) -> Self {
+    pub fn of(program: &guess::Proving<'_>) -> Self {
         Sums {
-            again,
+            again: program.again,
+            lemmas: program.lemmas.clone(),
             ..Sums::default()
         }
     }

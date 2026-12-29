@@ -8315,7 +8315,8 @@ One rule, for every loop in every body (functions, commands, constructors, actio
 `invariants` that are written stay what they were: each has to hold, and an error says which does not. They are given to the guesses, and the guesses to them. What the compiler tried for the
 rounds of an action that calls actions (§7.13.5), every invariant of the aggregate, goes the same way.
 
-Not guessed yet (`E0311`): that a list that is built anew from another one has the same items, or some of them, in another order; and anything that is neither asked nor needed nor one of
+Not guessed yet (`E0311`): that a list that is built anew from another one has the same items, or some of them, in another order; what is so far of a list that a loop reads in
+another way than one item after the other (from the end, every second one); and anything that is neither asked nor needed nor one of
 the comparisons above, for which an `invariants` block says it.
 
 **[Lean: `rounds_keep` (what is left, assumed together, holds after every number of rounds, and nothing is assumed of what was left out), `rounds_begin` (what is proved of a round from
