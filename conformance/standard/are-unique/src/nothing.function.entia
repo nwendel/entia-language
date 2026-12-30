@@ -1,0 +1,4 @@
+function nothing(): Bool {
+    let words: List<String> := []
+    return words |> areUnique(lambda word => word)
+}

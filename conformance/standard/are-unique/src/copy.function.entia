@@ -1,0 +1,5 @@
+function copy(): Translation {
+    return Translation {
+        texts := Translation.english.texts
+    }
+}

@@ -15,9 +15,9 @@ import standard.collections {
     function allPaired(List, List, function)
     function any(List, function)
     function append(List, Item)
+    function areUnique(List, function)
     function at(List, Int)
     function count(List)
-    function countBy(List, function)
     function first(List, function)
     function where(List, function)
 }

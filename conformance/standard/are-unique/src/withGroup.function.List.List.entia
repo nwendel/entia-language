@@ -1,0 +1,12 @@
+function withGroup(groups: List<List<Entry>>, group: List<Entry>): List<List<Entry>> {
+    requires {
+        eachOnce: groups |> all(lambda each => each |> areUnique(lambda entry => entry.key))
+        once: group |> areUnique(lambda entry => entry.key)
+    }
+
+    ensures {
+        eachOnce: result |> all(lambda each => each |> areUnique(lambda entry => entry.key))
+    }
+
+    return groups |> append(group)
+}

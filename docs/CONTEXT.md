@@ -6275,3 +6275,12 @@ SPEC §7.43.6. Niklas: it "should have been there from the start".
 
 Niklas: "I am worried that we are spending too much time on the guessing stuff for the rules", and "I don't mind us having to help with the guesses with invariants etc in loops". PLAN.md working rule 12. Three queued builds
 went to "Noted for later": sorted lists in order, two loops that give the same, more about loops in loops.
+
+## `areUnique` (G35, 2026-12-30)
+
+SPEC §7.41.5. Niklas, of `countBy(...) |> all(lambda counted => counted.count = 1)`: "maybe some kind of areUnique/isUnique (x => x.key) function to avoid all of that?".
+
+- **Turned down before by its name**: of `allDifferent` (2026-12-15, "too specific") he says "it was probably the name which put me off". All five uses of `countBy` in his app were "each one once".
+- **`areUnique`, not `isUnique`**: it is about all the items of the list.
+- **Written with `count` inside `all`, not with `countBy`**: both were tried on the questionnaire app, 7.9 seconds against 12. What a count inside `all` is, is read exactly (§7.46.6); `countBy` first builds a list.
+- **Both stay**: `areUnique` for "each one once", `countBy` for the counts.

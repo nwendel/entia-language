@@ -62,8 +62,10 @@ What is here:
   parameter that takes a function: a program has them as if they were
   its own files;
 - `countBy(items, of)` and the value `Counted<Key>` (`key`, `count`) it
-  gives one of for each key (SPEC.md §7.41.5), written in Entia: "each
-  key once" is `countBy(...) |> all(lambda counted => counted.count = 1)`;
+  gives one of for each key (SPEC.md §7.41.5), written in Entia;
+- `areUnique(items, of)`: whether no two items give the same key (SPEC.md
+  §7.41.5), written in Entia: `questions |> areUnique(lambda question =>
+  question.key)`;
 - `allPaired(items, others, test)`: whether two lists have as many items
   and `test` holds for the items at each position (SPEC.md §7.41.6),
   written in Entia;

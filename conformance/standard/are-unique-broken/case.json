@@ -1,0 +1,19 @@
+{
+  "milestone": "G35",
+  "spec": [
+    "7.41.5"
+  ],
+  "description": "A constant that uses a key twice breaks a rule that its keys are unique, shown at the second of the two keys.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Translation.broken.constant.entia",
+      "line": 12,
+      "column": 20,
+      "related": [
+        "Translation.broken.constant.entia:4:20"
+      ]
+    }
+  ]
+}

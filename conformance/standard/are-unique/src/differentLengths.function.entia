@@ -1,0 +1,3 @@
+function differentLengths(): Bool {
+    return ["plum", "fig"] |> areUnique(lambda word => length(word))
+}

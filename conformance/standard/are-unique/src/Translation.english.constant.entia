@@ -1,0 +1,124 @@
+constant Translation.english := Translation {
+    texts := [
+        Entry {
+            key := "k0"
+            text := "t0"
+        },
+        Entry {
+            key := "k1"
+            text := "t1"
+        },
+        Entry {
+            key := "k2"
+            text := "t2"
+        },
+        Entry {
+            key := "k3"
+            text := "t3"
+        },
+        Entry {
+            key := "k4"
+            text := "t4"
+        },
+        Entry {
+            key := "k5"
+            text := "t5"
+        },
+        Entry {
+            key := "k6"
+            text := "t6"
+        },
+        Entry {
+            key := "k7"
+            text := "t7"
+        },
+        Entry {
+            key := "k8"
+            text := "t8"
+        },
+        Entry {
+            key := "k9"
+            text := "t9"
+        },
+        Entry {
+            key := "k10"
+            text := "t10"
+        },
+        Entry {
+            key := "k11"
+            text := "t11"
+        },
+        Entry {
+            key := "k12"
+            text := "t12"
+        },
+        Entry {
+            key := "k13"
+            text := "t13"
+        },
+        Entry {
+            key := "k14"
+            text := "t14"
+        },
+        Entry {
+            key := "k15"
+            text := "t15"
+        },
+        Entry {
+            key := "k16"
+            text := "t16"
+        },
+        Entry {
+            key := "k17"
+            text := "t17"
+        },
+        Entry {
+            key := "k18"
+            text := "t18"
+        },
+        Entry {
+            key := "k19"
+            text := "t19"
+        },
+        Entry {
+            key := "k20"
+            text := "t20"
+        },
+        Entry {
+            key := "k21"
+            text := "t21"
+        },
+        Entry {
+            key := "k22"
+            text := "t22"
+        },
+        Entry {
+            key := "k23"
+            text := "t23"
+        },
+        Entry {
+            key := "k24"
+            text := "t24"
+        },
+        Entry {
+            key := "k25"
+            text := "t25"
+        },
+        Entry {
+            key := "k26"
+            text := "t26"
+        },
+        Entry {
+            key := "k27"
+            text := "t27"
+        },
+        Entry {
+            key := "k28"
+            text := "t28"
+        },
+        Entry {
+            key := "k29"
+            text := "t29"
+        }
+    ]
+}

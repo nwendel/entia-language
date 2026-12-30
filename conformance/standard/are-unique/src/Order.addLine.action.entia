@@ -1,0 +1,8 @@
+action Order.addLine(id: Identity<OrderLine>, product: String) {
+    requires {
+        newId: not (self.lines |> any(lambda line => line.id = id))
+        fresh: not (self.lines |> any(lambda line => line.product = product))
+    }
+
+    self.lines.append(OrderLine.create(id, product))
+}

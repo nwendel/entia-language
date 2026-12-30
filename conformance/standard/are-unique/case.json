@@ -1,0 +1,75 @@
+{
+  "milestone": "G35",
+  "spec": [
+    "7.41.5",
+    "7.46.6"
+  ],
+  "description": "`areUnique` is whether no two items give the same key: true for an empty list, false for two that give `none`, with any kind of value as the key and with the item itself. A rule written with it is proved of a constant of 30 keys, of lists written out of entries that must differ, of an aggregate's field after an `append` of a new item, of a list of entities through its action, and of what `where`, `orderBy` and a loop of one's own give; also inside `all`. Two items at different positions then have different keys.",
+  "verdict": "accepted",
+  "diagnostics": [],
+  "run": [
+    {
+      "command": "different",
+      "trace": false,
+      "output": {
+        "function": "different",
+        "result": "ok",
+        "value": true
+      }
+    },
+    {
+      "command": "repeated",
+      "trace": false,
+      "output": {
+        "function": "repeated",
+        "result": "ok",
+        "value": false
+      }
+    },
+    {
+      "command": "sameLengths",
+      "trace": false,
+      "output": {
+        "function": "sameLengths",
+        "result": "ok",
+        "value": false
+      }
+    },
+    {
+      "command": "differentLengths",
+      "trace": false,
+      "output": {
+        "function": "differentLengths",
+        "result": "ok",
+        "value": true
+      }
+    },
+    {
+      "command": "nothing",
+      "trace": false,
+      "output": {
+        "function": "nothing",
+        "result": "ok",
+        "value": true
+      }
+    },
+    {
+      "command": "twoNones",
+      "trace": false,
+      "output": {
+        "function": "twoNones",
+        "result": "ok",
+        "value": false
+      }
+    },
+    {
+      "command": "lists",
+      "trace": false,
+      "output": {
+        "function": "lists",
+        "result": "ok",
+        "value": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+constructor OrderLine.create(id: Identity<OrderLine>, product: String) {
+    return OrderLine {
+        id := id
+        product := product
+    }
+}

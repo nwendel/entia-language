@@ -1,0 +1,7 @@
+value Translation {
+    texts: List<Entry>
+
+    invariants {
+        keysOnce: texts |> areUnique(lambda entry => entry.key)
+    }
+}

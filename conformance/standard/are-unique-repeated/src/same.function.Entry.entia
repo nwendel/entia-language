@@ -1,0 +1,5 @@
+function same(a: Entry): Translation {
+    return Translation {
+        texts := [a, a]
+    }
+}

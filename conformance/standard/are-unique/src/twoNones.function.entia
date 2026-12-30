@@ -1,0 +1,4 @@
+function twoNones(): Bool {
+    let numbers: List<Option<Int>> := [1, none, 2, none]
+    return numbers |> areUnique(lambda number => number)
+}

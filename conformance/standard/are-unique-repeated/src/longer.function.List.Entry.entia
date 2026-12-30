@@ -1,0 +1,11 @@
+function longer(entries: List<Entry>, entry: Entry): List<Entry> {
+    requires {
+        keysOnce: entries |> areUnique(lambda each => each.key)
+    }
+
+    ensures {
+        keysOnce: result |> areUnique(lambda each => each.key)
+    }
+
+    return entries |> append(entry)
+}
