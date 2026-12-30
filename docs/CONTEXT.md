@@ -4257,7 +4257,7 @@ language. Claude's picks (mechanics):
   on 150 keys in about a second. Known lists are shared, not copied, in
   every round, which makes long round-by-round reads about 3 times faster;
   with that the round budget went from 20,000 to 100,000 per proof (a rule
-  counting inside `all` over 316 keys, where a function makes a value from
+  counting inside `all` over 315 keys, where a function makes a value from
   a constant's list). A counting function like `countBy` reads about n²/2
   rounds, so it stays inside the budget up to about 447 keys (460 keys:
   `E0311`, after about 20 s).

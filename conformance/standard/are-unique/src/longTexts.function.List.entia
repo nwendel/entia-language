@@ -1,4 +1,4 @@
-function some(entries: List<Entry>, test: function(Entry): Bool): List<Entry> {
+function longTexts(entries: List<Entry>): List<Entry> {
     requires {
         keysOnce: entries |> areUnique(lambda entry => entry.key)
     }
@@ -7,5 +7,5 @@ function some(entries: List<Entry>, test: function(Entry): Bool): List<Entry> {
         keysOnce: result |> areUnique(lambda entry => entry.key)
     }
 
-    return entries |> where(test)
+    return entries |> where(lambda entry => length(entry.text) >= 10)
 }

@@ -113,11 +113,11 @@ Done before it, the newest first:
 
 - "Check unique keys with `areUnique`" (Niklas 2026-12-30: "maybe some kind of areUnique/isUnique (x => x.key) function to avoid all of that?", then "yes"; G35, SPEC §7.41.5). The rule: "each one once" is
   written in one way, for a list of anything and any value as the key: `questions |> areUnique(lambda question => question.key)`, `tags |> areUnique(lambda tag => tag)`. Done, in one pull request: one line of Entia in
-  `standard/collections`, nothing new in the language, the prover or Lean. `countBy` stays, for the counts themselves. Twelve test programs that said it with `countBy` went over; those about `countBy` (`standard/count-by*`) or about a
+  `standard/collections`, nothing new in the language, the prover or Lean. `countBy` stays, for the counts themselves. Twelve test programs that said it with `countBy` went over, and five that wrote the count out inside `all` though they are about something else; those about `countBy` (`standard/count-by*`) or about a
   count written out inside `all` (such as `constants/known-*`, `invariants/counts-for-every-item-*`) keep it, as that is what they test. No example used it.
-  What was said with `countBy` is proved as before and mostly faster (a test program 0.1 seconds, was 1.3), and more is: what `where`, `orderBy` and a `distinct` of one's own give. The questionnaire app, with its five uses changed, takes 7.9 seconds, was 8.1.
+  What was said with `countBy` is proved as before and mostly faster (a test program 0.1 seconds, was 1.3), and more is: what `where`, `orderBy` and a `distinct` of one's own give. The questionnaire app, with its five uses changed, takes as long to check as before (8 seconds).
   Limits, as before it: keys of a list that `where` picked, where each key is a list itself, are `E0311`, and so is that at most two items can have different `Bool`s; by working rule 12 left until a real program needs them. On a list
-  written out in a function one proof reads up to 316 items (a constant has no such limit).
+  written out in a function one proof reads up to 315 items; with `countBy` it was about 440, so lists between the two are now refused there (`E0311`). A constant's own rules have no such limit.
   Not in this repository: the AUDIT and SDQ app, which goes over in "Rework the AUDIT console app".
 - "Let list functions say what they give" (Niklas 2026-12-29: it "should have been there from the start"; G34, SPEC §7.43.6). The rule: every function of `standard/collections` with a body promises, in ordinary Entia,
   what is true and useful of its result, unless that makes programs slower to check without helping any. Done, in one pull request: `max`, `min`, `maxOrNone`, `minOrNone`, `firstOrNone`, `take`, `contains`, `allPaired`, `orderBy` and `countBy`

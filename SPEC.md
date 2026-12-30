@@ -6626,7 +6626,8 @@ built into the compiler: the proofs read the counts in it as they read
 any (§7.46.6), so it is proved through an `append` of a key that is not
 there, and of what `where`, `take`, `orderBy` and a function like
 `distinct` give. On a list a function writes out it is read round by
-round, up to 316 items in one proof (§7.42.6.1). It is written with
+round, up to 315 items in one proof (§7.42.6.1; with `countBy` about
+440). It is written with
 `count` and not with `countBy`, which gives the same but takes longer to
 prove. It has no `ensures`: its one line says what it gives, as with `all`
 (§7.43.6).
@@ -6879,7 +6880,7 @@ a `Translation` constant whose keys differ and is `E0310` for one with a
 key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
-One proof reads at most 100,000 rounds this way (a list of 316 items
+One proof reads at most 100,000 rounds this way (a list of 315 items
 counted inside `all` over it; 20,000 before Y2a), and reads at most 2,000,000 items of lists
 again in them (G24: a list that gets items in every round is not read again for each, but one
 that is built anew in every round and grows is; before, such a build may not have ended. Where

@@ -6,6 +6,6 @@ aggregate Order {
 
     invariants {
         totalMatches: total = lines |> sum(lambda line => line.price * line.quantity)
-        once: tags |> all(lambda tag => tags |> count(lambda other => other = tag) = 1)
+        once: tags |> areUnique(lambda tag => tag)
     }
 }
