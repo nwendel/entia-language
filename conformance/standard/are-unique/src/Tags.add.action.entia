@@ -1,0 +1,7 @@
+action Tags.add(tag: String) {
+    requires {
+        fresh: not (self.tags |> contains(tag))
+    }
+
+    self.tags := self.tags |> append(tag)
+}

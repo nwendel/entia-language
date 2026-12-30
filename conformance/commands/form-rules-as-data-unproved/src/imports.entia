@@ -12,14 +12,13 @@ import standard {
 
 import standard.collections {
     type List
-    function all(List, function)
     function allPaired(List, List, function)
     function any(List, function)
     function append(List, Item)
+    function areUnique(List, function)
     function at(List, Int)
     function contains(List, Item)
     function count(List)
-    function countBy(List, function)
     function first(List, function)
     function firstOrNone(List, function)
 }

@@ -1,0 +1,14 @@
+function apart(entries: List<Entry>, a: Int, b: Int): Bool {
+    requires {
+        keysOnce: entries |> areUnique(lambda entry => entry.key)
+        aIn: a >= 0 and a < count(entries)
+        bIn: b >= 0 and b < count(entries)
+        differ: a /= b
+    }
+
+    ensures {
+        keysDiffer: result
+    }
+
+    return (entries |> at(a)).key /= (entries |> at(b)).key
+}

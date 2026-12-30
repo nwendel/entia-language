@@ -3,8 +3,6 @@ value Forms {
 
     invariants {
         some: count(all) >= 1
-        keysOnce: all
-            |> countBy(lambda form => form.key)
-            |> all(lambda counted => counted.count = 1)
+        keysOnce: all |> areUnique(lambda form => form.key)
     }
 }

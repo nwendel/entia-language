@@ -1,0 +1,45 @@
+{
+  "milestone": "G35",
+  "spec": [
+    "7.41.5",
+    "7.46.6"
+  ],
+  "description": "Lists in which a key may come twice break a rule that the keys are unique: an item appended that may be there already, in an action and in a function, and lists written out with one entry twice.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Tags.add.action.entia",
+      "line": 2,
+      "column": 18,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "again.function.Entry.Entry.entia",
+      "line": 7,
+      "column": 25,
+      "related": [
+        "again.function.Entry.Entry.entia:7:19"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "longer.function.List.Entry.entia",
+      "line": 10,
+      "column": 12,
+      "related": [
+        "longer.function.List.Entry.entia:7:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "same.function.Entry.entia",
+      "line": 3,
+      "column": 22,
+      "related": [
+        "same.function.Entry.entia:3:19"
+      ]
+    }
+  ]
+}

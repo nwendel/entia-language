@@ -1,0 +1,11 @@
+function bySize(entries: List<Entry>): List<Entry> {
+    requires {
+        keysOnce: entries |> areUnique(lambda entry => entry.key)
+    }
+
+    ensures {
+        keysOnce: result |> areUnique(lambda entry => entry.key)
+    }
+
+    return entries |> orderBy(lambda entry => length(entry.text))
+}

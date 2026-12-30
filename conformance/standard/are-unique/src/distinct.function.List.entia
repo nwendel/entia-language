@@ -1,0 +1,13 @@
+function distinct(items: List<String>): List<String> {
+    ensures {
+        once: result |> areUnique(lambda item => item)
+    }
+
+    var kept: List<String> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}

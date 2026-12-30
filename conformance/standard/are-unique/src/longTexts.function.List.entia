@@ -1,0 +1,11 @@
+function longTexts(entries: List<Entry>): List<Entry> {
+    requires {
+        keysOnce: entries |> areUnique(lambda entry => entry.key)
+    }
+
+    ensures {
+        keysOnce: result |> areUnique(lambda entry => entry.key)
+    }
+
+    return entries |> where(lambda entry => length(entry.text) >= 10)
+}

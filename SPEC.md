@@ -36,7 +36,7 @@ compiler reads its types, operators and functions from `standard`
 (§7.21.4), **X12** shapes that ask for operators and functions, shapes as
 limits of type parameters, `Ordered`, and functions that share a name
 (§7.24), **X19** values with type parameters: `value Counted<Key:
-Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **L6** `allPaired`: two lists tested item by item (§7.41.6), **B1** deployables: what `entia build` produces and where it
+Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **G35** `areUnique`: whether each key comes once (§7.41.5), **L6** `allPaired`: two lists tested item by item (§7.41.6), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
 (§7.43), **V3** sums and counts read exactly by the proofs (§7.46).
@@ -6563,13 +6563,13 @@ function countBy<Item: Type, Key: Value>(items: List<Item>, of: function(Item): 
 `countBy` gives one `Counted` for each key that `of` gives for the
 items, with how many items give it, in the order the keys first come;
 `[]` for an empty list. Keys are compared with `=`, so `Key` is a value
-(§7.24.1). "Each key once" is then a rule on what it gives:
+(§7.24.1). "No key more than twice" is then a rule on what it gives:
 
 ```
 invariants {
-    keysOnce: questions
+    atMostTwice: questions
         |> countBy(lambda question => question.key)
-        |> all(lambda counted => counted.count = 1)
+        |> all(lambda counted => counted.count <= 2)
 }
 ```
 
@@ -6578,25 +6578,59 @@ writes the type `Counted` imports `value Counted` too. `Counted` is a
 value with type parameters (§7.49) of the standard library. Nothing about it is
 built into the compiler: the proofs read its loops as they read any
 function's. On a constant, and on a list a function writes out, they read
-it round by round (§7.42.6.1), so the rule above holds or is `E0310` at
+it round by round (§7.42.6.1), so such a rule holds or is `E0310` at
 the constant or the function; it reads about n²/2 rounds for n items,
 which keeps it within the budget of one proof up to about 440 items. A
 constant's own rules are run, not proved (§7.42.6), so no budget applies
 there. On a list written out of values a function is given, the keys are
 not known, so the count `countBy` has built is one of a few numbers; the
-proofs still read it round by round (§7.42.6.1), so `[a, b, c]` with
-keys that must differ holds `keysOnce` and `[a, a, a]` breaks a rule
-`counted.count <= 2`. Over a list nobody knows when the program is
+proofs still read it round by round (§7.42.6.1), so `[a, a, b]` with
+keys that must differ holds `atMostTwice` and `[a, a, a]` breaks it. Over a list nobody knows when the program is
 built (an aggregate's field after `append`, a list a function is given)
 its loop is read exactly since Y2c (§7.46.7): it appends, for each item
 that is the first with its key (no item before it has that key), that
-key with the count of the items that have it. So `keysOnce` above is
+key with the count of the items that have it. So a rule that every count is 1 is
 proved through an action that appends a key the list does not contain
 (case `standard/count-by-unknown-list`), and that every item's key is
 among the keys it gives, where `countBy` is read outside the rule (a
 `let`; §7.46.8). Written so, `countBy` reads its list
 about n²/2 times for n items at run time, however many keys there are
 (before Y2c n times the number of keys).
+
+**Each key once (G35).** Niklas, 2026-12-30, of `countBy(...) |>
+all(lambda counted => counted.count = 1)`: "maybe some kind of
+areUnique/isUnique (x => x.key) function to avoid all of that?" (of
+`allDifferent`: "it was probably the name which put me off"). The
+standard library declares, in Entia:
+
+```
+function areUnique<Item: Type, Key: Value>(items: List<Item>, of: function(Item): Key): Bool {
+    return items |> all(lambda item => items |> count(lambda other => of(other) = of(item)) = 1)
+}
+```
+
+`areUnique` is whether no two items give the same key:
+
+```
+invariants {
+    keysOnce: questions |> areUnique(lambda question => question.key)
+    tagsOnce: tags |> areUnique(lambda tag => tag)
+}
+```
+
+It holds for an empty list. Keys are compared with `=`, so `Key` is a
+value; two keys that are `none` are the same key. It is imported as
+`function areUnique(List, function)`. It is how "each key once" is
+written; `countBy` is for the counts themselves. Nothing about it is
+built into the compiler: the proofs read the counts in it as they read
+any (§7.46.6), so it is proved through an `append` of a key that is not
+there, and of what `where`, `take`, `orderBy` and a function like
+`distinct` give. On a list a function writes out it is read round by
+round, up to 315 items in one proof (§7.42.6.1; with `countBy` about
+440). It is written with
+`count` and not with `countBy`, which gives the same but takes longer to
+prove. It has no `ensures`: its one line says what it gives, as with `all`
+(§7.43.6).
 
 7.41.6 **Pairing two lists (L6).** Niklas, 2026-12-15: the rules that
 check a questionnaire's texts against its definition (every question
@@ -6846,7 +6880,7 @@ a `Translation` constant whose keys differ and is `E0310` for one with a
 key twice, and a rule `positionOf(questions, skip.after) <
 positionOf(questions, skip.to)` holds or is `E0310` for each skip.
 Nothing is new in the language, and no function is known by its name.
-One proof reads at most 100,000 rounds this way (a list of 316 items
+One proof reads at most 100,000 rounds this way (a list of 315 items
 counted inside `all` over it; 20,000 before Y2a), and reads at most 2,000,000 items of lists
 again in them (G24: a list that gets items in every round is not read again for each, but one
 that is built anew in every round and grows is; before, such a build may not have ended. Where
@@ -7326,7 +7360,7 @@ is proved, and the same promise with `n > 1` is `E0311`.
 | `contains` | `isIn: result = (items \|> any(lambda other => other = item))` |
 | `allPaired` | `sameCount: result implies count(items) = count(others)` |
 
-- **Why nothing of the others.** `all` and `any` are the words that promises are written in. `count` with a function: that it is between 0 and `count(items)` is known from its loop, and saying it as well
+- **Why nothing of the others.** `all` and `any` are the words that promises are written in, and `areUnique` is one line of them. `count` with a function: that it is between 0 and `count(items)` is known from its loop, and saying it as well
   makes programs that are refused up to a tenth slower. For the same reason `countBy` does not say what each count is, nor `where` how many it keeps. `sum`: `Addable` has no order and no more to say.
 - **Proved without a guess.** The loops of `max`, `min`, `maxOrNone`, `minOrNone` and `orderBy` have the `invariants` they need written in `standard`, so no program that uses them waits for what is
   guessed (§7.46.16): `max` of a list of texts is checked in half a second and not in seven.
@@ -7823,7 +7857,8 @@ new is written. A count (or a sum) inside `all`, `any` or another reading
 anywhere else: it is a sum that depends on the outer position too. So a
 rule that says every item comes once is proved for a list a function is
 given, a list a function builds, and an aggregate's list through its
-actions:
+actions (`tags |> areUnique(lambda tag => tag)`, §7.41.5, is this rule and
+the way to write it since G35; it is written out here to show the count):
 
 ```entia
 aggregate Tags {

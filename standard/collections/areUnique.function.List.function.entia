@@ -1,0 +1,4 @@
+/// Whether no two items of a list give the same key.
+function areUnique<Item: Type, Key: Value>(items: List<Item>, of: function(Item): Key): Bool {
+    return items |> all(lambda item => items |> count(lambda other => of(other) = of(item)) = 1)
+}
