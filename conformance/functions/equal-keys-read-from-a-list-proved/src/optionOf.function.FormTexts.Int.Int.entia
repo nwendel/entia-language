@@ -1,0 +1,12 @@
+function optionOf(form: FormTexts, position: Int, picked: Int): QuestionOption {
+    requires {
+        there: position >= 0 and position < count(form.texts)
+            and picked >= 0 and picked < count((form.texts |> at(position)).texts)
+    }
+
+    ensures {
+        sameKey: result.key = ((form.texts |> at(position)).texts |> at(picked)).key
+    }
+
+    return (form.questions |> at(position)).options |> at(picked)
+}

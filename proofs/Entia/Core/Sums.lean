@@ -1257,6 +1257,37 @@ theorem places_split (size P : Int → Int) (hP : ∀ t, P t - P (t - 1) = size 
     have := parts_up size P hP h (k - 1) (rank j - 1) (by omega)
     omega
 
+/-- **A name for each item (SPEC §7.46.24).** Where at every position that is there some
+value is as `stated`, one function of the position names them all. A proof may so read
+what every item of a list keeps as one round of a loop, with each name a function of the
+position. `Position` is a pair or more where the item is in a list inside a list. -/
+theorem every_item_named {Position Name : Type} [Nonempty Name] (there : Position → Prop)
+    (stated : Position → Name → Prop) (each : ∀ p, there p → ∃ v, stated p v) :
+    ∃ named : Position → Name, ∀ p, there p → stated p (named p) := by
+  classical
+  refine ⟨fun p => if h : there p then (each p h).choose else Classical.ofNonempty, ?_⟩
+  intro p h
+  simp only [h, dif_pos]
+  exact (each p h).choose_spec
+
+/-- **Two equal made lists (SPEC §7.46.24)** are made of as many items, with equal
+results at every position, and the other way round. -/
+theorem made_equal {α β γ : Type} (f : α → γ) (g : β → γ) (xs : List α) (ys : List β) :
+    xs.map f = ys.map g ↔
+      xs.length = ys.length ∧
+        ∀ i (hx : i < xs.length) (hy : i < ys.length), f xs[i] = g ys[i] := by
+  constructor
+  · intro h
+    refine ⟨by simpa using congrArg List.length h, ?_⟩
+    intro i hx hy
+    have := congrArg (fun l => l[i]?) h
+    simpa [hx, hy] using this
+  · intro ⟨len, each⟩
+    apply List.ext_getElem
+    · simpa using len
+    · intro i hx hy
+      simpa using each i (by simpa using hx) (by simpa using hy)
+
 end Entia.Sums
 
 /-! ## The loop that adds (SPEC.md §7.46.1) -/

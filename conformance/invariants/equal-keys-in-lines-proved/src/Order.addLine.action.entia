@@ -1,0 +1,4 @@
+action Order.addLine(line: Line) {
+    self.unpacked := self.unpacked + count(line.parts)
+    self.lines.append(line)
+}

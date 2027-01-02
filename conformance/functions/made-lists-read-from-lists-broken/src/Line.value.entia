@@ -1,0 +1,5 @@
+value Line {
+    key: String
+    name: String
+    open: Bool
+}

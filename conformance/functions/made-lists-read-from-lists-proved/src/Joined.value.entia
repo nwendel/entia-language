@@ -1,0 +1,8 @@
+value Joined {
+    boxes: List<Box>
+    keys: List<String>
+
+    invariants {
+        all: keys = allKeys(boxes)
+    }
+}

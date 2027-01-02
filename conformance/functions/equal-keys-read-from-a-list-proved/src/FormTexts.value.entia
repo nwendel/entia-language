@@ -1,0 +1,8 @@
+value FormTexts {
+    questions: List<Question>
+    texts: List<QuestionText>
+
+    invariants {
+        sameQuestions: texts |> allPaired(questions, lambda text, question => text.options = question.options)
+    }
+}

@@ -1,0 +1,12 @@
+function namesToo(pairs: List<Same>, position: Int, line: Int): Int {
+    requires {
+        there: position >= 0 and position < count(pairs) and line >= 0 and line < count((pairs |> at(position)).left)
+    }
+
+    ensures {
+        keys: ((pairs |> at(position)).left |> at(line)).key = ((pairs |> at(position)).right |> at(line)).key
+        names: ((pairs |> at(position)).left |> at(line)).name = ((pairs |> at(position)).right |> at(line)).name
+    }
+
+    return 1
+}

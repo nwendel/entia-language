@@ -1,0 +1,9 @@
+value Tree {
+    lines: List<Line>
+    keys: List<String>
+    parts: List<Tree>
+
+    invariants {
+        same: keys = lines |> select(lambda line => line.key)
+    }
+}

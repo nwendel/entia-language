@@ -1,0 +1,9 @@
+entity Line {
+    identity number: Int
+    parts: List<Part>
+    keys: List<String>
+
+    invariants {
+        same: keys = parts |> select(lambda part => part.key)
+    }
+}

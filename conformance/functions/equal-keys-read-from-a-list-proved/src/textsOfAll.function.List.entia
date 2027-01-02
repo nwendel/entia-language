@@ -1,0 +1,7 @@
+function textsOfAll(forms: List<FormTexts>): Int {
+    ensures {
+        asMany: forms |> all(lambda form => form.texts |> all(lambda text => count(text.texts) = count(text.options)))
+    }
+
+    return count(forms)
+}

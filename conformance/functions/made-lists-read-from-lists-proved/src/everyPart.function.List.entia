@@ -1,0 +1,7 @@
+function everyPart(trees: List<Tree>): Int {
+    ensures {
+        asMany: trees |> all(lambda tree => tree.parts |> all(lambda part => count(part.keys) = count(part.lines)))
+    }
+
+    return count(trees)
+}

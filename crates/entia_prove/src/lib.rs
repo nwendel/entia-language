@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
+use std::slice::from_ref;
 use std::sync::Arc;
 
 mod apart;
@@ -701,6 +702,8 @@ struct Unit<'p> {
     calls_read: HashSet<usize>,
     /// What a function read where it was written is being named (`any`).
     inside_function: bool,
+    /// How many calls were read by their arguments alone ([`Self::alone_call`]).
+    alone_calls: usize,
     /// How many calls around this one are read apart (`APART`).
     apart: usize,
     /// What stands for a list given to an unknown kept function, by its
@@ -2306,6 +2309,7 @@ impl<'p> Unit<'p> {
             renamed_lists: HashMap::new(),
             kept_called: false,
             lists_compared: false,
+            alone_calls: 0,
             kept_tag_terms: HashSet::new(),
             sums_added: HashMap::new(),
             read_functions: HashMap::new(),
@@ -2487,6 +2491,46 @@ impl<'p> Unit<'p> {
     /// command called before this did not end well.
     fn unsure(&self) -> bool {
         self.approximate || self.called_command
+    }
+
+    /// What `read` says of the item at `positions`, one in each of the lists around it,
+    /// for all of them that are `there`; and whether it holds for every one
+    /// ([`Self::kept`]). Where that took a call whose body cannot be read so
+    /// ([`Self::alone_call`]), or names a value of its own, it is read as a round of a
+    /// loop over the items: what is named is then a function of the positions, and what
+    /// is stated holds at every one (SPEC.md §7.46.24).
+    fn every_item<T>(
+        &mut self,
+        positions: &[String],
+        there: &[String],
+        mut read: impl FnMut(&mut Self) -> T,
+    ) -> (T, bool) {
+        let (mark, alone) = (self.mark(), self.alone_calls);
+        let said = read(self);
+        let kept = self.kept(&mark);
+        let in_rounds = self.position.is_empty() && self.bound == self.rounds.len();
+        if !in_rounds || (kept && self.alone_calls == alone) {
+            return (said, kept);
+        }
+        let guards = self.guards.len();
+        let marks: Vec<Mark> = (positions.iter())
+            .map(|position| {
+                let mark = self.mark();
+                self.rounds.push(position.clone());
+                mark
+            })
+            .collect();
+        self.guards.extend_from_slice(there);
+        let in_round = read(self);
+        self.guards.truncate(guards);
+        let mut holds = true;
+        for mark in marks.iter().rev() {
+            holds &= self.round_kept(mark);
+        }
+        match holds {
+            true => (in_round, true),
+            false => (said, kept),
+        }
     }
 
     /// Ends a reading "for every position". Whether it holds for every
@@ -3317,14 +3361,18 @@ impl<'p> Unit<'p> {
                     out.push(format!("(>= {count} 0)"));
                 }
                 let position = self.each_name();
-                let mark = self.mark();
-                let item = self.read_only(|unit| unit.item_at(*list, element, &position));
-                let mut inner = Vec::new();
-                let cut = std::mem::take(&mut self.cut);
                 let there = format!("(and (<= 0 {position}) (<= {position} (- {count} 1)))");
-                self.valid_where(there, |unit| unit.valid(element, &item, &mut inner));
+                let cut = std::mem::take(&mut self.cut);
+                let (inner, kept) =
+                    self.every_item(from_ref(&position), from_ref(&there), |unit| {
+                        let item = unit.read_only(|unit| unit.item_at(*list, element, &position));
+                        let mut inner = Vec::new();
+                        unit.valid_where(there.clone(), |unit| {
+                            unit.valid(element, &item, &mut inner)
+                        });
+                        inner
+                    });
                 let cut = std::mem::replace(&mut self.cut, cut);
-                let kept = self.kept(&mark);
                 // One that holds values of a type around it goes on where it is read.
                 self.unsaid |= cut && !self.tell_later(*list, element, count, boxed::Of::Valid);
                 // A run must not go on from what may break a rule
@@ -4086,23 +4134,13 @@ impl<'p> Unit<'p> {
                     }
                     Sym::Items(count, Some(list)) => {
                         let position = self.each_name();
-                        let mark = self.mark();
-                        let old = self.item_at(list, element, &position);
-                        let mut term = read(self, old);
-                        let range =
+                        let there =
                             format!("(and (<= 0 {position}) (<= {position} (- {count} 1)))");
-                        let mut kept = self.kept(&mark);
-                        // What is not known of an item is a function of its
-                        // position, as in the rounds of a loop (SPEC.md §7.46.6).
-                        if !kept && self.position.is_empty() && self.bound == self.rounds.len() {
-                            let mark = self.mark();
-                            self.rounds.push(position.clone());
-                            self.guards.push(range.clone());
-                            let old = self.item_at(list, element, &position);
-                            term = read(self, old);
-                            self.guards.pop();
-                            kept = self.round_kept(&mark);
-                        }
+                        let (term, kept) =
+                            self.every_item(from_ref(&position), from_ref(&there), |unit| {
+                                let old = unit.item_at(list, element, &position);
+                                read(unit, old)
+                            });
                         let last = format!("(- {count} 1)");
                         let (range, term) = turned::over(&position, "0", &last, &term);
                         match kept {
@@ -6024,6 +6062,7 @@ impl<'p> Unit<'p> {
     /// The call of `function` on `args` where its body cannot be read: in a
     /// reading "for every position", which can state nothing of one.
     fn alone_call(&mut self, function: usize, args: &[Sym]) -> Sym {
+        self.alone_calls += 1;
         self.meet(self.program.first_alike(function), true);
         self.kept_call(function, args)
     }

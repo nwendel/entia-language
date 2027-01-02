@@ -1,0 +1,8 @@
+value Grid {
+    rows: List<Box>
+    keys: List<List<String>>
+
+    invariants {
+        same: keys = rows |> select(lambda row => row.lines |> select(lambda line => line.key))
+    }
+}

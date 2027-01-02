@@ -1,0 +1,4 @@
+value Part {
+    key: String
+    weight: Int
+}

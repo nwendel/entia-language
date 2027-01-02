@@ -1,0 +1,9 @@
+{
+  "milestone": "G37",
+  "spec": [
+    "7.46.24"
+  ],
+  "description": "Two lists with equal keys, said with `select` on both sides in a value's invariant, where the value is read out of a list: of the one at a position, of every one in a list in a list, and in a loop (the questionnaire app's `sameOptions`).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,11 @@
+function joinedCounts(items: List<Item>, position: Int): Int {
+    requires {
+        there: position >= 0 and position < count(items)
+    }
+
+    let item := items |> at(position)
+    if item is Joined {
+        return difference(count(item.keys), item.boxes |> sum(lambda box => count(box.lines)))
+    }
+    return 0
+}

@@ -1,0 +1,7 @@
+function sameCounts(left: List<Line>, right: List<Line>): Int {
+    requires {
+        asMany: count(left) = count(right)
+    }
+
+    return count(left)
+}

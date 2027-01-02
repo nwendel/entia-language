@@ -1,0 +1,9 @@
+value Pair {
+    left: List<Line>
+    right: List<Line>
+
+    invariants {
+        alike: left |> where(lambda line => line.open) |> select(lambda line => line.key)
+            = right |> where(lambda line => line.open) |> select(lambda line => line.key)
+    }
+}

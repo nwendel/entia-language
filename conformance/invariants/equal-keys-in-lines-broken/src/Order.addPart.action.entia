@@ -1,0 +1,5 @@
+action Order.addPart(part: Part) {
+    for each line in self.lines {
+        line.parts := line.parts |> append(part)
+    }
+}

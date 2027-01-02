@@ -303,15 +303,17 @@ impl<'p> Unit<'p> {
             }
             (Ty::List(element), Sym::Items(count, list)) => {
                 let position = self.each_name();
-                let mark = self.mark();
                 let items = list.unwrap_or_else(|| {
                     self.lists
                         .push(ListDef::Named("not known".to_string(), Vec::new()));
                     self.lists.len() - 1
                 });
-                let item = self.item_at(items, element, &position);
-                let all = self.owner_rules(element, &item);
-                let known = self.kept(&mark) && list.is_some();
+                let there = format!("(and (<= 0 {position}) (< {position} {count}))");
+                let (all, kept) = self.every_item(from_ref(&position), from_ref(&there), |unit| {
+                    let item = unit.item_at(items, element, &position);
+                    unit.owner_rules(element, &item)
+                });
+                let known = kept && list.is_some();
                 self.approximate |= !known;
                 all.into_iter()
                     .map(|(goal, term)| {

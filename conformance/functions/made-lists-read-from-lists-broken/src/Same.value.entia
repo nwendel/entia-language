@@ -1,0 +1,8 @@
+value Same {
+    left: List<Line>
+    right: List<Line>
+
+    invariants {
+        alike: left |> select(lambda line => line.key) = right |> select(lambda line => line.key)
+    }
+}

@@ -1,0 +1,8 @@
+function cellOf(grids: List<Grid>, grid: Int, row: Int, cell: Int): String {
+    requires {
+        there: grid >= 0 and grid < count(grids) and row >= 0 and row < count((grids |> at(grid)).rows)
+            and cell >= 0 and cell < count(((grids |> at(grid)).rows |> at(row)).lines)
+    }
+
+    return (grids |> at(grid)).keys |> at(row) |> at(cell)
+}

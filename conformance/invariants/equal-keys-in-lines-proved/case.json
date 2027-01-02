@@ -1,0 +1,9 @@
+{
+  "milestone": "G37",
+  "spec": [
+    "7.46.24"
+  ],
+  "description": "Each line of an order keeps the keys of its parts in a list made with `select`: an action that adds a part to every line and its key to the keys keeps that, and one that reads a line knows that there are as many keys as parts.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

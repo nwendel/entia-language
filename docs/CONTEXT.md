@@ -6315,6 +6315,17 @@ Step 2 of the plan to close the gap (SPEC §7.46.23).
 - **Only on a second try**, as that was: a proof that does not need it reads nothing more.
 - **What is known is read as what is to be proved is.** Before, only the comparisons in the goal were turned into one sum against 0. "As many pass as there are" stands among what is known.
 
+## What the items of a list keep (G37, 2027-01-02)
+
+Step 3 of the plan to close the gap (SPEC §7.46.24).
+
+- **The gap was not about equal keys.** `texts |> select(...) = options |> select(...)` was proved of a value by itself. Said of every item of a list, `select` was read by its arguments alone, since a reading "for every position" can state nothing and name nothing, so the
+  invariant of a value read out of a list was there and said nothing.
+- **One way to say something of every item** (`every_item`): first as before, and where that took a call by its arguments alone or a name, as a round of a loop over the items, where a name is a function of the position. What rules say of changed items had this already for names;
+  invariants of items, entities in an aggregate and values that contain themselves had not. All four go through it now.
+- **Not always as a round**: that gives more facts than are needed where nothing is called, and proofs take longer with them.
+- No name of a function is known for it, and `allPaired` stays: it says something other than "equal" of two lists too.
+
 ## Databases and queries (talked through 2026-12-30, nothing queued)
 
 Decided by Niklas:

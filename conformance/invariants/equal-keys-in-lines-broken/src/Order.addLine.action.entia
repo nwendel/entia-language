@@ -1,0 +1,3 @@
+action Order.addLine(line: Line) {
+    self.lines.append(line)
+}

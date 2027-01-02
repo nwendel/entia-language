@@ -1,0 +1,7 @@
+action Order.count(position: Int) {
+    requires {
+        there: position >= 0 and position < count(self.lines)
+    }
+
+    self.unpacked := count((self.lines |> at(position)).keys) - count((self.lines |> at(position)).parts)
+}

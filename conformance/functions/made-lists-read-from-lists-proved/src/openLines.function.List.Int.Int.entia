@@ -1,0 +1,11 @@
+function openLines(shelves: List<Shelf>, shelf: Int, box: Int): Int {
+    requires {
+        there: shelf >= 0 and shelf < count(shelves) and box >= 0 and box < count((shelves |> at(shelf)).boxes)
+    }
+
+    ensures {
+        asMany: result = ((shelves |> at(shelf)).boxes |> at(box)).lines |> count(lambda line => line.open)
+    }
+
+    return count(((shelves |> at(shelf)).boxes |> at(box)).openKeys)
+}

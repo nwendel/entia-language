@@ -1,0 +1,22 @@
+import standard {
+    value Bool
+    value Int
+    type Option
+    value String
+    operator "and"(Bool, Bool)
+    operator ">="(Int, Int)
+    operator "="(Item, Item)
+    operator "<"(Int, Int)
+    operator "-"(Int, Int)
+}
+import standard.collections {
+    type List
+    function all(List, function)
+    function append(List, Item)
+    function at(List, Int)
+    function count(List)
+    function count(List, function)
+    function select(List, function)
+    function sum(List, function)
+    function where(List, function)
+}
