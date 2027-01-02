@@ -704,6 +704,8 @@ struct Unit<'p> {
     inside_function: bool,
     /// How many calls were read by their arguments alone ([`Self::alone_call`]).
     alone_calls: usize,
+    /// Whether what calls give is read for every item of a list ([`Self::every_item`]).
+    calls_in_items: bool,
     /// How many calls around this one are read apart (`APART`).
     apart: usize,
     /// What stands for a list given to an unknown kept function, by its
@@ -2310,6 +2312,7 @@ impl<'p> Unit<'p> {
             kept_called: false,
             lists_compared: false,
             alone_calls: 0,
+            calls_in_items: false,
             kept_tag_terms: HashSet::new(),
             sums_added: HashMap::new(),
             read_functions: HashMap::new(),
@@ -2528,7 +2531,10 @@ impl<'p> Unit<'p> {
             })
             .collect();
         self.guards.extend_from_slice(there);
+        let around = self.calls_in_items;
+        self.calls_in_items |= alone;
         let in_round = read(self);
+        self.calls_in_items = around;
         self.guards.truncate(guards);
         let mut holds = true;
         for mark in marks.iter().rev() {
@@ -2685,10 +2691,9 @@ impl<'p> Unit<'p> {
         let binders: Vec<String> = (self.rounds.iter()).map(|r| format!("({r} Int)")).collect();
         let binders = binders.join(" ");
         for fact in self.extra.split_off(mark.extra) {
-            self.round_facts.push(Stated {
-                said: format!("(forall ({binders}) {})", fact.said),
-                ..fact
-            });
+            let said = format!("(forall ({binders}) {})", fact.said);
+            self.given.promised_in_round(&fact.said, &said);
+            self.round_facts.push(Stated { said, ..fact });
         }
         let approximate = std::mem::replace(&mut self.approximate, mark.approximate);
         let kept = self.kept(mark);
@@ -6381,10 +6386,11 @@ impl<'p> Unit<'p> {
     /// `result`, its result on `args`, where the call is reached. Its
     /// `ensures` was proved where it is declared.
     fn promised(&mut self, callee: &'p Function, args: Vec<Sym>, result: &Sym) {
-        // Inside a reading "for every position" nothing is assumed; a round of a loop may
-        // state what is so of it.
+        // Inside a reading "for every position" nothing is assumed, but for what the items
+        // of a list keep, read as a round of a loop.
         let every = self.bound > self.rounds.len() || !self.position.is_empty();
-        if callee.refined.ensures.is_empty() || every {
+        let assumed = self.bound == 0 || (self.calls_in_items && !every);
+        if callee.refined.ensures.is_empty() || !assumed {
             return;
         }
         let of = declared_name(&callee.name);

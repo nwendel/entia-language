@@ -88,7 +88,7 @@ Running: the plan "Close the gap between language and prover" (Niklas 2027-01-02
 Done of it, the newest first:
 
 - Step 3, "Prove lists with equal keys" (G37, SPEC §7.46.24): `sameOptions` may be written as `texts |> select(lambda text => text.key) = options |> select(lambda option => option.key)`, and is then known of a value that is read out of a list as it was of one by itself. The rule is not one about
-  keys: what a type promises holds of every item of a list, whatever function with a loop the promise calls. So any two made lists compared with `=`, by `select`, `where` or a loop of the program's own, in lists in lists, options, choices, entities of an aggregate and values that contain themselves.
+  keys: what a type promises holds of every item of a list, whatever function the promise calls: one with a loop, one that calls itself, or one known by its `ensures`. So any two made lists compared with `=`, by `select`, `where` or a loop of the program's own, in lists in lists, options, choices, entities of an aggregate and values that contain themselves.
   The count has a new place for it, a value read out of a list: 55 of its 66 programs are proved, 32 before. With it 1,288 of 1,375 (94 %) in the repository, from 1,265, and 46 of 50 of the questionnaire app, from 45: 1,334 of 1,425 together, from 1,310; none is lost. The app written so checks in 11 seconds (9 with `allPaired`).
   A body is read with what such calls give only when it is not soon proved without, so that nothing that was proved is lost among it.
   Left, each in a step that is queued: unique keys by position in such a list (step 5), and a lambda that needs what is known around it (step 4).
