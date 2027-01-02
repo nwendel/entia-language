@@ -1,0 +1,9 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "The same of functions of the program that take a function: what the lambda is called with is read where they call it, in a loop, in an `if`, through another function and of its own result. One that calls itself may give it anything.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

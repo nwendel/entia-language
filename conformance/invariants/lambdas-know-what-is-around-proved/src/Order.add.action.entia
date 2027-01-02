@@ -1,0 +1,3 @@
+action Order.add() {
+    self.total := self.lines |> sum(lambda line => line.prices |> at(0))
+}

@@ -1,0 +1,9 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "Inside a lambda the build knows what is known around it, and that the item is one of the list's: from a `requires`, an `if`, a `let`, a loop, the left of an `and`, `where` before it, and in a lambda in a lambda. Also of a function given by its name.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

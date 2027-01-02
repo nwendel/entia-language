@@ -7,6 +7,7 @@
 //!
 //! A guess is trusted for nothing: a wrong one costs time.
 
+use super::inside::Lambdas;
 use super::turned::{Turned, turned};
 use super::*;
 use decided::tried::{More, SameItems};
@@ -36,6 +37,9 @@ pub(super) struct Proving<'a> {
     pub(super) items: Items,
     /// The lemmas that were not proved without guesses, by what they ask.
     pub(super) lemmas: Lemmas,
+    /// The functions written where they are given, and which of them have to be proved
+    /// there.
+    pub(super) lambdas: std::sync::Arc<Lambdas>,
 }
 
 /// Lemmas that were not proved while nothing was guessed. With guesses they are only
@@ -99,6 +103,7 @@ impl<'a> Proving<'a> {
             again: false,
             items: Items::First,
             lemmas: Lemmas::default(),
+            lambdas: std::sync::Arc::new(Lambdas::of(program)),
         }
     }
 
@@ -117,6 +122,16 @@ impl<'a> Proving<'a> {
             again: self.again,
             items: self.items,
             lemmas: self.lemmas.clone(),
+            lambdas: self.lambdas.clone(),
+        }
+    }
+
+    /// The same program, where those of `lambdas` that are not proved are to be proved
+    /// where they are given.
+    pub(super) fn asking(&self, lambdas: &std::sync::Arc<Lambdas>) -> Proving<'a> {
+        Proving {
+            lambdas: lambdas.clone(),
+            ..self.with(self.kept.clone())
         }
     }
 

@@ -449,6 +449,8 @@ impl<'p> Unit<'p> {
             path: guards,
             term: ends,
             approximate: false,
+            aside: false,
+            called_with: None,
         });
     }
 
@@ -976,6 +978,8 @@ impl Unit<'_> {
             path,
             term: "false".to_string(),
             approximate: false,
+            aside: false,
+            called_with: None,
         };
         // What no run gets past is not among what is known here.
         let index = if end < count { end - 1 } else { count };
@@ -1071,6 +1075,8 @@ impl Unit<'_> {
             path: vec![all_of(&guards.concat())],
             term: term.to_string(),
             approximate: false,
+            aside: false,
+            called_with: None,
         };
         self.script(index, assumed, &obligation)
     }

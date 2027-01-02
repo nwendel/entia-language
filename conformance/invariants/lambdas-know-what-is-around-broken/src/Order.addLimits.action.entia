@@ -1,0 +1,3 @@
+action Order.addLimits(limits: List<Int>) {
+    self.total := self.lines |> count(lambda line => line.prices |> at(0) > limits |> at(0))
+}

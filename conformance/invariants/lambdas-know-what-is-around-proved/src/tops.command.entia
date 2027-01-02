@@ -1,0 +1,4 @@
+command tops(rows: List<List<Int>>): List<Int> {
+    let full := rows |> where(lambda row => count(row) > 0)
+    return full |> select(lambda row => row |> at(0))
+}

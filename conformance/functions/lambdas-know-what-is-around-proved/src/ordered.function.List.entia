@@ -1,0 +1,7 @@
+function ordered(rows: List<List<Int>>): List<List<Int>> {
+    requires {
+        full: rows |> all(lambda row => count(row) > 0)
+    }
+
+    return rows |> orderBy(lambda row => row |> at(0))
+}

@@ -1,0 +1,7 @@
+function firstOpen(boxes: List<Box>): List<Item> {
+    requires {
+        some: boxes |> all(lambda box => box.items |> any(lambda item => item.price > 0))
+    }
+
+    return boxes |> select(lambda box => box.items |> first(lambda item => item.open))
+}

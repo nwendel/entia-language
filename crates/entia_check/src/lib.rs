@@ -113,6 +113,7 @@ fn checker_with<'a>(library: &'static standard::Library) -> Checker<'a> {
         kept_types: Vec::new(),
         kept_cases: Vec::new(),
         named_functions: Vec::new(),
+        named_at: Vec::new(),
         called_as: Vec::new(),
         fitted: Vec::new(),
         holding: Vec::new(),
@@ -254,6 +255,7 @@ pub(crate) fn typed_functions(files: &[File<'_>], stand_ins: &[(String, Decl)]) 
         refinements,
         value_fields,
         one_use: std::mem::take(&mut checker.one_use),
+        named_at: std::mem::take(&mut checker.named_at),
         choice_cases,
         kept: checker.kept_run(),
     }
@@ -269,6 +271,7 @@ pub(crate) struct TypedProgram {
     pub(crate) refinements: Vec<core::Refinement>,
     pub(crate) value_fields: Vec<Vec<core::Ty>>,
     pub(crate) one_use: HashSet<String>,
+    pub(crate) named_at: Vec<(usize, String, Span)>,
     /// Per declared choice its cases, with their refinements.
     pub(crate) choice_cases: Vec<Vec<core::Ty>>,
     /// The functions kept in fields of values (SPEC.md §7.50.5).
@@ -625,6 +628,8 @@ struct Checker<'a> {
     kept_cases: Vec<functions::KeptCase>,
     /// The functions given by a name that stands for a call of them.
     named_functions: Vec<functions::NamedFunction>,
+    /// Where each of those is given (`run::Program::named_at`).
+    named_at: Vec<(usize, String, Span)>,
     /// The functions given for another type than their own (SPEC.md §7.63.5).
     called_as: Vec<functions::CalledAs>,
     /// The types that are read as others by a function of the run form (SPEC.md

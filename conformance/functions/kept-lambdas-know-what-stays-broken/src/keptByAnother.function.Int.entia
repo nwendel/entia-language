@@ -1,0 +1,7 @@
+function keptByAnother(n: Int): Rule {
+    requires {
+        big: n > 5
+    }
+
+    return n |> keep(lambda m => rest(m))
+}

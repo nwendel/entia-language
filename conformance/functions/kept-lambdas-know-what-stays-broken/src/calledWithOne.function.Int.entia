@@ -1,0 +1,4 @@
+function calledWithOne(n: Int): Int {
+    let change := lambda m: Int => rest(m)
+    return change(9)
+}

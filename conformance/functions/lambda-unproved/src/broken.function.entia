@@ -1,3 +1,3 @@
 function broken(): Int {
-    return twice(30, lambda n => half(n))
+    return twice(20, lambda n => half(n))
 }

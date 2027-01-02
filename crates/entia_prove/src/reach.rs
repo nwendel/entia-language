@@ -905,6 +905,8 @@ fn run_script<'p>(
         path: Vec::new(),
         term,
         approximate: false,
+        aside: false,
+        called_with: None,
     };
     let text = unit.script(usize::MAX, &assumed, &obligation);
     let texts = unit.texts.len();
@@ -2593,6 +2595,8 @@ impl Asked {
             path: Vec::new(),
             term,
             approximate: false,
+            aside: false,
+            called_with: None,
         };
         let solver = z3::Solver::new();
         let script = unit.script(usize::MAX, &assumed, &obligation);

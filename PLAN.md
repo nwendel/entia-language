@@ -87,11 +87,16 @@ Running: the plan "Close the gap between language and prover" (Niklas 2027-01-02
 
 Done of it, the newest first:
 
+- Step 4, "Know more inside a lambda" (G38, SPEC §7.46.25): what a lambda needs is proved with what is known where it is written, and with what it is called with. `boxes |> select(lambda box => box.items |> first(lambda item => item.open))` is proved where each box has an open item, and so is
+  `rows |> where(lambda row => count(row) > 0) |> select(lambda row => row |> at(0))`. Everywhere a lambda can be written, at any depth, for a function given by its name, and for functions of the program that take one, also through another or by themselves. No name of a function is known for it.
+  A lambda that is kept and called later still has to be right for anything of its types, with what is known of what it reads, as values do not change. An error now says what the lambda is called with.
+  The gap was larger than the count showed (four programs): of the 52 right programs written for it main proved 2. They are a set of their own now, `lambdas`, with 21 that claim what is false. The count: 1,349 of 1,427 (95 %) in the repository, from 1,290 of the same programs; none is lost, none that is false is proved, and no right program is called false any more.
+  Left: a lambda that is called with what a loop of another function adds up, where only a rule about the items says that it is right (`sumsSoFar(ns, lambda sum => rest(sum))`): no loop knows what its callers know. A limit there will be as long as such a rule is not written at the function (the open question of step 7).
 - Step 3, "Prove lists with equal keys" (G37, SPEC §7.46.24): `sameOptions` may be written as `texts |> select(lambda text => text.key) = options |> select(lambda option => option.key)`, and is then known of a value that is read out of a list as it was of one by itself. The rule is not one about
   keys: what a type promises holds of every item of a list, whatever function the promise calls: one with a loop, one that calls itself, or one known by its `ensures`. So any two made lists compared with `=`, by `select`, `where` or a loop of the program's own, in lists in lists, options, choices, entities of an aggregate and values that contain themselves.
   The count has a new place for it, a value read out of a list: 55 of its 66 programs are proved, 32 before. With it 1,288 of 1,375 (94 %) in the repository, from 1,265, and 46 of 50 of the questionnaire app, from 45: 1,334 of 1,425 together, from 1,310; none is lost. The app written so checks in 11 seconds (9 with `allPaired`).
   A body is read with what such calls give only when it is not soon proved without, so that nothing that was proved is lost among it.
-  Left, each in a step that is queued: unique keys by position in such a list (step 5), and a lambda that needs what is known around it (step 4); and what a function that calls itself promises, used inside `all` in a body of its own (step 7).
+  Left, each in a step that is queued: unique keys by position in such a list (step 5); and what a function that calls itself promises, used inside `all` in a body of its own (step 7).
 - Step 2, "As many pass as there are" gives "all pass" (G36, SPEC §7.46.23): `questions |> where(isOpen) |> count() = questions |> count()` gives `questions |> all(isOpen)`, and `= 0` that none is open. The rule is one about sums, not about
   `all` or `count`: where each term of a sum is at most the other's and the sums are as much, each term is as much. So it also gives "each open one is late" from as many of both as of the first, and holds for any list and test, the other way round,
   in lists in lists, in an `if`, an invariant, an action and a loop that counts. The count: 1,233 of 1,309 (94 %) in the repository, from 1,163, and the questionnaire app's 45 of 50 as before (the five all fail in `answer`): 1,278 of 1,359 (94 %) together, from 1,208. Checks take about as long as before.
@@ -99,7 +104,7 @@ Done of it, the newest first:
 - Step 1, "Count what the prover can prove": the programs of the trials are in `count/`, and a job beside the others in the GitHub checks says when one of them is proved that was not, or no longer is,
   and fails when a false promise is proved. On main e3714688: 1,163 of 1,309 (89 %) in the repository, and 45 of 50 of the questionnaire app's own rules and functions, each rewritten another way; 1,208 of 1,359 (89 %) together.
   The trials said 1,251 of 1,406 for the same compiler: of the same programs, 48 were in it twice (44 of them proved) and one was forgotten.
-  All 150 programs that claim what is false are refused. Four right programs are called false (`E0310`), all because a lambda does not know what is known around it (step 4).
+  All 150 programs that claim what is false are refused. Four right programs are called false (`E0310`), all because a lambda did not know what is known around it (step 4, now done).
   Left out, as Niklas keeps that app out of git: its rewrites are in the project's files and are counted by hand (`count/count.py --app`), not by the checks on GitHub.
 
 Done before the plan, the newest first:
@@ -404,7 +409,7 @@ A. Holes in the prover as it is (Niklas said "Go"). Step 2 closed 70 of the 151 
 1. (Done, see above: "Count what the prover can prove".)
 2. (Done, see above: "As many pass as there are" gives "all pass".)
 3. (Done, see above: "Prove lists with equal keys".)
-4. Inside a lambda the build knows what is known around it, and that the item is one of the list's: `outer |> select(lambda o => o.items |> first(...))` is no longer called false. M.
+4. (Done, see above: "Know more inside a lambda".)
 5. Unique keys said with a loop, and unique keys inside another list. M.
 6. The error for two overlapping cutoff rules points at those two rules. S.
 
@@ -417,6 +422,30 @@ B. Callers see only promises.
 
 7. A function that is one `return` promises its expression; any other function of a program is seen only through its `ensures`. A promise is used inside `all` and `any` too
    (left by step 3: `ns |> all(lambda n => twice(n) >= n)` in an `ensures` is `E0311` where `twice` calls itself and promises `result >= number`; of what a value read out of a list keeps it is known). The error says what was needed and what was known. About 50 test programs get an `ensures` written; the questionnaire app needs none but for `answer`. M to L.
+   Open, for Niklas to decide before this step starts (from step 4): what does a function call the lambda with that it is given? `rows |> ofFull(lambda row => row |> at(0))` is right because `ofFull` calls it only with rows of the list that are not empty. Today the build reads that from the body of `ofFull`, which after this step would be an exception to "never from the body".
+   - Worked out by the build, as a promise that is not written, as `result = <expr>` is of a function that is one `return`. Nothing changes in what one writes; where the build cannot work it out (a function that calls itself), the lambda has to be right for anything:
+
+     ```entia
+     function ofFull(rows: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+         var out: List<Int> := []
+         for each row in rows {
+             if count(row) > 0 {
+                 out := out |> append(change(row))
+             }
+         }
+         return out
+     }
+     ```
+   - Written by hand, in a block of its own (the form is only an example; it would be new in the language, and each list function of `standard` that takes a function needs one):
+
+     ```entia
+     function ofFull(rows: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+         calls {
+             change: lambda row => count(row) > 0 and rows |> contains(row)
+         }
+         ...
+     ```
+   Claude recommends the first: it is the same for every function, nobody forgets it, and adding to the language waits until the gap is closed. The build reads it in one place, so that either can be put there.
 8. Words that promises need and Entia lacks: two lists have the same items, a list is in order, something holds at every position. Each an ordinary function in `standard`, each shown to Niklas on a card of its own before it is built;
    if one needs more than a promise, its card says that it would be `intrinsic`. M.
 
@@ -824,9 +853,8 @@ Built, all its parts merged 2026-12-25 (what each left open is listed here):
   - Entities made from the entities of a list
     (`lines |> select(lambda line => OrderLine.create(line.lineId, line.quantity))`)
     are not known to have identities of their own (`E0311`), though `lines` do.
-  - What is known around a `lambda` is not known in it, in any body: after
-    `requires { positive: n > 0 }`, `[1, 2] |> select(lambda k => need(n))`
-    is `E0310` when `need` asks for `n > 0`.
+  - (Closed 2027-01-02 by "Know more inside a lambda": what is known around a
+    `lambda` is known in it.)
   Left by 3a-2 (rule 9; not queued):
   - (Closed 2026-12-28 by "Make an order loaded twice the same": two items of one list are two where their
     identities are known to be, and so are the parts of a list divided in two.)

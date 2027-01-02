@@ -353,7 +353,8 @@ pub(super) fn proved_in_rows<'p>(
         let mut open = HashSet::new();
         // Whether one that has to be proved is not. Where the invariants do
         // not hold as a call begins, what is in it is asked here.
-        let mut missing = false;
+        let mut missing = (unit.written.as_ref())
+            .is_some_and(|written| written.left_out(program, subject).next().is_some());
         // Whether an `invariants` of a loop is not proved: what comes after
         // may rest on it.
         let mut broken = false;
@@ -364,6 +365,9 @@ pub(super) fn proved_in_rows<'p>(
         // proved of the called action on its own.
         let mut keep = HashSet::new();
         for (index, obligation) in unit.obligations.iter().enumerate() {
+            if obligation.aside {
+                continue;
+            }
             let key = goal_key(obligation);
             let of_call = function.is_some_and(|f| follows_from_call(&unit, f, obligation, &keep));
             if open.contains(&key) || of_call {
@@ -417,7 +421,8 @@ pub(super) fn proved_in_rows<'p>(
         if !scripts.is_empty() {
             unit.record_settled(subject.file(0), subject.sites[0]);
             for (key, site, proof) in scripts {
-                unit.record(subject.file(site), subject.sites[site], EACH, proof);
+                let (file, at) = subject.place(program, site);
+                unit.record(file, at, EACH, proof);
                 proved.insert(key);
             }
         }
@@ -946,6 +951,8 @@ impl<'p> Unit<'p> {
             path: path.unwrap_or(&self.guards).to_vec(),
             term: term.to_string(),
             approximate: true,
+            aside: false,
+            called_with: None,
         });
     }
 
@@ -969,6 +976,8 @@ impl<'p> Unit<'p> {
                     path: path.to_vec(),
                     term,
                     approximate: self.approximate,
+                    aside: false,
+                    called_with: None,
                 });
             }
         }
@@ -1009,6 +1018,8 @@ impl<'p> Unit<'p> {
                 path: path.clone(),
                 term,
                 approximate: self.approximate || self.calls_command,
+                aside: false,
+                called_with: None,
             });
         }
     }
@@ -1029,6 +1040,8 @@ impl<'p> Unit<'p> {
             path,
             term,
             approximate: true,
+            aside: false,
+            called_with: None,
         };
         let joins = self.joins.as_ref().expect("a reading that settles");
         let proof = self.settled_proof(index, &joins.assumed, &obligation, steps)?;

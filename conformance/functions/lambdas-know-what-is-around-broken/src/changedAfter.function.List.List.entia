@@ -1,0 +1,8 @@
+function changedAfter(ns: List<Int>, limits: List<Int>): Int {
+    var left := limits
+    if count(left) = 0 {
+        return 0
+    }
+    left := []
+    return ns |> sum(lambda n => n + (left |> at(0)))
+}

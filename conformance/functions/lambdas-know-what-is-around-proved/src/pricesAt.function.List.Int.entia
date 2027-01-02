@@ -1,0 +1,7 @@
+function pricesAt(boxes: List<Box>, position: Int): List<Int> {
+    requires {
+        there: boxes |> all(lambda box => position >= 0 and position < count(box.items))
+    }
+
+    return boxes |> select(lambda box => (box.items |> at(position)).price)
+}

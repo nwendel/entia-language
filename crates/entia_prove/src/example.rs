@@ -789,7 +789,7 @@ impl<'p> Run<'p> {
         }
         let key = joins::goal_key(obligation);
         run.goals.iter().find_map(|(index, one)| {
-            if joins::goal_key(one) != key {
+            if one.aside || joins::goal_key(one) != key {
                 return None;
             }
             let script = run.unit.script(*index, run.assumed.at(*index), one);

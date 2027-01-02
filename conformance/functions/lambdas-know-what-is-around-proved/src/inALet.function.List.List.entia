@@ -1,0 +1,9 @@
+function inALet(limits: List<Int>, ns: List<Int>): Int {
+    requires {
+        some: count(limits) > 0
+    }
+
+    let highest := limits |> max()
+    let more := highest - highest + 6
+    return ns |> sum(lambda n => n + rest(more))
+}

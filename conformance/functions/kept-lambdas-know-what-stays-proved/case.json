@@ -1,0 +1,10 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25",
+    "7.50.6"
+  ],
+  "description": "A lambda that is kept and called later knows what is known where it is written of what it reads there, as no value changes: in a field, in a `let`, and one made for each item of a list.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

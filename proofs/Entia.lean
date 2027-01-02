@@ -28,3 +28,4 @@ import Entia.Core.Sums
 import Entia.Core.Unroll
 import Entia.Core.Rounds
 import Entia.Core.Outside
+import Entia.Core.Given

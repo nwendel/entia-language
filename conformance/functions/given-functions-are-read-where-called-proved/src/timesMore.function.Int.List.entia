@@ -1,0 +1,7 @@
+function timesMore(n: Int, limits: List<Int>): Int {
+    requires {
+        some: count(limits) > 0
+    }
+
+    return n |> times(3, lambda m => m + (limits |> at(0)))
+}

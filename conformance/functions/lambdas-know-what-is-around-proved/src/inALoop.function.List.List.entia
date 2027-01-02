@@ -1,0 +1,9 @@
+function inALoop(limits: List<Int>, ns: List<Int>): Int {
+    var total := 0
+    for each limit in limits {
+        if limit > 5 {
+            total := total + (ns |> count(lambda n => n > rest(limit)))
+        }
+    }
+    return total
+}

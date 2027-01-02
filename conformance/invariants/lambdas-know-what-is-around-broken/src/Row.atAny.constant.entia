@@ -1,0 +1,1 @@
+constant Row.atAny := lambda position: Int => rowsOfAll |> at(position)

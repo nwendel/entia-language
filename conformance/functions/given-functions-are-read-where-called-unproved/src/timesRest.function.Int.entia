@@ -1,0 +1,7 @@
+function timesRest(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n |> times(1, lambda m => rest(m))
+}

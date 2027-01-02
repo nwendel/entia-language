@@ -2133,6 +2133,11 @@ pub struct Refined {
     /// constructor and not yet in an aggregate (SPEC.md §7.14.3). What
     /// [`crate::belongs`] makes every caller keep.
     pub new: Vec<bool>,
+    /// What it was given for its parameters that take a function, in this use
+    /// (SPEC.md §7.39.5), or what a lambda reads of those: each by its place among
+    /// the functions, with the parameters that hold what it reads of the place
+    /// it was written.
+    pub given: Vec<(usize, Vec<usize>)>,
 }
 
 /// An invariant of a value (SPEC.md §7.19.1): `Param k` in `expr` is the
@@ -2222,6 +2227,10 @@ pub struct Program {
     /// parameter that no shape limits.
     #[serde(skip)]
     pub one_use: HashSet<String>,
+    /// Where a function that a name stands for a call of (SPEC.md §7.39.3) is given:
+    /// its place among the functions, the file and the name there.
+    #[serde(skip)]
+    pub named_at: Vec<(usize, String, Span)>,
     /// The field types of the aggregates, as in `aggregates` but with their
     /// refinements: only the proofs read them.
     #[serde(skip)]
@@ -2401,6 +2410,7 @@ pub fn elaborate(files: &[File<'_>]) -> Program {
     program.refinements = typed.refinements;
     program.value_fields = typed.value_fields;
     program.one_use = typed.one_use;
+    program.named_at = typed.named_at;
     // A function type is a choice, with a case for each function that is a
     // value of it somewhere, which holds what that function reads of where it
     // was written (SPEC.md §7.50.5). The choices follow the declared ones, the

@@ -33,8 +33,9 @@ AGAIN = 20
 PROVED, UNPROVED, FALSE, BROKEN = "proved", "not proved", "called false", "broken"
 
 
-def loop_programs():
-    with open(HERE + "/loops.txt") as file:
+def written_out(name):
+    """The programs of the file `name`, each written out in it."""
+    with open(f"{HERE}/{name}") as file:
         parts = re.split(r"^## (\S+)( \(false\))?\n", file.read(), flags=re.M)[1:]
     return [
         programs.Program(name, not false, source.rstrip("\n") + "\n")
@@ -47,7 +48,8 @@ def sets():
     found = [(key, p) for key, set_ in (
         ("rewrites", rewrites.programs()),
         ("select-where", select_where.programs()),
-        ("loops", loop_programs()),
+        ("loops", written_out("loops.txt")),
+        ("lambdas", written_out("lambdas.txt")),
     ) for p in set_]
     once = {}
     for key, program in found:

@@ -1,0 +1,7 @@
+function keep(n: Int, change: function(Int): Int): Rule {
+    let now := change(n)
+    return Rule {
+        name := "kept"
+        change := change
+    }
+}

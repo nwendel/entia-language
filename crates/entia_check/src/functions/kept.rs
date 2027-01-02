@@ -187,6 +187,7 @@ impl<'a> Checker<'a> {
                 sites: Vec::new(),
                 ensures: Vec::new(),
                 new: Vec::new(),
+                given: Vec::new(),
             },
         };
         self.instances.push(Instance {

@@ -1,0 +1,6 @@
+function notKnown(limits: List<Int>): Rule {
+    return Rule {
+        name := "first"
+        change := lambda n => n + (limits |> at(0))
+    }
+}

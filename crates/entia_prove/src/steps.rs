@@ -248,6 +248,8 @@ impl<'p> Unit<'p> {
             path: Vec::new(),
             term: self.kept_holds(kept, &read.after),
             approximate: self.approximate,
+            aside: false,
+            called_with: None,
         }
     }
 
@@ -403,6 +405,8 @@ impl<'p> Unit<'p> {
             path: Vec::new(),
             term: goal,
             approximate: false,
+            aside: false,
+            called_with: None,
         };
         let script = self.script(usize::MAX, &assumed, &obligation);
         let Answer::Broken(model) = solve_sums(&script, &self.sums) else {
@@ -994,6 +998,8 @@ fn settled_in<'p>(program: &'p Proving<'p>, step: &Step<'p>) -> Vec<Kept<'p>> {
                 path: Vec::new(),
                 term,
                 approximate: true,
+                aside: false,
+                called_with: None,
             };
             let proof = unit.row_proof(&step.function.body, usize::MAX, &assumed, &obligation);
             proof.map(|proof| scripts.push(proof)).is_some()

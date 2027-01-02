@@ -6327,6 +6327,17 @@ Step 3 of the plan to close the gap (SPEC §7.46.24).
   brings stay; so the body is read again. Trying everything without it first took the app with `select` on both sides 30 seconds; leaving a proof that is not soon found takes 11 (9 as it is today).
 - No name of a function is known for it, and `allPaired` stays: it says something other than "equal" of two lists too.
 
+## A lambda knows what is known around it (G38, 2027-01-02)
+
+Step 4 of the plan to close the gap (SPEC §7.46.25).
+
+- **The gap was larger than the count showed.** The count had four such programs. Of 52 ordinary ones written for this step main proved 2: every lambda that needs anything was proved for anything of its types. They are in the count now (`count/lambdas.txt`).
+- **Asked where it is called, not said beforehand.** The body that the lambda is written in is read as always; where it gives or keeps one that is not right for everything, the function it is given to is read, and where that calls the lambda, what the lambda needs is asked of that call.
+  The other way, to work out for each list function what it gives its lambda and state it, needs the names of those functions or a promise nobody has written.
+- **First for anything**: most lambdas need nothing of what is around them, and cost what they did.
+- **Kept means anything.** A lambda in a field, a list or a `let` must be right for every argument of its type, also where the build could see each call. What it reads around it does not change, so what is known of it there may be used. That is the line between this and a false promise.
+- **Read from the body, in one place** (`Unit::read_calls_of`). Niklas's rule for step 7 is that a call is proved only from promises, never from the body. Both ways to keep that rule stay possible: the build works out "what it calls this with" as a promise of each function, or one writes it. It is his to decide (PLAN, step 7).
+
 ## Databases and queries (talked through 2026-12-30, nothing queued)
 
 Decided by Niklas:

@@ -1,0 +1,9 @@
+value Table {
+    rows: List<List<Int>>
+    widest: Int
+
+    invariants {
+        full: rows |> all(lambda row => count(row) > 0)
+        first: rows |> all(lambda row => count(row) > 0 and row |> at(0) <= widest)
+    }
+}

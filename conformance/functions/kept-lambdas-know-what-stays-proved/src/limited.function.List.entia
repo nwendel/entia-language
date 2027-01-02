@@ -1,0 +1,10 @@
+function limited(limits: List<Int>): Rule {
+    requires {
+        some: count(limits) > 0
+    }
+
+    return Rule {
+        name := "limited"
+        change := lambda n => n + (limits |> at(0))
+    }
+}

@@ -1,0 +1,921 @@
+# What a lambda needs and what is known where it is written: a position that is in a list, a
+# list that is not empty, an item that passed a test. Written as `loops.txt` is: each program
+# starts with `##` and its name; `(false)` is one that must be refused, as what its lambda
+# needs is not so. `%` is between its declarations.
+#
+# They come from trials for step 4 of the plan (2027-01-02); none of those that are right was
+# proved before it, but for `constant-kept`.
+
+## position
+function f(xs: List<Int>, ys: List<Int>, p: Int): List<Int> {
+    requires {
+        g0: p >= 0 and p < count(xs)
+    }
+
+    return ys |> select(lambda y => y + (xs |> at(p)))
+}
+
+## position-not-known (false)
+function f(xs: List<Int>, ys: List<Int>, p: Int): List<Int> {
+    return ys |> select(lambda y => y + (xs |> at(p)))
+}
+
+## position-one-too-far (false)
+function f(xs: List<Int>, ys: List<Int>, p: Int): List<Int> {
+    requires {
+        g0: p >= 0 and p <= count(xs)
+    }
+
+    return ys |> select(lambda y => y + (xs |> at(p)))
+}
+
+## not-empty
+function f(xs: List<Int>, ys: List<Int>): List<Int> {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    return ys |> select(lambda y => y + (xs |> at(0)))
+}
+
+## in-an-if
+function f(xs: List<Int>, ys: List<Int>): List<Int> {
+    if count(xs) > 0 {
+        return ys |> select(lambda y => y + (xs |> at(0)))
+    }
+    return ys
+}
+
+## in-the-else (false)
+function f(xs: List<Int>, ys: List<Int>): List<Int> {
+    if count(xs) > 0 {
+        return ys
+    }
+    return ys |> select(lambda y => y + (xs |> at(0)))
+}
+
+## from-a-let
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function f(xs: List<Int>, ys: List<Int>): List<Int> {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    let top := xs |> max()
+    let up := top - top + 6
+    return ys |> select(lambda y => y + half(up))
+}
+
+## first-inside
+value Thing {
+    key: String
+    price: Int
+    open: Bool
+}
+%
+value Box {
+    name: String
+    items: List<Thing>
+}
+%
+function f(boxes: List<Box>): List<Thing> {
+    requires {
+        g0: boxes |> all(lambda b => b.items |> any(lambda t => t.open))
+    }
+
+    return boxes |> select(lambda b => b.items |> first(lambda t => t.open))
+}
+
+## first-inside-nothing-known (false)
+value Thing {
+    key: String
+    price: Int
+    open: Bool
+}
+%
+value Box {
+    name: String
+    items: List<Thing>
+}
+%
+function f(boxes: List<Box>): List<Thing> {
+    return boxes |> select(lambda b => b.items |> first(lambda t => t.open))
+}
+
+## first-inside-other-rule (false)
+value Thing {
+    key: String
+    price: Int
+    open: Bool
+}
+%
+value Box {
+    name: String
+    items: List<Thing>
+}
+%
+function f(boxes: List<Box>): List<Thing> {
+    requires {
+        g0: boxes |> all(lambda b => b.items |> any(lambda t => t.price > 1))
+    }
+
+    return boxes |> select(lambda b => b.items |> first(lambda t => t.open))
+}
+
+## max-inside
+function f(rows: List<List<Int>>): List<Int> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> select(lambda r => r |> max())
+}
+
+## sum-inside
+function f(rows: List<List<Int>>): Int {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> sum(lambda r => r |> at(0))
+}
+
+## where-inside
+function f(rows: List<List<Int>>): List<List<Int>> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> where(lambda r => r |> at(0) > 3)
+}
+
+## count-inside
+function f(rows: List<List<Int>>): Int {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> count(lambda r => r |> at(0) > 3)
+}
+
+## any-inside
+function f(rows: List<List<Int>>): Bool {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> any(lambda r => r |> at(0) > 3)
+}
+
+## all-inside
+function f(rows: List<List<Int>>): Bool {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> all(lambda r => r |> at(0) > 3)
+}
+
+## order-inside
+function f(rows: List<List<Int>>): List<List<Int>> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> orderBy(lambda r => r |> at(0))
+}
+
+## countBy-inside
+function f(rows: List<List<Int>>): List<Counted<Int>> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> countBy(lambda r => r |> at(0))
+}
+
+## unique-inside
+function f(rows: List<List<Int>>): Bool {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> areUnique(lambda r => r |> at(0))
+}
+
+## firstOrNone-inside
+function f(rows: List<List<Int>>): Option<List<Int>> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> firstOrNone(lambda r => r |> at(0) > 3)
+}
+
+## paired
+function f(xs: List<List<Int>>, ps: List<Int>): Bool {
+    requires {
+        g0: count(xs) = count(ps)
+        g1: xs |> allPaired(ps, lambda x, p => p >= 0 and p < count(x))
+    }
+
+    return xs |> allPaired(ps, lambda x, p => x |> at(p) > 0)
+}
+
+## where-select
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function f(ns: List<Int>): List<Int> {
+    return ns |> where(lambda n => n > 5) |> select(lambda n => half(n))
+}
+
+## where-select-named
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function f(ns: List<Int>): List<Int> {
+    return ns |> where(lambda n => n > 5) |> select(half)
+}
+
+## where-select-off (false)
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function f(ns: List<Int>): List<Int> {
+    return ns |> where(lambda n => n > 4) |> select(lambda n => half(n))
+}
+
+## where-select-named-off (false)
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function f(ns: List<Int>): List<Int> {
+    return ns |> where(lambda n => n > 4) |> select(half)
+}
+
+## sum-by-name
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function f(ns: List<Int>): Int {
+    requires {
+        g0: ns |> all(lambda n => n > 5)
+    }
+
+    return ns |> sum(half)
+}
+
+## where-nonempty-select
+function f(rows: List<List<Int>>): List<Int> {
+    return rows |> where(lambda r => count(r) > 0) |> select(lambda r => r |> at(0))
+}
+
+## where-let-select
+function f(rows: List<List<Int>>): List<Int> {
+    let full := rows |> where(lambda r => count(r) > 0)
+    let tops := full |> select(lambda r => r |> max())
+    return tops
+}
+
+## where-order-select
+function f(rows: List<List<Int>>): List<Int> {
+    return rows |> where(lambda r => count(r) > 0) |> orderBy(lambda r => count(r)) |> select(lambda r => r |> at(0))
+}
+
+## where-take-select
+function f(rows: List<List<Int>>): List<Int> {
+    return rows |> where(lambda r => count(r) > 0) |> take(3) |> select(lambda r => r |> at(0))
+}
+
+## option-where
+function firstValue(n: Option<Int>): Int {
+    requires {
+        there: n is not none
+    }
+
+    return n
+}
+%
+function f(ns: List<Option<Int>>): List<Int> {
+    requires {
+        g0: ns |> all(lambda n => n is not none)
+    }
+
+    return ns |> select(lambda n => firstValue(n))
+}
+
+## nested
+function f(rows: List<List<Int>>, p: Int): List<List<Int>> {
+    requires {
+        g0: rows |> all(lambda r => p >= 0 and p < count(r))
+    }
+
+    return rows |> select(lambda r => r |> select(lambda n => n + (r |> at(p))))
+}
+
+## nested-deep
+function f(all: List<List<List<Int>>>): List<List<Int>> {
+    requires {
+        g0: all |> all(lambda rows => rows |> all(lambda r => count(r) > 0))
+    }
+
+    return all |> select(lambda rows => rows |> select(lambda r => r |> at(0)))
+}
+
+## nested-deep-off (false)
+function f(all: List<List<List<Int>>>): List<List<Int>> {
+    requires {
+        g0: all |> all(lambda rows => rows |> any(lambda r => count(r) > 0))
+    }
+
+    return all |> select(lambda rows => rows |> select(lambda r => r |> at(0)))
+}
+
+## of-the-row
+function f(rows: List<List<Int>>): List<List<Int>> {
+    return rows |> select(lambda r => r |> select(lambda n => n - (r |> at(0))))
+}
+
+## after-an-and
+function f(rows: List<List<Int>>, xs: List<Int>): Bool {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    return rows |> any(lambda r => count(r) > 0 and r |> at(0) = xs |> at(0))
+}
+
+## positions
+function positions(items: List<Int>): List<Int> {
+    ensures {
+        inside: result |> all(lambda p => p >= 0 and p < count(items))
+    }
+
+    var out: List<Int> := []
+    for each p in 0 to count(items) - 1 {
+        out := out |> append(p)
+    }
+    return out
+}
+%
+function f(xs: List<Int>): List<Int> {
+    return positions(xs) |> select(lambda p => xs |> at(p))
+}
+
+## positions-off (false)
+function positions(items: List<Int>): List<Int> {
+    ensures {
+        inside: result |> all(lambda p => p >= 0 and p < count(items))
+    }
+
+    var out: List<Int> := []
+    for each p in 0 to count(items) - 1 {
+        out := out |> append(p)
+    }
+    return out
+}
+%
+function f(xs: List<Int>): List<Int> {
+    return positions(xs) |> select(lambda p => xs |> at(p + 1))
+}
+
+## result-type
+value Pos refines Int {
+    invariants {
+        positive: value > 0
+    }
+}
+%
+function toPos(n: Int): Pos {
+    requires {
+        up: n > 0
+    }
+
+    return n
+}
+%
+function f(ns: List<Int>): List<Pos> {
+    requires {
+        g0: ns |> all(lambda n => n > 1)
+    }
+
+    return ns |> select(lambda n => toPos(n - 1))
+}
+
+## own-loop
+function mapped(items: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+    var out: List<Int> := []
+    for each item in items {
+        out := out |> append(change(item))
+    }
+    return out
+}
+%
+function f(rows: List<List<Int>>): List<Int> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> mapped(lambda r => r |> at(0))
+}
+
+## own-loop-not-full (false)
+function mapped(items: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+    var out: List<Int> := []
+    for each item in items {
+        out := out |> append(change(item))
+    }
+    return out
+}
+%
+function f(rows: List<List<Int>>): List<Int> {
+    requires {
+        g0: rows |> all(lambda r => count(r) >= 0)
+    }
+
+    return rows |> mapped(lambda r => r |> at(0))
+}
+
+## own-gives-on
+function mapped(items: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+    return items |> select(change)
+}
+%
+function f(rows: List<List<Int>>): List<Int> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> mapped(lambda r => r |> at(0))
+}
+
+## own-gives-on-in-a-lambda
+function mapped(items: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+    return items |> select(lambda item => change(item) + 1)
+}
+%
+function f(rows: List<List<Int>>): List<Int> {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    return rows |> mapped(lambda r => r |> at(0))
+}
+
+## own-loop-with-an-if
+function mapped(items: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+    var out: List<Int> := []
+    for each item in items {
+        if count(item) > 0 {
+            out := out |> append(change(item))
+        }
+    }
+    return out
+}
+%
+function f(rows: List<List<Int>>): List<Int> {
+    return rows |> mapped(lambda r => r |> at(0))
+}
+
+## own-call
+function apply(n: Int, change: function(Int): Int): Int {
+    return change(n)
+}
+%
+function f(n: Int, xs: List<Int>): Int {
+    requires {
+        g0: count(xs) > 2
+    }
+
+    return n |> apply(lambda k => k + (xs |> at(2)))
+}
+
+## own-call-with-the-number
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function apply(n: Int, change: function(Int): Int): Int {
+    return change(n)
+}
+%
+function f(n: Int): Int {
+    requires {
+        g0: n > 7
+    }
+
+    return n |> apply(lambda k => half(k))
+}
+
+## own-twice-too-small (false)
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function twice(n: Int, change: function(Int): Int): Int {
+    return change(change(n))
+}
+%
+function f(n: Int): Int {
+    requires {
+        g0: n > 7
+    }
+
+    return n |> twice(lambda k => half(k))
+}
+
+## own-twice
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function twice(n: Int, change: function(Int): Int): Int {
+    return change(change(n))
+}
+%
+function f(n: Int): Int {
+    requires {
+        g0: n > 20
+    }
+
+    return n |> twice(lambda k => half(k))
+}
+
+## own-calls-itself
+function times(n: Int, start: Int, change: function(Int): Int): Int {
+    if n <= 0 {
+        return start
+    }
+    return change(times(n - 1, start, change))
+}
+%
+function f(n: Int, xs: List<Int>): Int {
+    requires {
+        g0: count(xs) > 2
+    }
+
+    return n |> times(0, lambda k => k + (xs |> at(2)))
+}
+
+## own-calls-itself-too-small (false)
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function times(n: Int, start: Int, change: function(Int): Int): Int {
+    if n <= 0 {
+        return start
+    }
+    return change(times(n - 1, start, change))
+}
+%
+function f(n: Int): Int {
+    requires {
+        g0: n > 7
+    }
+
+    return n |> times(9, lambda k => half(k))
+}
+
+## kept-let
+function f(xs: List<Int>, n: Int): Int {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    let g := lambda k: Int => k + (xs |> at(0))
+    return g(n)
+}
+
+## kept-let-any (false)
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+function f(n: Int): Int {
+    requires {
+        g0: n > 5
+    }
+
+    let g := lambda k: Int => half(k)
+    return g(3)
+}
+
+## kept-field
+value Rule {
+    name: String
+    change: function(Int): Int
+}
+%
+function f(xs: List<Int>): Rule {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    return Rule {
+        name := "a"
+        change := lambda k => k + (xs |> at(0))
+    }
+}
+
+## kept-field-empty (false)
+value Rule {
+    name: String
+    change: function(Int): Int
+}
+%
+function f(xs: List<Int>): Rule {
+    return Rule {
+        name := "a"
+        change := lambda k => k + (xs |> at(0))
+    }
+}
+
+## kept-by-function (false)
+function half(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n - 5
+}
+%
+value Rule {
+    name: String
+    change: function(Int): Int
+}
+%
+function keepIt(n: Int, change: function(Int): Int): Rule {
+    let m := change(n)
+    return Rule {
+        name := "a"
+        change := change
+    }
+}
+%
+function f(n: Int): Rule {
+    requires {
+        g0: n > 7
+    }
+
+    return n |> keepIt(lambda k => half(k))
+}
+
+## kept-in-an-if
+value Rule {
+    name: String
+    change: function(Int): Int
+}
+%
+function f(xs: List<Int>, r: Rule): Rule {
+    if count(xs) > 0 {
+        return Rule {
+            name := "a"
+            change := lambda k => k + (xs |> at(0))
+        }
+    }
+    return r
+}
+
+## kept-in-a-list-any (false)
+function f(xs: List<Int>): List<function(Int): Int> {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    return [lambda k => xs |> at(k)]
+}
+
+## changed-later (false)
+function f(xs: List<Int>, ys: List<Int>): List<Int> {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    var zs := xs
+    zs := []
+    return ys |> select(lambda y => y + (zs |> at(0)))
+}
+
+## changed-before
+function f(xs: List<Int>, ys: List<Int>): Int {
+    requires {
+        g0: count(xs) > 0
+    }
+
+    var zs := xs
+    let g := lambda k: Int => zs |> at(0)
+    zs := []
+    return g(1)
+}
+
+## in-loop
+function f(rows: List<List<Int>>, ys: List<Int>): Int {
+    requires {
+        g0: rows |> all(lambda r => count(r) > 0)
+    }
+
+    var total := 0
+    for each r in rows {
+        total := total + (ys |> sum(lambda y => y + (r |> at(0))))
+    }
+    return total
+}
+
+## in-loop-position
+function f(xs: List<Int>, ys: List<Int>): Int {
+    var total := 0
+    for each p in 0 to count(xs) - 1 {
+        total := total + (ys |> sum(lambda y => y + (xs |> at(p))))
+    }
+    return total
+}
+
+## in-loop-position-off (false)
+function f(xs: List<Int>, ys: List<Int>): Int {
+    var total := 0
+    for each p in 0 to count(xs) {
+        total := total + (ys |> sum(lambda y => y + (xs |> at(p))))
+    }
+    return total
+}
+
+## in-requires
+function f(xs: List<Int>, ys: List<Int>): Int {
+    requires {
+        g0: count(xs) > 0 implies ys |> all(lambda y => y > xs |> at(0))
+    }
+
+    return 1
+}
+
+## in-requires-beside (false)
+function f(xs: List<Int>, ys: List<Int>): Int {
+    requires {
+        g0: count(xs) > 0
+        g1: ys |> all(lambda y => y > xs |> at(0))
+    }
+
+    return 1
+}
+
+## in-ensures
+function f(rows: List<List<Int>>): Int {
+    requires {
+        full: rows |> all(lambda r => count(r) > 0)
+    }
+
+    ensures {
+        small: rows |> any(lambda r => r |> at(0) > result) or rows |> all(lambda r => r |> at(0) <= result)
+    }
+
+    return 3
+}
+
+## in-value
+value Table {
+    rows: List<List<Int>>
+
+    invariants {
+        tops: rows |> all(lambda r => count(r) > 0 and r |> at(0) > 1)
+        pair: count(rows) > 0 implies rows |> all(lambda r => count(r) >= count(rows |> at(0)))
+    }
+}
+%
+function f(t: Table): List<Int> {
+    return t.rows |> select(lambda r => r |> at(0))
+}
+
+## in-action
+entity Line {
+    identity number: Int
+    prices: List<Int>
+
+    invariants {
+        some: count(prices) > 0
+    }
+}
+%
+aggregate Order {
+    identity number: Int
+    lines: List<Line>
+    total: Int
+}
+%
+action Order.add() {
+    self.total := self.lines |> sum(lambda line => line.prices |> at(0))
+}
+
+## action-requires
+entity Line {
+    identity number: Int
+    price: Int
+}
+%
+aggregate Order {
+    identity number: Int
+    lines: List<Line>
+    total: Int
+}
+%
+action Order.add(xs: List<Int>) {
+    requires {
+        some: count(xs) > 0
+    }
+
+    self.total := self.lines |> sum(lambda line => line.price + (xs |> at(0)))
+}
+
+## action-not-required (false)
+entity Line {
+    identity number: Int
+    price: Int
+}
+%
+aggregate Order {
+    identity number: Int
+    lines: List<Line>
+    total: Int
+}
+%
+action Order.add(xs: List<Int>) {
+    requires {
+        some: count(xs) >= 0
+    }
+
+    self.total := self.lines |> sum(lambda line => line.price + (xs |> at(0)))
+}
+
+## command
+command f(rows: List<List<Int>>): List<Int> {
+    let full := rows |> where(lambda r => count(r) > 0)
+    return full |> select(lambda r => r |> at(0))
+}
+
+## constant
+constant rows: List<List<Int>> := [[1, 2], [3]]
+%
+constant tops := rows |> select(lambda r => r |> at(0))
+
+## constant-kept-any (false)
+constant rows: List<List<Int>> := [[1, 2], [3]]
+%
+constant top := lambda k: Int => rows |> at(k)
+
+## constant-kept
+constant rows: List<List<Int>> := [[1, 2], [3]]
+%
+constant top := lambda k: Int => k + count(rows |> at(1))

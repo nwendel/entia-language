@@ -1,0 +1,7 @@
+function oneOfTwo(ns: List<Int>, others: List<Int>): Int {
+    requires {
+        big: ns |> all(lambda n => n > 5)
+    }
+
+    return (ns |> sum(rest)) + (others |> sum(rest))
+}

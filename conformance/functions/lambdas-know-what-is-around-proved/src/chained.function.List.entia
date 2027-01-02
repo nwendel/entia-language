@@ -1,0 +1,3 @@
+function chained(rows: List<List<Int>>): List<Int> {
+    return rows |> where(lambda row => count(row) > 0) |> orderBy(lambda row => count(row)) |> take(3) |> select(lambda row => row |> at(0))
+}

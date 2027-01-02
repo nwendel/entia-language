@@ -1,0 +1,41 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25",
+    "7.50.6"
+  ],
+  "description": "A lambda that is kept may be called with anything of its types, whatever it is called with where it is written: also when the function it is given to keeps it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "calledWithOne.function.Int.entia",
+      "line": 2,
+      "column": 41,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "keptByAnother.function.Int.entia",
+      "line": 6,
+      "column": 39,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "notKnown.function.List.entia",
+      "line": 4,
+      "column": 49,
+      "related": [
+        "notKnown.function.List.entia:4:36"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "oneForEach.function.List.entia",
+      "line": 2,
+      "column": 54,
+      "related": []
+    }
+  ]
+}

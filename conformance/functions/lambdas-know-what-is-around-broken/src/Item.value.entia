@@ -1,0 +1,5 @@
+value Item {
+    key: String
+    price: Int
+    open: Bool
+}

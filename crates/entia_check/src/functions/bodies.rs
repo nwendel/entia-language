@@ -3797,6 +3797,7 @@ impl<'a> Checker<'a> {
                 sites: std::mem::take(&mut self.refine_sites),
                 ensures: Vec::new(),
                 new: Vec::new(),
+                given: Vec::new(),
             },
         })
     }
