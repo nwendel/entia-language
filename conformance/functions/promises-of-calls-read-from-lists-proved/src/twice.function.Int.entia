@@ -1,0 +1,10 @@
+function twice(number: Int): Int {
+    ensures {
+        atLeast: result >= number
+    }
+
+    if number <= 0 {
+        return 0
+    }
+    return twice(number - 1) + 2
+}

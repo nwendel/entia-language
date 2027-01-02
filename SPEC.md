@@ -8754,8 +8754,8 @@ function optionOf(texts: List<QuestionText>, position: Int, picked: Int): Questi
 }
 ```
 
-- **The rule.** What a type promises holds of every item of a list of that type. Where such a promise calls a function whose result is made in a loop (`select`, `where`, one of the program's own) or needs a name for a value, it is read as a round of a loop over the items is
-  (§7.46.6): what the call gives, and each name, is a function of the item's position, and what is known of it is known at every position. Before, the call was there only as "the same function on the same arguments", of which nothing else was known.
+- **The rule.** What a type promises holds of every item of a list of that type. Where such a promise calls a function whose result is made in a loop (`select`, `where`, one of the program's own), one that calls itself, or one that promises something of its result (§7.43.4), or needs a name for a value, it is read as a round of a loop over the items is
+  (§7.46.6): what the call gives, and each name, is a function of the item's position, and what is known of it, such as the `ensures` of the function where its `requires` holds, is known at every position. Before, the call was there only as "the same function on the same arguments", of which nothing else was known.
 - **Everywhere a promise is said of every item**: the invariants of a value, a refinement, a case of a choice, what an option holds and an entity in an aggregate; where an action or a constructor has to keep the invariants of every entity in a list; and
   a value that contains itself (§7.46.14), whose parts are at a position in each of several lists: what is named is then a function of all those positions.
 - **So two made lists compared with `=`** say the same of an item as of a value by itself: as many items, and equal ones at each position, for any function that makes them and at every depth of lists in lists.

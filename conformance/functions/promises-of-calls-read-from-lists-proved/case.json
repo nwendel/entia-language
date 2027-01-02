@@ -1,0 +1,9 @@
+{
+  "milestone": "G37",
+  "spec": [
+    "7.46.24"
+  ],
+  "description": "What a function that calls itself promises is known of what every item of a list keeps: of one read out of a list, of every one in a list in a list, in a loop, and in a value that contains itself. With a `requires` that the rule tests first.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,11 @@
+function noneBelow(rows: List<Row>, position: Int): Int {
+    requires {
+        there: position >= 0 and position < count(rows)
+    }
+
+    ensures {
+        notBelow: (rows |> at(position)).size >= 0
+    }
+
+    return 1
+}

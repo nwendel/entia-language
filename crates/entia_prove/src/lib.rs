@@ -6381,8 +6381,10 @@ impl<'p> Unit<'p> {
     /// `result`, its result on `args`, where the call is reached. Its
     /// `ensures` was proved where it is declared.
     fn promised(&mut self, callee: &'p Function, args: Vec<Sym>, result: &Sym) {
-        // Inside a reading "for every position" nothing is assumed.
-        if callee.refined.ensures.is_empty() || self.bound > 0 {
+        // Inside a reading "for every position" nothing is assumed; a round of a loop may
+        // state what is so of it.
+        let every = self.bound > self.rounds.len() || !self.position.is_empty();
+        if callee.refined.ensures.is_empty() || every {
             return;
         }
         let of = declared_name(&callee.name);

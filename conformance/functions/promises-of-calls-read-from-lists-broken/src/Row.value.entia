@@ -1,0 +1,8 @@
+value Row {
+    size: Int
+    marks: List<Int>
+
+    invariants {
+        made: size >= 0 implies marks = marksOf(size)
+    }
+}

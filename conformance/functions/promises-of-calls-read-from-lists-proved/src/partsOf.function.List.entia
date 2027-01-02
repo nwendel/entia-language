@@ -1,0 +1,7 @@
+function partsOf(parts: List<Part>): Int {
+    ensures {
+        enough: parts |> all(lambda part => part.parts |> all(lambda inner => inner.size >= count(inner.parts)))
+    }
+
+    return count(parts)
+}
