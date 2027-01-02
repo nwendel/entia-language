@@ -1,79 +1,12 @@
 # How much of ordinary code is proved, and what is not. Written by `count/count.py --write`.
 
-rewrites        731 of  780  94 %
-select-where    412 of  430  96 %
+rewrites        876 of  876  100 %
+select-where    430 of  430  100 %
 loops           154 of  165  93 %
 lambdas          54 of   54  100 %
-all together   1351 of 1429  95 %
+all together   1514 of 1525  99 %
 false ones, all refused: 196
 
-not proved: rewrites/unique/function/areUnique~loop-seen
-not proved: rewrites/unique/function/select-areUnique~loop-seen
-not proved: rewrites/unique/function/each-count=1~loop-seen
-not proved: rewrites/unique/function/countBy~loop-seen
-not proved: rewrites/unique/function/loop-in-loop~areUnique
-not proved: rewrites/unique/function/loop-in-loop~select-areUnique
-not proved: rewrites/unique/function/loop-in-loop~each-count=1
-not proved: rewrites/unique/function/loop-in-loop~countBy
-not proved: rewrites/unique/function/loop-in-loop~loop-seen
-not proved: rewrites/unique/function/loop-seen~areUnique
-not proved: rewrites/unique/function/loop-seen~select-areUnique
-not proved: rewrites/unique/function/loop-seen~each-count=1
-not proved: rewrites/unique/function/loop-seen~countBy
-not proved: rewrites/unique/function/loop-seen~loop-in-loop
-not proved: rewrites/unique/inside/areUnique~loop-in-loop
-not proved: rewrites/unique/inside/areUnique~loop-seen
-not proved: rewrites/unique/inside/select-areUnique~loop-in-loop
-not proved: rewrites/unique/inside/select-areUnique~loop-seen
-not proved: rewrites/unique/inside/each-count=1~loop-in-loop
-not proved: rewrites/unique/inside/each-count=1~loop-seen
-not proved: rewrites/unique/inside/countBy~areUnique
-not proved: rewrites/unique/inside/countBy~select-areUnique
-not proved: rewrites/unique/inside/countBy~each-count=1
-not proved: rewrites/unique/inside/countBy~loop-in-loop
-not proved: rewrites/unique/inside/countBy~loop-seen
-not proved: rewrites/unique/inside/loop-in-loop~areUnique
-not proved: rewrites/unique/inside/loop-in-loop~select-areUnique
-not proved: rewrites/unique/inside/loop-in-loop~each-count=1
-not proved: rewrites/unique/inside/loop-in-loop~countBy
-not proved: rewrites/unique/inside/loop-in-loop~loop-seen
-not proved: rewrites/unique/inside/loop-seen~areUnique
-not proved: rewrites/unique/inside/loop-seen~select-areUnique
-not proved: rewrites/unique/inside/loop-seen~each-count=1
-not proved: rewrites/unique/inside/loop-seen~countBy
-not proved: rewrites/unique/inside/loop-seen~loop-in-loop
-not proved: rewrites/unique/call/areUnique~loop-seen
-not proved: rewrites/unique/call/select-areUnique~loop-seen
-not proved: rewrites/unique/call/each-count=1~loop-seen
-not proved: rewrites/unique/call/countBy~loop-seen
-not proved: rewrites/unique/call/loop-in-loop~areUnique
-not proved: rewrites/unique/call/loop-in-loop~select-areUnique
-not proved: rewrites/unique/call/loop-in-loop~each-count=1
-not proved: rewrites/unique/call/loop-in-loop~countBy
-not proved: rewrites/unique/call/loop-in-loop~loop-seen
-not proved: rewrites/unique/call/loop-seen~areUnique
-not proved: rewrites/unique/call/loop-seen~select-areUnique
-not proved: rewrites/unique/call/loop-seen~each-count=1
-not proved: rewrites/unique/call/loop-seen~countBy
-not proved: rewrites/unique/call/loop-seen~loop-in-loop
-not proved: select-where/1a-unique-positions/2-read/lambda
-not proved: select-where/1a-unique-positions/2-read/named
-not proved: select-where/1a-unique-positions/2-read/parameter
-not proved: select-where/1a-unique-positions/3-inside/lambda
-not proved: select-where/1a-unique-positions/3-inside/named
-not proved: select-where/1a-unique-positions/3-inside/parameter
-not proved: select-where/1a-unique-positions/3-deep/lambda
-not proved: select-where/1a-unique-positions/3-deep/named
-not proved: select-where/1a-unique-positions/3-deep/parameter
-not proved: select-where/1d-areUnique-positions/2-read/lambda
-not proved: select-where/1d-areUnique-positions/2-read/named
-not proved: select-where/1d-areUnique-positions/2-read/parameter
-not proved: select-where/1d-areUnique-positions/3-inside/lambda
-not proved: select-where/1d-areUnique-positions/3-inside/named
-not proved: select-where/1d-areUnique-positions/3-inside/parameter
-not proved: select-where/1d-areUnique-positions/3-deep/lambda
-not proved: select-where/1d-areUnique-positions/3-deep/named
-not proved: select-where/1d-areUnique-positions/3-deep/parameter
 not proved: loops/order-first-of-sorted-least
 not proved: loops/order-sorted-twice
 not proved: loops/self-promise-elsewhere
