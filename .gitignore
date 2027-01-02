@@ -11,3 +11,4 @@ bin/
 # The AUDIT and SDQ questionnaire example is kept only on Niklas's own
 # machine, outside the repository.
 /examples/questionnaire/
+count/__pycache__/

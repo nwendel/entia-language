@@ -1,0 +1,2899 @@
+# Loops, recursion and the list functions: what they give, as people write it, with no
+# `invariants` in any loop. Each program starts with `##` and its name; `(false)` is one whose
+# promise does not hold and must be refused. `%` is between its declarations.
+#
+# They come from the trials before the list work (2026-12-27 to 2026-12-29).
+
+## kept-each-orderBy-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return xs |> orderBy(lambda x => x)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-orderBy-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## subset-orderBy-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## subset-orderBy-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## subset-orderBy-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return xs |> orderBy(lambda x => x)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## same-orderBy-count
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## same-orderBy-hasAll
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda r => result |> contains(r))
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## same-orderBy-sum
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (xs |> sum(lambda x => x))
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## same-orderBy-countOf
+function f(xs: List<Int>, v: Int): List<Int> {
+    ensures {
+        c0: (result |> count(lambda y => y = v)) = (xs |> count(lambda y => y = v))
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## kept-each-orderDown-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-orderDown-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+
+## subset-orderDown-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+
+## subset-orderDown-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+
+## subset-orderDown-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## same-orderDown-count
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+
+## same-orderDown-hasAll
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda r => result |> contains(r))
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+
+## same-orderDown-sum
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (xs |> sum(lambda x => x))
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+
+## same-orderDown-countOf
+function f(xs: List<Int>, v: Int): List<Int> {
+    ensures {
+        c0: (result |> count(lambda y => y = v)) = (xs |> count(lambda y => y = v))
+    }
+    return xs |> orderBy(lambda x => 0 - x)
+}
+
+## kept-each-reverse-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-reverse-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## subset-reverse-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## subset-reverse-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## subset-reverse-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## same-reverse-count
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## same-reverse-hasAll
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda r => result |> contains(r))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## same-reverse-sum
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (xs |> sum(lambda x => x))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## same-reverse-countOf
+function f(xs: List<Int>, v: Int): List<Int> {
+    ensures {
+        c0: (result |> count(lambda y => y = v)) = (xs |> count(lambda y => y = v))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## kept-each-reverse2-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-reverse2-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+
+## subset-reverse2-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+
+## subset-reverse2-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+
+## subset-reverse2-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## same-reverse2-count
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+
+## same-reverse2-hasAll
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda r => result |> contains(r))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+
+## same-reverse2-sum
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (xs |> sum(lambda x => x))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+
+## same-reverse2-countOf
+function f(xs: List<Int>, v: Int): List<Int> {
+    ensures {
+        c0: (result |> count(lambda y => y = v)) = (xs |> count(lambda y => y = v))
+    }
+    return reversed(xs)
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        var next: List<Item> := [item]
+        for each before in out {
+            next := next |> append(before)
+        }
+        out := next
+    }
+    return out
+}
+
+## kept-each-swap-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return xs |> select(lambda x => x)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-swap-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return xs |> select(lambda x => x)
+}
+
+## subset-swap-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return xs |> select(lambda x => x)
+}
+
+## subset-swap-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return xs |> select(lambda x => x)
+}
+
+## subset-swap-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return xs |> select(lambda x => x)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## same-swap-count
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    return xs |> select(lambda x => x)
+}
+
+## same-swap-hasAll
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda r => result |> contains(r))
+    }
+    return xs |> select(lambda x => x)
+}
+
+## same-swap-sum
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (xs |> sum(lambda x => x))
+    }
+    return xs |> select(lambda x => x)
+}
+
+## same-swap-countOf
+function f(xs: List<Int>, v: Int): List<Int> {
+    ensures {
+        c0: (result |> count(lambda y => y = v)) = (xs |> count(lambda y => y = v))
+    }
+    return xs |> select(lambda x => x)
+}
+
+## kept-each-where-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return xs |> where(lambda x => x > 5)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-where-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return xs |> where(lambda x => x > 5)
+}
+
+## subset-where-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return xs |> where(lambda x => x > 5)
+}
+
+## subset-where-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return xs |> where(lambda x => x > 5)
+}
+
+## subset-where-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return xs |> where(lambda x => x > 5)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## kept-each-take-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return firsts(xs, 3)
+}
+%
+function firsts<Item: Type>(items: List<Item>, n: Int): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        if count(out) < n {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-take-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return firsts(xs, 3)
+}
+%
+function firsts<Item: Type>(items: List<Item>, n: Int): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        if count(out) < n {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## subset-take-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return firsts(xs, 3)
+}
+%
+function firsts<Item: Type>(items: List<Item>, n: Int): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        if count(out) < n {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## subset-take-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return firsts(xs, 3)
+}
+%
+function firsts<Item: Type>(items: List<Item>, n: Int): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        if count(out) < n {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## subset-take-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return firsts(xs, 3)
+}
+%
+function firsts<Item: Type>(items: List<Item>, n: Int): List<Item> {
+    var out: List<Item> := []
+    for each item in items {
+        if count(out) < n {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## kept-each-distinct-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return distinct(xs)
+}
+%
+function distinct(items: List<Int>): List<Int> {
+    var kept: List<Int> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-distinct-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return distinct(xs)
+}
+%
+function distinct(items: List<Int>): List<Int> {
+    var kept: List<Int> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+
+## subset-distinct-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return distinct(xs)
+}
+%
+function distinct(items: List<Int>): List<Int> {
+    var kept: List<Int> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+
+## subset-distinct-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return distinct(xs)
+}
+%
+function distinct(items: List<Int>): List<Int> {
+    var kept: List<Int> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+
+## subset-distinct-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return distinct(xs)
+}
+%
+function distinct(items: List<Int>): List<Int> {
+    var kept: List<Int> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## kept-each-without-allPositive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return without(xs, 4)
+}
+%
+function without(items: List<Int>, gone: Int): List<Int> {
+    var out: List<Int> := []
+    var removed := false
+    for each item in items {
+        if not removed and item = gone {
+            removed := true
+        } else {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## subset-without-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda r => xs |> contains(r))
+    }
+    return without(xs, 4)
+}
+%
+function without(items: List<Int>, gone: Int): List<Int> {
+    var out: List<Int> := []
+    var removed := false
+    for each item in items {
+        if not removed and item = gone {
+            removed := true
+        } else {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## subset-without-notLonger
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= count(xs)
+    }
+    return without(xs, 4)
+}
+%
+function without(items: List<Int>, gone: Int): List<Int> {
+    var out: List<Int> := []
+    var removed := false
+    for each item in items {
+        if not removed and item = gone {
+            removed := true
+        } else {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## subset-without-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => xs |> count(lambda y => y = x) = 1)) implies (result |> all(lambda x => result |> count(lambda y => y = x) = 1))
+    }
+    return without(xs, 4)
+}
+%
+function without(items: List<Int>, gone: Int): List<Int> {
+    var out: List<Int> := []
+    var removed := false
+    for each item in items {
+        if not removed and item = gone {
+            removed := true
+        } else {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## subset-without-sumNotMore
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x + 0)) <= (xs |> sum(lambda x => x + 0))
+    }
+    return without(xs, 4)
+}
+%
+function without(items: List<Int>, gone: Int): List<Int> {
+    var out: List<Int> := []
+    var removed := false
+    for each item in items {
+        if not removed and item = gone {
+            removed := true
+        } else {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## order-orderBy-sorted
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: sorted(result)
+    }
+    return xs |> orderBy(lambda x => x)
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+## order-where-keeps-sorted
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: sorted(xs) implies sorted(result)
+    }
+    return xs |> where(lambda x => x > 5)
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+## order-select-keeps-sorted
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: sorted(xs) implies sorted(result)
+    }
+    return xs |> select(lambda x => x + 1)
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+## order-first-of-sorted-least
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: xs |> all(lambda x => result <= x)
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    let s := xs |> orderBy(lambda x => x)
+    return s |> at(0)
+}
+
+## order-sorted-twice
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: sorted(xs) implies result = xs
+    }
+    return xs |> orderBy(lambda x => x)
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+
+## order-reverse-twice
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result = xs
+    }
+    return reversed(reversed(xs))
+}
+%
+function reversed<Item: Type>(items: List<Item>): List<Item> {
+    var out: List<Item> := []
+    for each i in 0 to count(items) - 1 {
+        out := out |> append(items |> at(count(items) - 1 - i))
+    }
+    return out
+}
+
+## where-complete
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda x => x > 5 implies (result |> contains(x)))
+    }
+    return xs |> where(lambda x => x > 5)
+}
+
+## where-sum-is-if
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (xs |> where(lambda x => x > 5) |> sum(lambda x => x))
+    }
+    return xs |> where(lambda x => x > 5)
+}
+
+## where-count-is-count
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = (xs |> count(lambda x => x > 5))
+    }
+    return xs |> where(lambda x => x > 5)
+}
+
+## where-split-counts
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = count(xs)
+    }
+    return count(xs |> where(lambda x => x > 5)) + count(xs |> where(lambda x => not (x > 5)))
+}
+
+## where-split-sums
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = (xs |> sum(lambda x => x))
+    }
+    return (xs |> where(lambda x => x > 5) |> sum(lambda x => x)) + (xs |> where(lambda x => not (x > 5)) |> sum(lambda x => x))
+}
+
+## where-where-where
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => x > 5 and x < 9)
+    }
+    return xs |> where(lambda x => x > 5) |> where(lambda x => x < 9)
+}
+
+## where-where-true
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result = xs
+    }
+    return xs |> where(lambda x => true)
+}
+
+## select-sum
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = (xs |> sum(lambda x => x + x))
+    }
+    return xs |> select(lambda x => x + x) |> sum(lambda x => x)
+}
+
+## select-all
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => x >= 0)
+    }
+    return xs |> select(lambda x => x * x)
+}
+
+## select-same
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result = xs
+    }
+    return xs |> select(lambda x => x)
+}
+
+## select-of-sorted
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    return xs |> orderBy(lambda x => x) |> select(lambda x => x + 1)
+}
+
+## select-of-sorted-positive
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => x > 1)
+    }
+    return xs |> orderBy(lambda x => x) |> select(lambda x => x + 1)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## join-count
+function f(a: List<Int>, b: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(a) + count(b)
+    }
+    return joined(a, b)
+}
+%
+function joined<Item: Type>(a: List<Item>, b: List<Item>): List<Item> {
+    var out := a
+    for each item in b {
+        out := out |> append(item)
+    }
+    return out
+}
+
+## join-positive
+function f(a: List<Positive>, b: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return joined(a, b)
+}
+%
+function joined<Item: Type>(a: List<Item>, b: List<Item>): List<Item> {
+    var out := a
+    for each item in b {
+        out := out |> append(item)
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## join-sum
+function f(a: List<Int>, b: List<Int>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (a |> sum(lambda x => x)) + (b |> sum(lambda x => x))
+    }
+    return joined(a, b)
+}
+%
+function joined<Item: Type>(a: List<Item>, b: List<Item>): List<Item> {
+    var out := a
+    for each item in b {
+        out := out |> append(item)
+    }
+    return out
+}
+
+## join-hasAll
+function f(a: List<Int>, b: List<Int>): List<Int> {
+    ensures {
+        c0: a |> all(lambda x => result |> contains(x))
+        c1: b |> all(lambda x => result |> contains(x))
+    }
+    return joined(a, b)
+}
+%
+function joined<Item: Type>(a: List<Item>, b: List<Item>): List<Item> {
+    var out := a
+    for each item in b {
+        out := out |> append(item)
+    }
+    return out
+}
+
+## flat-positive
+function f(xs: List<List<Positive>>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    return flat(xs)
+}
+%
+function flat<Item: Type>(lists: List<List<Item>>): List<Item> {
+    var out: List<Item> := []
+    for each items in lists {
+        for each item in items {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## flat-count
+function f(xs: List<List<Int>>): List<Int> {
+    ensures {
+        c0: count(result) = (xs |> sum(lambda l => count(l)))
+    }
+    return flat(xs)
+}
+%
+function flat<Item: Type>(lists: List<List<Item>>): List<Item> {
+    var out: List<Item> := []
+    for each items in lists {
+        for each item in items {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## flat-sum
+function f(xs: List<List<Int>>): List<Int> {
+    ensures {
+        c0: (result |> sum(lambda x => x)) = (xs |> sum(lambda l => l |> sum(lambda x => x)))
+    }
+    return flat(xs)
+}
+%
+function flat<Item: Type>(lists: List<List<Item>>): List<Item> {
+    var out: List<Item> := []
+    for each items in lists {
+        for each item in items {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## split-positive
+function f(xs: List<Positive>): List<Positive> {
+    ensures {
+        c0: count(result) >= 0
+    }
+    var small: List<Positive> := []
+    var large: List<Positive> := []
+    for each x in xs {
+        if x > 9 {
+            large := large |> append(x)
+        } else {
+            small := small |> append(x)
+        }
+    }
+    return large
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## split-counts
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = count(xs)
+    }
+    var small: List<Int> := []
+    var large: List<Int> := []
+    for each x in xs {
+        if x > 9 {
+            large := large |> append(x)
+        } else {
+            small := small |> append(x)
+        }
+    }
+    return count(large) + count(small)
+}
+
+## distinct-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => result |> count(lambda y => y = x) = 1)
+    }
+    return distinct(xs)
+}
+%
+function distinct(items: List<Int>): List<Int> {
+    var kept: List<Int> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+
+## distinct-hasAll
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda r => result |> contains(r))
+    }
+    return distinct(xs)
+}
+%
+function distinct(items: List<Int>): List<Int> {
+    var kept: List<Int> := []
+    for each item in items {
+        if not (kept |> contains(item)) {
+            kept := kept |> append(item)
+        }
+    }
+    return kept
+}
+
+## countBy-total
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = count(xs)
+    }
+    return xs |> countBy(lambda x => x) |> sum(lambda c => c.count)
+}
+
+## countBy-atLeastOne
+function f(xs: List<Int>): Bool {
+    ensures {
+        c0: result
+    }
+    return xs |> countBy(lambda x => x) |> all(lambda c => c.count >= 1)
+}
+
+## fold-max-is-most
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: xs |> all(lambda x => result >= x)
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    return xs |> max()
+}
+
+## fold-max-is-one
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: count(xs) = 0 or (xs |> contains(result))
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    return xs |> max()
+}
+
+## fold-max-positive
+function f(xs: List<Positive>): Positive {
+    ensures {
+        c0: result > 0
+    }
+    if count(xs) = 0 {
+        return 1
+    }
+    return xs |> max()
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## fold-min-is-least
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: xs |> all(lambda x => result <= x)
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    return xs |> min()
+}
+
+## fold-sum-positive
+function f(xs: List<Positive>): Int {
+    ensures {
+        c0: result >= count(xs)
+    }
+    return xs |> sum(lambda x => x + 0)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## fold-sum-bounded
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: (xs |> all(lambda x => x <= 10)) implies result <= 10 * count(xs)
+    }
+    return xs |> sum(lambda x => x + 0)
+}
+
+## step-clamp
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result >= 0
+    }
+    var b := 0
+    for each x in xs {
+        b := b + x
+        if b < 0 {
+            b := 0
+        }
+    }
+    return b
+}
+
+## step-longest-run
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result <= count(xs)
+    }
+    var best := 0
+    var now := 0
+    for each x in xs {
+        if x > 0 {
+            now := now + 1
+        } else {
+            now := 0
+        }
+        if now > best {
+            best := now
+        }
+    }
+    return best
+}
+
+## step-longest-run-nonneg
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result >= 0
+    }
+    var best := 0
+    var now := 0
+    for each x in xs {
+        if x > 0 {
+            now := now + 1
+        } else {
+            now := 0
+        }
+        if now > best {
+            best := now
+        }
+    }
+    return best
+}
+
+## step-running-totals
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => x > 0)
+    }
+    var out: List<Int> := []
+    var total := 0
+    for each x in xs {
+        total := total + x
+        out := out |> append(total)
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## step-running-totals-count
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    var out: List<Int> := []
+    var total := 0
+    for each x in xs {
+        total := total + x
+        out := out |> append(total)
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## step-product
+function f(n: Int): Int {
+    ensures {
+        c0: result >= 1
+    }
+    var p := 1
+    for each i in 1 to n {
+        p := p * i
+    }
+    return p
+}
+
+## step-powers
+function f(n: Int): Int {
+    ensures {
+        c0: result >= 1
+    }
+    var p := 1
+    for each i in 1 to n {
+        p := p * 2
+    }
+    return p
+}
+
+## step-count-while-not-full
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) <= 5
+    }
+    var out: List<Int> := []
+    for each x in xs {
+        if count(out) < 5 {
+            out := out |> append(x)
+        }
+    }
+    return out
+}
+
+## step-flag
+function f(xs: List<Int>): Bool {
+    ensures {
+        c0: result implies count(xs) > 0
+    }
+    var seen := false
+    for each x in xs {
+        if x > 3 {
+            seen := true
+        }
+    }
+    return seen
+}
+
+## self-sumTo
+function f(n: Int): Int {
+    ensures {
+        c0: result >= 0
+    }
+    if n <= 0 {
+        return 0
+    }
+    return n + f(n - 1)
+}
+
+## self-sumTo-exact
+function f(n: Int): Int {
+    ensures {
+        c0: n >= 0 implies result + result = n * (n + 1)
+    }
+    if n <= 0 {
+        return 0
+    }
+    return n + f(n - 1)
+}
+
+## self-promise-elsewhere
+function f(n: Int): Int {
+    ensures {
+        c: result >= 0
+    }
+    return g(n)
+}
+%
+function g(n: Int): Int {
+    if n <= 0 {
+        return 0
+    }
+    return n + g(n - 1)
+}
+
+## self-list-down
+function f(n: Int): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => x > 0)
+    }
+    if n <= 0 {
+        return []
+    }
+    return f(n - 1) |> append(n)
+}
+
+## self-list-down-type
+function f(n: Int): List<Positive> {
+    if n <= 0 {
+        return []
+    }
+    return f(n - 1) |> append(n)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## self-list-down-count
+function f(n: Int): List<Int> {
+    ensures {
+        c0: n >= 0 implies count(result) = n
+    }
+    if n <= 0 {
+        return []
+    }
+    return f(n - 1) |> append(n)
+}
+
+## self-total-from
+function f(xs: List<Positive>, i: Int): Int {
+    ensures {
+        c0: result >= 0
+    }
+    if i < 0 or i >= count(xs) {
+        return 0
+    }
+    let x := xs |> at(i)
+    return x + f(xs, i + 1)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## tree-size
+value Tree {
+    item: Int
+    children: List<Tree>
+}
+%
+function size(t: Tree): Int {
+    ensures {
+        c: result >= 1
+    }
+    var n := 1
+    for each child in t.children {
+        n := n + size(child)
+    }
+    return n
+}
+
+## tree-size-sum
+value Tree {
+    item: Int
+    children: List<Tree>
+}
+%
+function size(t: Tree): Int {
+    ensures {
+        c: result >= 1
+    }
+    return 1 + (t.children |> sum(lambda c => size(c)))
+}
+
+## tree-map
+value Tree {
+    item: Int
+    children: List<Tree>
+}
+%
+function up(t: Tree): Tree {
+    ensures {
+        c: count(result.children) = count(t.children)
+    }
+    return Tree {
+        item := t.item + 1
+        children := t.children |> select(lambda c => up(c))
+    }
+}
+
+## tree-items
+value Tree {
+    item: Int
+    children: List<Tree>
+}
+%
+function items(t: Tree): List<Int> {
+    ensures {
+        c: count(result) >= 1
+    }
+    var out: List<Int> := [t.item]
+    for each child in t.children {
+        for each item in items(child) {
+            out := out |> append(item)
+        }
+    }
+    return out
+}
+
+## step-max-is-most
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: xs |> all(lambda x => result >= x)
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    var g := xs |> at(0)
+    for each i in 0 to count(xs) - 1 {
+        if g < xs |> at(i) {
+            g := xs |> at(i)
+        }
+    }
+    return g
+}
+%
+function upTo(xs: List<Int>, last: Int, test: function(Int): Bool): Bool {
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            if not test(xs |> at(p)) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+## step-max-is-one
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: count(xs) = 0 or (xs |> contains(result))
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    var g := xs |> at(0)
+    for each i in 0 to count(xs) - 1 {
+        if g < xs |> at(i) {
+            g := xs |> at(i)
+        }
+    }
+    return g
+}
+
+## step-longest-run-more
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result <= count(xs)
+        c1: result >= 0
+    }
+    var best := 0
+    var now := 0
+    for each i in 0 to count(xs) - 1 {
+        if xs |> at(i) > 0 {
+            now := now + 1
+        } else {
+            now := 0
+        }
+        if now > best {
+            best := now
+        }
+    }
+    return best
+}
+
+## step-running-totals-more
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => x > 0)
+        c1: count(result) = count(xs)
+    }
+    var out: List<Int> := []
+    var total := 0
+    for each i in 0 to count(xs) - 1 {
+        total := total + (xs |> at(i))
+        out := out |> append(total)
+    }
+    return out
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## step-running-sorted
+function f(xs: List<Positive>): List<Int> {
+    ensures {
+        c0: sorted(result)
+    }
+    var out: List<Int> := []
+    var total := 0
+    for each i in 0 to count(xs) - 1 {
+        total := total + (xs |> at(i))
+        out := out |> append(total)
+    }
+    return out
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastOf(xs: List<Int>): Int {
+    if count(xs) = 0 {
+        return 0
+    }
+    return xs |> at(count(xs) - 1)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## step-sum-bounded
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: (xs |> all(lambda x => x <= 10)) implies result <= 10 * count(xs)
+    }
+    var t := 0
+    for each i in 0 to count(xs) - 1 {
+        t := t + (xs |> at(i))
+    }
+    return t
+}
+
+## step-distinct-once
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => result |> count(lambda y => y = x) = 1)
+    }
+    var kept: List<Int> := []
+    for each i in 0 to count(xs) - 1 {
+        if not (kept |> contains(xs |> at(i))) {
+            kept := kept |> append(xs |> at(i))
+        }
+    }
+    return kept
+}
+
+## step-distinct-hasAll
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: xs |> all(lambda x => result |> contains(x))
+    }
+    var kept: List<Int> := []
+    for each i in 0 to count(xs) - 1 {
+        if not (kept |> contains(xs |> at(i))) {
+            kept := kept |> append(xs |> at(i))
+        }
+    }
+    return kept
+}
+%
+function upTo(xs: List<Int>, last: Int, test: function(Int): Bool): Bool {
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            if not test(xs |> at(p)) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+## step-distinct-from
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: result |> all(lambda x => xs |> contains(x))
+    }
+    var kept: List<Int> := []
+    for each i in 0 to count(xs) - 1 {
+        if not (kept |> contains(xs |> at(i))) {
+            kept := kept |> append(xs |> at(i))
+        }
+    }
+    return kept
+}
+
+## contents-insert-weights
+function f(ordered: List<Int>, item: Int, w: Weigh): Int {
+    ensures {
+        c0: result = (ordered |> sum(lambda x => w.of(x))) + w.of(item)
+    }
+    var next := 0
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next + w.of(item)
+            placed := true
+        }
+        next := next + w.of(before)
+    }
+    if not placed {
+        next := next + w.of(item)
+    }
+    return next
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+%
+function sumUpTo(xs: List<Int>, last: Int, w: Weigh): Int {
+    var t := 0
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            t := t + w.of(xs |> at(p))
+        }
+    }
+    return t
+}
+
+## contents-insert-count
+function f(ordered: List<Int>, item: Int): List<Int> {
+    ensures {
+        c0: count(result) = count(ordered) + 1
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+
+## contents-insert-countOf
+function f(ordered: List<Int>, item: Int, v: Int): List<Int> {
+    ensures {
+        c0: (result |> count(lambda x => x = v)) = (ordered |> count(lambda x => x = v)) + ([item] |> count(lambda x => x = v))
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+%
+function sumUpTo(xs: List<Int>, last: Int, v: Int): Int {
+    var t := 0
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            if xs |> at(p) = v {
+                t := t + 1
+            }
+        }
+    }
+    return t
+}
+
+## contents-insert-all
+function f(ordered: List<Int>, item: Int): List<Int> {
+    ensures {
+        c0: ((ordered |> all(lambda x => x > 3)) and item > 3) implies (result |> all(lambda x => x > 3))
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+
+## contents-without-weights
+function f(xs: List<Int>, gone: Int, w: Weigh): Int {
+    ensures {
+        c0: (xs |> contains(gone)) implies result = (xs |> sum(lambda x => w.of(x))) - w.of(gone)
+    }
+    var out := 0
+    var removed := false
+    for each i in 0 to count(xs) - 1 {
+        let item := xs |> at(i)
+        if not removed and item = gone {
+            removed := true
+        } else {
+            out := out + w.of(item)
+        }
+    }
+    return out
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+%
+function sumUpTo(xs: List<Int>, last: Int, w: Weigh): Int {
+    var t := 0
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            t := t + w.of(xs |> at(p))
+        }
+    }
+    return t
+}
+%
+function upTo(xs: List<Int>, last: Int, test: function(Int): Bool): Bool {
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            if not test(xs |> at(p)) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+## contents-insert-sorted
+function f(ordered: List<Int>, item: Int): List<Int> {
+    ensures {
+        c0: sorted(result)
+    }
+    if not sorted(ordered) {
+        return []
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## contents-sort-sorted
+function sort(xs: List<Int>): List<Int> {
+    ensures {
+        s: sorted(result)
+        n: count(result) = count(xs)
+    }
+    var done: List<Int> := []
+    for each i in 0 to count(xs) - 1 {
+        done := insert(done, xs |> at(i))
+    }
+    return done
+}
+%
+function insert(ordered: List<Int>, item: Int): List<Int> {
+    ensures {
+        s: sorted(ordered) implies sorted(result)
+        n: count(result) = count(ordered) + 1
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## contents-sorted-first-least
+function f(o: List<Int>): Bool {
+    ensures {
+        c0: (sorted(o) and count(o) > 0) implies (o |> all(lambda x => o |> at(0) <= x))
+    }
+    for each i in 0 to count(o) - 1 {
+        let k := i
+    }
+    return true
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function upTo(xs: List<Int>, last: Int, test: function(Int): Bool): Bool {
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            if not test(xs |> at(p)) {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+## v-plain-append
+function f(o: List<Int>, item: Int): List<Int> {
+    ensures {
+        c0: (sorted(o) and lastAtMost(o, item)) implies sorted(result)
+    }
+    return o |> append(item)
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## v-two-append
+function f(o: List<Int>, a: Int, b: Int): List<Int> {
+    ensures {
+        c0: (sorted(o) and lastAtMost(o, a) and a <= b) implies sorted(result)
+    }
+    return o |> append(a) |> append(b)
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## v-if-append
+function f(o: List<Int>, a: Int, b: Int): List<Int> {
+    ensures {
+        c0: (sorted(o) and (a < b implies lastAtMost(o, a)) and lastAtMost(o, b)) implies sorted(result)
+    }
+    var n := o
+    if a < b {
+        n := n |> append(a)
+    }
+    return n |> append(b)
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## v-sorted-only
+function f(o: List<Int>): Bool {
+    ensures {
+        c0: sorted(o) and count(o) > 3 implies o |> at(2) <= (o |> at(3))
+    }
+    return true
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## v-copy
+function f(ordered: List<Int>, item: Int): List<Int> {
+    requires {
+        s: sorted(ordered)
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+    
+        next := next |> append(before)
+    }
+    return next
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## v-ins
+function f(ordered: List<Int>, item: Int): List<Int> {
+    requires {
+        s: sorted(ordered)
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    return next
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## v-ins-noplaced
+function f(ordered: List<Int>, item: Int): List<Int> {
+    requires {
+        s: sorted(ordered)
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if item < before {
+            return next
+        }
+        next := next |> append(before)
+    }
+    return next
+}
+%
+function sorted(xs: List<Int>): Bool {
+    for each i in 1 to count(xs) - 1 {
+        if xs |> at(i) < xs |> at(i - 1) {
+            return false
+        }
+    }
+    return true
+}
+%
+function lastAtMost(xs: List<Int>, most: Int): Bool {
+    if count(xs) = 0 {
+        return true
+    }
+    return xs |> at(count(xs) - 1) <= most
+}
+
+## perm-sort-in-type
+function f(xs: List<Int>): List<Positive> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    if xs |> all(lambda x => x > 0) {
+        return xs |> orderBy(lambda n => n)
+    }
+    return xs |> select(lambda x => 1)
+}
+%
+value Positive refines Int {
+    invariants {
+        above: value > 0
+    }
+}
+
+## perm-all-other-rule
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: (xs |> all(lambda x => x < 7)) implies (result |> all(lambda x => x < 7))
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## perm-sort-select-sum
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = (xs |> sum(lambda x => 2 * x))
+    }
+    return xs |> orderBy(lambda x => 0 - x) |> select(lambda x => 2 * x) |> sum(lambda x => x)
+}
+
+## perm-sort-where-count
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = (xs |> count(lambda x => x > 5))
+    }
+    return count(xs |> orderBy(lambda x => x) |> where(lambda x => x > 5))
+}
+
+## perm-where-sort-sum
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: result = (xs |> where(lambda x => x > 5) |> sum(lambda x => x))
+    }
+    return xs |> where(lambda x => x > 5) |> orderBy(lambda x => x) |> sum(lambda x => x)
+}
+
+## perm-sort-sort-count
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(result) = count(xs)
+    }
+    return xs |> orderBy(lambda x => x) |> orderBy(lambda x => 0 - x)
+}
+
+## perm-first-stays (false)
+function f(xs: List<Int>): List<Int> {
+    ensures {
+        c0: count(xs) > 0 implies result |> at(0) = (xs |> at(0))
+    }
+    if count(xs) = 0 {
+        return xs
+    }
+    return xs |> orderBy(lambda x => x)
+}
+
+## perm-order-lines
+aggregate Order {
+    identity key: Int
+    total: Int
+    lines: List<Line>
+    tags: List<String>
+
+    invariants {
+        totalMatches: total = lines |> sum(lambda line => line.price * line.quantity)
+        once: tags |> all(lambda tag => tags |> count(lambda other => other = tag) = 1)
+    }
+}
+%
+value Line {
+    price: Int
+    quantity: Int
+}
+%
+constructor Order.create(key: Identity<Order>) {
+    return Order {
+        key := key
+        total := 0
+        lines := []
+        tags := []
+    }
+}
+%
+action Order.sortLines() {
+    self.lines := self.lines |> orderBy(lambda line => line.price)
+}
+%
+action Order.sortTags() {
+    self.tags := self.tags |> orderBy(lambda tag => tag)
+}
+%
+action Order.dropCheap() {
+    self.lines := self.lines |> where(lambda line => line.price > 3)
+    self.total := self.lines |> sum(lambda line => line.price * line.quantity)
+}
+%
+action Order.keepLong() {
+    self.tags := self.tags |> where(lambda tag => length(tag) > 3)
+}
+
+## doc-order
+aggregate Order {
+    identity key: Int
+    total: Int
+    lines: List<Line>
+
+    invariants {
+        totalMatches: total = lines |> sum(lambda line => line.price * line.quantity)
+    }
+}
+%
+value Line {
+    price: Int
+    quantity: Int
+}
+%
+action Order.sortLines() {
+    self.lines := self.lines |> orderBy(lambda line => line.price)
+}
+%
+constructor Order.create(key: Identity<Order>) {
+    return Order {
+        key := key
+        total := 0
+        lines := []
+    }
+}
+
+## doc-balance
+function balance(changes: List<Int>): Int {
+    ensures {
+        neverNegative: result >= 0
+    }
+
+    var amount := 0
+    for each change in changes {
+        amount := amount + change
+        if amount < 0 {
+            amount := 0
+        }
+    }
+    return amount
+}
+
+## doc-size
+value Tree {
+    item: Int
+    children: List<Tree>
+}
+%
+function size(tree: Tree): Int {
+    ensures {
+        atLeastOne: result >= 1
+    }
+
+    var total := 1
+    for each child in tree.children {
+        total := total + size(child)
+    }
+    return total
+}
+
+## sofar-firstItems
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: xs |> all(lambda x => x <= result)
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    var best := xs |> at(0)
+    for each i in 0 to count(xs) - 1 {
+        if best < (xs |> at(i)) {
+            best := xs |> at(i)
+        }
+    }
+    return best
+}
+%
+function firstItems(items: List<Int>, many: Int): List<Int> {
+    var first: List<Int> := []
+    for each i in 0 to count(items) - 1 {
+        if i < many {
+            first := first |> append(items |> at(i))
+        }
+    }
+    return first
+}
+
+## sofar-none
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: xs |> all(lambda x => x <= result)
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    var best := xs |> at(0)
+    for each i in 0 to count(xs) - 1 {
+        if best < (xs |> at(i)) {
+            best := xs |> at(i)
+        }
+    }
+    return best
+}
+
+## sofar-kept-list
+function f(xs: List<Int>): Int {
+    ensures {
+        c0: xs |> all(lambda x => x <= result)
+    }
+    if count(xs) = 0 {
+        return 0
+    }
+    var best := xs |> at(0)
+    var done: List<Int> := []
+    for each x in xs {
+        if best < x {
+            best := x
+        }
+        done := done |> append(x)
+    }
+    return best
+}
+
+## same-insert-list
+function insert(ordered: List<Int>, item: Int, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x))) + w.of(item)
+    }
+    var next: List<Int> := []
+    var ghost: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+        ghost := ghost |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+
+## same-sort-list
+function sort(xs: List<Int>, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (xs |> sum(lambda x => w.of(x)))
+    }
+    var done: List<Int> := []
+    var ghost: List<Int> := []
+    for each i in 0 to count(xs) - 1 {
+        done := insert(done, xs |> at(i), w)
+        ghost := ghost |> append(xs |> at(i))
+    }
+    return done
+}
+%
+function insert(ordered: List<Int>, item: Int, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x))) + w.of(item)
+    }
+    var next: List<Int> := []
+    var ghost: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+        ghost := ghost |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+
+## same-sort-list-wrong-item (false)
+function sort(xs: List<Int>, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (xs |> sum(lambda x => w.of(x)))
+    }
+    var done: List<Int> := []
+    var ghost: List<Int> := []
+    for each i in 0 to count(xs) - 1 {
+        done := insert(done, xs |> at(0), w)
+        ghost := ghost |> append(xs |> at(i))
+    }
+    return done
+}
+%
+function insert(ordered: List<Int>, item: Int, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x))) + w.of(item)
+    }
+    var next: List<Int> := []
+    var ghost: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+        ghost := ghost |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+
+## same-ret-in-if
+function insert(ordered: List<Int>, item: Int, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x))) + w.of(item)
+    }
+    var next: List<Int> := []
+    var ghost: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+        ghost := ghost |> append(before)
+    }
+    if placed {
+        return next
+    }
+    return next |> append(item)
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+
+## same-no-append
+function insert(ordered: List<Int>, item: Int, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x))) + w.of(item) or (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x)))
+    }
+    var next: List<Int> := []
+    var ghost: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+        ghost := ghost |> append(before)
+    }
+    return next
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+
+## same-upTo
+function insert(ordered: List<Int>, item: Int, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x))) + w.of(item)
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if not placed {
+        next := next |> append(item)
+    }
+    return next
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+%
+function sumUpTo(xs: List<Int>, last: Int, w: Weigh): Int {
+    var t := 0
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            t := t + w.of(xs |> at(p))
+        }
+    }
+    return t
+}
+
+## same-upTo-ret
+function insert(ordered: List<Int>, item: Int, w: Weigh): List<Int> {
+    ensures {
+        same: (result |> sum(lambda x => w.of(x))) = (ordered |> sum(lambda x => w.of(x))) + w.of(item)
+    }
+    var next: List<Int> := []
+    var placed := false
+    for each i in 0 to count(ordered) - 1 {
+        let before := ordered |> at(i)
+        if not placed and item < before {
+            next := next |> append(item)
+            placed := true
+        }
+        next := next |> append(before)
+    }
+    if placed {
+        return next
+    }
+    return next |> append(item)
+}
+%
+value Weigh {
+    of: function(Int): Int
+}
+%
+function sumUpTo(xs: List<Int>, last: Int, w: Weigh): Int {
+    var t := 0
+    for each p in 0 to last {
+        if p >= 0 and p < count(xs) {
+            t := t + w.of(xs |> at(p))
+        }
+    }
+    return t
+}

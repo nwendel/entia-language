@@ -6,11 +6,12 @@
 #   scripts/check.sh            run every step but `certify`, in order
 #   scripts/check.sh STEP...    run only the named steps
 #
-# Steps: format clippy test conformance lean reference certify; `reference` is
+# Steps: format clippy test conformance lean reference count certify; `reference` is
 # reference-tests, reference-long-1, reference-long-2 and reference-conformance,
 # and the last is reference-conformance-1 and reference-conformance-2. `test` and `conformance`
-# are what of `reference` needs no Lean, for a machine without it.
-# CI runs format, clippy, lean and the parts of `reference` in parallel jobs
+# are what of `reference` needs no Lean, for a machine without it. `count` is
+# count-1 and count-2 (count/README.md; needs Python 3).
+# CI runs format, clippy, lean and the parts of `reference` and `count` in parallel jobs
 # (.github/workflows/ci.yml). `certify` is on hold (Niklas 2026-12-27; PLAN.md,
 # "Left with `--certify` on hold"): it is run by hand only, takes most of an
 # hour, and may refuse correct programs that use newer features.
@@ -164,6 +165,27 @@ step_reference-conformance-2() {
   conformance_with_lean --part 2/2
 }
 
+# How much of ordinary code the prover proves: every program as count/record.txt
+# says, and none that is false (count/README.md).
+step_count() {
+  count_proved 1/1
+}
+
+# Its two halves, for CI. Together they are every program.
+step_count-1() {
+  count_proved 1/2
+}
+
+step_count-2() {
+  count_proved 2/2
+}
+
+# With the release build: the time is the compiler's own, and it takes a third of it.
+count_proved() {
+  cargo build --release --quiet -p entia_cli
+  python3 count/count.py --part "$1"
+}
+
 # Lean re-checks every proof of the solver (SPEC.md §7.48): the suite with
 # `--certify` must give every case its verdict and diagnostics, and every
 # example that is accepted stays accepted. Needs Lean 4.24.0 (elan, as the
@@ -185,9 +207,9 @@ step_certify() {
 if [ $# -gt 0 ]; then
   for step in "$@"; do
     case "$step" in
-      format | clippy | test | conformance | lean | reference | reference-tests | reference-long-1 | reference-long-2 | reference-conformance | reference-conformance-1 | reference-conformance-2 | certify) "step_$step" ;;
+      format | clippy | test | conformance | lean | reference | reference-tests | reference-long-1 | reference-long-2 | reference-conformance | reference-conformance-1 | reference-conformance-2 | count | count-1 | count-2 | certify) "step_$step" ;;
       *)
-        echo "unknown step: $step (format clippy test conformance lean reference reference-tests reference-long-1 reference-long-2 reference-conformance reference-conformance-1 reference-conformance-2 certify)" >&2
+        echo "unknown step: $step (format clippy test conformance lean reference reference-tests reference-long-1 reference-long-2 reference-conformance reference-conformance-1 reference-conformance-2 count count-1 count-2 certify)" >&2
         exit 2
         ;;
     esac
@@ -198,6 +220,7 @@ elif command -v lake >/dev/null 2>&1; then
   step_lean
   # With the reference built, this covers `test` and `conformance` too.
   step_reference
+  step_count
   echo "not run: certify (on hold, PLAN.md); scripts/check.sh certify runs it" >&2
 else
   echo "lake not found: skipping the Lean build and the Lean conformance run (CI runs them)" >&2
@@ -205,4 +228,5 @@ else
   step_clippy
   step_test
   step_conformance
+  step_count
 fi

@@ -63,53 +63,37 @@ so the spec, the conformance suite, and the diagnostics ARE the quality system.
        means, never because of where it is written.
     A place where the compiler does not follow them yet is a gap listed
     in "Now and next", not a design.
-12. The proofs are improved when a real program runs into something, such as the questionnaire app,
-    not because a test program did (Niklas 2026-12-29: "I am worried that we are spending
-    too much time on the guessing stuff for the rules"). This is about proving more programs that are right; a
+12. The proofs are improved for ordinary code: what a real program runs into, and what Niklas is likely to write (2026-12-30: "as soon as i write some new code
+    the prover cannot handle it", "closing the gap and not widening it is critical"), not what only a made-up test program does (2026-12-29: "I am worried that we are spending
+    too much time on the guessing stuff for the rules"). How much of ordinary code is proved is counted (`count/README.md`). Every pull request says in its description
+    what the count was and what it is, and its reviewer checks that; a program that is no longer proved is told to Niklas before the merge.
+    A new or changed part of the language is not done until the prover handles it together with what is already there.
+    This is about proving more programs that are right; a
     false promise that builds, or a crash, is still fixed at once. A loop that cannot be proved first gets the
     rule that is missing written by hand in its `invariants` (Niklas: "I don't mind us
     having to help with the guesses with invariants etc in loops"). The prover is changed only
     where that does not help, or where the same rule has to be written again and again (this last
     sentence is Claude's).
+13. The compiler and the prover may know a function by its name only if it is declared `intrinsic` (Niklas 2027-01-02: "For now intr I don't want name magic outside intri").
+    Everything else is known by its promises, or by the shape of its code. A new `intrinsic` needs Niklas's yes. The reviewer looks for names.
 
-## Now and next (kept current; last updated 2026-12-30)
+## Now and next (kept current; last updated 2027-01-02)
 
 Work runs one piece at a time (Niklas), each in its own thread, each
 merged only after an independent review. Since 2026-12-28 two at a time, as a trial (Niklas: "can some stuff be done in parallel and still avoid too
 much merge conflicts?"): the list work, which is in the prover, beside a build that keeps out of it. Each merges in small pieces and brings in main before it does.
 
-Running:
+Running: the plan "Close the gap between language and prover" (Niklas 2027-01-02: "Go", for steps 1 to 6), in the order of "Next" below.
 
-- "Prove loops one step at a time" (step 2 of the list work, Niklas 2026-12-27; G21, SPEC §7.46.16). The rule for the whole build: for every loop in every body the prover
-  guesses what stays true from round to round, from what is asked, proves each guess, and uses those that hold, with no name of a function in the prover; `invariants` are written only
-  where nobody can guess. In six pull requests:
-  1. Done: the guesses, for every loop in functions, commands, constructors, actions and deletions, in loops in loops, and in functions that are called: the highest of a list, running totals,
-     a sorted list that a `where`, an insert or `orderBy` leaves sorted, what a call in a round needs of the rounds before, what a round returns, how the numbers and lengths of lists
-     that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 136 of the 172 true promises of the trials about loops that
-     change what they read are accepted, was 87. The one way the prover had for an aggregate's invariants in an action's loop is the
-     same path. What is asked is read through fields that are changed (also of the lines of an order, a state, `with`), through conditions and sums around a call, into the
-     functions, actions and constructors that are called, however many calls are between. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4),
-     five to six for three loops in each other (0.8 to 4.9, 1.2 to 6), a third longer for a large program.
-  2. Done (G24, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
-     sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
-     values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
-  3. Done (G28, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
-     from another number on, every second one, two lists at once); and which list is made of which is read from all that the body has made so far: a sorted copy written out in the same body, a `var` that is set
-     twice, a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, a sorted list inside an `if` or another loop. 164 of the 172 trials' promises are accepted.
-  4. Done (G30, SPEC §7.46.20): the counts of `countBy` add up to the count of the list, also by key, for what `where` leaves and for a list that got one more item, and two sums in each other are the same either way
-     round; a function with a loop that is called for each item of a list needs no `ensures` of its own (`classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))`); a list without the first
-     item that is `d` has as many items or one less; and a loop may put an item first in one round and last in the next. The same questions in a value's `invariants` and in the test of an `if` in a loop; keys that may be `none`; several tests in one loop.
-     Fixed on the way: a false promise about how many items are equal to a `Decimal` was proved. 165 of the 172 trials' promises are accepted.
-     Left, a limit there will always be: what the counts of a `countBy` written by hand with `contains` add up to, those of `joined(marks, others) |> countBy(...)` where no function in between promises them of its list, and that the highest of two lists that have the same items in another order is the same.
-  5. Done (G31, SPEC §7.46.21): loops in loops and calls in calls are read once, not once more for each name that changes: twelve loops in each other, each passing on what the one around it set, take 0.3 seconds
-     (did not end in a minute), sixteen 1.7; `highest([highest([...])])` fourteen deep takes 1 (did not end in a minute). Two budget cases in one test. A random program with six loops that is refused takes 16 seconds, was over 60.
-     Left, a build of its own, "Prove more about loops in loops" ("Noted for later"): three sums in each other, and what the loops of one long command have in common.
-  6. Done (G32, SPEC §7.46.22): `take` in `standard`, written in Entia, so that a written rule says "the items so far": `marks |> take(i + 1) |> all(...)`; and an `E0311` that says, at the loop, what each of its rounds would
-     have to leave. The rule can be put in the loop as it is written. Also a list that a function of the program builds in loops in loops
-     (`out := putFirst(out, mark)`, tried up to five deep), with no rule written.
-     The build is done with this piece. No bigger build starts before Niklas says so (2026-12-29: "we need to hold on bigger changes").
+Done of it, the newest first:
 
-Done before it, the newest first:
+- Step 1, "Count what the prover can prove": the programs of the trials are in `count/`, and a job beside the others in the GitHub checks says when one of them is proved that was not, or no longer is,
+  and fails when a false promise is proved. On main e3714688: 1,163 of 1,309 (89 %) in the repository, and 45 of 50 of the questionnaire app's own rules and functions, each rewritten another way; 1,208 of 1,359 (89 %) together.
+  The trials said 1,251 of 1,406 for the same compiler: of the same programs, 48 were in it twice (44 of them proved) and one was forgotten.
+  All 150 programs that claim what is false are refused. Four right programs are called false (`E0310`), all because a lambda does not know what is known around it (step 4).
+  Left out, as Niklas keeps that app out of git: its rewrites are in the project's files and are counted by hand (`count/count.py --app`), not by the checks on GitHub.
+
+Done before the plan, the newest first:
 
 - "Check unique keys with `areUnique`" (Niklas 2026-12-30: "maybe some kind of areUnique/isUnique (x => x.key) function to avoid all of that?", then "yes"; G35, SPEC §7.41.5). The rule: "each one once" is
   written in one way, for a list of anything and any value as the key: `questions |> areUnique(lambda question => question.key)`, `tags |> areUnique(lambda tag => tag)`. Done, in one pull request: one line of Entia in
@@ -160,6 +144,34 @@ Done before it, the newest first:
   Left: the prover knows an enumeration's case by its value only, so a suggested invariant says `size = 1` where a program would write `size is Size.small`, as its
   examples do too. Right and accepted as it stands, but less clear; noted, not queued.
   Not in this repository: the AUDIT and SDQ app, which goes over in "Rework the AUDIT console app".
+- "Prove loops one step at a time" (step 2 of the list work, Niklas 2026-12-27; G21, SPEC §7.46.16). The rule for the whole build: for every loop in every body the prover
+  guesses what stays true from round to round, from what is asked, proves each guess, and uses those that hold, with no name of a function in the prover; `invariants` are written only
+  where nobody can guess. In six pull requests:
+  1. Done: the guesses, for every loop in functions, commands, constructors, actions and deletions, in loops in loops, and in functions that are called: the highest of a list, running totals,
+     a sorted list that a `where`, an insert or `orderBy` leaves sorted, what a call in a round needs of the rounds before, what a round returns, how the numbers and lengths of lists
+     that a round changes compare, and a list that some rounds make empty (`count(result) <= count(items)`). With no `invariants` written, 136 of the 172 true promises of the trials about loops that
+     change what they read are accepted, was 87. The one way the prover had for an aggregate's invariants in an action's loop is the
+     same path. What is asked is read through fields that are changed (also of the lines of an order, a state, `with`), through conditions and sums around a call, into the
+     functions, actions and constructors that are called, however many calls are between. A promise that cannot be proved takes longer to refuse: up to four times for a loop on its own (0.5 to 1.2 seconds, 1 to 4),
+     five to six for three loops in each other (0.8 to 4.9, 1.2 to 6), a third longer for a large program.
+  2. Done (G24, SPEC §7.46.17): a list that rounds build anew has the same items as another in a different order: `orderBy`, also of a sorted list, a list turned round, an item put in its place. So its
+     sums and counts are those of the list, a promise about all `marks` is found for a loop over `marks |> orderBy(...)`, `|> where(...)` or `|> select(...)`, and changing orders in a loop over `FileDb.all() |> orderBy(...)` is no `E0303` any more. 161 of the 172 trials' promises are accepted. With it: a call on known
+     values with a list that every round makes longer took time for every item in every round: 20,000 rounds took 34 seconds and take 0.2, and a list that doubles did not end.
+  3. Done (G28, SPEC §7.46.19): a list that rounds build anew with only some of the items of another, each at most once; a loop that reads its list in another way than one item after the other (from the end,
+     from another number on, every second one, two lists at once); and which list is made of which is read from all that the body has made so far: a sorted copy written out in the same body, a `var` that is set
+     twice, a list that an `if` picks, both lists of `joined(marks, others) |> orderBy(...)`, a sorted list inside an `if` or another loop. 164 of the 172 trials' promises are accepted.
+  4. Done (G30, SPEC §7.46.20): the counts of `countBy` add up to the count of the list, also by key, for what `where` leaves and for a list that got one more item, and two sums in each other are the same either way
+     round; a function with a loop that is called for each item of a list needs no `ensures` of its own (`classes |> all(lambda marks => marks |> all(lambda mark => mark <= highest(marks)))`); a list without the first
+     item that is `d` has as many items or one less; and a loop may put an item first in one round and last in the next. The same questions in a value's `invariants` and in the test of an `if` in a loop; keys that may be `none`; several tests in one loop.
+     Fixed on the way: a false promise about how many items are equal to a `Decimal` was proved. 165 of the 172 trials' promises are accepted.
+     Left, a limit there will always be: what the counts of a `countBy` written by hand with `contains` add up to, those of `joined(marks, others) |> countBy(...)` where no function in between promises them of its list, and that the highest of two lists that have the same items in another order is the same.
+  5. Done (G31, SPEC §7.46.21): loops in loops and calls in calls are read once, not once more for each name that changes: twelve loops in each other, each passing on what the one around it set, take 0.3 seconds
+     (did not end in a minute), sixteen 1.7; `highest([highest([...])])` fourteen deep takes 1 (did not end in a minute). Two budget cases in one test. A random program with six loops that is refused takes 16 seconds, was over 60.
+     Left, a build of its own, "Prove more about loops in loops" ("Noted for later"): three sums in each other, and what the loops of one long command have in common.
+  6. Done (G32, SPEC §7.46.22): `take` in `standard`, written in Entia, so that a written rule says "the items so far": `marks |> take(i + 1) |> all(...)`; and an `E0311` that says, at the loop, what each of its rounds would
+     have to leave. The rule can be put in the loop as it is written. Also a list that a function of the program builds in loops in loops
+     (`out := putFirst(out, mark)`, tried up to five deep), with no rule written.
+     The build is done with this piece.
 - "Make the state check and proofs faster" (Niklas 2026-12-29: "it took a really long time to prove some things, also the state check took forever even in this tiny application"; G25, SPEC §7.46.18), put
   before the queue. The rule: what costs time is looking for proofs that do not exist, so the prover first asks whether there plainly is none, wherever that is cheap to know. In one pull request, done:
   - What an action needs and leaves to its callers (`self.status := Canceled` needs `Open`) is seen from the state and what is known of it alone, however much else the program says. Eight such actions
@@ -362,29 +374,79 @@ Done before it, the newest first:
   shape takes what becomes it; `Card` fits a limit by the `<` of `Payment`; a `where` may keep nothing.
   Before it "Make all comparisons work where `<` does" (Niklas 2026-12-25; G8, "Left by G8" below, SPEC §7.24.4).
 
-Next, in this order (Niklas 2026-12-25, smaller fixes moved up 2026-12-27; each in its own thread):
+Next: the plan "Close the gap between language and prover" (written 2027-01-02 from trials on main e3714688 with the questionnaire app, the examples and the test programs; the whole of it, with what was measured:
+https://claude.ai/artifact/FHcBDCFEAjUjDgv53iVZ4N). What it found: the language need not become smaller. Most ordinary code is proved; what is refused falls into a few groups, each with a cause.
 
-Steps 1 to 3, 15 and 16 are about what is known of lists, loops and trees (Niklas 2026-12-27, in place of teaching the prover one list case at a
-time). Smaller fixes come first (Niklas 2026-12-27: "feel free to also move up smaller fixes to make the backlog shorter"), then steps 1 to 3,
-before saving and changing states. In a trial steps 1 and 3 had most of what is refused today accepted (step 1 alone took 122 true promises from 40 accepted to 85), with no new syntax and no new
-intrinsic.
+Decided by Niklas:
 
-1. (Done, see above: "Know where a list's items come from".)
-2. (Done, see above: "Prove that the same call gives the same".)
-3. (Running, see above: "Prove loops one step at a time".)
-4. (Done, see above: "Write `is not` for what a value is not".)
-5. (Done, see above: "Let the order of rules never matter".)
-6. (Done, see above: "Let constants hold only values".)
+- A call is proved only from what the function promises, never from its body, `standard` included (2026-12-30). A function that is one `return` promises `result = <expr>` by itself. A body is read only when its own function is proved.
+- `all`, `any`, `contains`, `count` with a test, `sum` and `take` become `intrinsic` (2027-01-02), beside `count`, `at` and `append`: promises are written with them, so they can have none of their own. They lose their
+  bodies in `standard`; the prover knows them by a fixed set of facts, the same for every program, which Lean proves of its own definition of each. Nothing changes in what one writes. The list does not grow further without his yes.
+- No name is known that is not `intrinsic` (working rule 13). Main knows `count`, `at` and `append` by name, all three `intrinsic`; the stores `FileDb` and `MemoryDb` are known by name too ("To review with Niklas"), which no step here changes.
+- Nothing new goes into the language until the gap is closed (2026-12-30), beside what is named here.
+- Every step is built with Opus; a step runs on Fable only if he says yes to that step. Asked and open: step 9.
+- Errors say what could not be proved, where, what was needed and what was known there, with no search for a line to suggest (2026-12-30).
+- `assume`, if it is needed, is strict: what can be proved is to be written as a `fact`, what an example shows to be false is a build error, and only what the build cannot tell is checked when the program runs (2026-12-30).
+
+Each step is merged by itself after its own review and reports the count; Niklas can stop after any. Size in pull requests: S is 1, M is 2 or 3, L is 4 to 6.
+
+A. Holes in the prover as it is (Niklas said "Go"). Steps 2, 4 and 5 are about two thirds of what the count says is not proved; that they close all of it is expected, not shown.
+
+1. (Done, see above: "Count what the prover can prove".)
+2. "As many pass as there are" gives "all pass", and "none fail" the same: from `count(questions |> where(isOpen)) = count(questions)` follows `questions |> all(isOpen)`. S to M.
+3. "Prove lists with equal keys" (from the questionnaire app, 2026-12-30): `sameOptions` written as `texts |> select(lambda text => text.key) = options |> select(lambda option => option.key)`, also for a value read out of a list. S.
+4. Inside a lambda the build knows what is known around it, and that the item is one of the list's: `outer |> select(lambda o => o.items |> first(...))` is no longer called false. M.
+5. Unique keys said with a loop, and unique keys inside another list. M.
+6. The error for two overlapping cutoff rules points at those two rules. S.
+
+B. Callers see only promises.
+
+7. A function that is one `return` promises its expression; any other function of a program is seen only through its `ensures`. A promise is used inside `all` and `any` too. The error says what was needed and what was known. About 50 test programs get an `ensures` written; the questionnaire app needs none but for `answer`. M to L.
+8. Words that promises need and Entia lacks: two lists have the same items, a list is in order, something holds at every position. Each an ordinary function in `standard`, each shown to Niklas on a card of its own before it is built;
+   if one needs more than a promise, its card says that it would be `intrinsic`. M.
+
+C. Lists described once.
+
+9. Nothing new yet: the fixed facts about lists go into the compiler behind a switch, and the count is run both ways. It goes on only if the new way proves at least as much in every group and is not slower. With it the six functions above become `intrinsic`, in the compiled code and in Lean too. L.
+10. `where`, `select`, `areUnique`, `allPaired` and `first` are seen only through promises: `where` keeps as many as pass, every kept item is from the list, nothing that passes is left out; `select` gives each item's result at its position. M.
+11. Totals: one more line, one line changed, a total of some lines is at most that of all where none is negative, two opposite tests count up to all. M.
+12. An error for a rule that is false shows real items, not only how long the lists are. M.
+13. The new description is the only one: the old mechanisms are removed one per pull request. Nothing new is proved; checks get faster and no longer break when nearby code changes. L.
+
+D. Loops.
+
+14. A loop that is a list function in disguise is read as one, with no guessing: a running total, appending with or without an `if`, a flag, a count, the highest, a `return` in the loop. By its shape, never by a name. M.
+15. A written loop rule says what is true of the list when the loop is done, and the build checks it round by round with the items so far in place of the list. Niklas sees it on a card with his own loops first. S to M.
+16. The guessing is removed, and 32 test programs get a written rule. Niklas decides after 15. M.
+
+E. Help where a proof is too hard.
+
+17. `fact`: proved where it stands, known from there on. S to M.
+18. `assume`, in the strict form above; its form is shown on a card first. `answer` of the questionnaire app uses it, and the special mechanism that matches two loops is removed. M.
+
+F. Functions that call themselves.
+
+19. "Let functions walk through trees": the build sees by itself that a call is on something smaller: a shorter list, a part of a value, a tree, two numbers in order, also through a lambda. M to L. Its scope from before: a function may use its own promise for the part (step 2 for calls). With it what is said of
+    every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
+    (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`), and two lists of such trees are equal where their items are (SPEC §7.46.14).
+20. `variant` for what is left, on a card first. It may turn out not to be needed. S.
+
+Beside the plan (queued by Niklas):
+
+- "Index lists with `[ ]`" (2026-12-30: "queue it"), after step 10, since `at` is one of the functions lists are described with: `options[picked]` in place of `options |> at(picked)`, and `at` goes. One `intrinsic operator "[]"` in `standard`, for lists
+  by position (with `inRange` in its `requires`; it gives the item, never an `Option`) and for entities by identity, as `self.lines[line]` today; a program's own types may define it. It always takes two: the collection and an index, which is any value, also one with several fields
+  (`board[position]`), never an entity or a function. Changing something through it (`self.lines[line].status := ...`) stays the compiler's.
+- "Require imports for commands" (2026-12-31: "commands needs imports, i am surprised that it is not already in the language", then "queue it"): every use of something from another folder needs an import, commands too. It does not touch the prover, so it may run beside A.
+
+After the plan, in this order (queued 2026-12-25 to 2026-12-27; the numbers are those from then, which other parts of this file use):
+
 7. "Remember what holds in one case" (found by G12, 2026-12-27): what is known on one side only is kept with its condition. After
     `if pay is Card { if pay.exp is none { return 0 } }`, a later `if pay is Card { ... }` knows that `pay.exp` is a number; the same after an `if` or
     a loop that may leave `pay` a `Bill`, and from a `requires` with `implies`. For options, choices, states and what `try` gives. It may be used
     only where `pay` is known to be a `Card`: a field that several cases have, or lack, is read in one way for all of them (`pay.exp` is `none` for a `Bill`),
     so "`pay.exp` is a number" on its own would accept wrong programs.
-8. (Done, see above: "Change states with an assignment".)
-9. (Done, see above: "Let values contain themselves".)
 10. "Let shapes fit entities and aggregates". A shape that asks for fields only counts as one for
     `Value` today (SPEC §7.24.3): settle there what its limit is, since `=` follows from it.
-11. (Done, see above: "Test a value's rules with `is`".)
 12. "Allow type parameters on every value".
 13. "Prove generic functions for every type" (left by G11, 2026-12-27): what has a type parameter that a shape limits (`Item: Ordered`), or takes a function, is
     proved for the uses a program has only, so a false promise or contradicting rules in one that nothing uses are not found. One type
@@ -393,14 +455,8 @@ intrinsic.
 14. "Sort types whose comparison has requirements" (Niklas 2026-12-26): any operator or function that a shape asks
     for may have a `requires`, and a generic function asks its caller for it. So `max` and `orderBy` take a
     `Money` whose `<` requires one currency, where all are proved to have it.
-15. "Let functions walk through trees" (left by G9, 2026-12-26): a function may call itself for a part of its value, also inside a
-    `lambda`, as a part is smaller than the whole, and may use its own promise for that part (step 2 for calls). With it what is said of
-    every part of a tree is known, a tree may have more than 1,000 written parts, and its children may be made by a `select` or a loop
-    (`Tree { item := 1, children := xs |> where(lambda x => x > 0) |> select(lambda x => leaf(x)) }`), and two lists of such trees
-    are equal where their items are (SPEC §7.46.14).
-16. "Remove the old ways to prove loops": the prover has about ten ways of its own to read a loop (one that searches, one that adds up,
-    one that builds a list, and so on). Those that steps 1 and 2 cover are taken out, and proof times are measured again. One stays for
-    sure: comparing a command's loop with a function's, which the questionnaire uses.
+15. (Step 19 of the plan above: "Let functions walk through trees".)
+16. ("Remove the old ways to prove loops": steps 13, 14, 16 and 18 of the plan above.)
 
 To review with Niklas (nothing queued):
 
@@ -412,6 +468,9 @@ To review with Niklas (nothing queued):
   Today: an action is called by commands and by the actions of its aggregate, a deletion of an
   aggregate by commands only, a constructor from every body; nothing is private. Actions on
   entities wait for this.
+  Niklas wants something better than public and private (2026-12-31), and it is "not important right now". The direction, "not totally sure yet": a line above a declaration says who may use it, `export to sales` or
+  `export to billing { command sendInvoice }`; with no such line it stays in its own folder, as he wants everything explicit. Eiffel's selective export is the model. Turned down: `only for`, `used by`, `allow`, a block in the body, a file of its own.
+  Open: whether its own folder has to be named, whether a subfolder is one of its own, and the word for such a folder ("area" proposed).
 - A rule for a forgotten `FileDb.save` (point 1 of "What to watch for" below).
 - The compiler knows the stores by a fixed list of names (`FileDb`, `MemoryDb`), and `E0299`
   is built on it. Niklas finds that weird: a store should be something a library can declare.
@@ -1448,6 +1507,15 @@ named here):
 - Texts together with formatting.
 
 Noted for later, not queued (Niklas brings them up):
+- Databases (talked through with Niklas 2026-12-30; comes after the prover work; docs/CONTEXT.md "Databases and queries"). Decided: RavenDB first, without being locked in, SQL Server and Postgres later; no LINQ, since everything one can write in a query
+  must work; no query language of its own but a `Something<Entity>` with functions on it; no layer over all databases and no common `Query<T>`; a command may be tied to its database and query it; `SqlServerDb` and `PostgresDb` are kinds of one `SqlDb`, each with its own additions;
+  RavenDB's map-reduce indexes and its own way to query; `query` as the companion of `command` that only reads. First to solve: a query after changes that are not saved (below), and indexes that lag: nothing is proved as if the answer were complete.
+  Needed before SQL: effects that share a common part, as `FileDb` and `MemoryDb` write out the same operations today.
+- Reflection, as a whole (Niklas 2026-12-30: "typeof is the start of reflection work probably, it is a big thing"; "we hold off on reflection rtti for now but I think we need it for SQL stores and migrations"): a type as a value, its name, its fields, the cases of a choice, `constantsOf()`.
+  The main reasons are tables made from fields, and a migration that compares an old type with a new one. First real example: at most one criteria of each type in a cutoff rule, written today as one `count` for each type. Claude's thought, not decided: at build time may be enough.
+  Turned down for that example: a function with an enumeration for the kinds, and a built-in `caseOf`. Waiting with it: a field with a fixed value in each case of a choice, and an `if` on that field that tells which case it is.
+- A general way to build small languages (Niklas 2026-12-30, of F#'s computation expressions: "or something similar so we can build simple dsls"): SQL, RavenDB and screens would each use it. Start with values and functions. Doubt: `let` and `for` that mean something else inside such a block go against working rule 11.
+- Folders that use each other, a real case for the design of groups (2.1 below): in the questionnaire app `definitions` uses `Score` of `definitions/scoring`, and `Score` uses `DefinitionKey` of `definitions`. "No circles between folders" at every level would refuse it.
 - A simple, foolproof way to write a rule in a loop (Niklas 2026-12-29: "we need a simple fool proof solution here eventually"). What it has to meet (Claude's wording): one can read a rule once and know if it is right. Known so far:
   `marks |> take(i + 1) |> all(...)` was hard for him to read, he does not want to be made to name the items so far in the first line of the loop, and he would rather write `for each mark in marks` than an index.
 - Three builds that prove more about loops, taken out of the queue (Niklas 2026-12-29: "I am worried that we are spending too much time on the
