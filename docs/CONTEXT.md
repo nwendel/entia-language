@@ -3179,7 +3179,7 @@ Built (K1, 2026-12-11, SPEC §7.32; Niklas picked items 1-3 of the slice,
   command writes and every query reads → precise refetch, no annotations
   (improves on Wasp's mechanism).
 
-## Persistence (RavenDB only)
+## Persistence (RavenDB only; widened 2026-12-30, see "Databases and queries")
 
 - Aggregate = document root; values and owned lists embed; aggregate references are
   ids by construction. Command = Raven session = one atomic SaveChanges; a change is kept by
@@ -6284,3 +6284,43 @@ SPEC §7.41.5. Niklas, of `countBy(...) |> all(lambda counted => counted.count =
 - **`areUnique`, not `isUnique`**: it is about all the items of the list.
 - **Written with `count` inside `all`, not with `countBy`**: both were tried on the questionnaire app, 7.9 seconds against 12. What a count inside `all` is, is read exactly (§7.46.6); `countBy` first builds a list.
 - **Both stay**: `areUnique` for "each one once", `countBy` for the counts.
+
+## Closing the gap between language and prover (decided 2026-12-30 and 2027-01-02)
+
+PLAN.md "Next" has the twenty steps. Niklas: "as soon as i write some new code the prover cannot handle it", "i expected every new language thing to be understood by the prover as it was built", "closing the gap and not widening it is critical".
+
+- **What the trials said**: main proves most ordinary code. What is refused has few causes: "as many pass as there are", unique keys with a loop or inside a list, less being known inside a lambda, and one proof, that the loop of a command matches that of a function, which is hard for every prover (Dafny needed three loop rules and four lemmas).
+- **Lists the way Dafny has them, not Z3's own**: a fixed set of facts about lists proved 24 of 24 questions in about 20 ms, the same in every run; Z3's built-in sequences 19 to 22, and some answers changed from run to run. Tried outside the compiler only, so it goes in behind a switch and is measured first.
+- **A call is proved from promises only** (Niklas: "it does not look at the body it looks at the implicit created ensures"). One `return` is its own promise; without that rule 42 more test programs would be refused.
+- **Six list functions become `intrinsic`** (Niklas, 2027-01-02): `all`, `any`, `contains`, `count` with a test, `sum`, `take`. Promises are written with them, so they cannot have one. Claude had proposed to keep their bodies and have the prover know them anyway; he turned that down.
+- **No name outside `intrinsic`** (Niklas: "For now intr I don't want name magic outside intri"): then the declaration itself says what the compiler knows. Working rule 13.
+- **Loop rules**: he would rather write rules than have the build guess, and they have to be easy to read. The one proposal (step 15) speaks of the whole list and never of a position.
+- **`assume` only in the strict form**, so that it never hides what could be proved or is false.
+
+## How much is proved is counted (2027-01-02)
+
+`count/`, asked for by Niklas ("i'd rather see many small steps in the plan so we see steady progress").
+
+- **Not conformance cases**: those say what Entia means and must pass. The count has programs that are right and refused, and a pull request should show that number move.
+- **What is not proved is written down by name** (`count/record.txt`), so a pull request's diff shows what it gained and lost, and the check on GitHub fails when the record is not what the compiler does. The record holds the totals too, so a program that is taken away shows. Of the programs that claim what is false it holds the number; one that is proved fails the check.
+- **Each program once**: the sets of the trials had some programs twice.
+- **The questionnaire app stays outside**: Niklas keeps it out of git. The same tool counts its rewrites from a folder.
+
+## Databases and queries (talked through 2026-12-30, nothing queued)
+
+Decided by Niklas:
+
+- RavenDB first, "but i don't want to get locked in"; SQL Server and Postgres later. This replaces "RavenDB only".
+- Not LINQ: "everything cannot be translated i don't want that". Everything one can write in a query works.
+- No query language of its own: "have Something<Entity> and build functions on that". No common `Query<T>`: `SqlQuery` with `SqlServerQuery` and `PostgresQuery`, and `RavenQuery` by itself.
+- No layer over all databases ("the OR abstractions in general are pretty crappy"). A command may be tied to its database, and does queries too. `SqlServerDb` and `PostgresDb` are kinds of a common `SqlDb`.
+- `query` is the companion of `command` that only reads.
+
+Leaning (Claude's proposals, no objection):
+
+- Not locked in means that aggregates, actions and functions never know the database; each database is a library, with nothing of it in the compiler, and the build lists every use.
+- Entia's meaning wins over the database's: `=` on texts, spaces at the end, where `none` sorts.
+- An index is an ordinary value (`map`, `groupBy`, `reduce`), and the build proves that `reduce` gives the same in any order.
+- An effect brings the part of the host it needs (Niklas: "an effect can include the rust stuff it needs and effects can declare those things"), so the host and the compiler need no list of databases. Needing a Rust compiler to build an app "would suck".
+
+Open: what the lambda of a query's `where` gets, so that one rule works on a row and on a real order; a query after changes that are not saved; indexes that lag.

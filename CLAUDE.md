@@ -32,5 +32,12 @@ Non-negotiable working rules:
   expected and a type anywhere a type is written; something is not
   allowed only because of what it means, never where it is written.
   Every build and review is checked against these.
+- Every pull request says in its description how much of ordinary code is
+  proved, before and after (PLAN.md rule 12, count/README.md), and a
+  program that is no longer proved is told to Niklas before merging.
+  Reviewers check it.
+- The compiler and the prover know a function by its name only if it is
+  declared `intrinsic`, and a new `intrinsic` needs Niklas's yes (PLAN.md
+  rule 13). Reviewers look for names.
 - Soundness-relevant spec sections get a Lean 4 theorem statement in proofs/;
   unproved obligations are tracked like failing tests.
