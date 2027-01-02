@@ -1,0 +1,3 @@
+value Keeps {
+    how: function(Torn): Int
+}

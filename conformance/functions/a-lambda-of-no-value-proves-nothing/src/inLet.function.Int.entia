@@ -1,0 +1,11 @@
+function inLet(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+    ensures {
+        zero: result = 0
+    }
+
+    let m := lambda t: Torn => rest(n) + t.low
+    return n
+}

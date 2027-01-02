@@ -1585,6 +1585,94 @@ fn loops_in_each_other_stay_within_budget() {
     assert!(took < std::time::Duration::from_secs(10), "{:?}", took);
 }
 
+/// Performance budget (PLAN.md rule 5, SPEC.md §7.46.25): what a lambda needs takes
+/// about as long to prove as the same in a `for each`. A lambda that is not right for
+/// anything it may be given is not searched for a proof of that first.
+#[test]
+fn lambdas_take_no_longer_than_loops() {
+    const PICKS: &str = "products |> any(lambda product =>\n            product.key = line.product \
+         and product.choices |> any(lambda choice => choice.key = line.choice))";
+    let once = "once: products |> areUnique(lambda product => product.key)";
+    let check = |name: &str, uses: &str, knows: bool, body: fn(usize) -> String| {
+        let dir = scratch(name);
+        let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        write(
+            "imports.entia",
+            &format!(
+                "import standard {{\n    value Bool\n    value Int\n    value String\n    \
+                 operator \"and\"(Bool, Bool)\n    operator \"=\"(Item, Item)\n    \
+                 operator \"+\"(Int, Int)\n}}\n\nimport standard.collections {{\n    \
+                 type List\n    function allPaired(List, List, function)\n    \
+                 function any(List, function)\n    function areUnique(List, function)\n    \
+                 function first(List, function)\n    function {uses}\n}}\n"
+            ),
+        );
+        write(
+            "Choice.value.entia",
+            "value Choice {\n    key: String\n    price: Int\n}\n",
+        );
+        write(
+            "Product.value.entia",
+            "value Product {\n    key: String\n    choices: List<Choice>\n}\n",
+        );
+        write(
+            "Line.value.entia",
+            "value Line {\n    product: String\n    choice: String\n}\n",
+        );
+        write(
+            "eachPicksOne.function.List.List.entia",
+            "function eachPicksOne(products: List<Product>, lines: List<Line>): Bool {\n    \
+             return products |> allPaired(lines, lambda product, line =>\n        \
+             product.key = line.product and product.choices |> any(lambda choice => \
+             choice.key = line.choice))\n}\n",
+        );
+        write(
+            "priceOf.function.List.Line.entia",
+            &format!(
+                "function priceOf(products: List<Product>, line: Line): Int {{\n    requires {{\n        \
+                 isChoice: {PICKS}\n        {once}\n    }}\n\n    \
+                 let product := products |> first(lambda product => product.key = line.product)\n    \
+                 let choice := product.choices |> first(lambda choice => choice.key = line.choice)\n    \
+                 return choice.price\n}}\n"
+            ),
+        );
+        let picks = match knows {
+            true => "        eachPicksOne: eachPicksOne(products, lines)\n",
+            false => "",
+        };
+        for k in 0..24 {
+            write(
+                &format!("pricesOf{k}.function.List.List.entia"),
+                &format!(
+                    "function pricesOf{k}(products: List<Product>, lines: List<Line>): List<Int> {{\n    \
+                     requires {{\n{picks}        {once}\n    }}\n\n{}}}\n",
+                    body(k)
+                ),
+            );
+        }
+        let ((code, out, _), took) = timed(|| entia_in(&dir, &["check"]));
+        assert_eq!(code, i32::from(!knows), "{out}");
+        took
+    };
+    let in_loops = |k| {
+        format!(
+            "    var out: List<Int> := []\n    for each line in lines {{\n        \
+             out := out |> append(priceOf(products, line) + {k})\n    }}\n    return out\n"
+        )
+    };
+    let in_lambdas =
+        |k| format!("    return lines |> select(lambda line => priceOf(products, line) + {k})\n");
+    // Also where what it needs is not known, and the program is refused.
+    for (knows, name) in [(true, "right"), (false, "wrong")] {
+        let uses = "append(List, Item)";
+        let loops = check(&format!("{name}-in-loops"), uses, knows, in_loops);
+        let uses = "select(List, function)";
+        let lambdas = check(&format!("{name}-in-lambdas"), uses, knows, in_lambdas);
+        let allowed = loops * 2 + std::time::Duration::from_secs(1);
+        assert!(lambdas < allowed, "{name}: {lambdas:?}, {loops:?} in loops");
+    }
+}
+
 /// Performance budget (PLAN.md rule 5, SPEC.md §7.46.11): what a long body
 /// leaves grows with its length, not with the ways through it, also where
 /// every line reads what the one above it left.

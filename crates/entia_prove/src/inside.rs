@@ -303,9 +303,10 @@ impl Lambdas {
             let (asked, other): (Vec<_>, Vec<_>) =
                 all.into_iter().partition(|d| reported_key(d).is_some());
             outcome.diagnostics = other;
-            if !asked.is_empty() {
-                open.insert(function, asked);
-            }
+            match asked.is_empty() {
+                true => open.remove(&function),
+                false => open.insert(function, asked),
+            };
         }
         Lambdas {
             open,
@@ -336,9 +337,25 @@ impl Lambdas {
         constants.iter().copied().filter(writes).collect()
     }
 
-    /// What was reported of those that nothing in `program` gives or keeps in a way that
-    /// is known here: there is none.
-    pub(super) fn written_nowhere(&self, program: &Program) -> Vec<Diagnostic> {
+    /// `open`, with those of these that are written in them.
+    pub(super) fn with_written(
+        &self,
+        program: &Program,
+        mut open: BTreeSet<usize>,
+    ) -> BTreeSet<usize> {
+        let mut left: Vec<usize> = open.iter().copied().collect();
+        while let Some(k) = left.pop() {
+            let all = all_of_function(&program.functions[k]);
+            let written = self.creations(all, &self.given[k]);
+            let written = written.into_iter().flat_map(|(_, made)| made);
+            left.extend(written.filter(|f| open.insert(*f)));
+        }
+        open
+    }
+
+    /// Those that nothing in `program` gives or keeps in a way that is known here: there
+    /// is none.
+    pub(super) fn written_nowhere(&self, program: &Program) -> BTreeSet<usize> {
         let mut left: BTreeSet<usize> = self.open.keys().copied().collect();
         for (_, all, which) in bodies_of(program) {
             let given = which.map_or(&NOTHING, |k| &self.given[k]);
@@ -346,7 +363,39 @@ impl Lambdas {
                 left.retain(|f| !made.contains(f));
             }
         }
-        self.reported(left).cloned().collect()
+        left
+    }
+
+    /// Leaves in `outcomes` only those to prove again that go by a lambda of which something
+    /// else is proved than `before`, when they were proved. The others stay as they are, and
+    /// say of what is not asked there what is now reported of it.
+    pub(super) fn keep_same(
+        &self,
+        before: &Lambdas,
+        program: &Program,
+        outcomes: &mut [Vec<Outcome>],
+    ) {
+        let keys = |lambdas: &Lambdas, f: usize| -> Vec<Key> {
+            lambdas.reported([f]).filter_map(reported_key).collect()
+        };
+        let same = |f: &usize| {
+            let (now, was) = (keys(self, *f), keys(before, *f));
+            now.iter().all(|key| was.contains(key)) && was.iter().all(|key| now.contains(key))
+        };
+        for outcome in outcomes.iter_mut().flatten() {
+            let goes_by = before.with_written(program, outcome.lambdas.clone());
+            if !goes_by.iter().all(same) {
+                continue;
+            }
+            outcome.lambdas.clear();
+            for f in goes_by {
+                let all = outcome.diagnostics.len();
+                (outcome.diagnostics).retain(|d| !before.reported([f]).any(|was| was == d));
+                if outcome.diagnostics.len() < all {
+                    outcome.diagnostics.extend(self.reported([f]).cloned());
+                }
+            }
+        }
     }
 
     fn is_open(&self, function: usize) -> bool {
@@ -354,7 +403,7 @@ impl Lambdas {
     }
 
     /// What was reported of `functions`.
-    fn reported(
+    pub(super) fn reported(
         &self,
         functions: impl IntoIterator<Item = usize>,
     ) -> impl Iterator<Item = &Diagnostic> {
@@ -400,6 +449,19 @@ pub(super) struct Written {
 impl Written {
     fn is_asked(&self, at: usize) -> bool {
         self.asked.contains(&at) && !self.not_all.contains(&at)
+    }
+
+    /// Those that were asked of what is written in `subject`, and those that were not.
+    pub(super) fn all_asked(
+        &self,
+        program: &Proving<'_>,
+        subject: &Subject<'_>,
+    ) -> BTreeSet<usize> {
+        let (all, given) = of_subject(program, subject);
+        let written = program.lambdas.creations(all, given);
+        (written.into_iter().flat_map(|(_, made)| made))
+            .chain(self.calls.iter().map(|(function, _)| *function))
+            .collect()
     }
 
     /// What was reported of those written in `subject` that are not asked there.
@@ -563,24 +625,24 @@ impl<'p> Unit<'p> {
     fn ask_any(&mut self, function: usize, held: Vec<Sym>, to: &BTreeSet<usize>, facts: &[String]) {
         let callee = self.function(function);
         let names = callee.params.len() - held.len();
+        // There may be no value of its types: what is said of these is so only where it is
+        // called, of which nothing else knows.
+        self.fresh += 1;
+        let called = self.constant(&format!("called {}", self.fresh), "Bool", None);
+        self.guards.push(called.clone());
+        let facts = &[facts, &[called]].concat();
         let mut args: Vec<Sym> = Vec::new();
         for (param, ty) in callee.params.iter().zip(&callee.refined.params).take(names) {
             self.fresh += 1;
             let name = format!("{} {}", param.name, self.fresh);
-            let first = self.shown.len();
-            let any = self.any(ty, &name, true);
+            // An example says it where it is asked about ([`Inside::shown`]).
+            let any = self.any(ty, &name, false);
             self.known_valid(ty, &any);
-            // An example says it as it is written, where nothing else has that name.
-            let (others, its) = self.shown.split_at_mut(first);
-            if !(others.iter()).any(|(_, shown)| shown.contains(param.name.as_str())) {
-                for (_, shown) in its {
-                    *shown = shown.replacen(&name, &param.name, 1);
-                }
-            }
             args.push(any);
         }
         args.extend(held);
         self.ask_through(function, args, to, facts);
+        self.guards.pop();
     }
 
     /// Reads the body of `function` as it is when it is proved, for where it calls `to` and
