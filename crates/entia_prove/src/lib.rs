@@ -6777,8 +6777,7 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         (from, to): (&str, &str),
         changes: &Changes<'_>,
-        told: Option<Left<'_>>,
-        group: &[usize],
+        (group, told): (&[usize], Option<Left<'_>>),
         other: &mut Vec<usize>,
     ) -> Option<Vec<(usize, Sym)>> {
         // This reading of the loop (one body may be read for many calls).
@@ -10773,11 +10772,12 @@ impl Lemma {
 
 /// Looks for a proof of a lemma in `budget` steps, with only the facts nearest to what
 /// is asked: it is then found, or not, whatever else there is to know (SPEC.md §7.43.5).
+/// Then with what the sums say of their rounds that count (§7.46.26).
 fn solve_near(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
     let near = [
         near::nearest(script),
         sums.with_near_firsts(script),
-        sums.with_near_two(script),
+        sums.with_counted(script),
     ];
     (near.into_iter().flatten())
         .find_map(|more| proved_plainly(&more, budget))
@@ -10787,8 +10787,7 @@ fn solve_near(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
 }
 
 /// Looks for a proof of a lemma only, with a tenth of the budget: first with the
-/// nearest facts, then without what the sums say of their rounds that count (SPEC.md
-/// §7.46.26), then with it.
+/// nearest facts and what the sums say of their rounds that count, then as it is.
 fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
     if sums.lemmas.tried(script) {
         return Answer::Unknown;
@@ -10799,18 +10798,13 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
     if sums.lemmas.failed(goal_of(script)) {
         return Answer::Unknown;
     }
-    let mut answer = Answer::Unknown;
-    let all = [Some(script.to_string()), sums.with_counted(script)];
-    for more in all.into_iter().flatten() {
-        answer = solve_quickly(&more, sums);
-        if let Answer::Proved(used, proved) = answer {
-            let proved = proved.or_else(|| (more != script).then_some(more));
-            return Answer::Proved(used, proved);
-        }
+    let plain = solve_quickly(script, sums);
+    if let Answer::Proved(..) = plain {
+        return plain;
     }
     sums.lemmas.fails(goal_of(script));
     sums.lemmas.not_again(script);
-    answer
+    plain
 }
 
 fn solve_sums_alone(script: &str, sums: &sums::Sums, want: Want) -> Answer {

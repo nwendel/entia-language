@@ -432,6 +432,9 @@ pub(super) fn of_a_round(text: &str) -> bool {
     text.contains(MARK) || text.contains(PICKED)
 }
 
+/// The name of a round, what holds of every round, and what a loop that returns gives.
+type RoundFacts = ((String, Vec<String>), Option<Ending>);
+
 /// What is read of one round of a loop: given the slots before and after it,
 /// and the name of the round.
 type ReadRound<'a, 'p, T> = dyn FnMut(&mut Unit<'p>, [&Env<'p>; 2], &str) -> Option<T> + 'a;
@@ -1285,7 +1288,7 @@ impl<'p> Unit<'p> {
         let mut facts = one(self, None);
         // Where that hangs on what the rounds before left, and that is known, the round
         // is read with it.
-        let hangs = |unit: &Self, facts: &Option<((String, Vec<String>), Option<Ending>)>| {
+        let hangs = |unit: &Self, facts: &Option<RoundFacts>| {
             facts.as_ref().is_some_and(|((_, facts), ending)| {
                 facts.iter().any(|fact| fact.contains(MARK))
                     || ending.as_ref().is_some_and(|ending| {
@@ -1490,7 +1493,7 @@ impl<'p> Unit<'p> {
                 let mut other = Vec::new();
                 let known = unit.attempt(|unit| match added {
                     true => unit.added(env, parts, range, changes, told, group),
-                    false => unit.picked(env, parts, range, changes, told, group, &mut other),
+                    false => unit.picked(env, parts, range, changes, (group, told), &mut other),
                 });
                 (known, other)
             };

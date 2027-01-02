@@ -8837,6 +8837,8 @@ Each of these is now proved from each of the others, for any list and any key, a
 
 A loop that says it in a way that neither rule reads needs its `invariants`, as before.
 
+**Not proved**, and `E0311`: a key that is a list or has one in it, for most of these forms; that two such keys are equal is something to prove of every item in them.
+
 **[Lean: `Entia.Sums.two_rounds`: the two rounds exist, for every value of what the count is told; `Entia.Sums.steps_two_points`: two rounds that count give at least 2; `Entia.Sums.steps_within`: what is counted before a round is at most the whole. That a loop that ends at an earlier round leaves what its rounds up to there do, and so what the loop returns: `Entia.Rounds.returns_known`.]**
 
 **[Lean: `Entia.Given.runs_iff_called`: a body ends well exactly where the function it is given does for everything the body calls it with; `Entia.Given.runs_of_any` for one that is kept.]**

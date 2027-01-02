@@ -3778,7 +3778,6 @@ impl Tries {
         let scripts = [
             (nearest.clone(), Models::None),
             (sums.with_near_firsts(&script), Models::None),
-            (sums.with_near_two(&script), Models::None),
             (sums.with_counted(&script), Models::None),
             (nearest, Models::Few),
             (Some(script), Models::Few),

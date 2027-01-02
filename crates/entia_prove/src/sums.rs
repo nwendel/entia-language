@@ -4007,12 +4007,6 @@ impl Sums {
         firsts.or(two)
     }
 
-    /// [`Sums::with_two`], with only the facts nearest to the goal.
-    pub fn with_near_two(&self, script: &str) -> Option<String> {
-        let two = self.with_two(script)?;
-        near::nearest(&two).or(Some(two))
-    }
-
     /// `script` with what its sums of 0s and 1s say of two rounds. `None` when that is nothing.
     pub fn with_two(&self, script: &str) -> Option<String> {
         let there: HashSet<&str> = names_of(script).collect();
