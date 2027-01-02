@@ -13106,6 +13106,7 @@ pub fn prove_part_with(
         }
         if !open.is_empty() {
             let open = lambdas.with_written(whole, open);
+            let before = lambdas.clone();
             for group in &groups {
                 let group: BTreeSet<usize> = group.intersection(&open).copied().collect();
                 let mut of_group = passes.prove(Which::Only(&group), &lambdas);
@@ -13113,6 +13114,8 @@ pub fn prove_part_with(
                 lambdas = Arc::new(lambdas.with_open(group.iter().copied().zip(of_each)));
                 outcomes.extend(of_group);
             }
+            lambdas.keep_same(&before, whole, &mut of_bodies);
+            lambdas.keep_same(&before, whole, &mut constants);
             passes.prove_with_lambdas(Which::But(&made), &lambdas, &mut of_bodies);
             moved = Arc::new(lambdas.moved_to(as_written));
             of_constants.prove_with_lambdas(Which::Written(&writes), &moved, &mut constants);

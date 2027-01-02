@@ -1,0 +1,9 @@
+value Torn {
+    low: Int
+    high: Int
+
+    invariants {
+        above: low > high
+        below: low < high
+    }
+}
