@@ -8759,7 +8759,8 @@ function optionOf(texts: List<QuestionText>, position: Int, picked: Int): Questi
 - **Everywhere a promise is said of every item**: the invariants of a value, a refinement, a case of a choice, what an option holds and an entity in an aggregate; where an action or a constructor has to keep the invariants of every entity in a list; and
   a value that contains itself (§7.46.14), whose parts are at a position in each of several lists: what is named is then a function of all those positions.
 - **So two made lists compared with `=`** say the same of an item as of a value by itself: as many items, and equal ones at each position, for any function that makes them and at every depth of lists in lists.
-- Only where it is needed: a promise that calls no such function is read as before.
+- **Only where it is needed.** A body is first read with such calls as the same function on the same arguments. What is not soon proved so is read again with what they give, then once more without it and with all the time a proof may take, and at last with guesses (§7.46.16), without it and with it.
+  So what was proved without is still proved: what calls give can be much to read (that each key of a list comes once, said with `countBy`), and a proof that needs none of it may be lost among it. What was proved in one reading is not asked again in the next.
 
 **Not yet**, and `E0311`: unique keys said by position (`i >= 0 and ... and not (i = j) implies not (... = ...)`) of a list inside another list, and a lambda that needs what is known around it, such as that `position` is in the list for
 `(texts |> at(position)).texts |> all(lambda text => not (isOpen(text)))` with `isOpen` given as a parameter that the value holds. Both are steps of their own in PLAN.md.

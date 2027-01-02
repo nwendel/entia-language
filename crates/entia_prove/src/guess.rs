@@ -14,6 +14,18 @@ use entia_check::run::ArithOp;
 use std::borrow::Cow;
 use std::cell::RefCell;
 
+/// How a call is read where every item of a list is said to keep something
+/// ([`Unit::every_item`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Items {
+    /// By its arguments alone; a proof that is not found soon is left for the others.
+    First,
+    /// For what it gives, as in a round of a loop.
+    InRounds,
+    /// By its arguments alone.
+    ByCalls,
+}
+
 /// A program that is proved, with what the rounds of its loops keep.
 pub(super) struct Proving<'a> {
     program: &'a Program,
@@ -21,6 +33,7 @@ pub(super) struct Proving<'a> {
     /// Whether what is proved was not proved without guesses: most of the
     /// proofs that they give are short.
     pub(super) again: bool,
+    pub(super) items: Items,
     /// The lemmas that were not proved without guesses, by what they ask.
     pub(super) lemmas: Lemmas,
 }
@@ -84,7 +97,16 @@ impl<'a> Proving<'a> {
             program,
             kept: Rounds::new(),
             again: false,
+            items: Items::First,
             lemmas: Lemmas::default(),
+        }
+    }
+
+    /// The same program with calls read as `items` says.
+    pub(super) fn reading(&self, items: Items) -> Self {
+        Proving {
+            items,
+            ..self.with(self.kept.clone())
         }
     }
 
@@ -93,6 +115,7 @@ impl<'a> Proving<'a> {
             program: self.program,
             kept,
             again: self.again,
+            items: self.items,
             lemmas: self.lemmas.clone(),
         }
     }
@@ -3674,17 +3697,17 @@ fn keep_proved(program: &Proving<'_>, asked: Vec<(At, OfBody)>) -> (Rounds, Vec<
         let found = found.into_inner().expect("no proof panicked");
         kept.extend(found.expect("every proof ran"));
     }
-    let proved = outcomes.into_iter().flat_map(|(_, proved)| proved);
+    let proved = outcomes.into_iter().flat_map(|outcome| outcome.proved);
     (kept, proved.collect())
 }
 
 /// What the rounds keep of the loops of actions that call actions (SPEC.md
 /// §7.13.5): of the invariants of the aggregate those that are proved to be
 /// kept. With what was proved.
-pub(super) fn with_kept_rounds(program: &Program) -> (Proving<'_>, Vec<certify::Proved>) {
+pub(super) fn with_kept_rounds(program: Proving<'_>) -> (Proving<'_>, Vec<certify::Proved>) {
     let mut asked = Vec::new();
-    for at in At::all(program) {
-        let function = at.function(program);
+    for at in At::all(program.program) {
+        let function = at.function(program.program);
         let mut loops = Vec::new();
         every_statement(&function.body, &mut |s| {
             if let FnStmt::For { slot, keeps, .. } = s
@@ -3706,7 +3729,6 @@ pub(super) fn with_kept_rounds(program: &Program) -> (Proving<'_>, Vec<certify::
             asked.push((at, (loops, Vec::new())));
         }
     }
-    let program = Proving::of(program);
     if asked.is_empty() {
         return (program, Vec::new());
     }
