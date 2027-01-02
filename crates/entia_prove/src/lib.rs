@@ -12327,7 +12327,7 @@ fn prove_subject(
         proved,
         resting,
         all,
-    } = match program.again {
+    } = match program.again || program.briefly {
         true => joins::InRows::default(),
         false => joins::proved_in_rows(program, subject, settled, &mut compared),
     };
@@ -12530,6 +12530,18 @@ fn prove_subject(
         // What is read of the body may be less than what a run makes: an example
         // is shown when a run breaks the rule too (SPEC.md §7.46.15).
         let run_on = !unit.reads_all(obligation, &script);
+        if program.briefly && tried.is_none() {
+            match solve_near(&script, &unit.sums, BUDGET / 25) {
+                Answer::Proved(used, proved) if !fragile(used) => {
+                    let proved = proved.unwrap_or(script);
+                    certify::record(file, span, &what, Some(&rule), &proved);
+                }
+                _ => out.push(
+                    Diagnostic::new(Code::CannotProve, file, span, what).with_rule(rule, vec![]),
+                ),
+            }
+            continue;
+        }
         // No proof is looked for of what is tried where there plainly is none.
         if let Some(need) = tried
             && unit.is_open(obligation, &script)
@@ -12795,6 +12807,9 @@ fn prove_subject(
                 .with_rule(rule, Vec::new()),
             ),
             Answer::Unknown => {
+                if obligation.called_with.is_some() {
+                    lambdas_open(&unit, program, subject);
+                }
                 let mut diagnostic = Diagnostic::new(
                     Code::CannotProve,
                     file,
@@ -12850,7 +12865,11 @@ fn prove_subject(
     }
     // What is not asked where it is written is reported as it was of any values.
     if let Some(written) = &unit.written {
+        let before = out.len();
         out.extend(written.left_out(program, subject));
+        if out.len() > before {
+            lambdas_open(&unit, program, subject);
+        }
     }
     // What it leaves to its callers, and no call can give it.
     let open = (wanted.iter()).filter_map(|(id, proved)| (!proved).then_some(*id));
@@ -12867,6 +12886,12 @@ fn prove_subject(
     }
     let proved = wanted.into_iter().filter(|(_, proved)| *proved);
     follow(program, subject, settled, proved.map(|(id, _)| id));
+}
+
+/// Says that what a lambda in `subject` needs is not proved there, as `unit` read it.
+fn lambdas_open(unit: &Unit<'_>, program: &Proving<'_>, subject: &Subject<'_>) {
+    let written = unit.written.as_ref().expect("it asks");
+    LAMBDAS_OPEN.with_borrow_mut(|open| open.extend(written.all_asked(program, subject)));
 }
 
 /// The need of `function` with this `need_id`.
@@ -13038,7 +13063,10 @@ pub fn prove_part_with(
     // In a turn of its own: what is found here changes no proof.
     let failing_jobs = failing_jobs(&program, part, &failing);
     let rest = Which::But(&made);
-    let rest: usize = (proofs(&program, part, &settled, rest).iter().map(Vec::len)).sum();
+    let rest: usize = (proofs(&program, part, &settled, rest, None)
+        .iter()
+        .map(Vec::len))
+    .sum();
     let total = made.len() + rest + failing_jobs.len();
     progress(Progress { done: 0, total });
     let done = std::sync::atomic::AtomicUsize::new(0);
@@ -13053,39 +13081,65 @@ pub fn prove_part_with(
         one_more: &one_more,
         program: program.asking(&lambdas),
         in_rounds: None,
+        only: None,
         proved: Vec::new(),
     };
     let mut outcomes: Vec<Vec<Outcome>> = Vec::new();
     let mut out = Vec::new();
-    // What is written where it is given first, and what is not proved of it for
-    // whatever it may be given there (SPEC.md §7.46.25).
+    // What is written where it is given first, and what is not soon proved of it for
+    // whatever it may be given there (SPEC.md §7.46.25). Most that is so for anything is
+    // proved in few steps, and a long search for what is not would find nothing.
     let mut lambdas = lambdas;
     for group in &groups {
-        let mut of_group = passes.prove(Which::Only(group), &lambdas);
+        let mut of_group = passes.prove_briefly(Which::Only(group), &lambdas);
         let of_each = of_group.iter_mut().flatten();
         lambdas = Arc::new(lambdas.with_open(group.iter().copied().zip(of_each)));
         outcomes.extend(of_group);
     }
-    outcomes.extend(passes.prove(Which::But(&made), &lambdas));
-    proved.extend(passes.proved);
+    let mut of_bodies = passes.prove(Which::But(&made), &lambdas);
     if !lambdas.all_proved() {
         let as_written = inside::as_written(given);
         let as_written = &*boxed::boxed(&as_written);
-        let lambdas = Arc::new(lambdas.moved_to(as_written));
-        let writes = lambdas.written_by(as_written, constants);
-        let mut passes = Passes {
+        let mut moved = Arc::new(lambdas.moved_to(as_written));
+        let writes = moved.written_by(as_written, constants);
+        let mut of_constants = Passes {
             whole: as_written,
             part: Part::Only(&[]),
             settled: &settled,
             one_more: &|| {},
             program: Proving::of(as_written),
             in_rounds: None,
+            only: None,
             proved: Vec::new(),
         };
-        outcomes.extend(passes.prove(Which::Written(&writes), &lambdas));
-        proved.extend(passes.proved);
-        out.extend(lambdas.written_nowhere(as_written));
+        let mut constants = of_constants.prove(Which::Written(&writes), &moved);
+        // What is not proved where it is written may be so for anything, with a longer search.
+        let mut open = moved.written_nowhere(as_written);
+        for outcome in of_bodies.iter().chain(&constants).flatten() {
+            open.extend(&outcome.lambdas);
+        }
+        if !open.is_empty() {
+            let open = lambdas.with_written(whole, open);
+            let before = lambdas.clone();
+            for group in &groups {
+                let group: BTreeSet<usize> = group.intersection(&open).copied().collect();
+                let mut of_group = passes.prove(Which::Only(&group), &lambdas);
+                let of_each = of_group.iter_mut().flatten();
+                lambdas = Arc::new(lambdas.with_open(group.iter().copied().zip(of_each)));
+                outcomes.extend(of_group);
+            }
+            lambdas.keep_same(&before, whole, &mut of_bodies);
+            lambdas.keep_same(&before, whole, &mut constants);
+            passes.prove_with_lambdas(Which::But(&made), &lambdas, &mut of_bodies);
+            moved = Arc::new(lambdas.moved_to(as_written));
+            of_constants.prove_with_lambdas(Which::Written(&writes), &moved, &mut constants);
+        }
+        outcomes.extend(constants);
+        proved.extend(of_constants.proved);
+        out.extend(moved.reported(moved.written_nowhere(as_written)).cloned());
     }
+    outcomes.extend(of_bodies);
+    proved.extend(passes.proved);
     let runs: Vec<&Run<'_>> = failing_jobs.iter().collect();
     outcomes.push(in_parallel(&runs, &one_more));
     drop(failing_jobs);
@@ -13118,17 +13172,58 @@ struct Passes<'a, 's> {
     program: Proving<'a>,
     /// With calls read for what they give, once it is wanted.
     in_rounds: Option<Proving<'a>>,
+    /// Only these of the proofs, each by its turn and its place in it.
+    only: Option<HashSet<(usize, usize)>>,
     proved: Vec<certify::Proved>,
 }
 
 impl<'a> Passes<'a, '_> {
+    /// What of `which` is proved in few steps.
+    fn prove_briefly(&self, which: Which<'_>, lambdas: &Arc<inside::Lambdas>) -> Vec<Vec<Outcome>> {
+        let mut program = self.program.asking(lambdas);
+        program.briefly = true;
+        (proofs(&program, self.part, self.settled, which, None).iter())
+            .map(|jobs| {
+                let runs: Vec<&Run<'_>> = jobs.iter().map(|job| &job.run).collect();
+                in_parallel(&runs, self.one_more)
+            })
+            .collect()
+    }
+
+    /// Proves again those of `outcomes`, which are of `which`, where what a lambda needs is
+    /// not proved, now that `lambdas` were proved by themselves.
+    fn prove_with_lambdas(
+        &mut self,
+        which: Which<'_>,
+        lambdas: &Arc<inside::Lambdas>,
+        outcomes: &mut [Vec<Outcome>],
+    ) {
+        let mut places = Vec::new();
+        for (turn, of_turn) in outcomes.iter().enumerate() {
+            let open = of_turn.iter().enumerate();
+            let open = open.filter(|(_, outcome)| !outcome.lambdas.is_empty());
+            places.extend(open.map(|(k, _)| (turn, k)));
+        }
+        if places.is_empty() {
+            return;
+        }
+        self.only = Some(places.iter().copied().collect());
+        let again = self.prove(which, lambdas);
+        self.only = None;
+        for ((turn, k), again) in places.into_iter().zip(again.into_iter().flatten()) {
+            outcomes[turn][k] = again;
+        }
+    }
+
     /// Proves `which`, in turns, where those of `lambdas` that are not proved are asked
     /// where they are given.
     fn prove(&mut self, which: Which<'_>, lambdas: &Arc<inside::Lambdas>) -> Vec<Vec<Outcome>> {
         let (part, settled) = (self.part, self.settled);
         let program = self.program.asking(lambdas);
         let by_calls = program.reading(Items::ByCalls);
-        let turns = proofs(&program, part, settled, which);
+        let only = self.only.clone();
+        let only = only.as_ref();
+        let turns = proofs(&program, part, settled, which, only);
         let mut in_rounds: Option<Proving<'_>> = None;
         let mut outcomes: Vec<Vec<Outcome>> = Vec::new();
         for (turn, jobs) in turns.iter().enumerate() {
@@ -13138,11 +13233,11 @@ impl<'a> Passes<'a, '_> {
             let left: Vec<bool> = outcomes_here.iter().map(|outcome| outcome.left).collect();
             if outcomes_here.iter().any(Outcome::wants_more) {
                 let with_more = in_rounds.get_or_insert_with(|| self.in_rounds().asking(lambdas));
-                let again = proofs(with_more, part, settled, which);
+                let again = proofs(with_more, part, settled, which, only);
                 prove_again(&again[turn], &mut outcomes_here, |_, o| o.wants_more());
             }
             if (outcomes_here.iter().zip(&left)).any(|(o, left)| *left && o.open() > 0) {
-                let again = proofs(&by_calls, part, settled, which);
+                let again = proofs(&by_calls, part, settled, which, only);
                 prove_again(&again[turn], &mut outcomes_here, |k, o| {
                     left[k] && o.open() > 0
                 });
@@ -13220,7 +13315,7 @@ impl<'a> Passes<'a, '_> {
             .filter_map(|(place, helps)| helps.then_some(place))
             .collect();
         if !helped.is_empty() {
-            let again = proofs(&program, self.part, self.settled, which);
+            let again = proofs(&program, self.part, self.settled, which, self.only.as_ref());
             for (turn, (jobs, outcomes)) in again.iter().zip(outcomes).enumerate() {
                 prove_again(jobs, outcomes, |k, _| helped.contains(&(turn, k)));
             }
@@ -13236,6 +13331,10 @@ thread_local! {
 
     /// Whether it was left for that ([`Items::First`]).
     static LEFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+
+    /// The lambdas that it asked, where what one of them needs is not proved.
+    static LAMBDAS_OPEN: std::cell::RefCell<BTreeSet<usize>> =
+        const { std::cell::RefCell::new(BTreeSet::new()) };
 }
 
 /// What a proof says and what it proved.
@@ -13246,6 +13345,8 @@ struct Outcome {
     read_alone: bool,
     /// Whether it ended before all was tried (`LEFT`).
     left: bool,
+    /// The lambdas that may have to be proved by themselves (`LAMBDAS_OPEN`).
+    lambdas: BTreeSet<usize>,
 }
 
 impl Outcome {
@@ -13296,12 +13397,19 @@ fn proofs<'p>(
     part: Part<'p>,
     settled: &'p Settled,
     which: Which<'p>,
+    only: Option<&HashSet<(usize, usize)>>,
 ) -> Vec<Vec<Job<'p>>> {
     let mut turns = match which {
         Which::Only(_) | Which::Written(_) => Vec::new(),
         Which::But(_) => body_jobs(program, part, settled),
     };
     turns.push(jobs(program, part, settled, which));
+    if let Some(only) = only {
+        for (turn, jobs) in turns.iter_mut().enumerate() {
+            let mut k = 0..;
+            jobs.retain(|_| only.contains(&(turn, k.next().expect("endless"))));
+        }
+    }
     turns
 }
 
@@ -13347,12 +13455,14 @@ fn in_parallel(jobs: &[&Run<'_>], done: &(dyn Fn() + Sync)) -> Vec<Outcome> {
             // (SPEC.md §7.59.2).
             READ_ALONE.set(false);
             LEFT.set(false);
+            LAMBDAS_OPEN.take();
             let (diagnostics, proved) = certify::collect(run);
             let outcome = Outcome {
                 diagnostics,
                 proved,
                 read_alone: READ_ALONE.get(),
                 left: LEFT.get(),
+                lambdas: LAMBDAS_OPEN.take(),
             };
             results.lock().expect("no proof panicked")[k] = Some(outcome);
             done();

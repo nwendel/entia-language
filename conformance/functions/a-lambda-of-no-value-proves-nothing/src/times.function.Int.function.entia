@@ -1,0 +1,6 @@
+function times(n: Int, how: function(Torn): Int): Int {
+    if n <= 0 {
+        return 0
+    }
+    return times(n - 1, how)
+}

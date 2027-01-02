@@ -1,0 +1,62 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "A lambda that is kept, or given to a function that calls itself, may be called with anything of its types. Where no value is of them, that says nothing of the function it is written in: its promise stays false.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0306",
+      "file": "Torn.value.entia",
+      "line": 7,
+      "column": 9,
+      "related": [
+        "Torn.value.entia:6:9"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "givenToOne.function.Int.entia",
+      "line": 6,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inField.function.Int.entia",
+      "line": 10,
+      "column": 12,
+      "related": [
+        "inField.function.Int.entia:6:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "inLet.function.Int.entia",
+      "line": 10,
+      "column": 12,
+      "related": [
+        "inLet.function.Int.entia:6:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "inList.function.Int.entia",
+      "line": 10,
+      "column": 12,
+      "related": [
+        "inList.function.Int.entia:6:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "later.function.Int.entia",
+      "line": 11,
+      "column": 16,
+      "related": [
+        "later.function.Int.entia:6:9"
+      ]
+    }
+  ]
+}

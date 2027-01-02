@@ -1,0 +1,11 @@
+function inList(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+    ensures {
+        zero: result = 0
+    }
+
+    let m: List<function(Torn): Int> := [lambda t => rest(n) + t.low]
+    return n
+}

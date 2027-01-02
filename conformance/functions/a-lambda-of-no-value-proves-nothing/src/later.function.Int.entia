@@ -1,0 +1,14 @@
+function later(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+    ensures {
+        zero: result = 0
+    }
+
+    if n > 7 {
+        let m := lambda t: Torn => rest(n) + t.low
+        return n
+    }
+    return 0
+}

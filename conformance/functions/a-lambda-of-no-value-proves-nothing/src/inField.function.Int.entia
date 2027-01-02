@@ -1,0 +1,11 @@
+function inField(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+    ensures {
+        zero: result = 0
+    }
+
+    let m := Keeps { how := lambda t => rest(n) + t.low }
+    return n
+}
