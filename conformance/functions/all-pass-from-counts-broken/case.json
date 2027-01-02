@@ -8,23 +8,33 @@
   "diagnostics": [
     {
       "code": "E0310",
-      "file": "allButOne.function.List.entia"
+      "file": "allButOne.function.List.entia",
+      "line": 7,
+      "column": 9
     },
     {
       "code": "E0310",
-      "file": "asManyOfAnother.function.List.List.entia"
+      "file": "asManyOfAnother.function.List.List.entia",
+      "line": 7,
+      "column": 9
     },
     {
       "code": "E0310",
-      "file": "asManyOfEach.function.List.entia"
+      "file": "asManyOfEach.function.List.entia",
+      "line": 7,
+      "column": 9
     },
     {
       "code": "E0310",
-      "file": "onePart.function.List.entia"
+      "file": "onePart.function.List.entia",
+      "line": 7,
+      "column": 9
     },
     {
       "code": "E0310",
-      "file": "pointsAddUp.function.List.entia"
+      "file": "pointsAddUp.function.List.entia",
+      "line": 7,
+      "column": 9
     }
   ]
 }
