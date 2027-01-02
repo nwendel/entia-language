@@ -1,0 +1,11 @@
+function either(questions: List<Question>): Int {
+    requires {
+        given: questions |> where(lambda question => question.open or question.late) |> count() = questions |> count()
+    }
+
+    ensures {
+        claim: questions |> all(lambda question => question.open or question.late)
+    }
+
+    return 1
+}

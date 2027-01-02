@@ -533,6 +533,34 @@ theorem sumRange_le [LE α] [Std.IsPreorder α] [OrderedAdd α]
       exact OrderedAdd.add_le_add (ih (by omega)) (h (lo + n) (by omega) (by omega))
   exact this _ (by omega)
 
+/-- And then by no less than any one of its terms is: so where the two sums are
+the same, each of their terms is. As many items that pass as there are items is
+that all of them pass, and no item that passes that none does (SPEC.md §7.46.23). -/
+theorem sumRange_le_by [LE α] [Std.IsPreorder α] [OrderedAdd α]
+    (f g : Int → α) (lo hi k : Int)
+    (h : ∀ i, lo ≤ i → i ≤ hi → f i ≤ g i) (hlo : lo ≤ k) (hhi : k ≤ hi) :
+    sumRange f lo hi + (g k - f k) ≤ sumRange g lo hi := by
+  have one := sumRange_le (fun i => f i + if i = k then g i - f i else 0) g lo hi (by
+    intro i h1 h2
+    show f i + (if i = k then g i - f i else 0) ≤ g i
+    split
+    · have : f i + (g i - f i) = g i := by grind
+      rw [this]; exact Std.le_refl _
+    · rw [Semiring.add_zero]; exact h i h1 h2)
+  rwa [sumRange_add, sumRange_point (fun i => g i - f i), if_pos ⟨hlo, hhi⟩] at one
+
+/-- As many as the rounds count: every round does. -/
+theorem every_counts (p : Int → Prop) [DecidablePred p] (lo hi : Int)
+    (h : sumRange (fun i => if p i then (1 : Int) else 0) lo hi = max 0 (hi - lo + 1))
+    (k : Int) (hlo : lo ≤ k) (hhi : k ≤ hi) : p k := by
+  have one := sumRange_le_by (fun i => if p i then (1 : Int) else 0) (fun _ => 1) lo hi k
+    (fun i _ _ => by show (if p i then (1 : Int) else 0) ≤ 1; split <;> omega) hlo hhi
+  rw [h, sumRange_count] at one
+  by_cases hp : p k
+  · exact hp
+  · simp only [hp, if_false] at one
+    split at one <;> omega
+
 /-- A sum over some of the numbers of another is at most it, where each of its
 terms is, and what only the other adds is not below 0 (SPEC.md §7.46.19). -/
 theorem sumRange_more [LE α] [Std.IsPreorder α] [OrderedAdd α]

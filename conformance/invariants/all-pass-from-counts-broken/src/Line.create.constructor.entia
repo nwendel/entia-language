@@ -1,0 +1,7 @@
+constructor Line.create(lineId: Identity<Line>, quantity: Int) {
+    return Line {
+        lineId := lineId
+        picked := false
+        quantity := quantity
+    }
+}

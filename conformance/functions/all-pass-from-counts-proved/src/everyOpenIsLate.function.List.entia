@@ -1,0 +1,11 @@
+function everyOpenIsLate(questions: List<Question>): Int {
+    requires {
+        given: questions |> where(isOpen) |> where(isLate) |> count() = questions |> where(isOpen) |> count()
+    }
+
+    ensures {
+        claim: questions |> where(isOpen) |> all(isLate)
+    }
+
+    return 1
+}

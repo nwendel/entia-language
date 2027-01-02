@@ -1,61 +1,11 @@
 # How much of ordinary code is proved, and what is not. Written by `count/count.py --write`.
 
-rewrites        681 of  780  87 %
-select-where    329 of  364  90 %
+rewrites        731 of  780  94 %
+select-where    349 of  364  96 %
 loops           153 of  165  93 %
-all together   1163 of 1309  89 %
+all together   1233 of 1309  94 %
 false ones, all refused: 150
 
-not proved: rewrites/every/function/count=count~all
-not proved: rewrites/every/function/count=count~not-any-not
-not proved: rewrites/every/function/count=count~loop-return
-not proved: rewrites/every/function/count=count~loop-flag
-not proved: rewrites/every/function/count=count~select-all
-not proved: rewrites/every/function/count-not=0~all
-not proved: rewrites/every/function/count-not=0~not-any-not
-not proved: rewrites/every/function/count-not=0~loop-return
-not proved: rewrites/every/function/count-not=0~loop-flag
-not proved: rewrites/every/function/count-not=0~select-all
-not proved: rewrites/every/function/where=count~all
-not proved: rewrites/every/function/where=count~not-any-not
-not proved: rewrites/every/function/where=count~loop-return
-not proved: rewrites/every/function/where=count~loop-flag
-not proved: rewrites/every/function/where=count~select-all
-not proved: rewrites/every/inside/all~where=count
-not proved: rewrites/every/inside/not-any-not~where=count
-not proved: rewrites/every/inside/count=count~all
-not proved: rewrites/every/inside/count=count~not-any-not
-not proved: rewrites/every/inside/count=count~loop-return
-not proved: rewrites/every/inside/count=count~loop-flag
-not proved: rewrites/every/inside/count=count~select-all
-not proved: rewrites/every/inside/count-not=0~all
-not proved: rewrites/every/inside/count-not=0~not-any-not
-not proved: rewrites/every/inside/count-not=0~loop-return
-not proved: rewrites/every/inside/count-not=0~loop-flag
-not proved: rewrites/every/inside/count-not=0~select-all
-not proved: rewrites/every/inside/where=count~all
-not proved: rewrites/every/inside/where=count~not-any-not
-not proved: rewrites/every/inside/where=count~loop-return
-not proved: rewrites/every/inside/where=count~loop-flag
-not proved: rewrites/every/inside/where=count~select-all
-not proved: rewrites/every/inside/loop-return~where=count
-not proved: rewrites/every/inside/loop-flag~where=count
-not proved: rewrites/every/inside/select-all~where=count
-not proved: rewrites/every/call/count=count~all
-not proved: rewrites/every/call/count=count~not-any-not
-not proved: rewrites/every/call/count=count~loop-return
-not proved: rewrites/every/call/count=count~loop-flag
-not proved: rewrites/every/call/count=count~select-all
-not proved: rewrites/every/call/count-not=0~all
-not proved: rewrites/every/call/count-not=0~not-any-not
-not proved: rewrites/every/call/count-not=0~loop-return
-not proved: rewrites/every/call/count-not=0~loop-flag
-not proved: rewrites/every/call/count-not=0~select-all
-not proved: rewrites/every/call/where=count~all
-not proved: rewrites/every/call/where=count~not-any-not
-not proved: rewrites/every/call/where=count~loop-return
-not proved: rewrites/every/call/where=count~loop-flag
-not proved: rewrites/every/call/where=count~select-all
 not proved: rewrites/unique/function/areUnique~loop-seen
 not proved: rewrites/unique/function/select-areUnique~loop-seen
 not proved: rewrites/unique/function/each-count=1~loop-seen
@@ -117,26 +67,6 @@ not proved: select-where/1d-areUnique-positions/3-inside/parameter
 not proved: select-where/1d-areUnique-positions/3-deep/lambda
 not proved: select-where/1d-areUnique-positions/3-deep/named
 not proved: select-where/1d-areUnique-positions/3-deep/parameter
-not proved: select-where/5a-full-all/1-function/named
-not proved: select-where/5a-full-all/1-function/parameter
-not proved: select-where/5a-full-all/2-value/lambda
-not proved: select-where/5a-full-all/2-value/named
-not proved: select-where/5a-full-all/2-value/parameter
-not proved: select-where/5a-full-all/3-inside/named
-not proved: select-where/5a-full-all/3-inside/parameter
-not proved: select-where/5a-full-all/3-deep/lambda
-not proved: select-where/5a-full-all/3-deep/named
-not proved: select-where/5a-full-all/3-deep/parameter
-not proved: select-where/5a-full-all/4-call/named
-not proved: select-where/5a-full-all/4-call/parameter
-not proved: select-where/5a-full-all/5-action/lambda
-not proved: select-where/5a-full-all/5-action/named
-not proved: select-where/5a-full-all/1-function/mixed
-not proved: select-where/5b-all-full/3-inside/named
-not proved: select-where/5b-all-full/3-inside/parameter
-not proved: select-where/5b-all-full/3-deep/lambda
-not proved: select-where/5b-all-full/3-deep/named
-not proved: select-where/5b-all-full/3-deep/parameter
 called false: select-where/3c-first/3-inside/lambda
 called false: select-where/3c-first/3-inside/named
 called false: select-where/3c-first/3-inside/parameter

@@ -1,0 +1,9 @@
+{
+  "milestone": "G36",
+  "spec": [
+    "7.46.23"
+  ],
+  "description": "An order that keeps how many of its lines are picked is ready when that is as many as there are lines: a requirement, an `if` and a count that an action itself changes each give that all lines are picked.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

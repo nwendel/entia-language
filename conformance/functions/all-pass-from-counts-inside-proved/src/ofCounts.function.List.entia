@@ -1,0 +1,11 @@
+function ofCounts(groups: List<Group>): Int {
+    requires {
+        given: groups |> where(lambda group => group.questions |> count(isOpen) = group.questions |> count()) |> count() = groups |> count()
+    }
+
+    ensures {
+        claim: groups |> all(lambda group => group.questions |> all(isOpen))
+    }
+
+    return 1
+}

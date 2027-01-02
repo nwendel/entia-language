@@ -1,0 +1,5 @@
+action Order.finishIfPicked() {
+    if self.lines |> where(lambda line => line.picked) |> count() = self.lines |> count() {
+        self.ready := true
+    }
+}

@@ -1,0 +1,11 @@
+function bothNamesOne(questions: List<Question>): Int {
+    requires {
+        given: questions |> where(isOpen) |> where(isLate) |> count() = questions |> count()
+    }
+
+    ensures {
+        claim: questions |> all(isLate)
+    }
+
+    return 1
+}

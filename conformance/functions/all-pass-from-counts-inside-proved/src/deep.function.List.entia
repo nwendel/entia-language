@@ -1,0 +1,11 @@
+function deep(sections: List<Section>): Int {
+    requires {
+        given: sections |> all(lambda section => section.groups |> all(lambda group => group.questions |> where(isOpen) |> where(isLate) |> count() = group.questions |> where(isOpen) |> count()))
+    }
+
+    ensures {
+        claim: sections |> all(lambda section => section.groups |> all(lambda group => group.questions |> where(isOpen) |> all(isLate)))
+    }
+
+    return 1
+}

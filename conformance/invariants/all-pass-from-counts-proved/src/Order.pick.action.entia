@@ -1,0 +1,12 @@
+action Order.pick(line: Identity<Line>) {
+    requires {
+        there: self.lines |> any(lambda one => one.lineId = line)
+        notYet: not self.lines[line].picked
+    }
+
+    self.lines[line].picked := true
+    self.pickedLines := self.pickedLines + 1
+    if self.pickedLines = count(self.lines) {
+        self.ready := true
+    }
+}

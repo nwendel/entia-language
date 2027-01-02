@@ -1,0 +1,11 @@
+function asManyOfAnother(questions: List<Question>, others: List<Question>): Int {
+    requires {
+        given: questions |> count(isOpen) = others |> count()
+    }
+
+    ensures {
+        claim: questions |> all(isOpen)
+    }
+
+    return 1
+}

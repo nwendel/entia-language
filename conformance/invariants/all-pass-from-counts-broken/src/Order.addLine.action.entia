@@ -1,0 +1,8 @@
+action Order.addLine(line: Line) {
+    requires {
+        fresh: not line.picked
+        notReady: not self.ready
+    }
+
+    self.lines.append(line)
+}

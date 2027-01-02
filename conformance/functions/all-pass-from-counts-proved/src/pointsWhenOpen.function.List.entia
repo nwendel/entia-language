@@ -1,0 +1,6 @@
+function pointsWhenOpen(questions: List<Question>): Int {
+    if questions |> where(isOpen) |> count() = questions |> count() {
+        return openPoints(questions)
+    }
+    return 0
+}

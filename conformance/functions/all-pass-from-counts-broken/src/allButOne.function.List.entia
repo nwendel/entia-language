@@ -1,0 +1,11 @@
+function allButOne(questions: List<Question>): Int {
+    requires {
+        given: questions |> count(isOpen) = count(questions) - 1
+    }
+
+    ensures {
+        claim: questions |> all(isOpen)
+    }
+
+    return 1
+}

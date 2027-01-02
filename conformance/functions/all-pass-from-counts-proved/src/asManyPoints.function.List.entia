@@ -1,0 +1,12 @@
+function asManyPoints(questions: List<Question>): Int {
+    requires {
+        given1: questions |> all(lambda question => question.points <= 3)
+        given2: questions |> sum(lambda question => question.points) = 3 * count(questions)
+    }
+
+    ensures {
+        claim: questions |> all(lambda question => question.points = 3)
+    }
+
+    return 1
+}

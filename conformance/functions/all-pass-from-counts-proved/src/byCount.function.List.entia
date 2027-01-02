@@ -1,0 +1,11 @@
+function byCount(questions: List<Question>): Int {
+    requires {
+        given: questions |> count(isOpen) = questions |> count()
+    }
+
+    ensures {
+        claim: questions |> all(isOpen)
+    }
+
+    return 1
+}

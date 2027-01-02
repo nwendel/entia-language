@@ -1,0 +1,11 @@
+function each(groups: List<Group>): Int {
+    requires {
+        given: groups |> all(lambda group => group.questions |> where(isOpen) |> count() = group.questions |> count())
+    }
+
+    ensures {
+        claim: groups |> all(lambda group => group.questions |> all(isOpen))
+    }
+
+    return 1
+}
