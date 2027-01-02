@@ -1,0 +1,10 @@
+aggregate Survey {
+    identity number: Int
+    questions: List<Question>
+    forms: List<Form>
+
+    invariants {
+        keysOnce: seenInAVar(questions)
+        oneOpen: openPairs(questions)
+    }
+}

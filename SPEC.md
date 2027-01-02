@@ -39,7 +39,7 @@ limits of type parameters, `Ordered`, and functions that share a name
 Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **G35** `areUnique`: whether each key comes once (§7.41.5), **L6** `allPaired`: two lists tested item by item (§7.41.6), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
-(§7.43), **V3** sums and counts read exactly by the proofs (§7.46), **G36** all items pass when as many pass as there are (§7.46.23), **G37** what an invariant says of made lists is known of every item of a list (§7.46.24), **G38** what a lambda needs is proved with what is known where it is written (§7.46.25).
+(§7.43), **V3** sums and counts read exactly by the proofs (§7.46), **G36** all items pass when as many pass as there are (§7.46.23), **G37** what an invariant says of made lists is known of every item of a list (§7.46.24), **G38** what a lambda needs is proved with what is known where it is written (§7.46.25), **G39** at most one and each one once are proved however they are said, and a loop that reads what its rounds before left (§7.46.26).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -8067,6 +8067,10 @@ by Lean in about 7 s. A rule that is false stays so (`E0310` for
 rule that cannot be proved takes that tenth of the budget longer (about
 0.3 s).
 
+Since G39 a count that says two such rounds (§7.46.26) gives the first as
+well; what is above is for the other ones, whose range reads a position
+that the count is not told.
+
 Not yet: `countBy` read inside the rule itself (`tags |> all(lambda tag
 => tags |> countBy(lambda t => t) |> any(lambda c => c.key = tag))`, an
 aggregate's invariant): a loop inside a reading "for every position" is
@@ -8160,11 +8164,9 @@ What the proofs read (mechanics):
   about the two loops; lemmas that need others are proved after those.
   A round may append several items: the lemma then asks for as many in each round (§7.46.14).
 - **Two rounds that count.** A count of 0s and 1s with two different
-  rounds that count is at least 2. Stated for the positions the goal
-  names, like `first` (§7.46.8): keys once in a form then give that two
-  questions at different positions have different keys. It is given only
-  when the proof is not found with the first rounds alone, so proofs that
-  need only those read what they did before.
+  rounds that count is at least 2: keys once in a form then give that two
+  questions at different positions have different keys. Since G39 this is
+  stated in general (§7.46.26).
 - **Retries.** When the whole proof is not found, it is tried with only
   the facts of the loops the goal reads, then the goal's parts one by one
   (`and`, `if`), each within the budget. Lean re-checks each part. A
@@ -8761,7 +8763,7 @@ function optionOf(texts: List<QuestionText>, position: Int, picked: Int): Questi
 - **Only where it is needed.** A body is first read with such calls as the same function on the same arguments. What is not soon proved so is read again with what they give, then once more without it and with all the time a proof may take, and at last with guesses (§7.46.16), without it and with it.
   So what was proved without is still proved: what calls give can be much to read (that each key of a list comes once, said with `countBy`), and a proof that needs none of it may be lost among it. What was proved in one reading is not asked again in the next.
 
-**Not yet**, and `E0311`: unique keys said by position (`i >= 0 and ... and not (i = j) implies not (... = ...)`) of a list inside another list, which is a step of its own in PLAN.md. (A lambda that needs what is known around it: §7.46.25.)
+Unique keys said by position of a list inside another list: §7.46.26. A lambda that needs what is known around it: §7.46.25.
 
 **[Lean: `Entia.Sums.every_item_named`, for one position or several; `Entia.Sums.made_equal` is what two equal made lists say.]**
 
@@ -8797,6 +8799,45 @@ function firsts(rows: List<List<Int>>): List<Int> {
 **Not yet**, and `E0311`: a lambda that is called with what the rounds of a loop add up, where what it needs of that follows only from a rule about the items that the function around it has (`sumsSoFar(ns, lambda sum => rest(sum))` with every item above 5): the loop has no rule that says it, and the function with the loop cannot know it. And the lambda of a function that calls itself, where it is right only for what it is called with (`walk(ns, 0, lambda n => rest(n))` with every item above 5).
 
 How what a function calls a lambda with is known once a call is proved only from promises is open (PLAN.md, step 7): today it is read from the body.
+
+7.46.26 **At most one, and each one once, however it is said (G39, 2027-01-02).** Step 5 of the plan to close the gap between the language and the prover. Nothing new is written. That the keys of a list are unique was known where it was said with `areUnique`, and called unproved (`E0311`) where it was said another way that means the same, or was asked of a list inside another list:
+
+```entia
+function keysOnce(questions: List<Question>): Bool {
+    for each i in 1 to count(questions) - 1 {
+        for each j in 0 to i - 1 {
+            if (questions |> at(i)).key = (questions |> at(j)).key {
+                return false
+            }
+        }
+    }
+    return true
+}
+
+function save(forms: List<Form>): Int {
+    requires {
+        once: forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+    }
+
+    ensures {
+        sameSaid: forms |> all(lambda form => keysOnce(form.questions))
+    }
+
+    return count(forms)
+}
+```
+
+Each of these is now proved from each of the others, for any list and any key, at any depth of lists in lists, in a rule, a function, an action and what a value promises: `areUnique`, a count written out in `all`, `countBy`, two positions that differ and have different keys, two loops inside each other, and one loop that keeps a list of what it has `seen`, which returns or keeps its answer in a `var`. None of them is known by its name. There are two rules, and unique keys is one case of each.
+
+- **The rounds of a count.** A count is at least 1 exactly where a first round counts: one before which the count is 0. It is at least 2 exactly where a second one does: one after the first, before which the count is 1. And what is counted before a round is at most what is counted in all. So "the count is at most 1" and "no two different rounds count" say the same. "The key comes once" is that for the count of the items with that key, and "at most one is open" for the count of the open items.
+  The first two are named (`one`, `other`) as functions of what the count is told, such as the key, and not of the position that asks: then the second of two items with the same key names the same two, and the solver comes to an end. Before, it was stated only for one position around the count, and only for those that the goal names (§7.46.8, §7.46.9); now for any number of them, and in what is known as well.
+- **What a round reads of the rounds before it.** A round of a loop may read what the rounds before it left in a `var`, in a test, a check, a `return`, or what it puts in another `var`. Where it is known what the whole loop leaves there, it is known what the rounds before this one left: what the same loop leaves that ends at the round before. So a loop that appends each key to `seen`, and returns `false` when `seen` has the key already, is read exactly, and so is one that counts as it goes and returns once the count is above 1.
+  A `var` that is known only so may in turn be read by another, as far as it goes. Before, such a loop needed `invariants`.
+- **In what order.** What is proved quickly without the rounds of a count is, as before; then the proof is tried with them and a twentieth of the budget, and later with all of it. An example that breaks a rule is looked for without them as well, as they follow from the rest.
+
+A loop that says it in a way that neither rule reads needs its `invariants`, as before.
+
+**[Lean: `Entia.Sums.two_rounds`: the two rounds exist, for every value of what the count is told; `Entia.Sums.steps_two_points`: two rounds that count give at least 2; `Entia.Sums.steps_within`: what is counted before a round is at most the whole. That a loop that ends at an earlier round leaves what its rounds up to there do, and so what the loop returns: `Entia.Rounds.returns_known`.]**
 
 **[Lean: `Entia.Given.runs_iff_called`: a body ends well exactly where the function it is given does for everything the body calls it with; `Entia.Given.runs_of_any` for one that is kept.]**
 

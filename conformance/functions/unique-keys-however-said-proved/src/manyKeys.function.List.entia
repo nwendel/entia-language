@@ -1,0 +1,11 @@
+function manyKeys(questions: List<Question>): Int {
+    requires {
+        given: questions |> areUnique(lambda question => question.points * 2)
+    }
+
+    ensures {
+        claim: questions |> all(lambda question => (questions |> count(lambda other => other.points = question.points)) <= 1)
+    }
+
+    return 1
+}

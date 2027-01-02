@@ -1,0 +1,11 @@
+function toFoundInside(forms: List<Form>): Int {
+    requires {
+        given: forms |> all(lambda form => (form.questions |> count(lambda question => question.open)) <= 1)
+    }
+
+    ensures {
+        claim: forms |> all(lambda form => openFound(form.questions))
+    }
+
+    return 1
+}

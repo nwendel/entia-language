@@ -1,0 +1,12 @@
+function oneForm(forms: List<Form>, k: Int): Bool {
+    requires {
+        there: k >= 0 and k < count(forms)
+        once: forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+    }
+
+    ensures {
+        yes: result
+    }
+
+    return twoLoops((forms |> at(k)).questions)
+}

@@ -1,0 +1,11 @@
+function toSeenInAVar(questions: List<Question>): Int {
+    requires {
+        given: questions |> areUnique(lambda question => question.key)
+    }
+
+    ensures {
+        claim: seenInAVar(questions)
+    }
+
+    return 1
+}

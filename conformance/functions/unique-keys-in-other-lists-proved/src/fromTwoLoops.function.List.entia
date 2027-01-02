@@ -1,0 +1,11 @@
+function fromTwoLoops(forms: List<Form>): Int {
+    requires {
+        given: forms |> all(lambda form => twoLoops(form.questions))
+    }
+
+    ensures {
+        claim: forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+    }
+
+    return 1
+}

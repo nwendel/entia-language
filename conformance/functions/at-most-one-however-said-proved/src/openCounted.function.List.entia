@@ -1,0 +1,12 @@
+function openCounted(questions: List<Question>): Bool {
+    var open := 0
+    for each question in questions {
+        if question.open {
+            open := open + 1
+        }
+        if open > 1 {
+            return false
+        }
+    }
+    return true
+}

@@ -1,0 +1,31 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "An action, a function or a command that tests something else does not keep it.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Survey.add.action.entia",
+      "line": 7,
+      "column": 27,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "added.function.Form.Question.entia",
+      "line": 7,
+      "column": 22,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "checked.command.entia",
+      "line": 10,
+      "column": 22,
+      "related": []
+    }
+  ]
+}

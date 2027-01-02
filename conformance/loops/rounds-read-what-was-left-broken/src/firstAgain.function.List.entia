@@ -1,0 +1,14 @@
+function firstAgain(marks: List<Int>): Option<Int> {
+    ensures {
+        once: result is none implies marks |> areUnique(lambda mark => mark)
+    }
+
+    var seen: List<Int> := []
+    for each mark in marks {
+        if seen |> contains(mark) {
+            return mark
+        }
+        seen := seen |> append(mark + 1)
+    }
+    return none
+}

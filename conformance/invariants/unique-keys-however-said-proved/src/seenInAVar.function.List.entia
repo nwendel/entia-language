@@ -1,0 +1,11 @@
+function seenInAVar(questions: List<Question>): Bool {
+    var seen: List<String> := []
+    var once := true
+    for each question in questions {
+        if seen |> contains(question.key) {
+            once := false
+        }
+        seen := seen |> append(question.key)
+    }
+    return once
+}

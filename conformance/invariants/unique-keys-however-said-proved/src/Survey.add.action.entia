@@ -1,0 +1,8 @@
+action Survey.add(question: Question) {
+    requires {
+        new: not (self.questions |> any(lambda other => other.key = question.key))
+        closed: not question.open
+    }
+
+    self.questions.append(question)
+}

@@ -9,9 +9,9 @@ function sized(words: List<Word>, i: Int, limit: Option<Int>): Int {
     for each word in words {
         if word.size > 3 {
             total := total + step
+            let was := step
             step := next
-        } else {
-            next := 3
+            next := was
         }
     }
     return total

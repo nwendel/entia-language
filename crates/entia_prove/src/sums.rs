@@ -36,7 +36,9 @@
 //!   with `P(t) - P(t - 1) = m(t)` (`sumRange_steps`, `prefix_step`): such a
 //!   `P` exists for every `m`, so declaring it and stating that difference
 //!   at the ends used adds no assumption. A sum of 0s and 1s is between 0
-//!   and the number of rounds (`sumRange_indicator`).
+//!   and the number of rounds (`sumRange_indicator`), and it is at least 1, or 2,
+//!   exactly where that many of its rounds are 1 (`two_rounds`, `steps_two_points`,
+//!   `steps_within`, SPEC.md §7.46.26).
 //!
 //! TRUSTED, as the rest of the translation (SPEC.md §7.19.4): that this
 //! normal form is equal to the term, and the text it writes.
@@ -1459,10 +1461,12 @@ pub struct Sums {
     /// round that is 1 (`|first N|` of that position) and what holds of
     /// it, with `|sum all 1|` where the position goes (`Sums::firsts`).
     pub firsts: Vec<First>,
-    /// For a sum of 0s and 1s that reads one outer position: that it is at
-    /// least 2 when that position and another round `|sum other round|`
-    /// are 1, with `|sum all 1|` where the position goes (`Sums::firsts`).
-    pub pairs: Vec<Pair>,
+    /// What sums of 0s and 1s say of their rounds that are 1.
+    twos: Vec<TwoRounds>,
+    /// The facts of a last step of a range that ends at an outer position: the step names
+    /// the position before, which then is one whose range ends before it, and so on
+    /// without end ([`Sums::with_two`] leaves them out).
+    downwards: Vec<String>,
     /// The sums read, each with its terms: what a proof compares
     /// (`Sums::with_more`).
     wholes: Vec<Whole>,
@@ -2287,17 +2291,6 @@ fn together(l: &S, r: &S, of: &Alike<'_>, names: &Names<'_>, two: Two) -> Option
     })
 }
 
-/// That a sum of 0s and 1s is at least 2 when two rounds of its range are
-/// 1 (SPEC.md §7.46.9).
-#[derive(Debug, Clone)]
-pub struct Pair {
-    /// The function `P` of the sum.
-    pub prefix: usize,
-    /// The fact, with `|sum all 1|` for the outer position (also the one
-    /// round); the other round is bound in it.
-    pub fact: String,
-}
-
 /// The constants `goal` gives the functions `fact` applies to
 /// `|sum all 1|` (other than `|first N|`): `|a|` for `(|items[]| |a|)`. After
 /// them those at which it reads anything else of the same list: `|b|` for
@@ -2369,6 +2362,22 @@ fn list_of(name: &str) -> Option<&str> {
     let name = name.strip_prefix("the list ").unwrap_or(name);
     let name = name.strip_prefix("count(").unwrap_or(name);
     Some(&name[..name.find("[]")? + 2])
+}
+
+/// That a sum of 0s and 1s is at least 1 exactly where a round of its range is 1, and at
+/// least 2 exactly where two are (SPEC.md §7.46.26).
+/// [Lean: `Entia.Sums.two_rounds`, `Entia.Sums.steps_two_points`, `Entia.Sums.steps_within`.]
+#[derive(Debug, Clone)]
+struct TwoRounds {
+    /// The function `P` of the sum.
+    prefix: usize,
+    /// The functions that give two such rounds, quoted: of what `P` is told, so that
+    /// one of those rounds, which says the same, names no others.
+    names: [String; 2],
+    /// What those take.
+    takes: String,
+    /// The facts, each with the names written as in `names`.
+    facts: Vec<String>,
 }
 
 /// The first round of a sum's range that is 1, as a function of the outer
@@ -2591,6 +2600,9 @@ impl Sums {
         let term = p.of(t, args);
         let fact = for_every(format!("(= (- {here} {}) {term})", applied(&below)));
         if !self.facts.contains(&fact) {
+            if outer(t).iter().any(|position| !args.contains(position)) {
+                self.downwards.push(fact.clone());
+            }
             self.facts.push(fact);
             self.points.push((k, t.to_string()));
             self.points.push((k, below));
@@ -2716,10 +2728,7 @@ impl Sums {
 
     /// Whether `line` of a script is what defines a sum, not something known of it.
     fn says(&self, line: &str) -> bool {
-        let fact = line
-            .strip_prefix("(assert ")
-            .and_then(|l| l.strip_suffix(')'));
-        fact.is_some_and(|fact| self.facts.iter().any(|f| f == fact))
+        is_fact(line, &self.facts)
     }
 
     /// Whether `script` reads a sum.
@@ -2737,7 +2746,7 @@ impl Sums {
     /// names in turn.
     #[cfg(test)]
     pub fn firsts(&self, goal: &str, read: &str) -> String {
-        self.firsts_of(goal, &self.templates(read, true))
+        self.firsts_of(goal, &self.templates(read))
     }
 
     /// [`Sums::firsts`], with `facts` ([`Sums::templates`]).
@@ -2815,29 +2824,22 @@ impl Sums {
     /// hold, last) with the first rounds of `firsts` in its goal, and
     /// their functions declared. `None` when it gets none.
     pub fn with_firsts(&self, script: &str) -> Option<String> {
-        self.with_firsts_of(script, true, false)
+        self.with_firsts_of(script, false)
     }
 
-    /// [`Sums::with_firsts`] without the facts of two rounds that count
-    /// (SPEC.md §7.46.9): tried first, so a proof that needs only the
-    /// first rounds is not given more to read. `None` when it gets none.
-    pub fn with_firsts_only(&self, script: &str) -> Option<String> {
-        self.with_firsts_of(script, false, false)
+    /// [`Sums::with_firsts`], with only the facts nearest to the goal, those of the first
+    /// rounds among them.
+    pub fn with_near_firsts(&self, script: &str) -> Option<String> {
+        self.with_firsts_of(script, true)
     }
 
-    /// [`Sums::with_firsts`], or without `pairs` [`Sums::with_firsts_only`], with only
-    /// the facts nearest to the goal, those of the first rounds among them.
-    pub fn with_near_firsts(&self, script: &str, pairs: bool) -> Option<String> {
-        self.with_firsts_of(script, pairs, true)
-    }
-
-    fn with_firsts_of(&self, script: &str, pairs: bool, near: bool) -> Option<String> {
+    fn with_firsts_of(&self, script: &str, near: bool) -> Option<String> {
         let body = script.trim_end();
         let start = body.rfind("\n(assert (not ").map(|i| i + 1).unwrap_or(0);
         let last = &body[start..];
         let goal = last.strip_prefix("(assert (not ")?.strip_suffix("))")?;
         let read = &body[..start];
-        let mut facts = self.templates(read, pairs);
+        let mut facts = self.templates(read);
         if near {
             // Those of a sum of what the goal leads to.
             let seen = near::led_to(script)?;
@@ -3308,21 +3310,12 @@ impl Sums {
         }
     }
 
-    /// The facts of `firsts` and `pairs` about the sums `read` names, with
-    /// `|sum all 1|` for the outer position.
-    fn templates(&self, read: &str, pairs: bool) -> Vec<String> {
+    /// The facts of `firsts` about the sums `read` names, with `|sum all 1|` for the
+    /// outer position.
+    fn templates(&self, read: &str) -> Vec<String> {
         let reads = |k: usize| read.contains(self.prefixes[k].name.as_str());
-        let firsts = self
-            .firsts
-            .iter()
-            .filter(|f| reads(f.prefix))
-            .map(|f| f.fact.clone());
-        let pairs = self
-            .pairs
-            .iter()
-            .filter(|p| pairs && reads(p.prefix))
-            .map(|p| p.fact.clone());
-        firsts.chain(pairs).collect()
+        let firsts = self.firsts.iter().filter(|f| reads(f.prefix));
+        firsts.map(|f| f.fact.clone()).collect()
     }
 
     /// The facts of `templates` at the positions the goal names by a
@@ -3802,38 +3795,13 @@ impl Sums {
                 {
                     self.facts.push(fact);
                 }
-                // At least 2 when two rounds of the range are 1
-                // (`steps_two_points`): so a count of 1 tells that no two
-                // items have what it counts. For one outer position, stated
-                // with the position as one of the rounds, only where a goal
-                // names that position (`Sums::firsts`): for every three
-                // rounds it is too many to match.
-                let v = "|sum other round|";
-                let conds_v: Vec<String> = conds.iter().map(|c| c.replace(w, v)).collect();
-                let handle_v = handle.replace(w, v);
-                let body = format!(
-                    "(forall (({v} Int)) (! (=> (and (<= {lo} {w}) (<= {w} {hi}) (<= {lo} {v}) \
-                     (<= {v} {hi}) (not (= {w} {v})) {} {}) (<= 2 (- {top} {bottom}))) \
-                     :pattern ({handle_v})))",
-                    conds.join(" "),
-                    conds_v.join(" ")
-                );
-                if let [o] = outer(&body).as_slice()
-                    && !handle_v.contains("(ite ")
-                {
-                    let fact = body
-                        .replace(o.as_str(), "|sum all 1|")
-                        .replace(w, "|sum all 1|");
-                    if !self.pairs.iter().any(|p| p.fact == fact) {
-                        self.pairs.push(Pair { prefix: k, fact });
-                    }
-                }
             }
-            // The first round that is 1, for one outer position: stated
+            let said = self.two((k, &args), (&lo, &hi), &conds);
+            // Else the first round that is 1, for one outer position: stated
             // only where a rule reads that position (`Sums::firsts`), so it
             // is not stated again for the round it names.
             let free = outer(&format!("{} {lo} {hi}", args.join(" ")));
-            if let [v] = free.as_slice() {
+            if !said && let [v] = free.as_slice() {
                 let p = &self.prefixes[k].name;
                 let name = format!("|first {}|", self.firsts.len() + 1);
                 let f = format!("({name} {v})");
@@ -3891,6 +3859,202 @@ impl Sums {
             }
         }
         Some((within, format!("(- {top} {bottom})")))
+    }
+}
+
+/// Whether `line` of a script states one of `facts`.
+fn is_fact(line: &str, facts: &[String]) -> bool {
+    let fact = line
+        .strip_prefix("(assert ")
+        .and_then(|l| l.strip_suffix(')'));
+    fact.is_some_and(|fact| facts.iter().any(|f| f == fact))
+}
+
+impl Sums {
+    /// Notes of the sum from `lo` to `hi` of the function `k` told `args`, whose rounds are 1
+    /// where `conds` hold of `|sum round|`, which rounds those are. Whether it did.
+    fn two(
+        &mut self,
+        (k, args): (usize, &[String]),
+        (lo, hi): (&str, &str),
+        conds: &[String],
+    ) -> bool {
+        let w = "|sum round|";
+        let free = outer(&format!("{} {lo} {hi}", args.join(" ")));
+        // The rounds are told of what the sum is told of, and of the positions its range reads.
+        let told: Vec<(&str, &str)> = (args.iter().zip(&self.prefixes[k].args))
+            .map(|(a, sort)| (a.as_str(), sort.word()))
+            .collect();
+        for position in outer(&format!("{lo} {hi}")) {
+            if !args.contains(&position) {
+                // A round would say another range, and so name others.
+                return false;
+            }
+        }
+        let names =
+            ["one of two", "other of two"].map(|name| format!("|{name} {}|", self.twos.len() + 1));
+        let applied = |name: &str| match told.is_empty() {
+            true => name.to_string(),
+            false => {
+                let args: Vec<&str> = told.iter().map(|t| t.0).collect();
+                format!("({name} {})", args.join(" "))
+            }
+        };
+        let [one, other] = [applied(&names[0]), applied(&names[1])];
+        let p = &self.prefixes[k].name;
+        let at = |t: &str| match args.is_empty() {
+            true => format!("({p} {t})"),
+            false => format!("({p} {} {t})", args.join(" ")),
+        };
+        let (top, bottom) = (at(hi), at(&before(lo)));
+        let holds = |round: &str| -> String {
+            let all: Vec<String> = conds.iter().map(|c| c.replace(w, round)).collect();
+            all.join(" ")
+        };
+        let pattern = |more: &[String]| -> Option<String> {
+            let mut pattern = more.to_vec();
+            let named =
+                |v: &String, pattern: &[String]| pattern.iter().any(|p| p.contains(v.as_str()));
+            if !free.iter().all(|v| named(v, &pattern)) {
+                if top.contains("(ite ") {
+                    for v in &free {
+                        pattern.push(args.iter().find_map(|a| handle(a, v))?);
+                    }
+                } else {
+                    pattern.push(top.clone());
+                }
+            }
+            pattern
+                .iter()
+                .all(|p| !p.contains("(ite "))
+                .then(|| pattern.join(" "))
+        };
+        let binders = |more: &[&str]| -> String {
+            let all = free.iter().map(String::as_str).chain(more.iter().copied());
+            all.map(|v| format!("({v} Int)"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let two = format!(
+            "(and (=> (<= 1 (- {top} {bottom})) (and (<= {lo} {one}) (<= {one} {hi}) {} (= {} {bottom}))) \
+             (=> (<= 2 (- {top} {bottom})) (and (< {one} {other}) (<= {other} {hi}) {} (= {} (+ {bottom} 1)))))",
+            holds(&one),
+            at(&before(&one)),
+            holds(&other),
+            at(&before(&other))
+        );
+        let two = match free.is_empty() {
+            true => two,
+            false => {
+                let Some(pattern) = pattern(&[]) else {
+                    return false;
+                };
+                format!("(forall ({}) (! {two} :pattern ({pattern})))", binders(&[]))
+            }
+        };
+        let v = "|sum other round|";
+        let Some(handle) = conds.iter().find_map(|c| handle(c, w)) else {
+            return false;
+        };
+        let Some(read) = pattern(&[handle.clone(), handle.replace(w, v)]) else {
+            return false;
+        };
+        let at_least = format!(
+            "(forall ({}) (! (=> (and (<= {lo} {w}) (< {w} {v}) (<= {v} {hi}) {} {}) (<= 2 (- {top} {bottom}))) :pattern ({read})))",
+            binders(&[w, v]),
+            holds(w),
+            holds(v)
+        );
+        let mut facts = vec![two, at_least];
+        // What came before a round is part of the whole, and so is the round where it counts.
+        if let Some(read) = pattern(std::slice::from_ref(&handle)) {
+            let here = at(&before(w));
+            facts.push(format!(
+                "(forall ({}) (! (=> (and (<= {lo} {w}) (<= {w} {hi}) {}) (and (<= {bottom} {here}) (<= (+ {here} 1) {top}))) :pattern ({read})))",
+                binders(&[w]), holds(w)
+            ));
+        }
+        if let Some(read) = pattern(&[at(w)]) {
+            facts.push(format!(
+                "(forall ({}) (! (=> (and (<= {} {w}) (<= {w} {hi})) (and (<= {bottom} {here}) (<= {here} {top}))) :pattern ({read})))",
+                binders(&[w]), before(lo), here = at(w)
+            ));
+        }
+        // Named the same way wherever it is stated, so that it is stated once.
+        for (i, v) in free.iter().enumerate() {
+            for fact in &mut facts {
+                *fact = fact.replace(v.as_str(), &format!("|sum all {}|", i + 1));
+            }
+        }
+        if self.twos.iter().any(|two| two.facts[1] == facts[1]) {
+            return true;
+        }
+        let takes: Vec<&str> = told.iter().map(|t| t.1).collect();
+        self.twos.push(TwoRounds {
+            prefix: k,
+            names,
+            takes: takes.join(" "),
+            facts,
+        });
+        true
+    }
+
+    /// `script` with what its sums say of their rounds that count: of two rounds, or only of
+    /// the first. `None` when that is nothing.
+    pub fn with_counted(&self, script: &str) -> Option<String> {
+        let two = self.with_two(script);
+        let firsts = self.with_firsts(two.as_deref().unwrap_or(script));
+        firsts.or(two)
+    }
+
+    /// [`Sums::with_two`], with only the facts nearest to the goal.
+    pub fn with_near_two(&self, script: &str) -> Option<String> {
+        let two = self.with_two(script)?;
+        near::nearest(&two).or(Some(two))
+    }
+
+    /// `script` with what its sums of 0s and 1s say of two rounds. `None` when that is nothing.
+    pub fn with_two(&self, script: &str) -> Option<String> {
+        let there: HashSet<&str> = names_of(script).collect();
+        // What only defines a sum does not read it.
+        let read: HashSet<&str> = (script.lines())
+            .filter(|line| !line.starts_with("(declare-") && !self.says(line))
+            .flat_map(names_of)
+            .collect();
+        let mut said = String::new();
+        let mut names = String::new();
+        for two in &self.twos {
+            if !read.contains(self.prefixes[two.prefix].name.as_str()) {
+                continue;
+            }
+            let known = |fact: &String| {
+                names_of(fact).all(|n| {
+                    there.contains(n) || n.starts_with("|sum ") || two.names.iter().any(|t| t == n)
+                })
+            };
+            if !two.facts.iter().all(known) {
+                continue;
+            }
+            for name in &two.names {
+                names.push_str(&format!("(declare-fun {name} ({}) Int)\n", two.takes));
+            }
+            for fact in &two.facts {
+                said.push_str(&format!("(assert {fact})\n"));
+            }
+        }
+        if said.is_empty() {
+            return None;
+        }
+        let script: String = (script.lines())
+            .filter(|line| !is_fact(line, &self.downwards))
+            .flat_map(|line| [line, "\n"])
+            .collect();
+        let start = script.trim_end().rfind("\n(assert (not ")? + 1;
+        Some(format!(
+            "{names}{}{said}{}",
+            &script[..start],
+            &script[start..]
+        ))
     }
 }
 

@@ -1055,6 +1055,42 @@ theorem steps_two_points (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - 
     have e := hP w
     omega
 
+/-- What is counted before a round is at most the whole, and so is the round with it where it
+counts (SPEC.md §7.46.26). -/
+theorem steps_within (f : Int → Int) (P : Int → Int) (hP : ∀ t, P t - P (t - 1) = f t)
+    (h : ∀ i, f i = 0 ∨ f i = 1) (lo hi : Int) :
+    (∀ u, lo - 1 ≤ u → u ≤ hi → P (lo - 1) ≤ P u ∧ P u ≤ P hi) ∧
+      (∀ w, lo ≤ w → w ≤ hi → f w = 1 → P (lo - 1) ≤ P (w - 1) ∧ P (w - 1) + 1 ≤ P hi) := by
+  refine ⟨fun u a b => ⟨steps_up f P hP h (lo - 1) u a, steps_up f P hP h u hi b⟩, ?_⟩
+  intro w a b c
+  have below := steps_up f P hP h (lo - 1) (w - 1) (by omega)
+  have above := steps_up f P hP h w hi b
+  have here := hP w
+  exact ⟨below, by omega⟩
+
+/-- **Two rounds that count (SPEC.md §7.46.26).** A count of 0s and 1s that is at least 2 has
+two: what the prover states of `one` and `other`, for every value `x` of what the sum reads from
+outside (its range and its terms may read it). Where the count is at least 1, `one x` is its first
+round that counts; where it is at least 2, `other x` is its second. -/
+theorem two_rounds {β : Type} (f : β → Int → Int) (P : β → Int → Int)
+    (hP : ∀ x t, P x t - P x (t - 1) = f x t) (h : ∀ x i, f x i = 0 ∨ f x i = 1)
+    (lo hi : β → Int) :
+    ∃ one other : β → Int, ∀ x,
+      (1 ≤ P x (hi x) - P x (lo x - 1) →
+        lo x ≤ one x ∧ one x ≤ hi x ∧ f x (one x) = 1 ∧ P x (one x - 1) = P x (lo x - 1)) ∧
+      (2 ≤ P x (hi x) - P x (lo x - 1) →
+        one x < other x ∧ other x ≤ hi x ∧ f x (other x) = 1 ∧
+          P x (other x - 1) = P x (lo x - 1) + 1) := by
+  obtain ⟨one, h1⟩ := first_rounds f P hP h lo hi
+  obtain ⟨other, h2⟩ := first_rounds f P hP h (fun x => one x + 1) hi
+  refine ⟨one, other, fun x => ⟨h1 x, fun two => ?_⟩⟩
+  obtain ⟨_, _, c, d⟩ := h1 x (by omega)
+  have s := hP x (one x)
+  have e : one x + 1 - 1 = one x := by omega
+  have later := h2 x (by simp only [e]; omega)
+  simp only [e] at later
+  exact ⟨by have := later.1; omega, later.2.1, later.2.2.1, by have := later.2.2.2; omega⟩
+
 /-- The number of items before each round: what the prover states of
 `before` (the `c` items the list starts with at the first round, one
 more after each round that appends, `c` and the count after the last

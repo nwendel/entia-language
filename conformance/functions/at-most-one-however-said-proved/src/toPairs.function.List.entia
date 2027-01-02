@@ -1,0 +1,11 @@
+function toPairs(questions: List<Question>): Int {
+    requires {
+        given: (questions |> count(lambda question => question.open)) <= 1
+    }
+
+    ensures {
+        claim: openPairs(questions)
+    }
+
+    return 1
+}

@@ -1,0 +1,11 @@
+function toFound(questions: List<Question>): Int {
+    requires {
+        given: (questions |> count(lambda question => question.open)) <= 1
+    }
+
+    ensures {
+        claim: openFound(questions)
+    }
+
+    return 1
+}

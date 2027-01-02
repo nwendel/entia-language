@@ -1,0 +1,5 @@
+function left(form: Form): Form {
+    return Form {
+        questions := form.questions |> where(lambda question => question.open)
+    }
+}

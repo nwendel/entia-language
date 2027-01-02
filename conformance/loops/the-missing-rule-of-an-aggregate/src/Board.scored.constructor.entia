@@ -5,9 +5,9 @@ constructor Board.scored(key: Identity<Board>, marks: List<Int>) {
     for each mark in marks {
         if mark > 3 {
             total := total + step
+            let was := step
             step := next
-        } else {
-            next := 3
+            next := was
         }
     }
     return Board {

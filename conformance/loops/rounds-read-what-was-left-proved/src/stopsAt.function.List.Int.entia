@@ -1,0 +1,20 @@
+function stopsAt(marks: List<Int>, limit: Int): Int {
+    requires {
+        some: limit > 0
+    }
+
+    ensures {
+        most: result <= limit
+    }
+
+    var high := 0
+    for each mark in marks {
+        if high >= limit {
+            return high
+        }
+        if mark > 3 {
+            high := high + 1
+        }
+    }
+    return high
+}

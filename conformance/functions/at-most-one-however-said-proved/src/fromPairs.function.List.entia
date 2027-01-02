@@ -1,0 +1,11 @@
+function fromPairs(questions: List<Question>): Int {
+    requires {
+        given: openPairs(questions)
+    }
+
+    ensures {
+        claim: (questions |> count(lambda question => question.open)) <= 1
+    }
+
+    return 1
+}

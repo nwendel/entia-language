@@ -9,9 +9,9 @@ function last(marks: List<Int>): Option<Int> {
     for each mark in marks {
         if mark > 3 {
             out := step
+            let was := step
             step := next
-        } else {
-            next := 3
+            next := was
         }
     }
     return out

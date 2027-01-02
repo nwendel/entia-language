@@ -1,0 +1,12 @@
+function openFound(questions: List<Question>): Bool {
+    var found := false
+    for each question in questions {
+        if question.open and found {
+            return false
+        }
+        if question.open {
+            found := true
+        }
+    }
+    return true
+}

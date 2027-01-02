@@ -1,0 +1,11 @@
+function fromByCountBy(forms: List<Form>): Int {
+    requires {
+        given: forms |> all(lambda form => form.questions |> countBy(lambda question => question.key) |> all(lambda each => each.count = 1))
+    }
+
+    ensures {
+        claim: forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+    }
+
+    return 1
+}

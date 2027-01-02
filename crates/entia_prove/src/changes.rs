@@ -45,7 +45,7 @@ pub(super) enum Before {
     /// Nothing: some value of its type.
     Unknown(Sym),
     /// What it holds after the whole loop, where each round changes only
-    /// the entity it is about.
+    /// the entity it is about; else what the rounds before this one left.
     After(Sym),
 }
 
@@ -404,7 +404,14 @@ pub(super) struct Shared {
     /// says of one that it went on to its end, and the names that stand for
     /// what the rounds before it left. `None` in a reading of its own.
     pub(super) ends: Vec<Option<(String, Vec<String>)>>,
+    /// How often the cells of a loop were read, this one or one inside it.
+    readings: usize,
 }
+
+/// How often the cells of a loop and of those inside it are read at most before no more is
+/// read with what the rounds before left ([`Left`]): each such reading reads the loops
+/// inside it again.
+const READINGS: usize = 200;
 
 /// Where something is in the program, which is not changed while it is
 /// read.
@@ -428,6 +435,17 @@ pub(super) fn of_a_round(text: &str) -> bool {
 /// What is read of one round of a loop: given the slots before and after it,
 /// and the name of the round.
 type ReadRound<'a, 'p, T> = dyn FnMut(&mut Unit<'p>, [&Env<'p>; 2], &str) -> Option<T> + 'a;
+
+/// What a round is told of the cells before it.
+#[derive(Clone, Copy)]
+pub(super) struct Left<'a> {
+    /// What each holds after the loop, where that is known.
+    after: &'a [Option<Sym>],
+    /// As `readings` is given it.
+    lists: bool,
+    /// How many times over what a cell holds may have been read from others before it.
+    level: usize,
+}
 
 impl<'p> Unit<'p> {
     /// What the loop over `slot` changes.
@@ -841,6 +859,7 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         (from, to): (&str, &str),
         changes: &Changes<'_>,
+        told: Option<Left<'_>>,
         read: &mut ReadRound<'_, 'p, T>,
     ) -> Option<(T, Option<Ending>)> {
         let round = self.each_name();
@@ -857,7 +876,8 @@ impl<'p> Unit<'p> {
             .push(format!("(and (<= {from} {round}) (<= {round} {to}))"));
         let reached = self.round_ran(parts.body, &[]);
         inside.lets[parts.slot] = Some(Sym::Int(round.clone()));
-        self.round_begins(&mut inside, changes, &round, &[]);
+        let left = self.left_before(env, parts, (from, &round), changes, told);
+        self.round_begins(&mut inside, changes, &round, &left);
         let before = inside.copy();
         let returned = self.block(&mut inside, parts.body, None);
         self.shared.ends.pop();
@@ -876,6 +896,40 @@ impl<'p> Unit<'p> {
             ending
         });
         Some((out, ending))
+    }
+
+    /// What the rounds from `from` to the one before `round` left in each cell of which
+    /// it is known what the loop leaves (`after`): what the same rounds leave when there
+    /// are no more of them (SPEC.md §7.46.26). None of them returned, or there is no such round.
+    pub(super) fn left_before(
+        &mut self,
+        env: &Env<'p>,
+        parts: &Loop<'_>,
+        (from, round): (&str, &str),
+        changes: &Changes<'_>,
+        told: Option<Left<'_>>,
+    ) -> Vec<(usize, Before)> {
+        let Some(Left {
+            after,
+            lists,
+            level,
+        }) = told
+        else {
+            return Vec::new();
+        };
+        let to = format!("(- {round} 1)");
+        let passed = self.passed.len();
+        let mut left = self.cells_after(env, parts, (from, &to), changes, (lists, level));
+        self.passed.truncate(passed);
+        if let Some(k) = changes.walked {
+            left[k] = after[k].clone();
+        }
+        (left.into_iter().enumerate())
+            .filter_map(|(k, value)| Some((k, Before::After(value?))))
+            .filter(|(_, before)| match before {
+                Before::After(value) | Before::Unknown(value) => !self.reads_before(value),
+            })
+            .collect()
     }
 
     /// Where a round of a loop may end the body, names that say of each
@@ -1041,6 +1095,7 @@ impl<'p> Unit<'p> {
             parts,
             range,
             changes,
+            None,
             &mut |unit, [before, after], round| {
                 let new = unit.get(after, cell);
                 let list = unit.by_position(&new)?;
@@ -1067,6 +1122,7 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         range: (&str, &str),
         changes: &Changes<'_>,
+        told: Option<Left<'_>>,
         cells: &[usize],
     ) -> Vec<(usize, Sym)> {
         // Each with what it was before the loop, in parts.
@@ -1087,6 +1143,7 @@ impl<'p> Unit<'p> {
             parts,
             range,
             changes,
+            told,
             &mut |unit, [before, after], round| {
                 let puts: Vec<Option<Puts>> = (read.iter())
                     .map(|(k, _, leaves)| {
@@ -1205,20 +1262,52 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         range: (&str, &str),
         changes: &Changes<'_>,
-        read: bool,
+        after: &[Option<Sym>],
+        lists: bool,
     ) -> Option<Option<Ret>> {
         let checks = !self.reads_result(None) && checks(parts.body);
         // What its calls promise is stated by each reading that is kept.
+        let read = after.iter().any(Option::is_some);
         let promises = !read && calls_command(parts.body);
         if !checks && !returns(parts.body) && !promises {
             return Some(None);
         }
         let from = self.passed.len();
-        let facts = self.round(env, parts, range, changes, &mut |unit, _, round| {
-            let facts = unit.passed.split_off(from);
-            Some((round.to_string(), facts))
-        });
-        self.passed.truncate(from);
+        let one = |unit: &mut Self, told: Option<Left<'_>>| {
+            let facts = unit.round(env, parts, range, changes, told, &mut |unit, _, round| {
+                let facts = unit.passed.split_off(from);
+                Some((round.to_string(), facts))
+            });
+            unit.passed.truncate(from);
+            facts
+        };
+        let start = self.stated();
+        let mut facts = one(self, None);
+        // Where that hangs on what the rounds before left, and that is known, the round
+        // is read with it.
+        let hangs = |unit: &Self, facts: &Option<((String, Vec<String>), Option<Ending>)>| {
+            facts.as_ref().is_some_and(|((_, facts), ending)| {
+                facts.iter().any(|fact| fact.contains(MARK))
+                    || ending.as_ref().is_some_and(|ending| {
+                        ending.ret.cond.contains(MARK) || unit.reads_before(&ending.ret.value)
+                    })
+            })
+        };
+        if read && self.shared.readings <= READINGS && hangs(self, &facts) {
+            self.take_back(&start);
+            facts = one(
+                self,
+                Some(Left {
+                    after,
+                    lists,
+                    level: usize::MAX,
+                }),
+            );
+            if facts.is_none() {
+                self.take_back(&start);
+                facts = one(self, None);
+            }
+        }
         let Some(((round, facts), ending)) = facts else {
             self.approximate |= checks;
             return None;
@@ -1325,16 +1414,66 @@ impl<'p> Unit<'p> {
         changes: &Changes<'_>,
         lists: bool,
     ) -> (Vec<Option<Sym>>, Option<Option<Ret>>) {
-        let mut out = vec![None; changes.cells.len()];
         let checked = self.passed.len();
+        let out = self.cells_after(env, parts, range, changes, (lists, usize::MAX));
+        self.passed.truncate(checked);
+        let ended = self.passes(env, parts, range, changes, &out, lists);
+        (out, ended)
+    }
+
+    /// What every cell holds after the rounds of `range`, where that is known and none of
+    /// them returned.
+    fn cells_after(
+        &mut self,
+        env: &Env<'p>,
+        parts: &Loop<'_>,
+        range: (&str, &str),
+        changes: &Changes<'_>,
+        (lists, most): (bool, usize),
+    ) -> Vec<Option<Sym>> {
+        let mut out = vec![None; changes.cells.len()];
         if let Some(k) = changes.walked {
             out[k] = self.walk(env, parts, range, changes, &changes.cells[k]);
         }
+        self.cells_read(env, parts, range, changes, (lists, None), &mut out);
+        // A cell that hangs on what the rounds before left in others is read with what
+        // those hold, where that is known.
+        for level in 0..most {
+            let known = out.iter().flatten().count();
+            if known == 0 || known == out.len() || self.shared.readings > READINGS {
+                break;
+            }
+            let after = out.clone();
+            let told = Left {
+                after: &after,
+                lists,
+                level,
+            };
+            self.cells_read(env, parts, range, changes, (lists, Some(told)), &mut out);
+            if out.iter().flatten().count() == known {
+                break;
+            }
+        }
+        out
+    }
+
+    /// Notes in `out` what those cells hold after the rounds of `range` of which it does
+    /// not say it.
+    fn cells_read(
+        &mut self,
+        env: &Env<'p>,
+        parts: &Loop<'_>,
+        range: (&str, &str),
+        changes: &Changes<'_>,
+        (lists, told): (bool, Option<Left<'_>>),
+        out: &mut [Option<Sym>],
+    ) {
+        self.shared.readings += 1;
         let mut sums = Vec::new();
         let mut appends = Vec::new();
         let mut others = Vec::new();
         for (k, cell) in changes.cells.iter().enumerate() {
-            if changes.walked == Some(k) {
+            if changes.walked == Some(k) || out[k].is_some() {
                 continue;
             }
             match self.get(env, cell) {
@@ -1350,8 +1489,8 @@ impl<'p> Unit<'p> {
             let read = |unit: &mut Self, group: &[usize]| {
                 let mut other = Vec::new();
                 let known = unit.attempt(|unit| match added {
-                    true => unit.added(env, parts, range, changes, group),
-                    false => unit.picked(env, parts, range, changes, group, &mut other),
+                    true => unit.added(env, parts, range, changes, told, group),
+                    false => unit.picked(env, parts, range, changes, told, group, &mut other),
                 });
                 (known, other)
             };
@@ -1383,14 +1522,10 @@ impl<'p> Unit<'p> {
             }
         }
         if lists {
-            for (k, value) in self.written(env, parts, range, changes, &others) {
+            for (k, value) in self.written(env, parts, range, changes, told, &others) {
                 out[k] = Some(value);
             }
         }
-        self.passed.truncate(checked);
-        let read = out.iter().any(Option::is_some);
-        let ended = self.passes(env, parts, range, changes, read);
-        (out, ended)
     }
 
     /// The type of what `cell` holds; `None` for the state of a dimension.

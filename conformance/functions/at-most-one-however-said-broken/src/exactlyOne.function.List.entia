@@ -1,0 +1,11 @@
+function exactlyOne(questions: List<Question>): Int {
+    requires {
+        given: openFound(questions)
+    }
+
+    ensures {
+        claim: count(questions) > 0 implies questions |> any(lambda question => question.open)
+    }
+
+    return 1
+}

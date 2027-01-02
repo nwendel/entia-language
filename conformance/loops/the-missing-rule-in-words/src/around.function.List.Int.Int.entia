@@ -9,9 +9,9 @@ function around(marks: List<Int>, mark: Int, top: Int): List<Int> {
     for each one in marks {
         if one > mark {
             out := out |> append(step)
+            let was := step
             step := next
-        } else {
-            next := 3
+            next := was
         }
     }
     return out

@@ -1,0 +1,46 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "What a round reads is what the rounds before it left, not what the whole loop does, nor what they would have left in another order.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "after.function.List.entia",
+      "line": 16,
+      "column": 12,
+      "related": [
+        "after.function.List.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "firstAgain.function.List.entia",
+      "line": 13,
+      "column": 12,
+      "related": [
+        "firstAgain.function.List.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "scored.function.List.entia",
+      "line": 17,
+      "column": 12,
+      "related": [
+        "scored.function.List.entia:3:9"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "stopsAt.function.List.Int.entia",
+      "line": 19,
+      "column": 12,
+      "related": [
+        "stopsAt.function.List.Int.entia:7:9"
+      ]
+    }
+  ]
+}

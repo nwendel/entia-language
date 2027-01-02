@@ -1,0 +1,11 @@
+function toByCountBy(questions: List<Question>): Int {
+    requires {
+        given: questions |> areUnique(lambda question => question.key)
+    }
+
+    ensures {
+        claim: questions |> countBy(lambda question => question.key) |> all(lambda each => each.count = 1)
+    }
+
+    return 1
+}

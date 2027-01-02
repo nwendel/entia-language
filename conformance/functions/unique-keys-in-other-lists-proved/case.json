@@ -1,0 +1,9 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "The same for a list inside another list, at any depth.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,10 @@
+function seenBefore(questions: List<Question>): Bool {
+    var seen: List<String> := []
+    for each question in questions {
+        if seen |> contains(question.key) {
+            return false
+        }
+        seen := seen |> append(question.key)
+    }
+    return true
+}
