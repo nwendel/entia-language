@@ -12685,7 +12685,9 @@ fn prove_subject(
                     rule: &rule,
                     kept: None,
                 };
-                diagnostic = match unit.inside(obligation, (&script, "")) {
+                diagnostic = match (unit.inside(obligation, (&script, "")))
+                    .filter(inside::Inside::is_written)
+                {
                     Some(inside) => inside.pointed(program, asked, diagnostic, &mut steps),
                     None => {
                         let given = unit.values((&script, ""), &types, &env.params);
@@ -12733,7 +12735,7 @@ fn prove_subject(
                     rule: &rule,
                     kept: None,
                 };
-                diagnostic = match inside {
+                diagnostic = match inside.filter(inside::Inside::is_written) {
                     Some(inside) => inside.pointed(program, asked, diagnostic, &mut steps),
                     None => {
                         let given = unit.values((&script, &model), &types, &env.params);
@@ -13004,7 +13006,8 @@ pub fn prove_part_with(
     part: Part<'_>,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
-    let whole = &*boxed::boxed(program);
+    let given = program;
+    let whole = &*boxed::boxed(given);
     let settled = Settled::default();
     let failing = failing::AllFound::default();
     let (program, mut proved) = match part {
@@ -13020,7 +13023,7 @@ pub fn prove_part_with(
     };
     // In a turn of its own: what is found here changes no proof.
     let failing_jobs = failing_jobs(&program, part, &failing);
-    let rest = Which::But(&made, &[]);
+    let rest = Which::But(&made);
     let rest: usize = (proofs(&program, part, &settled, rest).iter().map(Vec::len)).sum();
     let total = made.len() + rest + failing_jobs.len();
     progress(Progress { done: 0, total });
@@ -13049,10 +13052,26 @@ pub fn prove_part_with(
         lambdas = Arc::new(lambdas.with_open(group.iter().copied().zip(of_each)));
         outcomes.extend(of_group);
     }
-    let writes = lambdas.written_by(whole, constants);
-    outcomes.extend(passes.prove(Which::But(&made, &writes), &lambdas));
-    out.extend(lambdas.written_nowhere(whole));
+    outcomes.extend(passes.prove(Which::But(&made), &lambdas));
     proved.extend(passes.proved);
+    if !lambdas.all_proved() {
+        let as_written = inside::as_written(given);
+        let as_written = &*boxed::boxed(&as_written);
+        let lambdas = Arc::new(lambdas.moved_to(as_written));
+        let writes = lambdas.written_by(as_written, constants);
+        let mut passes = Passes {
+            whole: as_written,
+            part: Part::Only(&[]),
+            settled: &settled,
+            one_more: &|| {},
+            program: Proving::of(as_written),
+            in_rounds: None,
+            proved: Vec::new(),
+        };
+        outcomes.extend(passes.prove(Which::Written(&writes), &lambdas));
+        proved.extend(passes.proved);
+        out.extend(lambdas.written_nowhere(as_written));
+    }
     let runs: Vec<&Run<'_>> = failing_jobs.iter().collect();
     outcomes.push(in_parallel(&runs, &one_more));
     drop(failing_jobs);
@@ -13070,9 +13089,10 @@ pub fn prove_part_with(
 enum Which<'p> {
     /// Only these, and nothing else.
     Only(&'p BTreeSet<usize>),
-    /// All but these, and the rest of the program; of the last ones only what the functions
-    /// written in them need.
-    But(&'p BTreeSet<usize>, &'p [usize]),
+    /// All but these, and the rest of the program.
+    But(&'p BTreeSet<usize>),
+    /// Of these only what the functions written in them need, and nothing else.
+    Written(&'p BTreeSet<usize>),
 }
 
 /// The ways the proofs of a program are tried, one after the other.
@@ -13264,8 +13284,8 @@ fn proofs<'p>(
     which: Which<'p>,
 ) -> Vec<Vec<Job<'p>>> {
     let mut turns = match which {
-        Which::Only(_) => Vec::new(),
-        Which::But(..) => body_jobs(program, part, settled),
+        Which::Only(_) | Which::Written(_) => Vec::new(),
+        Which::But(_) => body_jobs(program, part, settled),
     };
     turns.push(jobs(program, part, settled, which));
     turns
@@ -13410,12 +13430,12 @@ fn jobs<'p>(
     let mut jobs: Vec<Job<'p>> = Vec::new();
     let mut add = |job: Job<'p>| jobs.push(job);
     for index in 0..program.functions.len() {
-        let only_written = matches!(which, Which::But(_, writes) if writes.contains(&index));
+        let only_written = matches!(which, Which::Written(_));
         let wanted = match (which, part) {
-            (Which::Only(only), _) => only.contains(&index),
-            (Which::But(made, _), _) if made.contains(&index) => false,
+            (Which::Only(only) | Which::Written(only), _) => only.contains(&index),
+            (Which::But(made), _) if made.contains(&index) => false,
             (_, Part::All) => true,
-            (_, Part::Except(skip)) => !skip.contains(&index) || only_written,
+            (_, Part::Except(skip)) => !skip.contains(&index),
             (_, Part::Only(only)) => only.contains(&index),
         };
         // The bodies of constructors are proved with those of actions.
@@ -13435,7 +13455,7 @@ fn jobs<'p>(
             },
         ));
     }
-    if matches!(part, Part::Only(_)) || matches!(which, Which::Only(_)) {
+    if matches!(part, Part::Only(_)) || !matches!(which, Which::But(_)) {
         return jobs;
     }
     // The commands: their parameters and answers are valid

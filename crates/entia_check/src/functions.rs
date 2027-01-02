@@ -3180,6 +3180,7 @@ impl<'a> Checker<'a> {
                                 ensures: Vec::new(),
                                 new: Vec::new(),
                                 given: given_to(&inner.functions),
+                                as_written: None,
                             },
                         };
                         self.instances.push(Instance {
@@ -4008,6 +4009,7 @@ impl<'a> Checker<'a> {
             ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
             new: Vec::new(),
             given: given_to(&scope.functions),
+            as_written: None,
         };
         Some(RunFunction {
             name: function.name.text.clone(),
@@ -4389,6 +4391,7 @@ impl<'a> Checker<'a> {
             ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
             new: Vec::new(),
             given: Vec::new(),
+            as_written: None,
         };
         if body.result.is_some() && result.is_none() {
             return None;

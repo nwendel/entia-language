@@ -1,0 +1,7 @@
+function inRequiresOfAll(ns: List<Int>): Int {
+    requires {
+        big: ns |> all(lambda n => n > 5)
+    }
+
+    return ns |> needsAll(lambda m => rest(m))
+}

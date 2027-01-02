@@ -1,0 +1,7 @@
+function quiet(n: Int, change: function(Int): Int): Int {
+    requires {
+        same: change(n) = change(n)
+    }
+
+    return 1
+}

@@ -100,6 +100,18 @@ fn bodies_of(program: &Program) -> Vec<(&str, Vec<&Expr>, Option<usize>)> {
     out
 }
 
+/// `program` with its constants as they are written, also those that are worked out: a run
+/// says what a constant is, and not that what its lambdas need is so wherever it is read.
+pub(super) fn as_written(program: &Program) -> Program {
+    let mut program = program.clone();
+    for function in &mut program.functions {
+        if let Some(written) = function.refined.as_written.take() {
+            *function = *written;
+        }
+    }
+    program
+}
+
 /// The functions made where they are written that `part` is about, each group after those
 /// that are written in it.
 pub(super) fn made(program: &Proving<'_>, part: Part<'_>) -> Vec<BTreeSet<usize>> {
@@ -250,6 +262,15 @@ impl Lambdas {
         all
     }
 
+    /// Those of `to` that `e` calls, gives to a function that it calls, or keeps.
+    fn used_in(&self, e: &Expr, to: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let mut all = self.made_in(e, &NOTHING);
+        if let Expr::Call { function, .. } = e {
+            all.insert(*function);
+        }
+        all.intersection(to).copied().collect()
+    }
+
     fn kept_in(&self, held: &Expr) -> Option<usize> {
         match held {
             Expr::Record { value, .. } => self.kept.get(value).copied(),
@@ -292,56 +313,39 @@ impl Lambdas {
         }
     }
 
-    /// Those of `constants` that give or keep one that has to be proved there. One that is
-    /// worked out is a value, which only keeps some: its run checked what it called.
-    pub(super) fn written_by(&self, program: &Program, constants: &[usize]) -> Vec<usize> {
-        let mut writes = constants.to_vec();
-        writes.retain(|k| {
-            let all = all_of_function(&program.functions[*k]);
-            !self.open.is_empty() && !self.creations(all, &self.given[*k]).is_empty()
-        });
-        writes
+    /// These, of the same program with the same functions, which is at another place in
+    /// memory.
+    pub(super) fn moved_to(&self, program: &Program) -> Self {
+        Lambdas {
+            open: self.open.clone(),
+            ..Self::of(program)
+        }
     }
 
-    /// What was reported of those that are called from something that is proved, and that
-    /// nothing gives or keeps in a way that is known here: there is none. What only
-    /// a constant gives was checked by its run, and is called by nothing once that is
-    /// worked out.
+    /// Whether all of them are proved for whatever they may be given.
+    pub(super) fn all_proved(&self) -> bool {
+        self.open.is_empty()
+    }
+
+    /// Those of `constants` that give or keep one that has to be proved there.
+    pub(super) fn written_by(&self, program: &Program, constants: &[usize]) -> BTreeSet<usize> {
+        let writes = |k: &usize| {
+            let all = all_of_function(&program.functions[*k]);
+            !self.creations(all, &self.given[*k]).is_empty()
+        };
+        constants.iter().copied().filter(writes).collect()
+    }
+
+    /// What was reported of those that nothing in `program` gives or keeps in a way that
+    /// is known here: there is none.
     pub(super) fn written_nowhere(&self, program: &Program) -> Vec<Diagnostic> {
-        if self.open.is_empty() {
-            return Vec::new();
-        }
         let mut left: BTreeSet<usize> = self.open.keys().copied().collect();
-        let mut calls: Vec<usize> = Vec::new();
-        let mut of_each: Vec<Vec<usize>> = vec![Vec::new(); program.functions.len()];
         for (_, all, which) in bodies_of(program) {
-            let called = all.iter().filter_map(|e| match e {
-                Expr::Call { function, .. } => Some(*function),
-                _ => None,
-            });
-            match which {
-                Some(k) => of_each[k] = called.collect(),
-                None => calls.extend(called),
-            }
             let given = which.map_or(&NOTHING, |k| &self.given[k]);
             for (_, made) in self.creations(all, given) {
                 left.retain(|f| !made.contains(f));
             }
         }
-        let called: HashSet<usize> = of_each.iter().flatten().copied().collect();
-        // What takes functions is made for each use: one that nothing calls is used no more.
-        let used = |k: &usize| {
-            let f = &program.functions[*k];
-            called.contains(k) || is_made(f) || !f.refined.given.is_empty()
-        };
-        calls.extend((0..of_each.len()).filter(|k| !used(k)));
-        let mut reached = HashSet::new();
-        while let Some(k) = calls.pop() {
-            if reached.insert(k) {
-                calls.extend(&of_each[k]);
-            }
-        }
-        left.retain(|f| reached.contains(f));
         self.reported(left).cloned().collect()
     }
 
@@ -474,13 +478,7 @@ impl<'p> Unit<'p> {
                 let made = lambdas.made_in(e, around);
                 (made.into_iter().filter(open).collect(), true)
             }
-            Asking::Given(to) => {
-                let mut all = lambdas.made_in(e, &BTreeSet::new());
-                if let Expr::Call { function, .. } = e {
-                    all.insert(*function);
-                }
-                (all.intersection(to).copied().collect(), false)
-            }
+            Asking::Given(to) => (lambdas.used_in(e, to), false),
         };
         if to.is_empty() {
             return;
@@ -489,10 +487,10 @@ impl<'p> Unit<'p> {
         if self.bound > 0 || !self.position.is_empty() {
             return self.not_asked();
         }
+        let asks = self.written.as_mut().expect("it asks");
+        asks.asked.insert(place_of(e));
         if written {
-            let asks = self.written.as_mut().expect("it asks");
             asks.from = place_of(e);
-            asks.asked.insert(place_of(e));
         }
         match e {
             Expr::Call { function, .. } => self.ask_through(*function, args.to_vec(), &to, facts),
@@ -594,25 +592,24 @@ impl<'p> Unit<'p> {
         to: BTreeSet<usize>,
         facts: &[String],
     ) {
-        let callee = self.function(function);
-        let asked = Env {
-            params: args.clone(),
-            lets: Vec::new(),
-            function: None,
-            runs: false,
-        };
-        let mut facts = facts.to_vec();
-        for requires in &callee.requires {
-            facts.push(self.quietly(|unit| unit.boolean(&asked, &requires.expr, None)));
-        }
+        let uses: Vec<usize> = (all_of_function(&self.program.functions[function]).into_iter())
+            .filter(|e| !self.program.lambdas.used_in(e, &to).is_empty())
+            .map(place_of)
+            .collect();
         let asks = self.written.as_mut().expect("it asks");
         asks.through.push(function);
         let asking = std::mem::replace(&mut asks.asking, Asking::Given(to));
+        let asked = std::mem::take(&mut asks.asked);
         let first = self.obligations.len();
-        self.read_apart(function, args, &facts);
+        self.read_apart(function, args, facts);
         let asks = self.written.as_mut().expect("it asks");
         asks.asking = asking;
+        let here = std::mem::replace(&mut asks.asked, asked);
         asks.through.pop();
+        // A place that was not read where something is asked is one that says nothing.
+        if !uses.iter().all(|at| here.contains(at)) {
+            self.not_asked();
+        }
         for obligation in &mut self.obligations[first..] {
             if obligation.site < ELSEWHERE {
                 obligation.site += self.program.lambdas.first[function];
@@ -630,6 +627,7 @@ impl<'p> Unit<'p> {
         let from = asks.from;
         let asking = std::mem::replace(&mut asks.asking, Asking::Written(given));
         let through = std::mem::take(&mut asks.through);
+        let asked = std::mem::take(&mut asks.asked);
         let call = asks.calls.len();
         asks.calls.push((function, args.clone()));
         let first = self.obligations.len();
@@ -639,6 +637,7 @@ impl<'p> Unit<'p> {
         let inner = all_of_function(&self.program.functions[function]);
         let inner = lambdas.creations(inner, &lambdas.given[function]);
         let inner = inner.iter().all(|(at, _)| asks.is_asked(*at));
+        asks.asked = asked;
         asks.from = from;
         asks.asking = asking;
         asks.through = through;
@@ -667,7 +666,8 @@ impl<'p> Unit<'p> {
         }
     }
 
-    /// Reads the body of `function`, which is not the one that is proved, as that is read.
+    /// Reads `function`, which is not the one that is proved, as that is read: what it
+    /// requires, its body, and what it promises.
     fn read_apart(&mut self, function: usize, args: Vec<Sym>, facts: &[String]) {
         let callee = self.function(function);
         let mut env = Env {
@@ -676,28 +676,41 @@ impl<'p> Unit<'p> {
             function: Some(callee),
             runs: false,
         };
-        let known = (self.approximate, self.loose);
+        let before = (self.approximate, self.loose);
         let refine_sites = std::mem::replace(&mut self.refine_sites, &callee.refined.sites);
         let tries = std::mem::take(&mut self.tries);
         let changes_owner = std::mem::take(&mut self.changes_owner);
         let keeping = self.keeping.take();
         let (passed, self_calls) = (self.passed.len(), self.self_calls.len());
+        // An error in the lambda says nothing of how the rules are read that call it.
+        let in_rules = self.in_rules.len();
         self.stack.push(Entered { function, args });
-        self.alone(|unit| unit.block(&mut env, &callee.body, Some(facts)));
+        let mut known = facts.to_vec();
+        for requires in &callee.requires {
+            known.push(self.rule(&env, &requires.expr, Some(facts)));
+        }
+        self.alone(|unit| {
+            if let Some(returned) = unit.block(&mut env, &callee.body, Some(&known)) {
+                unit.promises(&env, returned, &known, false);
+            }
+        });
         self.stack.pop();
+        self.in_rules.truncate(in_rules);
         self.passed.truncate(passed);
         self.self_calls.truncate(self_calls);
         self.keeping = keeping;
         self.changes_owner = changes_owner;
         self.tries = tries;
         self.refine_sites = refine_sites;
-        (self.approximate, self.loose) = known;
+        (self.approximate, self.loose) = before;
     }
 }
 
 /// A function that is written in the body, called in an example that breaks what it needs.
 pub(super) struct Inside {
     function: usize,
+    /// Whether it stands for one that is given by its name: that is what is written.
+    named: bool,
     given: Vec<Given>,
 }
 
@@ -710,19 +723,35 @@ impl Unit<'_> {
         (script, model): (&str, &str),
     ) -> Option<Inside> {
         let (function, args) = &self.written.as_ref()?.calls[obligation.called_with?];
-        // Where it is given by a name, that is all there is to show.
-        if obligation.site >= NAMED {
-            return None;
-        }
         let types = &self.function(*function).refined.params;
         Some(Inside {
             function: *function,
+            named: obligation.site >= NAMED,
             given: self.values((script, model), types, args),
         })
     }
 }
 
 impl Inside {
+    /// This, where the place that breaks the rule is written in the function.
+    pub(super) fn is_written(&self) -> bool {
+        !self.named
+    }
+
+    /// What its parameters are called where they are written.
+    fn names<'p>(&self, program: &'p Program) -> &'p [entia_check::core::Field] {
+        let function = &program.functions[self.function];
+        let mut all = Vec::new();
+        if self.named {
+            all_of_body(&function.body, &mut all);
+        }
+        let called = all.into_iter().find_map(|e| match e {
+            Expr::Call { function, .. } => Some(&program.functions[*function]),
+            _ => None,
+        });
+        &called.unwrap_or(function).params
+    }
+
     /// [`Subject::pointed`], in that function.
     pub(super) fn pointed(
         &self,
@@ -742,7 +771,7 @@ impl Inside {
         let function = &program.functions[self.function];
         let mut more = Vec::new();
         for ((param, ty), given) in
-            (function.params.iter().zip(&function.refined.params)).zip(&self.given)
+            (self.names(program).iter().zip(&function.refined.params)).zip(&self.given)
         {
             written_as(program, &param.name, ty, given, &mut more);
         }

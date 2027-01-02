@@ -150,6 +150,7 @@ pub fn fold(
     }
     for (index, literal) in values {
         let function = &mut program.functions[index];
+        function.refined.as_written = Some(Box::new(function.clone()));
         function.body = vec![FnStmt::Return(literal)];
         function.let_types.clear();
         function.refined.lets.clear();

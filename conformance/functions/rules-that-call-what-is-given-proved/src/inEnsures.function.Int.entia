@@ -1,0 +1,7 @@
+function inEnsures(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n |> promisesIt(lambda m => rest(m))
+}

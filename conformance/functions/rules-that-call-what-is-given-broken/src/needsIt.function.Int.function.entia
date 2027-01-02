@@ -1,0 +1,7 @@
+function needsIt(n: Int, change: function(Int): Int): Int {
+    requires {
+        above: change(n) > 0
+    }
+
+    return 1
+}

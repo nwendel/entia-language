@@ -1,0 +1,7 @@
+function inRequires(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+
+    return n |> needsIt(lambda m => rest(m))
+}

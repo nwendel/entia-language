@@ -1,0 +1,7 @@
+function promisesAll(ns: List<Int>, change: function(Int): Int): Int {
+    ensures {
+        same: ns |> all(lambda n => change(n) = change(n))
+    }
+
+    return 1
+}

@@ -1,0 +1,1 @@
+constant inARule := 6 |> quietly(lambda n => rest(n))

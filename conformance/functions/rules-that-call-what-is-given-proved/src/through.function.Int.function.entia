@@ -1,0 +1,7 @@
+function through(n: Int, change: function(Int): Int): Int {
+    requires {
+        above: change(n) > 0
+    }
+
+    return n |> needsIt(lambda m => change(m))
+}

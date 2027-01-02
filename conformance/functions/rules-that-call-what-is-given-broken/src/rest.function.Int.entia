@@ -1,0 +1,10 @@
+function rest(n: Int): Int {
+    requires {
+        big: n > 5
+    }
+    ensures {
+        above: result > 0
+    }
+
+    return n - 5
+}

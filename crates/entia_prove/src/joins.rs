@@ -1002,13 +1002,14 @@ impl<'p> Unit<'p> {
         };
         // A `return` inside a `repeat` is reached where its round's condition
         // held (SPEC.md §7.51.3).
-        let mut path = path.to_vec();
+        let before = path;
+        let mut path = before.to_vec();
         if returned.cond != "true" {
             path.push(returned.cond);
         }
         path.extend(ended);
         for rule in &function.refined.ensures {
-            let term = self.in_rule(|unit| unit.boolean(&inner, &rule.expr, Some(&[])));
+            let term = self.in_rule(|unit| unit.boolean(&inner, &rule.expr, Some(before)));
             self.obligations.push(Obligation {
                 site: rule.site,
                 goal: Goal::Ensures {

@@ -1,0 +1,1 @@
+constant byList := [6, 20] |> sum(lambda n => rest(n))

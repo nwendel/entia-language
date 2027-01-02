@@ -91,7 +91,7 @@ Done of it, the newest first:
   `rows |> where(lambda row => count(row) > 0) |> select(lambda row => row |> at(0))`. Everywhere a lambda can be written, at any depth, for a function given by its name, and for functions of the program that take one, also through another or by themselves. No name of a function is known for it.
   A lambda that is kept and called later still has to be right for anything of its types, with what is known of what it reads, as values do not change. An error now says what the lambda is called with.
   The gap was larger than the count showed (four programs): of the 54 right programs written for it main proved 2. They are a set of their own now, `lambdas`, with 22 that claim what is false. The count: 1,351 of 1,429 (95 %) in the repository, from 1,290 of the same programs, and the questionnaire app's 46 of 50 as before (the four left are for other steps); a loop of the app may now be a `select` (`answeredValues`); none is lost, none that is false is proved, and no right program is called false any more.
-  Left: a lambda that is called with what a loop of another function adds up, where only a rule about the items says that it is right (`sumsSoFar(ns, lambda sum => rest(sum))`): no loop knows what its callers know. A limit there will be as long as such a rule is not written at the function (the open question of step 7).
+  Left, two: a lambda that is given to a function that calls itself has to be right for anything of its types, also where it is called only with what is right (`walk(ns, 0, lambda n => rest(n))` with every item above 5 is `E0311`). And a lambda that is called with what a loop of another function adds up, where only a rule about the items says that it is right (`sumsSoFar(ns, lambda sum => rest(sum))`): no loop knows what its callers know. Limits there will be as long as what a function calls its lambda with is not written at it (the open question of step 7).
 - Step 3, "Prove lists with equal keys" (G37, SPEC §7.46.24): `sameOptions` may be written as `texts |> select(lambda text => text.key) = options |> select(lambda option => option.key)`, and is then known of a value that is read out of a list as it was of one by itself. The rule is not one about
   keys: what a type promises holds of every item of a list, whatever function the promise calls: one with a loop, one that calls itself, or one known by its `ensures`. So any two made lists compared with `=`, by `select`, `where` or a loop of the program's own, in lists in lists, options, choices, entities of an aggregate and values that contain themselves.
   The count has a new place for it, a value read out of a list: 55 of its 66 programs are proved, 32 before. With it 1,288 of 1,375 (94 %) in the repository, from 1,265, and 46 of 50 of the questionnaire app, from 45: 1,334 of 1,425 together, from 1,310; none is lost. The app written so checks in 11 seconds (9 with `allPaired`).
@@ -423,7 +423,7 @@ B. Callers see only promises.
 7. A function that is one `return` promises its expression; any other function of a program is seen only through its `ensures`. A promise is used inside `all` and `any` too
    (left by step 3: `ns |> all(lambda n => twice(n) >= n)` in an `ensures` is `E0311` where `twice` calls itself and promises `result >= number`; of what a value read out of a list keeps it is known). The error says what was needed and what was known. About 50 test programs get an `ensures` written; the questionnaire app needs none but for `answer`. M to L.
    Open, for Niklas to decide before this step starts (from step 4): what does a function call the lambda with that it is given? `rows |> ofFull(lambda row => row |> at(0))` is right because `ofFull` calls it only with rows of the list that are not empty. Today the build reads that from the body of `ofFull`, which after this step would be an exception to "never from the body".
-   - Worked out by the build, as a promise that is not written, as `result = <expr>` is of a function that is one `return`. Nothing changes in what one writes; where the build cannot work it out (a function that calls itself), the lambda has to be right for anything:
+   - Worked out by the build, as a promise that is not written, as `result = <expr>` is of a function that is one `return`. Nothing changes in what one writes. But a change in the body can make a caller far away fail, with no promise that says why, and where the build cannot work it out (a function that calls itself, a loop that adds up) the lambda has to be right for anything:
 
      ```entia
      function ofFull(rows: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
@@ -436,7 +436,7 @@ B. Callers see only promises.
          return out
      }
      ```
-   - Written by hand, in a block of its own (the form is only an example; it would be new in the language, and each list function of `standard` that takes a function needs one):
+   - Written by hand, in a block of its own (the form is only an example). One sees the promise, it does not change unnoticed when the body does, and it also covers a function that calls itself and a loop that adds up. But it is new in the language, and each list function of `standard` that takes a function needs one:
 
      ```entia
      function ofFull(rows: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
@@ -445,7 +445,7 @@ B. Callers see only promises.
          }
          ...
      ```
-   Claude recommends the first: it is the same for every function, nobody forgets it, and adding to the language waits until the gap is closed. The build reads it in one place, so that either can be put there.
+   Claude recommends the first: ordinary code needs nothing more written, and the two cases that only the second covers are rare. The second can still be added later for those. The build reads it in one place, so that either can be put there.
 8. Words that promises need and Entia lacks: two lists have the same items, a list is in order, something holds at every position. Each an ordinary function in `standard`, each shown to Niklas on a card of its own before it is built;
    if one needs more than a promise, its card says that it would be `intrinsic`. M.
 

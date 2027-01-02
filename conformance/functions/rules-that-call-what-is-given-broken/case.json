@@ -1,0 +1,73 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "What a lambda needs has to hold also where only a rule of the function that it is given to calls it: a rule that reads what the lambda gives would say something of a call that cannot be made.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "inEnsures.function.Int.entia",
+      "line": 6,
+      "column": 45,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inEnsuresOfAll.function.List.entia",
+      "line": 6,
+      "column": 47,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inRequires.function.Int.entia",
+      "line": 6,
+      "column": 12,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inRequires.function.Int.entia",
+      "line": 6,
+      "column": 42,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inRequiresByName.function.Int.entia",
+      "line": 6,
+      "column": 12,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inRequiresByName.function.Int.entia",
+      "line": 6,
+      "column": 25,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inRequiresOfAll.function.List.entia",
+      "line": 6,
+      "column": 44,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "throughAnother.function.Int.entia",
+      "line": 6,
+      "column": 12,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "throughAnother.function.Int.entia",
+      "line": 6,
+      "column": 42,
+      "related": []
+    }
+  ]
+}

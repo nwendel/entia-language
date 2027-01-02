@@ -2138,6 +2138,8 @@ pub struct Refined {
     /// the functions, with the parameters that hold what it reads of the place
     /// it was written.
     pub given: Vec<(usize, Vec<usize>)>,
+    /// A constant that was worked out (SPEC.md §7.42.6), as it is written.
+    pub as_written: Option<Box<Function>>,
 }
 
 /// An invariant of a value (SPEC.md §7.19.1): `Param k` in `expr` is the

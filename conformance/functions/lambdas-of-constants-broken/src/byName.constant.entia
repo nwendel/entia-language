@@ -1,0 +1,1 @@
+constant byName: List<Int> := [5, 20] |> select(rest)

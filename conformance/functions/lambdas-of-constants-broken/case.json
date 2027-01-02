@@ -1,0 +1,46 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25",
+    "7.42.6"
+  ],
+  "description": "What a lambda in a constant needs is proved of the constant as it is written: working it out gives a value also where a `requires` inside the lambda does not hold.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "byList.constant.entia",
+      "line": 1,
+      "column": 52,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "byName.constant.entia",
+      "line": 1,
+      "column": 49,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "byOwn.constant.entia",
+      "line": 1,
+      "column": 48,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inARule.constant.entia",
+      "line": 1,
+      "column": 51,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "positive.constant.entia",
+      "line": 1,
+      "column": 68,
+      "related": []
+    }
+  ]
+}
