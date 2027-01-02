@@ -1,0 +1,11 @@
+function noneByWhere(questions: List<Question>): Int {
+    requires {
+        given: questions |> where(isOpen) |> count() = 0
+    }
+
+    ensures {
+        claim: not (questions |> any(isOpen))
+    }
+
+    return 1
+}

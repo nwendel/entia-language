@@ -1,0 +1,12 @@
+function throughAnother(questions: List<Question>, others: List<Question>): Int {
+    requires {
+        given1: questions |> count(isOpen) = others |> count()
+        given2: others |> count() = questions |> count()
+    }
+
+    ensures {
+        claim: questions |> all(isOpen)
+    }
+
+    return 1
+}

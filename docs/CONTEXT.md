@@ -6306,6 +6306,15 @@ PLAN.md "Next" has the twenty steps. Niklas: "as soon as i write some new code t
 - **Each program once**: the sets of the trials had some programs twice.
 - **The questionnaire app stays outside**: Niklas keeps it out of git. The same tool counts its rewrites from a folder.
 
+## As many pass as there are (G36, 2027-01-02)
+
+Step 2 of the plan to close the gap (SPEC §7.46.23).
+
+- **One fact about sums, none about `all`, `count` or `where`.** They are loops in `standard` and no name is known that is not `intrinsic`; the fact is of what one round adds. It takes the place of "a sum is at most another where each
+  term is", which is its first half, so there is still one way to compare sums.
+- **Only on a second try**, as that was: a proof that does not need it reads nothing more.
+- **What is known is read as what is to be proved is.** Before, only the comparisons in the goal were turned into one sum against 0. "As many pass as there are" stands among what is known.
+
 ## Databases and queries (talked through 2026-12-30, nothing queued)
 
 Decided by Niklas:

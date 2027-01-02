@@ -1,0 +1,12 @@
+function asManyAsTheMost(questions: List<Question>, most: Int): Int {
+    requires {
+        given1: questions |> all(lambda question => question.points <= most)
+        given2: questions |> sum(lambda question => question.points) = most * count(questions)
+    }
+
+    ensures {
+        claim: questions |> all(lambda question => question.points = most)
+    }
+
+    return 1
+}

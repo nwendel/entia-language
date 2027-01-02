@@ -1,0 +1,9 @@
+{
+  "milestone": "G36",
+  "spec": [
+    "7.46.23"
+  ],
+  "description": "As many items pass as there are: all of them do, and none pass: none does. With `count`, with `where`, piped or not, for a test of two parts, a list that `where` gives, a loop that counts, in an `if`, and for sums where no item is above what each has (`sumRange_le_by`).",
+  "verdict": "accepted",
+  "diagnostics": []
+}

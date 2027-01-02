@@ -1,0 +1,13 @@
+function isAllOpen(questions: List<Question>): Bool {
+    ensures {
+        allOpen: result = (questions |> all(isOpen))
+    }
+
+    var left := count(questions)
+    for each question in questions {
+        if question.open {
+            left := left - 1
+        }
+    }
+    return left = 0
+}

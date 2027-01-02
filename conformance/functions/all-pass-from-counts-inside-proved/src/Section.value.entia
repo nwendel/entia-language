@@ -1,0 +1,3 @@
+value Section {
+    groups: List<Group>
+}

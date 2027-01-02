@@ -1,0 +1,6 @@
+value Question {
+    key: String
+    open: Bool
+    late: Bool
+    points: Int
+}

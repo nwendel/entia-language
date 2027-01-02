@@ -1,0 +1,9 @@
+{
+  "milestone": "G36",
+  "spec": [
+    "7.46.23"
+  ],
+  "description": "Of thirteen such rules the last is used as the first would be: how many rules there are, and their order, decide nothing.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

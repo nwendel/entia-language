@@ -87,6 +87,10 @@ Running: the plan "Close the gap between language and prover" (Niklas 2027-01-02
 
 Done of it, the newest first:
 
+- Step 2, "As many pass as there are" gives "all pass" (G36, SPEC §7.46.23): `questions |> where(isOpen) |> count() = questions |> count()` gives `questions |> all(isOpen)`, and `= 0` that none is open. The rule is one about sums, not about
+  `all` or `count`: where each term of a sum is at most the other's and the sums are as much, each term is as much. So it also gives "each open one is late" from as many of both as of the first, and holds for any list and test, the other way round,
+  in lists in lists, in an `if`, an invariant, an action and a loop that counts. The count: 1,233 of 1,309 (94 %) in the repository, from 1,163, and the questionnaire app's 45 of 50 as before (the five all fail in `answer`): 1,278 of 1,359 (94 %) together, from 1,208. Checks take about as long as before.
+  Left out: a list that `orderBy` gives inside another list, of which the build does not know that it has the same items, for this rule or any other (step 10).
 - Step 1, "Count what the prover can prove": the programs of the trials are in `count/`, and a job beside the others in the GitHub checks says when one of them is proved that was not, or no longer is,
   and fails when a false promise is proved. On main e3714688: 1,163 of 1,309 (89 %) in the repository, and 45 of 50 of the questionnaire app's own rules and functions, each rewritten another way; 1,208 of 1,359 (89 %) together.
   The trials said 1,251 of 1,406 for the same compiler: of the same programs, 48 were in it twice (44 of them proved) and one was forgotten.
@@ -390,14 +394,19 @@ Decided by Niklas:
 
 Each step is merged by itself after its own review and reports the count; Niklas can stop after any. Size in pull requests: S is 1, M is 2 or 3, L is 4 to 6.
 
-A. Holes in the prover as it is (Niklas said "Go"). Steps 2, 4 and 5 are about 135 of the 151 that the count says are not proved; that they close all of them is expected, not shown.
+A. Holes in the prover as it is (Niklas said "Go"). Step 2 closed 70 of the 151 that the count said are not proved; that steps 4 and 5 close most of the rest is expected, not shown.
 
 1. (Done, see above: "Count what the prover can prove".)
-2. "As many pass as there are" gives "all pass", and "none fail" the same: from `count(questions |> where(isOpen)) = count(questions)` follows `questions |> all(isOpen)`. S to M.
+2. (Done, see above: "As many pass as there are" gives "all pass".)
 3. "Prove lists with equal keys" (from the questionnaire app, 2026-12-30): `sameOptions` written as `texts |> select(lambda text => text.key) = options |> select(lambda option => option.key)`, also for a value read out of a list. S.
 4. Inside a lambda the build knows what is known around it, and that the item is one of the list's: `outer |> select(lambda o => o.items |> first(...))` is no longer called false. M.
 5. Unique keys said with a loop, and unique keys inside another list. M.
 6. The error for two overlapping cutoff rules points at those two rules. S.
+
+Then, before step 7 (queued by Niklas 2026-12-31, "queue it", and again 2027-01-02):
+
+- "Require imports for commands" ("commands needs imports, i am surprised that it is not already in the language"). The rule: a file uses something from another folder only through an import that names it, for every kind of declaration, commands too
+  (SPEC §1.5.1 says today that a command is not imported). Saying what a folder exports is not part of it. S.
 
 B. Callers see only promises.
 
@@ -408,7 +417,7 @@ B. Callers see only promises.
 C. Lists described once.
 
 9. Nothing new yet: the fixed facts about lists go into the compiler behind a switch, and the count is run both ways. It goes on only if the new way proves at least as much in every group and is not slower. With it the six functions above become `intrinsic`, in the compiled code and in Lean too. L.
-10. `where`, `select`, `areUnique`, `allPaired` and `first` are seen only through promises: `where` keeps as many as pass, every kept item is from the list, nothing that passes is left out; `select` gives each item's result at its position. M.
+10. `where`, `select`, `areUnique`, `allPaired` and `first` are seen only through promises: `where` keeps as many as pass, every kept item is from the list, nothing that passes is left out; `select` gives each item's result at its position. With it a list that `orderBy` gives inside another list has the same items (left by step 2: `outer |> all(lambda o => o.items |> orderBy(...) |> count(isOpen) = o.items |> count(isOpen))` is `E0311`). M.
 11. Totals: one more line, one line changed, a total of some lines is at most that of all where none is negative, two opposite tests count up to all. M.
 12. An error for a rule that is false shows real items, not only how long the lists are. M.
 13. The new description is the only one: the old mechanisms are removed one per pull request. Nothing new is proved; checks get faster and no longer break when nearby code changes. L.
@@ -436,7 +445,6 @@ Beside the plan (queued by Niklas):
 - "Index lists with `[ ]`" (2026-12-30: "queue it"), after step 10, since `at` is one of the functions lists are described with: `options[picked]` in place of `options |> at(picked)`, and `at` goes. One `intrinsic operator "[]"` in `standard`, for lists
   by position (with `inRange` in its `requires`; it gives the item, never an `Option`) and for entities by identity, as `self.lines[line]` today; a program's own types may define it. It always takes two: the collection and an index, which is any value, also one with several fields
   (`board[position]`), never an entity or a function. Changing something through it (`self.lines[line].status := ...`) stays the compiler's.
-- "Require imports for commands" (2026-12-31: "commands needs imports, i am surprised that it is not already in the language", then "queue it"): every use of something from another folder needs an import, commands too. It does not touch the prover, so it may run beside A.
 
 After the plan, in this order (queued 2026-12-25 to 2026-12-27; the numbers are those from then, which other parts of this file use):
 

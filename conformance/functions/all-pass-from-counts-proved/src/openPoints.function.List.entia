@@ -1,0 +1,7 @@
+function openPoints(questions: List<Question>): Int {
+    requires {
+        allOpen: questions |> all(isOpen)
+    }
+
+    return questions |> sum(lambda question => question.points)
+}

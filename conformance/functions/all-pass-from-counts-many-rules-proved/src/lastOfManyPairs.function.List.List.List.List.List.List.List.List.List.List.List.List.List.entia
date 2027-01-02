@@ -1,0 +1,23 @@
+function lastOfManyPairs(part1: List<Question>, part2: List<Question>, part3: List<Question>, part4: List<Question>, part5: List<Question>, part6: List<Question>, part7: List<Question>, part8: List<Question>, part9: List<Question>, part10: List<Question>, part11: List<Question>, part12: List<Question>, part13: List<Question>): Int {
+    requires {
+        given1: part1 |> where(isOpen) |> where(isLate) |> count() = part1 |> where(isOpen) |> count()
+        given2: part2 |> where(isOpen) |> where(isLate) |> count() = part2 |> where(isOpen) |> count()
+        given3: part3 |> where(isOpen) |> where(isLate) |> count() = part3 |> where(isOpen) |> count()
+        given4: part4 |> where(isOpen) |> where(isLate) |> count() = part4 |> where(isOpen) |> count()
+        given5: part5 |> where(isOpen) |> where(isLate) |> count() = part5 |> where(isOpen) |> count()
+        given6: part6 |> where(isOpen) |> where(isLate) |> count() = part6 |> where(isOpen) |> count()
+        given7: part7 |> where(isOpen) |> where(isLate) |> count() = part7 |> where(isOpen) |> count()
+        given8: part8 |> where(isOpen) |> where(isLate) |> count() = part8 |> where(isOpen) |> count()
+        given9: part9 |> where(isOpen) |> where(isLate) |> count() = part9 |> where(isOpen) |> count()
+        given10: part10 |> where(isOpen) |> where(isLate) |> count() = part10 |> where(isOpen) |> count()
+        given11: part11 |> where(isOpen) |> where(isLate) |> count() = part11 |> where(isOpen) |> count()
+        given12: part12 |> where(isOpen) |> where(isLate) |> count() = part12 |> where(isOpen) |> count()
+        given13: part13 |> where(isOpen) |> where(isLate) |> count() = part13 |> where(isOpen) |> count()
+    }
+
+    ensures {
+        claim: part13 |> where(isOpen) |> all(isLate)
+    }
+
+    return 1
+}

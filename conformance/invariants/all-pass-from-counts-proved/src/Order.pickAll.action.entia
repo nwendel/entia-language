@@ -1,0 +1,7 @@
+action Order.pickAll() {
+    for each line in self.lines {
+        line.picked := true
+    }
+    self.pickedLines := count(self.lines)
+    self.ready := true
+}

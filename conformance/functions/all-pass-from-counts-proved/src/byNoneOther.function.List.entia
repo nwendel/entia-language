@@ -1,0 +1,11 @@
+function byNoneOther(questions: List<Question>): Int {
+    requires {
+        given: questions |> where(lambda question => not question.open) |> count() = 0
+    }
+
+    ensures {
+        claim: questions |> all(isOpen)
+    }
+
+    return 1
+}

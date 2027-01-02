@@ -1,0 +1,11 @@
+function byCall(questions: List<Question>): Int {
+    requires {
+        given: count(questions |> where(isOpen)) = count(questions)
+    }
+
+    ensures {
+        claim: questions |> all(isOpen)
+    }
+
+    return 1
+}

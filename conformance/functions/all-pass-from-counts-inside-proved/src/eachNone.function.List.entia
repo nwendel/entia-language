@@ -1,0 +1,11 @@
+function eachNone(groups: List<Group>): Int {
+    requires {
+        given: groups |> all(lambda group => group.questions |> count(isOpen) = 0)
+    }
+
+    ensures {
+        claim: groups |> all(lambda group => not (group.questions |> any(isOpen)))
+    }
+
+    return 1
+}

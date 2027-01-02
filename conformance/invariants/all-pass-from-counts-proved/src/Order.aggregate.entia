@@ -1,0 +1,11 @@
+aggregate Order {
+    identity number: String
+    lines: List<Line>
+    pickedLines: Int
+    ready: Bool
+
+    invariants {
+        countMatches: pickedLines = lines |> count(lambda line => line.picked)
+        readyMeansPicked: not ready or lines |> all(lambda line => line.picked)
+    }
+}

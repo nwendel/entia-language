@@ -1,0 +1,11 @@
+function eachBack(groups: List<Group>): Int {
+    requires {
+        given: groups |> all(lambda group => group.questions |> all(isOpen))
+    }
+
+    ensures {
+        claim: groups |> all(lambda group => group.questions |> where(isOpen) |> count() = group.questions |> count())
+    }
+
+    return 1
+}

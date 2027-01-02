@@ -1,0 +1,11 @@
+function backToCounts(questions: List<Question>): Int {
+    requires {
+        given: questions |> all(isOpen)
+    }
+
+    ensures {
+        claim: questions |> where(isOpen) |> count() = questions |> count()
+    }
+
+    return 1
+}

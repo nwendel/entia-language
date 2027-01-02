@@ -1,0 +1,11 @@
+function pointsAddUp(questions: List<Question>): Int {
+    requires {
+        given: questions |> sum(lambda question => question.points) = 3 * count(questions)
+    }
+
+    ensures {
+        claim: questions |> all(lambda question => question.points = 3)
+    }
+
+    return 1
+}

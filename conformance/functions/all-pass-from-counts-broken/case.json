@@ -1,0 +1,40 @@
+{
+  "milestone": "G36",
+  "spec": [
+    "7.46.23"
+  ],
+  "description": "What counts do not say: all but one pass, as many as another list has, as many of one kind as of another, one part of a test of two, and a total where an item may be above its share.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "allButOne.function.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "asManyOfAnother.function.List.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "asManyOfEach.function.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "onePart.function.List.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "pointsAddUp.function.List.entia",
+      "line": 7,
+      "column": 9
+    }
+  ]
+}

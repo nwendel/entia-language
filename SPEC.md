@@ -39,7 +39,7 @@ limits of type parameters, `Ordered`, and functions that share a name
 Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **G35** `areUnique`: whether each key comes once (§7.41.5), **L6** `allPaired`: two lists tested item by item (§7.41.6), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
-(§7.43), **V3** sums and counts read exactly by the proofs (§7.46).
+(§7.43), **V3** sums and counts read exactly by the proofs (§7.46), **G36** all items pass when as many pass as there are (§7.46.23).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -7792,7 +7792,7 @@ one round adds, as a term in the round's number, by the facts of
   wherever it is read;
 - a count is between 0 and the number of rounds (`sumRange_indicator`);
 - a sum is at most another over the same numbers when each term of it is at most the
-  other's (`sumRange_le`; G16, 2026-12-27). The other may be a sum the proof reads, or the sum
+  other's (`sumRange_le`; G16, 2026-12-27), and where they are the same each term is (§7.46.23). The other may be a sum the proof reads, or the sum
   of 0s (`sumRange_nonneg`, `sumRange_nonpos`); and where what is to be proved compares several sums over the
   same numbers, each any number of times, and a number for each round, what one side has more
   than the other is one sum (`sumRange_add`, `sumRange_mul`, `sumRange_count`), compared with the sum of 0s: so
@@ -8703,6 +8703,35 @@ scored.function.List.entia:3:9: error[E0311] cannot prove that the promise `limi
   last one together, at every depth: what is walked so far may itself be in a list. So a list that a function of the program builds in loops in loops (`out := putFirst(out, mark)` for each mark of each class) has `classes |> sum(lambda marks => count(marks))` items.
 
 **[Lean: nothing new. `take` is Entia, a guess is proved before it is used, and what an error says is used by no proof.]**
+
+7.46.23 **As many pass as there are: all pass (G36, 2027-01-02).** Step 2 of the plan to close the gap between the language and the prover (Niklas: "Go"). Nothing new is written. All of these were `E0311`:
+
+```entia
+function ready(questions: List<Question>): Int {
+    requires {
+        given: questions |> where(isOpen) |> count() = questions |> count()
+    }
+
+    ensures {
+        claim: questions |> all(isOpen)
+    }
+
+    return 1
+}
+```
+
+- **The rule.** Where each term of one sum is at most the term of another over the same numbers, the first sum is not only at most the other (§7.46.2): it is so by no less than any one of their terms is. So where the two are as much,
+  each term is as much as the other's. It is said, to a proof that reads two such sums or one sum and a number for each round, in place of the fact of §7.46.2, which is its first half.
+- **What follows from it.** As many items pass as there are, so all pass; no item passes, so none does (also said of the items that do not: `questions |> where(lambda question => not question.open) |> count() = 0`); as many pass two tests as
+  pass the first, so each that passes the first passes the second; items that are worth at most 3 add up to `3 * count(items)`, so each is worth 3 (and the same of `most * count(items)`, whose other way is that items worth at most `most` add up to at most that). `>=` says it as `=` does. The other way is proved too, in a list inside a list as well.
+- **Wherever it is known**: in a `requires`, an `if`, an invariant, what an action or a loop leaves (`left = 0`, for a `var` that goes down by 1 for each item that passes), and for each list inside a list, at every depth.
+- **What a proof is told of.** Which sums are compared followed from what is to be proved (§7.46.2); what is known of sums is now read the same way: each comparison in it that adds up sums over the same numbers, and a number for each,
+  is one sum compared with the sum of 0s. All of them are, however many there are, so that the order of the rules decides nothing (§7.19.9). How often a sum or that number is added may be a name too: `most * count(items)`. What a list that `where` gives has as its count is read as the sum it is also where that list is inside another.
+- It is a fact about sums: no function of `standard` is known by name for it, and a loop of the program that counts is read the same.
+
+**Not yet**: a list that `orderBy` gives inside another list (`outer |> all(lambda o => o.items |> orderBy(...) |> count(isOpen) = ...)`): that it has the same items is known only of a list that is not inside another (§7.46.17).
+
+**[Lean: `Entia.Sums.sumRange_le_by`; `Entia.Sums.every_counts` is it for a count.]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

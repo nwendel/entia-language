@@ -1,0 +1,11 @@
+function asManyOfEach(questions: List<Question>): Int {
+    requires {
+        given: questions |> count(isOpen) = questions |> count(isLate)
+    }
+
+    ensures {
+        claim: questions |> all(lambda question => question.open = question.late)
+    }
+
+    return 1
+}

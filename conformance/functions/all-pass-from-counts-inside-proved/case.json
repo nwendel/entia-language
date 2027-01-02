@@ -1,0 +1,9 @@
+{
+  "milestone": "G36",
+  "spec": [
+    "7.46.23"
+  ],
+  "description": "The same of each list inside a list, at every depth, and of counts that count lists by their counts.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

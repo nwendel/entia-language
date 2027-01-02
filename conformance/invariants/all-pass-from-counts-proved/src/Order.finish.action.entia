@@ -1,0 +1,7 @@
+action Order.finish() {
+    requires {
+        allPicked: self.pickedLines = count(self.lines)
+    }
+
+    self.ready := true
+}
