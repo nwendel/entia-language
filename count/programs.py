@@ -131,7 +131,11 @@ def run(entia, folder, seconds):
         report = json.loads(done.stdout)
     except ValueError:
         return [{"code": "CRASH", "file": "", "message": (done.stderr + done.stdout)[-600:]}]
-    return [d for d in report["diagnostics"] if d["severity"] == "error"]
+    errors = [d for d in report["diagnostics"] if d["severity"] == "error"]
+    if bool(errors) != (done.returncode != 0):
+        said = f"ended with {done.returncode} and {len(errors)} errors: {done.stderr[-600:]}"
+        return [{"code": "CRASH", "file": "", "message": said}]
+    return errors
 
 
 def check(entia, folder, seconds):

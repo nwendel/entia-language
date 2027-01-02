@@ -66,13 +66,16 @@ def state(errors):
     return FALSE if codes & {*CALLED_FALSE} else UNPROVED
 
 
+def read_text(path):
+    if not os.path.exists(path):
+        return ""
+    with open(path) as file:
+        return file.read()
+
+
 def read_record(path):
     """{name: state} of what the record says is not proved."""
-    if not os.path.exists(path):
-        return {}
-    with open(path) as file:
-        lines = re.findall(rf"^({UNPROVED}|{FALSE}): (.*)$", file.read(), re.M)
-    return {name: said for said, name in lines}
+    return {name: said for said, name in re.findall(rf"^({UNPROVED}|{FALSE}): (.*)$", read_text(path), re.M)}
 
 
 def table(true_programs, states):
@@ -86,15 +89,16 @@ def table(true_programs, states):
     return [f"{key:14}{proved:5} of {total:4}  {round(100 * proved / total)} %" for key, proved, total in rows]
 
 
-def write_record(path, all_programs, states):
+def record_text(all_programs, states):
+    """The whole of record.txt. It says all there is to say, so that a program that comes, goes or
+    changes its answer changes the file."""
     true_programs = [p for p in all_programs if p.true]
-    text = (
+    return (
         "# How much of ordinary code is proved, and what is not. Written by `count/count.py --write`.\n\n"
-        + "\n".join(table(true_programs, states)) + "\n\n"
+        + "\n".join(table(true_programs, states)) + "\n"
+        + f"false ones, all refused: {len(all_programs) - len(true_programs)}\n\n"
         + "".join(f"{states[p.name]}: {p.name}\n" for p in true_programs if states[p.name] != PROVED)
     )
-    with open(path, "w") as file:
-        file.write(text)
 
 
 def run_all(chosen, arguments, work, record):
@@ -163,8 +167,10 @@ def main():
         elif program.true and not arguments.write and now != record.get(program.name, PROVED):
             wrong.append(f"{now}, was {record.get(program.name, PROVED)}: {program.name}  {said}")
     if not arguments.write:
-        for name in sorted(record.keys() - {p.name for p in all_programs if p.true}):
-            wrong.append(f"in the record, but there is no such program: {name}")
+        # What the record says of the programs there are, written out again: this needs no run.
+        said = {p.name: record.get(p.name, PROVED) for p in all_programs}
+        if read_text(record_path) != record_text(all_programs, said):
+            wrong.append("record.txt is not what --write would write: its numbers or its programs are not those of the sets")
 
     lines = table(true_programs, states) if true_programs else []
     refused = [states[p.name] != PROVED for p in chosen if not p.true]
@@ -176,13 +182,13 @@ def main():
     if arguments.write:
         # A false promise that is proved, or a program that is no program, goes in no record.
         if not wrong:
-            write_record(record_path, all_programs, states)
+            with open(record_path, "w") as file:
+                file.write(record_text(all_programs, states))
     elif wrong and not arguments.only:
         print("\nIf this is meant, run count/count.py --write and say in the pull request what changed.")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
-        with open(record_path) as file:
-            total = re.search(r"^all together.*$", file.read(), re.M)
+        total = re.search(r"^all together.*$", read_text(record_path), re.M)
         with open(summary, "a") as file:
             file.write(f"### What the prover proves of ordinary code, part {arguments.part}\n```\n")
             file.write("\n".join(lines + wrong) + f"\n```\nIn the record: `{total[0] if total else ''}`\n")

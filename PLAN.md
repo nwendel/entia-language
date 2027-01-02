@@ -390,7 +390,7 @@ Decided by Niklas:
 
 Each step is merged by itself after its own review and reports the count; Niklas can stop after any. Size in pull requests: S is 1, M is 2 or 3, L is 4 to 6.
 
-A. Holes in the prover as it is (Niklas said "Go"). Steps 2, 4 and 5 are about two thirds of what the count says is not proved; that they close all of it is expected, not shown.
+A. Holes in the prover as it is (Niklas said "Go"). Steps 2, 4 and 5 are about 135 of the 151 that the count says are not proved; that they close all of them is expected, not shown.
 
 1. (Done, see above: "Count what the prover can prove".)
 2. "As many pass as there are" gives "all pass", and "none fail" the same: from `count(questions |> where(isOpen)) = count(questions)` follows `questions |> all(isOpen)`. S to M.

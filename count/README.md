@@ -33,6 +33,8 @@ On GitHub two jobs beside the others each run half of it (`scripts/check.sh coun
 - a program is proved that `record.txt` says is not, or the other way round: run `--write`, so that the pull request shows
   what changed, and say in its description what the count was and is;
 - a false promise is proved;
+- `record.txt` is not what `--write` would write for the programs there are, also in its totals: a program that was
+  added or taken away is in the diff;
 - a program stops before the proofs, for example because a function it uses got another name: change the program.
 
 `called false` in the record is worse than `not proved`: the error says that something does not hold, and it does.

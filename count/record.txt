@@ -4,6 +4,7 @@ rewrites        681 of  780  87 %
 select-where    329 of  364  90 %
 loops           153 of  165  93 %
 all together   1163 of 1309  89 %
+false ones, all refused: 150
 
 not proved: rewrites/every/function/count=count~all
 not proved: rewrites/every/function/count=count~not-any-not

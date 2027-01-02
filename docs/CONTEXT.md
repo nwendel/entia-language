@@ -6302,7 +6302,7 @@ PLAN.md "Next" has the twenty steps. Niklas: "as soon as i write some new code t
 `count/`, asked for by Niklas ("i'd rather see many small steps in the plan so we see steady progress").
 
 - **Not conformance cases**: those say what Entia means and must pass. The count has programs that are right and refused, and a pull request should show that number move.
-- **What is not proved is written down by name** (`count/record.txt`), so a pull request's diff shows what it gained and lost, and the check on GitHub fails when the record is not what the compiler does. Programs that claim what is false are in it too: one that is proved fails the check.
+- **What is not proved is written down by name** (`count/record.txt`), so a pull request's diff shows what it gained and lost, and the check on GitHub fails when the record is not what the compiler does. The record holds the totals too, so a program that is taken away shows. Of the programs that claim what is false it holds the number; one that is proved fails the check.
 - **Each program once**: the sets of the trials had some programs twice.
 - **The questionnaire app stays outside**: Niklas keeps it out of git. The same tool counts its rewrites from a folder.
 
