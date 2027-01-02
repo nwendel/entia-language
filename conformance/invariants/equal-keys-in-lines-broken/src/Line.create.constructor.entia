@@ -1,0 +1,7 @@
+constructor Line.create(number: Identity<Line>) {
+    return Line {
+        number := number
+        parts := []
+        keys := []
+    }
+}

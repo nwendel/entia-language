@@ -1,0 +1,7 @@
+function everyRow(rows: List<List<Row>>): Int {
+    ensures {
+        asMany: rows |> all(lambda row => row |> all(lambda each => each.size >= 0 implies count(each.marks) = each.size))
+    }
+
+    return count(rows)
+}

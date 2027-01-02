@@ -1,0 +1,9 @@
+function allKeys(boxes: List<Box>): List<String> {
+    var keys: List<String> := []
+    for each box in boxes {
+        for each line in box.lines {
+            keys := keys |> append(line.key)
+        }
+    }
+    return keys
+}

@@ -1,10 +1,10 @@
 # How much of ordinary code is proved, and what is not. Written by `count/count.py --write`.
 
 rewrites        731 of  780  94 %
-select-where    349 of  364  96 %
+select-where    404 of  430  94 %
 loops           153 of  165  93 %
-all together   1233 of 1309  94 %
-false ones, all refused: 150
+all together   1288 of 1375  94 %
+false ones, all refused: 174
 
 not proved: rewrites/unique/function/areUnique~loop-seen
 not proved: rewrites/unique/function/select-areUnique~loop-seen
@@ -55,18 +55,29 @@ not proved: rewrites/unique/call/loop-seen~select-areUnique
 not proved: rewrites/unique/call/loop-seen~each-count=1
 not proved: rewrites/unique/call/loop-seen~countBy
 not proved: rewrites/unique/call/loop-seen~loop-in-loop
+not proved: select-where/1a-unique-positions/2-read/lambda
+not proved: select-where/1a-unique-positions/2-read/named
+not proved: select-where/1a-unique-positions/2-read/parameter
 not proved: select-where/1a-unique-positions/3-inside/lambda
 not proved: select-where/1a-unique-positions/3-inside/named
 not proved: select-where/1a-unique-positions/3-inside/parameter
 not proved: select-where/1a-unique-positions/3-deep/lambda
 not proved: select-where/1a-unique-positions/3-deep/named
 not proved: select-where/1a-unique-positions/3-deep/parameter
+not proved: select-where/1d-areUnique-positions/2-read/lambda
+not proved: select-where/1d-areUnique-positions/2-read/named
+not proved: select-where/1d-areUnique-positions/2-read/parameter
 not proved: select-where/1d-areUnique-positions/3-inside/lambda
 not proved: select-where/1d-areUnique-positions/3-inside/named
 not proved: select-where/1d-areUnique-positions/3-inside/parameter
 not proved: select-where/1d-areUnique-positions/3-deep/lambda
 not proved: select-where/1d-areUnique-positions/3-deep/named
 not proved: select-where/1d-areUnique-positions/3-deep/parameter
+not proved: select-where/2c-allPaired/2-read/parameter
+not proved: select-where/3a-contains-any/2-read/parameter
+not proved: select-where/4b-none-allnot/2-read/parameter
+not proved: select-where/6a-where-any/2-read/parameter
+not proved: select-where/7c-split-count/2-read/parameter
 called false: select-where/3c-first/3-inside/lambda
 called false: select-where/3c-first/3-inside/named
 called false: select-where/3c-first/3-inside/parameter

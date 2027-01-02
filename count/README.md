@@ -10,11 +10,11 @@ may be right and still be refused; `record.txt` names those.
 | Set | What is in it |
 |---|---|
 | `rewrites` | two ordinary ways to write one rule ("every item is open" as `all`, as a count, as a loop): given the one, prove the other. In three places. `rewrites.py` |
-| `select-where` | what a check on the result of `select`, `where`, `sum` or `areUnique` says of the original list. In six places. `select_where.py` |
+| `select-where` | what a check on the result of `select`, `where`, `sum` or `areUnique` says of the original list. In seven places. `select_where.py` |
 | `loops` | what loops, functions that call themselves and list functions give, with no `invariants` in any loop. `loops.txt` |
 | `app` | each rule and function of a whole app, rewritten another way. Not in this repository, see below |
 
-A program that is in two sets counts in the first one only. 150 of the programs claim what is false. They are not part of the number: each must be refused,
+A program that is in two sets counts in the first one only. 174 of the programs claim what is false. They are not part of the number: each must be refused,
 and one that is proved is an error in the prover, to be fixed at once.
 
 ## Run it

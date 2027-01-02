@@ -1,0 +1,12 @@
+function stepUp(steps: List<Step>, position: Int): Int {
+    requires {
+        there: position >= 0 and position < count(steps)
+    }
+
+    ensures {
+        up: result >= 0
+    }
+
+    let step := steps |> at(position)
+    return step.to - step.from
+}

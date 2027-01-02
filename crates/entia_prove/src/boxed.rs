@@ -567,14 +567,45 @@ impl Unit<'_> {
             self.there
                 .insert(name.clone(), std::mem::replace(&mut when, vec![name]));
         }
-        let mark = (!free.is_empty()).then(|| self.mark());
+        let read = |unit: &mut Self| unit.facts_at(told, position, (from, to), &when, &known);
+        let facts = match free.is_empty() {
+            true => self.facts_at(told, position, (from, to), &when, &known),
+            false => match self.every_item(free, &when, read) {
+                (facts, true) => facts,
+                (_, false) => return None,
+            },
+        };
+        let said = format!(
+            "(=> (and true {}) (and {}))",
+            when.join(" "),
+            facts.join(" ")
+        );
+        if free.is_empty() {
+            return Some(said);
+        }
+        let binders: Vec<String> = free.iter().map(|name| format!("({name} Int)")).collect();
+        Some(format!("(forall ({}) {said})", binders.join(" ")))
+    }
+
+    /// What `told` says of the item at `position`, where what it reads of the positions
+    /// `from` is at `to`.
+    fn facts_at(
+        &mut self,
+        told: &Told,
+        position: &str,
+        (from, to): (&[String], &[String]),
+        when: &[String],
+        known: &Option<String>,
+    ) -> Vec<String> {
         let list = self.moved(told.list, (from, to));
         let item = self.read_only(|unit| unit.item_at(list, &told.ty, position));
         let mut facts = vec!["true".to_string()];
         match &told.of {
             Of::Valid => {
                 let around = std::mem::take(&mut self.validating);
-                self.when_valid(when.clone(), |unit| unit.valid(&told.ty, &item, &mut facts));
+                self.when_valid(when.to_vec(), |unit| {
+                    unit.valid(&told.ty, &item, &mut facts)
+                });
                 self.validating = around;
             }
             Of::Equal { with, digits } => {
@@ -601,19 +632,7 @@ impl Unit<'_> {
                 None => self.no_end = true,
             }
         }
-        if mark.is_some_and(|mark| !self.kept(&mark)) {
-            return None;
-        }
-        let said = format!(
-            "(=> (and true {}) (and {}))",
-            when.join(" "),
-            facts.join(" ")
-        );
-        if free.is_empty() {
-            return Some(said);
-        }
-        let binders: Vec<String> = free.iter().map(|name| format!("({name} Int)")).collect();
-        Some(format!("(forall ({}) {said})", binders.join(" ")))
+        facts
     }
 
     /// What the items of the list `name` are named by: its name, or a short one, as

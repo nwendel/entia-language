@@ -1,0 +1,8 @@
+value QuestionText {
+    options: List<QuestionOption>
+    texts: List<OptionText>
+
+    invariants {
+        sameOptions: texts |> select(lambda text => text.key) = options |> select(lambda option => option.key)
+    }
+}

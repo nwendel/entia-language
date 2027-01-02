@@ -1,0 +1,9 @@
+{
+  "milestone": "G37",
+  "spec": [
+    "7.46.24"
+  ],
+  "description": "What an invariant says of two made lists is known of every item of a list: made with `where` and `select` together, on both sides, with lists of lists, by a loop of the program's own, in an option, in a choice, two lists deep, and of every part of a value that contains itself.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

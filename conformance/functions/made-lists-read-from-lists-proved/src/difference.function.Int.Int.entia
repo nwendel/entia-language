@@ -1,0 +1,7 @@
+function difference(one: Int, other: Int): Int {
+    requires {
+        same: one = other
+    }
+
+    return one - other
+}

@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
+use std::slice::from_ref;
 use std::sync::Arc;
 
 mod apart;
@@ -57,7 +58,7 @@ use boxed::Told;
 use changes::{Before, Cell, Changes, Ending, Shared, site_of};
 use contradict::RuleId;
 use failing::What;
-use guess::{Guess, Proving, Reads};
+use guess::{Guess, Items, Proving, Reads};
 use owners::Owner;
 
 /// The Z3 version linked in.
@@ -701,6 +702,10 @@ struct Unit<'p> {
     calls_read: HashSet<usize>,
     /// What a function read where it was written is being named (`any`).
     inside_function: bool,
+    /// How many calls were read by their arguments alone ([`Self::alone_call`]).
+    alone_calls: usize,
+    /// Whether what calls give is read for every item of a list ([`Self::every_item`]).
+    calls_in_items: bool,
     /// How many calls around this one are read apart (`APART`).
     apart: usize,
     /// What stands for a list given to an unknown kept function, by its
@@ -2306,6 +2311,8 @@ impl<'p> Unit<'p> {
             renamed_lists: HashMap::new(),
             kept_called: false,
             lists_compared: false,
+            alone_calls: 0,
+            calls_in_items: false,
             kept_tag_terms: HashSet::new(),
             sums_added: HashMap::new(),
             read_functions: HashMap::new(),
@@ -2489,6 +2496,56 @@ impl<'p> Unit<'p> {
         self.approximate || self.called_command
     }
 
+    /// What `read` says of the item at `positions`, one in each of the lists around it,
+    /// for all of them that are `there`; and whether it holds for every one
+    /// ([`Self::kept`]). Where that took a call whose body cannot be read so
+    /// ([`Self::alone_call`]), or names a value of its own, it is read as a round of a
+    /// loop over the items: what is named is then a function of the positions, and what
+    /// is stated holds at every one (SPEC.md §7.46.24). For a call only once a proof was
+    /// not soon found without ([`Items`]): most need no more of it, and
+    /// one may be lost among what the calls give.
+    fn every_item<T>(
+        &mut self,
+        positions: &[String],
+        there: &[String],
+        mut read: impl FnMut(&mut Self) -> T,
+    ) -> (T, bool) {
+        let (mark, alone) = (self.mark(), self.alone_calls);
+        let said = read(self);
+        let kept = self.kept(&mark);
+        let in_rounds = self.position.is_empty() && self.bound == self.rounds.len();
+        let alone = self.alone_calls > alone;
+        if kept && alone && self.program.items != Items::InRounds {
+            READ_ALONE.set(true);
+            return (said, kept);
+        }
+        if !in_rounds || (kept && !alone) {
+            return (said, kept);
+        }
+        let guards = self.guards.len();
+        let marks: Vec<Mark> = (positions.iter())
+            .map(|position| {
+                let mark = self.mark();
+                self.rounds.push(position.clone());
+                mark
+            })
+            .collect();
+        self.guards.extend_from_slice(there);
+        let around = self.calls_in_items;
+        self.calls_in_items |= alone;
+        let in_round = read(self);
+        self.calls_in_items = around;
+        self.guards.truncate(guards);
+        let mut holds = true;
+        for mark in marks.iter().rev() {
+            holds &= self.round_kept(mark);
+        }
+        match holds {
+            true => (in_round, true),
+            false => (said, kept),
+        }
+    }
+
     /// Ends a reading "for every position". Whether it holds for every
     /// position: it does not when it needed a value about which nothing
     /// is known, or assumed something, since that would be one value, or
@@ -2634,10 +2691,9 @@ impl<'p> Unit<'p> {
         let binders: Vec<String> = (self.rounds.iter()).map(|r| format!("({r} Int)")).collect();
         let binders = binders.join(" ");
         for fact in self.extra.split_off(mark.extra) {
-            self.round_facts.push(Stated {
-                said: format!("(forall ({binders}) {})", fact.said),
-                ..fact
-            });
+            let said = format!("(forall ({binders}) {})", fact.said);
+            self.given.promised_in_round(&fact.said, &said);
+            self.round_facts.push(Stated { said, ..fact });
         }
         let approximate = std::mem::replace(&mut self.approximate, mark.approximate);
         let kept = self.kept(mark);
@@ -3317,14 +3373,18 @@ impl<'p> Unit<'p> {
                     out.push(format!("(>= {count} 0)"));
                 }
                 let position = self.each_name();
-                let mark = self.mark();
-                let item = self.read_only(|unit| unit.item_at(*list, element, &position));
-                let mut inner = Vec::new();
-                let cut = std::mem::take(&mut self.cut);
                 let there = format!("(and (<= 0 {position}) (<= {position} (- {count} 1)))");
-                self.valid_where(there, |unit| unit.valid(element, &item, &mut inner));
+                let cut = std::mem::take(&mut self.cut);
+                let (inner, kept) =
+                    self.every_item(from_ref(&position), from_ref(&there), |unit| {
+                        let item = unit.read_only(|unit| unit.item_at(*list, element, &position));
+                        let mut inner = Vec::new();
+                        unit.valid_where(there.clone(), |unit| {
+                            unit.valid(element, &item, &mut inner)
+                        });
+                        inner
+                    });
                 let cut = std::mem::replace(&mut self.cut, cut);
-                let kept = self.kept(&mark);
                 // One that holds values of a type around it goes on where it is read.
                 self.unsaid |= cut && !self.tell_later(*list, element, count, boxed::Of::Valid);
                 // A run must not go on from what may break a rule
@@ -4086,23 +4146,13 @@ impl<'p> Unit<'p> {
                     }
                     Sym::Items(count, Some(list)) => {
                         let position = self.each_name();
-                        let mark = self.mark();
-                        let old = self.item_at(list, element, &position);
-                        let mut term = read(self, old);
-                        let range =
+                        let there =
                             format!("(and (<= 0 {position}) (<= {position} (- {count} 1)))");
-                        let mut kept = self.kept(&mark);
-                        // What is not known of an item is a function of its
-                        // position, as in the rounds of a loop (SPEC.md §7.46.6).
-                        if !kept && self.position.is_empty() && self.bound == self.rounds.len() {
-                            let mark = self.mark();
-                            self.rounds.push(position.clone());
-                            self.guards.push(range.clone());
-                            let old = self.item_at(list, element, &position);
-                            term = read(self, old);
-                            self.guards.pop();
-                            kept = self.round_kept(&mark);
-                        }
+                        let (term, kept) =
+                            self.every_item(from_ref(&position), from_ref(&there), |unit| {
+                                let old = unit.item_at(list, element, &position);
+                                read(unit, old)
+                            });
                         let last = format!("(- {count} 1)");
                         let (range, term) = turned::over(&position, "0", &last, &term);
                         match kept {
@@ -6024,6 +6074,7 @@ impl<'p> Unit<'p> {
     /// The call of `function` on `args` where its body cannot be read: in a
     /// reading "for every position", which can state nothing of one.
     fn alone_call(&mut self, function: usize, args: &[Sym]) -> Sym {
+        self.alone_calls += 1;
         self.meet(self.program.first_alike(function), true);
         self.kept_call(function, args)
     }
@@ -6335,8 +6386,11 @@ impl<'p> Unit<'p> {
     /// `result`, its result on `args`, where the call is reached. Its
     /// `ensures` was proved where it is declared.
     fn promised(&mut self, callee: &'p Function, args: Vec<Sym>, result: &Sym) {
-        // Inside a reading "for every position" nothing is assumed.
-        if callee.refined.ensures.is_empty() || self.bound > 0 {
+        // Inside a reading "for every position" nothing is assumed, but for what the items
+        // of a list keep, read as a round of a loop.
+        let every = self.bound > self.rounds.len() || !self.position.is_empty();
+        let assumed = self.bound == 0 || (self.calls_in_items && !every);
+        if callee.refined.ensures.is_empty() || !assumed {
             return;
         }
         let of = declared_name(&callee.name);
@@ -12370,7 +12424,8 @@ fn prove_subject(
             Goal::Needs(need) => (&*need.holds, &*need.fails, need.tried, Some(&need.written)),
             _ => ("holds", "does not hold", None, None),
         };
-        if program.again && tried.is_none() {
+        let read_before = program.again || program.items != Items::First;
+        if read_before && tried.is_none() {
             let settled = settled.lock().expect("no proof panicked");
             if let Some((as_many, said)) = settled.answered.get(&answer_of)
                 && *as_many == alike
@@ -12405,6 +12460,11 @@ fn prove_subject(
             .then(|| Compared::read(&mut compared, program, subject, settled))
             .and_then(|compared| compared.alike(index, obligation))
             .or_else(|| unit.proved_first(index, &script, &[assumed, &obligation.path]));
+        // It may be that what those calls give is needed: that is tried first.
+        if plain.is_none() && program.items == Items::First && READ_ALONE.get() {
+            LEFT.set(true);
+            return;
+        }
         let parts = run_on
             || unit.focused(&script, 0).is_some()
             || unit.focused(&script, usize::MAX).is_some();
@@ -12859,13 +12919,15 @@ pub fn prove_part_with(
     part: Part<'_>,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
-    let program = &*boxed::boxed(program);
+    let whole = &*boxed::boxed(program);
     let settled = Settled::default();
     let failing = failing::AllFound::default();
     let (program, mut proved) = match part {
-        Part::Only(_) => (Proving::of(program), Vec::new()),
-        _ => guess::with_kept_rounds(program),
+        Part::Only(_) => (Proving::of(whole), Vec::new()),
+        _ => guess::with_kept_rounds(Proving::of(whole)),
     };
+    let by_calls = program.reading(Items::ByCalls);
+    let in_rounds: OnceCell<Proving<'_>> = OnceCell::new();
     let turns = proofs(&program, part, &settled);
     // In a turn of its own: what is found here changes no proof.
     let failing_jobs = failing_jobs(&program, part, &failing);
@@ -12877,89 +12939,171 @@ pub fn prove_part_with(
         progress(Progress { done, total });
     };
     let mut outcomes: Vec<Vec<Outcome>> = Vec::new();
-    for jobs in &turns {
+    let mut with_more = || {
+        in_rounds.get_or_init(|| {
+            let program = Proving::of(whole).reading(Items::InRounds);
+            let (program, more) = match part {
+                Part::Only(_) => (program, Vec::new()),
+                _ => guess::with_kept_rounds(program),
+            };
+            proved.extend(more);
+            program
+        })
+    };
+    for (turn, jobs) in turns.iter().enumerate() {
         let runs: Vec<&Run<'_>> = jobs.iter().map(|job| &job.run).collect();
-        outcomes.push(in_parallel(&runs, &one_more));
+        let mut outcomes_here = in_parallel(&runs, &one_more);
+        // Before the next turn, which goes by what was proved in this one.
+        let left: Vec<bool> = outcomes_here.iter().map(|outcome| outcome.left).collect();
+        if outcomes_here.iter().any(Outcome::wants_more) {
+            let again = proofs(with_more(), part, &settled);
+            prove_again(&again[turn], &mut outcomes_here, |_, o| o.wants_more());
+        }
+        if (outcomes_here.iter().zip(&left)).any(|(o, left)| *left && o.open() > 0) {
+            let again = proofs(&by_calls, part, &settled);
+            prove_again(&again[turn], &mut outcomes_here, |k, o| {
+                left[k] && o.open() > 0
+            });
+        }
+        outcomes.push(outcomes_here);
     }
-    proved.extend(proved_with_guesses(
-        &program,
-        part,
-        &settled,
-        &turns,
-        &mut outcomes,
-    ));
+    // What is left is tried with what the rounds of the loops may keep guessed.
+    let mut guessed = with_guesses(&by_calls, part, &settled, &turns, &mut outcomes, |o| {
+        o.open() > 0
+    });
+    if let Some(program) = in_rounds.get() {
+        let more = with_guesses(
+            program,
+            part,
+            &settled,
+            &turns,
+            &mut outcomes,
+            Outcome::wants_more,
+        );
+        if let Some((_, more_proved)) = &mut guessed
+            && let Some((program, more)) = more
+        {
+            more_proved.extend(more);
+            guessed = guessed.map(|(_, proved)| (program, proved));
+        }
+    }
+    if let Some((program, more)) = guessed {
+        for (jobs, outcomes) in turns.iter().zip(&mut outcomes) {
+            for (job, outcome) in jobs.iter().zip(outcomes) {
+                missing::said(&program, &job.reads, &mut outcome.diagnostics);
+            }
+        }
+        proved.extend(more);
+    }
     let runs: Vec<&Run<'_>> = failing_jobs.iter().collect();
     outcomes.push(in_parallel(&runs, &one_more));
     drop(failing_jobs);
     let mut out = Vec::new();
-    for (diagnostics, more) in outcomes.into_iter().flatten() {
-        out.extend(diagnostics);
-        proved.extend(more);
+    for outcome in outcomes.into_iter().flatten() {
+        out.extend(outcome.diagnostics);
+        proved.extend(outcome.proved);
     }
     out.extend(failing.diagnostics());
     said_there(&mut out);
     (finished(out), proved)
 }
 
-type Outcome = (Vec<Diagnostic>, Vec<certify::Proved>);
+thread_local! {
+    /// Whether the proof on this thread read a call by its arguments alone that can be
+    /// read for what it gives ([`Unit::every_item`]).
+    static READ_ALONE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 
-/// Proves again what `outcomes`, those of `turns`, say is not proved, with what
-/// the rounds of the loops it reads may keep guessed (SPEC.md §7.46.16): only
-/// then, so that a program that is proved without takes no longer. What was
-/// proved of the guesses.
-fn proved_with_guesses(
-    program: &Proving<'_>,
-    part: Part<'_>,
-    settled: &Settled,
-    turns: &[Vec<Job<'_>>],
-    outcomes: &mut [Vec<Outcome>],
-) -> Vec<certify::Proved> {
-    let not_proved = |diagnostics: &[Diagnostic]| {
+    /// Whether it was left for that ([`Items::First`]).
+    static LEFT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What a proof says and what it proved.
+struct Outcome {
+    diagnostics: Vec<Diagnostic>,
+    proved: Vec<certify::Proved>,
+    /// Whether it may be proved with calls read for what they give (`READ_ALONE`).
+    read_alone: bool,
+    /// Whether it ended before all was tried (`LEFT`).
+    left: bool,
+}
+
+impl Outcome {
+    /// Whether what calls give may help.
+    fn wants_more(&self) -> bool {
+        self.read_alone && (self.left || self.open() > 0)
+    }
+
+    /// Takes `again`, another proof of the same, where less is not proved.
+    fn or(&mut self, again: Outcome) {
+        if self.left || again.open() < self.open() {
+            let first = std::mem::replace(self, again);
+            self.proved.extend(first.proved);
+            self.read_alone |= first.read_alone;
+        }
+    }
+
+    /// How much is not proved.
+    fn open(&self) -> usize {
         // Also that two names do not hold the same aggregate, which is only refused where
         // it is not proved.
         let codes = [Code::CannotProve.id(), Code::OutOfDate.id()];
         let open = |d: &&Diagnostic| codes.contains(&d.code);
-        diagnostics.iter().filter(open).count()
-    };
-    let mut left: Vec<Vec<usize>> = Vec::new();
+        self.diagnostics.iter().filter(open).count()
+    }
+}
+
+/// Proves again which of `outcomes`, those of `turns`, are `wanted`, with what the
+/// rounds of the loops that they read may keep guessed (SPEC.md §7.46.16): only once they
+/// were not proved without, so that a program that is takes no longer. `program` with
+/// what is guessed, and what was proved of it; `None` where nothing is wanted.
+fn with_guesses<'a>(
+    program: &Proving<'a>,
+    part: Part<'_>,
+    settled: &Settled,
+    turns: &[Vec<Job<'_>>],
+    outcomes: &mut [Vec<Outcome>],
+    wanted: impl Fn(&Outcome) -> bool,
+) -> Option<(Proving<'a>, Vec<certify::Proved>)> {
+    let mut places: Vec<(usize, usize)> = Vec::new();
     let mut reads: Vec<Reads<'_>> = Vec::new();
-    for (jobs, outcomes) in turns.iter().zip(&*outcomes) {
-        let open = (0..jobs.len()).filter(|k| not_proved(&outcomes[*k].0) > 0);
-        let open: Vec<usize> = open.collect();
-        reads.extend(open.iter().map(|k| jobs[*k].reads.clone()));
-        left.push(open);
+    for (turn, (jobs, outcomes)) in turns.iter().zip(&*outcomes).enumerate() {
+        for (k, (job, outcome)) in jobs.iter().zip(outcomes).enumerate() {
+            if wanted(outcome) {
+                places.push((turn, k));
+                reads.push(job.reads.clone());
+            }
+        }
     }
     if reads.is_empty() {
-        return Vec::new();
+        return None;
     }
     let (program, helps, proved) = guess::guessed(program, &reads);
-    let mut helps = helps.into_iter();
-    for open in &mut left {
-        open.retain(|_| helps.next().expect("one for each proof"));
-    }
-    let say_missing = |outcomes: &mut [Vec<Outcome>]| {
-        for (jobs, outcomes) in turns.iter().zip(outcomes) {
-            for (job, (diagnostics, _)) in jobs.iter().zip(outcomes) {
-                missing::said(&program, &job.reads, diagnostics);
-            }
-        }
-    };
-    if left.iter().all(Vec::is_empty) {
-        say_missing(outcomes);
-        return proved;
-    }
-    let again = proofs(&program, part, settled);
-    for ((jobs, open), outcomes) in again.iter().zip(left).zip(&mut *outcomes) {
-        let runs: Vec<&Run<'_>> = open.iter().map(|k| &jobs[*k].run).collect();
-        for (k, again) in open.into_iter().zip(in_parallel(&runs, &|| {})) {
-            if not_proved(&again.0) < not_proved(&outcomes[k].0) {
-                let first = std::mem::replace(&mut outcomes[k], again);
-                outcomes[k].1.extend(first.1);
-            }
+    let helped: HashSet<(usize, usize)> = (places.into_iter().zip(helps))
+        .filter_map(|(place, helps)| helps.then_some(place))
+        .collect();
+    if !helped.is_empty() {
+        let again = proofs(&program, part, settled);
+        for (turn, (jobs, outcomes)) in again.iter().zip(outcomes).enumerate() {
+            prove_again(jobs, outcomes, |k, _| helped.contains(&(turn, k)));
         }
     }
-    say_missing(outcomes);
-    proved
+    Some((program, proved))
+}
+
+/// Runs the `jobs` whose `outcomes` are `wanted`, and keeps what says that less is not
+/// proved.
+fn prove_again(
+    jobs: &[Job<'_>],
+    outcomes: &mut [Outcome],
+    wanted: impl Fn(usize, &Outcome) -> bool,
+) {
+    let wanted: Vec<usize> = (0..jobs.len())
+        .filter(|k| wanted(*k, &outcomes[*k]))
+        .collect();
+    let runs: Vec<&Run<'_>> = wanted.iter().map(|k| &jobs[*k].run).collect();
+    for (k, again) in wanted.into_iter().zip(in_parallel(&runs, &|| {})) {
+        outcomes[k].or(again);
+    }
 }
 
 /// The proofs of what `part` names, those of each turn after those of the turns
@@ -13010,7 +13154,15 @@ fn in_parallel(jobs: &[&Run<'_>], done: &(dyn Fn() + Sync)) -> Vec<Outcome> {
             // What the solver proved: re-checked by Lean with `--certify`,
             // and counted among what a build takes on faith without it
             // (SPEC.md §7.59.2).
-            let outcome = certify::collect(run);
+            READ_ALONE.set(false);
+            LEFT.set(false);
+            let (diagnostics, proved) = certify::collect(run);
+            let outcome = Outcome {
+                diagnostics,
+                proved,
+                read_alone: READ_ALONE.get(),
+                left: LEFT.get(),
+            };
             results.lock().expect("no proof panicked")[k] = Some(outcome);
             done();
         }

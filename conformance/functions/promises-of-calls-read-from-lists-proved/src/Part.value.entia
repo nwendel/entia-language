@@ -1,0 +1,9 @@
+value Part {
+    size: Int
+    next: Option<Step>
+    parts: List<Part>
+
+    invariants {
+        counted: size = twice(count(parts))
+    }
+}

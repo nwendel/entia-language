@@ -1,0 +1,11 @@
+function allLines(pairs: List<Pair>, position: Int): Int {
+    requires {
+        there: position >= 0 and position < count(pairs)
+    }
+
+    ensures {
+        asMany: count((pairs |> at(position)).left) = count((pairs |> at(position)).right)
+    }
+
+    return 1
+}

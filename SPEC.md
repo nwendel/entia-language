@@ -39,7 +39,7 @@ limits of type parameters, `Ordered`, and functions that share a name
 Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **G35** `areUnique`: whether each key comes once (§7.41.5), **L6** `allPaired`: two lists tested item by item (§7.41.6), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
-(§7.43), **V3** sums and counts read exactly by the proofs (§7.46), **G36** all items pass when as many pass as there are (§7.46.23).
+(§7.43), **V3** sums and counts read exactly by the proofs (§7.46), **G36** all items pass when as many pass as there are (§7.46.23), **G37** what an invariant says of made lists is known of every item of a list (§7.46.24).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -8732,6 +8732,40 @@ function ready(questions: List<Question>): Int {
 **Not yet**: a list that `orderBy` gives inside another list (`outer |> all(lambda o => o.items |> orderBy(...) |> count(isOpen) = ...)`): that it has the same items is known only of a list that is not inside another (§7.46.17).
 
 **[Lean: `Entia.Sums.sumRange_le_by`; `Entia.Sums.every_counts` is it for a count.]**
+
+7.46.24 **What the items of a list keep is known of each, whatever it reads (G37, 2027-01-02).** Step 3 of the plan to close the gap between the language and the prover (Niklas: "can that be written as `texts |> select(x => x.key) = option |> select(x => x.key)`?"). Nothing new is written. This invariant was proved of a `QuestionText` by itself, but was not known of one that is read out of a list:
+
+```entia
+value QuestionText {
+    options: List<QuestionOption>
+    texts: List<OptionText>
+
+    invariants {
+        sameOptions: texts |> select(lambda text => text.key) = options |> select(lambda option => option.key)
+    }
+}
+
+function optionOf(texts: List<QuestionText>, position: Int, picked: Int): QuestionOption {
+    requires {
+        there: position >= 0 and position < count(texts) and picked >= 0 and picked < count((texts |> at(position)).texts)
+    }
+
+    return (texts |> at(position)).options |> at(picked)
+}
+```
+
+- **The rule.** What a type promises holds of every item of a list of that type. Where such a promise calls a function whose result is made in a loop (`select`, `where`, one of the program's own), one that calls itself, or one that promises something of its result (§7.43.4), or needs a name for a value, it is read as a round of a loop over the items is
+  (§7.46.6): what the call gives, and each name, is a function of the item's position, and what is known of it, such as the `ensures` of the function where its `requires` holds, is known at every position. Before, the call was there only as "the same function on the same arguments", of which nothing else was known.
+- **Everywhere a promise is said of every item**: the invariants of a value, a refinement, a case of a choice, what an option holds and an entity in an aggregate; where an action or a constructor has to keep the invariants of every entity in a list; and
+  a value that contains itself (§7.46.14), whose parts are at a position in each of several lists: what is named is then a function of all those positions.
+- **So two made lists compared with `=`** say the same of an item as of a value by itself: as many items, and equal ones at each position, for any function that makes them and at every depth of lists in lists.
+- **Only where it is needed.** A body is first read with such calls as the same function on the same arguments. What is not soon proved so is read again with what they give, then once more without it and with all the time a proof may take, and at last with guesses (§7.46.16), without it and with it.
+  So what was proved without is still proved: what calls give can be much to read (that each key of a list comes once, said with `countBy`), and a proof that needs none of it may be lost among it. What was proved in one reading is not asked again in the next.
+
+**Not yet**, and `E0311`: unique keys said by position (`i >= 0 and ... and not (i = j) implies not (... = ...)`) of a list inside another list, and a lambda that needs what is known around it, such as that `position` is in the list for
+`(texts |> at(position)).texts |> all(lambda text => not (isOpen(text)))` with `isOpen` given as a parameter that the value holds. Both are steps of their own in PLAN.md.
+
+**[Lean: `Entia.Sums.every_item_named`, for one position or several; `Entia.Sums.made_equal` is what two equal made lists say.]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it

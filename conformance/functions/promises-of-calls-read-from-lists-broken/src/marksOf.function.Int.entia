@@ -1,0 +1,14 @@
+function marksOf(number: Int): List<Int> {
+    requires {
+        some: number >= 0
+    }
+
+    ensures {
+        asMany: count(result) = number
+    }
+
+    if number = 0 {
+        return []
+    }
+    return marksOf(number - 1) |> append(number)
+}

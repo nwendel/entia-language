@@ -69,6 +69,7 @@ ROWS = [
 PLACES = {
     "1-function": "from a `requires` to an `ensures`",
     "2-value": "from a value's `invariants` to a function that reads the value",
+    "2-read": "the same of a value that is read out of a list",
     "3-inside": "the same of every list inside another list",
     "3-deep": "and inside another one",
     "4-call": "from a `requires` to what a function that is called needs",
@@ -116,16 +117,21 @@ def program(row, place, form, claim_form=None):
         parameters, requires = lists + others, spelled(given, form)
         declarations.append(function("f", parameters + taken, requires, spelled(claim, claim_form)))
         add_caller(parameters, requires)
-    elif place == "2-value":
+    elif place in ("2-value", "2-read"):
+        box = "box." if place == "2-value" else "(boxes |> at(p))."
         fields = lists + [o for o in others if re.search(rf"\b{names([o])}\b", given)]
         text = "".join(f"    {f}\n" for f in fields + taken)
         text += f"\n    invariants {{\n        given: {spelled(given, form)}\n    }}\n"
         declarations.append(f"value Box {{\n{text}}}\n")
-        body = spelled(claim, claim_form, "box.")
+        body = spelled(claim, claim_form, box)
         for field in [f for f in fields if f in others] + taken:
-            body = re.sub(rf"\b{names([field])}\b", "box." + names([field]), body)
+            body = re.sub(rf"\b{names([field])}\b", box + names([field]), body)
         rest = [o for o in others if o not in fields]
-        declarations.append(function("f", ["box: Box"] + rest, ensures=body))
+        if place == "2-value":
+            declarations.append(function("f", ["box: Box"] + rest, ensures=body))
+        else:
+            there = "p >= 0 and p < count(boxes)"
+            declarations.append(function("f", ["boxes: List<Box>", "p: Int"] + rest, there, body))
     elif place in ("3-inside", "3-deep"):
         declarations.append("value Group {\n" + "".join(f"    {l}\n" for l in lists) + "}\n")
         if place == "3-inside":

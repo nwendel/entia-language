@@ -1,0 +1,7 @@
+constructor Line.create(number: Identity<Line>, parts: List<Part>) {
+    return Line {
+        number := number
+        parts := parts
+        keys := parts |> select(lambda part => part.key)
+    }
+}

@@ -1,0 +1,28 @@
+{
+  "milestone": "G37",
+  "spec": [
+    "7.46.24"
+  ],
+  "description": "A call that stands behind `implies` promises nothing where its `requires` does not hold, nor that it does; and no more is known than what is promised.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "everyRow.function.List.entia",
+      "line": 3,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "noneBelow.function.List.Int.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0311",
+      "file": "same.function.List.Int.entia",
+      "line": 7,
+      "column": 9
+    }
+  ]
+}

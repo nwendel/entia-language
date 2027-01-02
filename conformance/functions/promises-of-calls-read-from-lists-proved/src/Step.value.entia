@@ -1,0 +1,8 @@
+value Step {
+    from: Int
+    to: Int
+
+    invariants {
+        counted: to = twice(from)
+    }
+}

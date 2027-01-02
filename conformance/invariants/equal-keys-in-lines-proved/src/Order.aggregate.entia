@@ -1,0 +1,9 @@
+aggregate Order {
+    identity number: Int
+    lines: List<Line>
+    unpacked: Int
+
+    invariants {
+        notNegative: unpacked >= 0
+    }
+}

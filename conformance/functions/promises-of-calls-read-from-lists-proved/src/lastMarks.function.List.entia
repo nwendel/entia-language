@@ -1,0 +1,9 @@
+function lastMarks(rows: List<Row>): Int {
+    var total := 0
+    for each row in rows {
+        if row.size > 0 {
+            total := total + (row.marks |> at(row.size - 1))
+        }
+    }
+    return total
+}

@@ -96,6 +96,13 @@ impl Given {
         self.promised.insert(fact.to_string());
     }
 
+    /// Notes that `all` says `fact` of every round, where that is a promise.
+    pub(super) fn promised_in_round(&mut self, fact: &str, all: &str) {
+        if self.promised.contains(fact) {
+            self.promised.insert(all.to_string());
+        }
+    }
+
     /// Notes that the last of `path` is what the body needed there.
     pub(super) fn needs(&mut self, path: &[String]) {
         self.needed.extend(each_path(path).last());

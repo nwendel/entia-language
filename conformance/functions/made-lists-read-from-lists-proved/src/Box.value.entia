@@ -1,0 +1,8 @@
+value Box {
+    lines: List<Line>
+    openKeys: List<String>
+
+    invariants {
+        kept: openKeys = lines |> where(lambda line => line.open) |> select(lambda line => line.key)
+    }
+}

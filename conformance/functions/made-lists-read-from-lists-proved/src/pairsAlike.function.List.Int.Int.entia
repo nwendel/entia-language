@@ -1,0 +1,11 @@
+function pairsAlike(shelves: List<Shelf>, shelf: Int, pair: Int): Int {
+    requires {
+        there: shelf >= 0 and shelf < count(shelves) and pair >= 0 and pair < count((shelves |> at(shelf)).pairs)
+    }
+
+    let one := (shelves |> at(shelf)).pairs |> at(pair)
+    if one is not none {
+        return sameCounts(one.left |> where(lambda line => line.open), one.right |> where(lambda line => line.open))
+    }
+    return 0
+}

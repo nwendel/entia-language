@@ -1,0 +1,22 @@
+{
+  "milestone": "G37",
+  "spec": [
+    "7.46.24"
+  ],
+  "description": "Equal keys of some of the lines do not make two lists as long, and equal keys do not make equal names.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "allLines.function.List.Int.entia",
+      "line": 7,
+      "column": 9
+    },
+    {
+      "code": "E0310",
+      "file": "namesToo.function.List.Int.Int.entia",
+      "line": 8,
+      "column": 9
+    }
+  ]
+}

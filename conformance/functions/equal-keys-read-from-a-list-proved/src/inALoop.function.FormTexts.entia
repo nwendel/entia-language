@@ -1,0 +1,9 @@
+function inALoop(form: FormTexts): Int {
+    var total := 0
+    for each text in form.texts {
+        for each position in 0 to count(text.texts) - 1 {
+            total := total + (text.options |> at(position)).points
+        }
+    }
+    return total
+}

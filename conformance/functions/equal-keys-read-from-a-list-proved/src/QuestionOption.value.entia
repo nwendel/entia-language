@@ -1,0 +1,4 @@
+value QuestionOption {
+    key: String
+    points: Int
+}

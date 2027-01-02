@@ -1,0 +1,4 @@
+value Shelf {
+    boxes: List<Box>
+    pairs: List<Option<Pair>>
+}
