@@ -3,11 +3,29 @@
   "spec": [
     "7.43.5"
   ],
-  "description": "Only a list made of the same parts is the same list: with another item appended (`other`) what is known of the first says nothing of it. Of the closed sheet only the invariant it has is known: `follow`, not `pickOptions` (`pickedIn`).",
+  "description": "Only a list made of the same parts is the same list: with another item appended (`other`) what is known of the first says nothing of it. Of the closed sheet only the invariant it has is known: `follow`, not `pickOptions` (`pickedIn`). That `follow` does not hold of the other list is shown by an example.",
   "verdict": "rejected",
   "diagnostics": [
-    { "code": "E0311", "file": "other.function.Form.List.Answer.Answer.entia", "line": 8, "column": 12 },
-    { "code": "E0311", "file": "other.function.Form.List.Answer.Answer.entia", "line": 8, "column": 12 },
-    { "code": "E0311", "file": "pickedIn.function.Sheet.entia", "line": 7, "column": 12 }
+    {
+      "code": "E0311",
+      "file": "other.function.Form.List.Answer.Answer.entia",
+      "line": 8,
+      "column": 12
+    },
+    {
+      "code": "E0310",
+      "file": "other.function.Form.List.Answer.Answer.entia",
+      "line": 8,
+      "column": 43,
+      "related": [
+        "other.function.Form.List.Answer.Answer.entia:8:19"
+      ]
+    },
+    {
+      "code": "E0311",
+      "file": "pickedIn.function.Sheet.entia",
+      "line": 7,
+      "column": 12
+    }
   ]
 }
