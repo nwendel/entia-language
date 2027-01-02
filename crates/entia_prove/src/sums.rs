@@ -30,8 +30,8 @@
 //! - a sum is at most another over the same rounds where each term is, by no less
 //!   than any one of them is (`sumRange_le`, `sumRange_le_by`: as many items that pass
 //!   as there are, so all pass, SPEC.md §7.46.23), and what a goal, or what is known,
-//!   adds up of several is one such sum (`sumRange_add`, `sumRange_mul`); given only when a proof fails without
-//!   it ([`Sums::with_more`]);
+//!   adds up of several is one such sum (`sumRange_add`, `sumRange_mul`); given only
+//!   when a proof fails without it ([`Sums::with_more`]);
 //! - any other monomial `m` is `P(hi) - P(lo - 1)` for a function `P`
 //!   with `P(t) - P(t - 1) = m(t)` (`sumRange_steps`, `prefix_step`): such a
 //!   `P` exists for every `m`, so declaring it and stating that difference
@@ -1573,6 +1573,30 @@ pub(super) fn matched(of: &S, s: &S, holes: &[String], is: &mut Vec<Option<S>>) 
     }
 }
 
+/// The names in the list `binders` of a quantifier.
+fn bound_by(binders: &S) -> Vec<String> {
+    let S::List(all) = binders else {
+        return Vec::new();
+    };
+    let name = |binder: &S| match binder {
+        S::List(parts) => parts.first().map(print),
+        S::Atom(_) => None,
+    };
+    all.iter().filter_map(name).collect()
+}
+
+/// The names that the quantifiers in `s` bind.
+fn bound_in(s: &S) -> Vec<String> {
+    let S::List(items) = s else { return Vec::new() };
+    let mut out: Vec<String> = items.iter().flat_map(bound_in).collect();
+    if let [S::Atom(head), binders, ..] = items.as_slice()
+        && binds(head)
+    {
+        out.extend(bound_by(binders));
+    }
+    out
+}
+
 /// Whether `s` reads `of`, for any outer positions.
 fn is_in(of: &S, s: &S, holes: &[String]) -> bool {
     matched(of, s, holes, &mut vec![None; holes.len()])
@@ -1794,13 +1818,7 @@ impl Named {
             return None;
         };
         let (holes, said) = match items.as_slice() {
-            [S::Atom(all), S::List(binders), S::List(said)] if all == "forall" => {
-                let name = |binder: &S| match binder {
-                    S::List(parts) => parts.first().map(print),
-                    S::Atom(_) => None,
-                };
-                (binders.iter().filter_map(name).collect(), said)
-            }
+            [S::Atom(all), holes, S::List(said)] if all == "forall" => (bound_by(holes), said),
             _ => (Vec::new(), &items),
         };
         match said.as_slice() {
@@ -2819,7 +2837,13 @@ impl Sums {
                 && !self.says(line)
                 && let Some(fact) = parse(&fact[..fact.len() - 1])
             {
+                let from = known.len();
                 added_up(&fact, &groups, &named, &mut known);
+                // Not where it hangs on a test of a round that only this line names.
+                let bound = bound_in(&fact);
+                let own = |t: &String| bound.iter().any(|name| t.contains(name.as_str()));
+                let found = known.split_off(from);
+                known.extend(found.into_iter().filter(|w| !w.given.iter().any(own)));
             }
         }
         known.retain(|whole| !together.contains(whole));
