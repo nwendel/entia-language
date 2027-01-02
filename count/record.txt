@@ -3,9 +3,9 @@
 rewrites        731 of  780  94 %
 select-where    412 of  430  96 %
 loops           154 of  165  93 %
-lambdas          52 of   52  100 %
-all together   1349 of 1427  95 %
-false ones, all refused: 195
+lambdas          54 of   54  100 %
+all together   1351 of 1429  95 %
+false ones, all refused: 196
 
 not proved: rewrites/unique/function/areUnique~loop-seen
 not proved: rewrites/unique/function/select-areUnique~loop-seen

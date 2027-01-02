@@ -15,7 +15,7 @@ may be right and still be refused; `record.txt` names those.
 | `lambdas` | a lambda that needs what is known where it is written, or that the item is one of the list's: given to list functions, to own ones, and kept. `lambdas.txt` |
 | `app` | each rule and function of a whole app, rewritten another way. Not in this repository, see below |
 
-A program that is in two sets counts in the first one only. 195 of the programs claim what is false. They are not part of the number: each must be refused,
+A program that is in two sets counts in the first one only. 196 of the programs claim what is false. They are not part of the number: each must be refused,
 and one that is proved is an error in the prover, to be fixed at once.
 
 ## Run it

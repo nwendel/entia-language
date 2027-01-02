@@ -4,7 +4,7 @@
 # needs is not so. `%` is between its declarations.
 #
 # They come from trials for step 4 of the plan (2027-01-02); none of those that are right was
-# proved before it, but for `constant-kept`.
+# proved before it, but for `constant-kept` and `in-action`.
 
 ## position
 function f(xs: List<Int>, ys: List<Int>, p: Int): List<Int> {
@@ -919,3 +919,130 @@ constant top := lambda k: Int => rows |> at(k)
 constant rows: List<List<Int>> := [[1, 2], [3]]
 %
 constant top := lambda k: Int => k + count(rows |> at(1))
+
+## option-picked-in-select
+value Choice {
+    key: String
+    price: Int
+}
+%
+value Product {
+    key: String
+    choices: List<Choice>
+}
+%
+value Line {
+    product: String
+    choice: String
+}
+%
+function eachPicksOne(products: List<Product>, lines: List<Line>): Bool {
+    return products |> allPaired(lines, lambda product, line =>
+        product.key = line.product and product.choices |> any(lambda choice => choice.key = line.choice))
+}
+%
+function priceOf(products: List<Product>, line: Line): Int {
+    requires {
+        isChoice: products |> any(lambda product =>
+            product.key = line.product and product.choices |> any(lambda choice => choice.key = line.choice))
+        once: products |> areUnique(lambda product => product.key)
+    }
+
+    let product := products |> first(lambda product => product.key = line.product)
+    let choice := product.choices |> first(lambda choice => choice.key = line.choice)
+    return choice.price
+}
+%
+function pricesOf(products: List<Product>, lines: List<Line>): List<Int> {
+    requires {
+        eachPicksOne: eachPicksOne(products, lines)
+        once: products |> areUnique(lambda product => product.key)
+    }
+
+    return lines |> select(lambda line => priceOf(products, line))
+}
+
+## option-not-picked-in-select (false)
+value Choice {
+    key: String
+    price: Int
+}
+%
+value Product {
+    key: String
+    choices: List<Choice>
+}
+%
+value Line {
+    product: String
+    choice: String
+}
+%
+function eachPicksOne(products: List<Product>, lines: List<Line>): Bool {
+    return products |> allPaired(lines, lambda product, line =>
+        product.key = line.product and count(product.choices) > 0)
+}
+%
+function priceOf(products: List<Product>, line: Line): Int {
+    requires {
+        isChoice: products |> any(lambda product =>
+            product.key = line.product and product.choices |> any(lambda choice => choice.key = line.choice))
+        once: products |> areUnique(lambda product => product.key)
+    }
+
+    let product := products |> first(lambda product => product.key = line.product)
+    let choice := product.choices |> first(lambda choice => choice.key = line.choice)
+    return choice.price
+}
+%
+function pricesOf(products: List<Product>, lines: List<Line>): List<Int> {
+    requires {
+        eachPicksOne: eachPicksOne(products, lines)
+        once: products |> areUnique(lambda product => product.key)
+    }
+
+    return lines |> select(lambda line => priceOf(products, line))
+}
+
+## option-picked-of-chosen-in-select
+value Choice {
+    key: String
+    price: Int
+}
+%
+value Product {
+    key: String
+    sold: Bool
+    choices: List<Choice>
+}
+%
+value Line {
+    product: String
+    choice: String
+}
+%
+function eachPicksOne(products: List<Product>, lines: List<Line>): Bool {
+    return products |> where(lambda product => product.sold) |> allPaired(lines, lambda product, line =>
+        product.key = line.product and product.choices |> any(lambda choice => choice.key = line.choice))
+}
+%
+function priceOf(products: List<Product>, line: Line): Int {
+    requires {
+        isChoice: products |> any(lambda product =>
+            product.key = line.product and product.choices |> any(lambda choice => choice.key = line.choice))
+        once: products |> areUnique(lambda product => product.key)
+    }
+
+    let product := products |> first(lambda product => product.key = line.product)
+    let choice := product.choices |> first(lambda choice => choice.key = line.choice)
+    return choice.price
+}
+%
+function pricesOf(products: List<Product>, lines: List<Line>): List<Int> {
+    requires {
+        eachPicksOne: eachPicksOne(products, lines)
+        once: products |> areUnique(lambda product => product.key)
+    }
+
+    return lines |> select(lambda line => priceOf(products, line))
+}
