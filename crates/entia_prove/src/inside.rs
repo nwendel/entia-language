@@ -303,9 +303,10 @@ impl Lambdas {
             let (asked, other): (Vec<_>, Vec<_>) =
                 all.into_iter().partition(|d| reported_key(d).is_some());
             outcome.diagnostics = other;
-            if !asked.is_empty() {
-                open.insert(function, asked);
-            }
+            match asked.is_empty() {
+                true => open.remove(&function),
+                false => open.insert(function, asked),
+            };
         }
         Lambdas {
             open,
@@ -336,9 +337,25 @@ impl Lambdas {
         constants.iter().copied().filter(writes).collect()
     }
 
-    /// What was reported of those that nothing in `program` gives or keeps in a way that
-    /// is known here: there is none.
-    pub(super) fn written_nowhere(&self, program: &Program) -> Vec<Diagnostic> {
+    /// `open`, with those of these that are written in them.
+    pub(super) fn with_written(
+        &self,
+        program: &Program,
+        mut open: BTreeSet<usize>,
+    ) -> BTreeSet<usize> {
+        let mut left: Vec<usize> = open.iter().copied().collect();
+        while let Some(k) = left.pop() {
+            let all = all_of_function(&program.functions[k]);
+            let written = self.creations(all, &self.given[k]);
+            let written = written.into_iter().flat_map(|(_, made)| made);
+            left.extend(written.filter(|f| open.insert(*f)));
+        }
+        open
+    }
+
+    /// Those that nothing in `program` gives or keeps in a way that is known here: there
+    /// is none.
+    pub(super) fn written_nowhere(&self, program: &Program) -> BTreeSet<usize> {
         let mut left: BTreeSet<usize> = self.open.keys().copied().collect();
         for (_, all, which) in bodies_of(program) {
             let given = which.map_or(&NOTHING, |k| &self.given[k]);
@@ -346,7 +363,7 @@ impl Lambdas {
                 left.retain(|f| !made.contains(f));
             }
         }
-        self.reported(left).cloned().collect()
+        left
     }
 
     fn is_open(&self, function: usize) -> bool {
@@ -354,7 +371,7 @@ impl Lambdas {
     }
 
     /// What was reported of `functions`.
-    fn reported(
+    pub(super) fn reported(
         &self,
         functions: impl IntoIterator<Item = usize>,
     ) -> impl Iterator<Item = &Diagnostic> {
@@ -400,6 +417,19 @@ pub(super) struct Written {
 impl Written {
     fn is_asked(&self, at: usize) -> bool {
         self.asked.contains(&at) && !self.not_all.contains(&at)
+    }
+
+    /// Those that were asked of what is written in `subject`, and those that were not.
+    pub(super) fn all_asked(
+        &self,
+        program: &Proving<'_>,
+        subject: &Subject<'_>,
+    ) -> BTreeSet<usize> {
+        let (all, given) = of_subject(program, subject);
+        let written = program.lambdas.creations(all, given);
+        (written.into_iter().flat_map(|(_, made)| made))
+            .chain(self.calls.iter().map(|(function, _)| *function))
+            .collect()
     }
 
     /// What was reported of those written in `subject` that are not asked there.

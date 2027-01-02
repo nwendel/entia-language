@@ -35,6 +35,8 @@ pub(super) struct Proving<'a> {
     /// proofs that they give are short.
     pub(super) again: bool,
     pub(super) items: Items,
+    /// Whether only what takes few steps is proved, and the rest is open.
+    pub(super) briefly: bool,
     /// The lemmas that were not proved without guesses, by what they ask.
     pub(super) lemmas: Lemmas,
     /// The functions written where they are given, and which of them have to be proved
@@ -102,6 +104,7 @@ impl<'a> Proving<'a> {
             kept: Rounds::new(),
             again: false,
             items: Items::First,
+            briefly: false,
             lemmas: Lemmas::default(),
             lambdas: std::sync::Arc::new(Lambdas::of(program)),
         }
@@ -121,6 +124,7 @@ impl<'a> Proving<'a> {
             kept,
             again: self.again,
             items: self.items,
+            briefly: self.briefly,
             lemmas: self.lemmas.clone(),
             lambdas: self.lambdas.clone(),
         }
