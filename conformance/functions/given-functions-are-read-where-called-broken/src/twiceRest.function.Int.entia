@@ -1,0 +1,7 @@
+function twiceRest(n: Int): Int {
+    requires {
+        big: n > 9
+    }
+
+    return n |> twice(lambda m => rest(m))
+}

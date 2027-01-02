@@ -1,0 +1,7 @@
+function inRequiresByName(n: Int): Int {
+    requires {
+        big: n > 4
+    }
+
+    return n |> needsIt(rest)
+}

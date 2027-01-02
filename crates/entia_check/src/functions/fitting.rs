@@ -1115,6 +1115,8 @@ impl<'a> Checker<'a> {
                     .chain(given.captures.iter().cloned())
                     .collect();
                 let function = self.make(name, &called, gives);
+                let held = takes.len()..called.len();
+                self.made_at(function).refined.given = vec![(given.function, held.collect())];
                 self.body_of_made(path, function, |c| {
                     let args = (params.iter().enumerate())
                         .map(|(k, way)| c.follow(place, way, Expr::Param(k)))
@@ -1177,6 +1179,8 @@ impl<'a> Checker<'a> {
                 sites: Vec::new(),
                 ensures: Vec::new(),
                 new: Vec::new(),
+                given: Vec::new(),
+                as_written: None,
             },
         };
         self.instances.push(Instance {

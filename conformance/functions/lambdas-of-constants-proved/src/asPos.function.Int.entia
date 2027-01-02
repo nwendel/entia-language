@@ -1,0 +1,7 @@
+function asPos(n: Int): Pos {
+    requires {
+        big: n > 0
+    }
+
+    return n
+}

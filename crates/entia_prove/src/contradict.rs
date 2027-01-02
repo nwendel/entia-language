@@ -545,6 +545,8 @@ fn contradict(program: &Proving<'_>, of: Of<'_>, left_out: &BTreeSet<RuleId>) ->
         path: Vec::new(),
         term: "false".to_string(),
         approximate: true,
+        aside: false,
+        called_with: None,
     };
     let read = |inputs| {
         let (rules, texts) = (rules.clone(), BTreeMap::new());

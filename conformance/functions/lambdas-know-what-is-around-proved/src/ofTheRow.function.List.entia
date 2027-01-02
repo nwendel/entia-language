@@ -1,0 +1,3 @@
+function ofTheRow(rows: List<List<Int>>): List<List<Int>> {
+    return rows |> select(lambda row => row |> select(lambda n => n - (row |> at(0))))
+}

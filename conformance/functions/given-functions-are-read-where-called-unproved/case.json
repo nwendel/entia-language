@@ -1,0 +1,16 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "What a function that calls itself calls the lambda with is not followed: it holds here, and is `E0311`, not `E0310`.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0311",
+      "file": "timesRest.function.Int.entia",
+      "line": 6,
+      "column": 38
+    }
+  ]
+}

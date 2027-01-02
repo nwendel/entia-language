@@ -3,7 +3,7 @@
   "spec": [
     "7.39.6"
   ],
-  "description": "A lambda is proved as a function of its own: a rule of what it calls must hold for every argument it can get.",
+  "description": "A rule of what a lambda calls must hold for everything that the lambda is called with: here the second call is given what the first gives, 10.",
   "verdict": "rejected",
   "diagnostics": [
     {

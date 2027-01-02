@@ -1,0 +1,7 @@
+function throughAnother(n: Int): Int {
+    requires {
+        big: n > 4
+    }
+
+    return n |> through(lambda m => rest(m))
+}

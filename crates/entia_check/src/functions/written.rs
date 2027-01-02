@@ -305,6 +305,7 @@ impl<'a> Checker<'a> {
             .find(|f| f.name == name && f.names == meant && f.ty == *asked && f.decided == decided);
         if let Some(known) = known {
             let (given, chose) = (known.given.clone(), known.chose.clone());
+            self.names_at(given.function, scope.path, span, make);
             for (used, key) in chose {
                 self.chose(scope.path, span, &used, &key);
             }
@@ -362,6 +363,7 @@ impl<'a> Checker<'a> {
             made.name = run.clone();
         }
         given.name = run;
+        self.names_at(given.function, scope.path, span, make);
         let chose = self.choices.get(&(scope.path.to_string(), span));
         let chose = chose.cloned().unwrap_or_default();
         let (written, route) = self.called_by(cx, name, provided, &given, asked);
@@ -376,6 +378,14 @@ impl<'a> Checker<'a> {
             chose,
         });
         Some((given, exprs))
+    }
+
+    /// The function `function` is given by its name at `span` of the file `path`.
+    fn names_at(&mut self, function: usize, path: &str, span: Span, make: bool) {
+        let at = (function, path.to_string(), span);
+        if make && !self.named_at.contains(&at) {
+            self.named_at.push(at);
+        }
     }
 
     /// The function that `given` calls, made for the name `name` given as an

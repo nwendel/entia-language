@@ -1,0 +1,45 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25",
+    "7.19.9"
+  ],
+  "description": "A rule in a lambda does not know what another rule beside it says (§7.19.9); nor does an action know what it does not require, a command what it did not test, and a function kept as a constant what it is called with.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "Order.addLimits.action.entia",
+      "line": 2,
+      "column": 90,
+      "related": [
+        "Order.addLimits.action.entia:2:77"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "Row.atAny.constant.entia",
+      "line": 1,
+      "column": 63,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "Table.value.entia",
+      "line": 7,
+      "column": 52,
+      "related": [
+        "Table.value.entia:7:42"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "tops.command.entia",
+      "line": 2,
+      "column": 51,
+      "related": [
+        "tops.command.entia:2:41"
+      ]
+    }
+  ]
+}

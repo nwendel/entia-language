@@ -1,0 +1,9 @@
+function inAnIf(limits: List<Int>, otherwise: Rule): Rule {
+    if count(limits) > 0 {
+        return Rule {
+            name := "first"
+            change := lambda n => n + (limits |> at(0))
+        }
+    }
+    return otherwise
+}

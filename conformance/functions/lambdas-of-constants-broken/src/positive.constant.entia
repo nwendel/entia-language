@@ -1,0 +1,1 @@
+constant positive: List<Pos> := [5, 7] |> select(lambda n => asPos(n - 5))

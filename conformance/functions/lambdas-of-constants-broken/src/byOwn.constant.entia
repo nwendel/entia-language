@@ -1,0 +1,1 @@
+constant byOwn := 10 |> twice(lambda n => rest(n))

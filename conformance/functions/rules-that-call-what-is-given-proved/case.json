@@ -1,0 +1,9 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "A rule of a function that calls the function it is given, in its `requires` or its `ensures`, inside `all` or not, also through another function: what the lambda needs is known where it is given.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

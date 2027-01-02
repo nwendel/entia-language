@@ -4,13 +4,13 @@
     "7.15.1",
     "7.14.3"
   ],
-  "description": "What an action or a constructor reads and what it changes is proved to be there at the call: under a condition (`absent`), two needs of one kind at one call, each with an error of its own (`two`), two levels down (`noParcel`), in a loop (`noTwin`) and in a constructor (`made`). In a `lambda` it is proved there, where nothing is known of what is around it (`inLambda`). One of the two lines the command may mean has no parcels (`either`).",
+  "description": "What an action or a constructor reads and what it changes is proved to be there at the call: under a condition (`absent`), two needs of one kind at one call, each with an error of its own (`two`), two levels down (`noParcel`), in a loop (`noTwin`) and in a constructor (`made`). In a `lambda` it is proved there, with what is known around it: nothing says here that there is such a line (`inLambda`). One of the two lines the command may mean has no parcels (`either`).",
   "verdict": "rejected",
   "diagnostics": [
     {
       "code": "E0310",
       "file": "Order.inLambda.action.entia",
-      "line": 6,
+      "line": 2,
       "column": 51,
       "related": []
     },

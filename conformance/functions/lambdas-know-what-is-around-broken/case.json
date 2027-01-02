@@ -1,0 +1,68 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25",
+    "7.39.6"
+  ],
+  "description": "What is not known around a lambda is reported in it, with what it is called with there: a rule about other items, about some of them, the other side of an `if` or an `or`, a limit that is one off, what a variable held before, and one of two lists. Given by its name, at that name.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "byName.function.List.entia",
+      "line": 2,
+      "column": 53,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "changedAfter.function.List.List.entia",
+      "line": 7,
+      "column": 50,
+      "related": [
+        "changedAfter.function.List.List.entia:7:39"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "firstOpen.function.List.entia",
+      "line": 6,
+      "column": 42,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "inTheElse.function.List.List.entia",
+      "line": 5,
+      "column": 51,
+      "related": [
+        "inTheElse.function.List.List.entia:5:38"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "onTheRight.function.List.List.entia",
+      "line": 2,
+      "column": 73,
+      "related": [
+        "onTheRight.function.List.List.entia:2:60"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "oneOfTwo.function.List.List.entia",
+      "line": 6,
+      "column": 47,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "pricesAt.function.List.Int.entia",
+      "line": 6,
+      "column": 59,
+      "related": [
+        "pricesAt.function.List.Int.entia:6:43"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+function inARule(limits: List<Int>, ns: List<Int>): Int {
+    requires {
+        above: count(limits) > 0 implies ns |> all(lambda n => n > limits |> at(0))
+    }
+
+    return count(ns)
+}

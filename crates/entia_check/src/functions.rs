@@ -103,6 +103,15 @@ struct FunctionParameter<'s> {
     given: Option<(Given, Vec<usize>)>,
 }
 
+/// What the parameters that take a function were given, as the proofs read it
+/// ([`crate::run::Refined::given`]).
+fn given_to(functions: &[FunctionParameter<'_>]) -> Vec<(usize, Vec<usize>)> {
+    (functions.iter())
+        .filter_map(|f| f.given.as_ref())
+        .map(|(given, places)| (given.function, places.clone()))
+        .collect()
+}
+
 /// The parameters of a function in a scope and in the run form.
 pub(super) struct Parameters<'s> {
     params: Vec<(&'s str, Option<Ty>)>,
@@ -967,6 +976,7 @@ struct Added {
     kept_types: usize,
     kept_cases: usize,
     named_functions: usize,
+    named_at: usize,
     called_as: usize,
     fitted: usize,
     holding: usize,
@@ -1922,6 +1932,7 @@ impl<'a> Checker<'a> {
         self.kept_types.clear();
         self.kept_cases.clear();
         self.named_functions.clear();
+        self.named_at.clear();
         self.called_as.clear();
         self.fitted.clear();
         self.holding.clear();
@@ -3168,6 +3179,8 @@ impl<'a> Checker<'a> {
                                 sites: refine_sites,
                                 ensures: Vec::new(),
                                 new: Vec::new(),
+                                given: given_to(&inner.functions),
+                                as_written: None,
                             },
                         };
                         self.instances.push(Instance {
@@ -3995,6 +4008,8 @@ impl<'a> Checker<'a> {
             sites: std::mem::take(&mut self.refine_sites),
             ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
             new: Vec::new(),
+            given: given_to(&scope.functions),
+            as_written: None,
         };
         Some(RunFunction {
             name: function.name.text.clone(),
@@ -4052,6 +4067,7 @@ impl<'a> Checker<'a> {
             kept_types: self.kept_types.len(),
             kept_cases: self.kept_cases.len(),
             named_functions: self.named_functions.len(),
+            named_at: self.named_at.len(),
             called_as: self.called_as.len(),
             fitted: self.fitted.len(),
             holding: self.holding.len(),
@@ -4075,6 +4091,7 @@ impl<'a> Checker<'a> {
         self.kept_types.truncate(saved.kept_types);
         self.kept_cases.truncate(saved.kept_cases);
         self.named_functions.truncate(saved.named_functions);
+        self.named_at.truncate(saved.named_at);
         self.called_as.truncate(saved.called_as);
         self.fitted.truncate(saved.fitted);
         self.holding.truncate(saved.holding);
@@ -4373,6 +4390,8 @@ impl<'a> Checker<'a> {
             sites: std::mem::take(&mut self.refine_sites),
             ensures: ensures.into_iter().collect::<Option<Vec<_>>>()?,
             new: Vec::new(),
+            given: Vec::new(),
+            as_written: None,
         };
         if body.result.is_some() && result.is_none() {
             return None;

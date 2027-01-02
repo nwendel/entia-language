@@ -1,0 +1,7 @@
+function mapped(rows: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+    var out: List<Int> := []
+    for each row in rows {
+        out := out |> append(change(row))
+    }
+    return out
+}

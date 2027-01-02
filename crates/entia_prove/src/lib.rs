@@ -39,6 +39,7 @@ mod digits;
 mod example;
 mod failing;
 mod guess;
+mod inside;
 mod joins;
 mod missing;
 mod near;
@@ -308,7 +309,7 @@ impl Answered {
             Body::Action(function) => guess::place_in_memory(function),
         };
         let mut all = HashMap::new();
-        for obligation in obligations {
+        for obligation in obligations.iter().filter(|o| !o.aside) {
             *all.entry(joins::goal_key(obligation)).or_default() += 1;
         }
         Answered {
@@ -361,6 +362,12 @@ struct Obligation {
     /// A value about which nothing is known was in play when the
     /// obligation arose: a model is then not a counterexample.
     approximate: bool,
+    /// It is proved elsewhere: read only for what is called there
+    /// (`Unit::read_calls_of`).
+    aside: bool,
+    /// Of a function that is written in the body (`inside`): which of the calls that
+    /// were asked (`inside::Written::calls`).
+    called_with: Option<usize>,
 }
 
 /// `term` as something known, where it is so under `path`: for every position that
@@ -643,6 +650,8 @@ struct Unit<'p> {
     extra: Vec<Stated>,
     /// The functions being read: the one proved, then the ones called.
     stack: Vec<Entered>,
+    /// What is asked of the functions that are written in the body.
+    written: Option<inside::Written>,
     /// How many calls were read inside themselves because what they are given
     /// has fewer parts (`Unit::parts`).
     inside_themselves: usize,
@@ -2235,6 +2244,7 @@ impl<'p> Unit<'p> {
     fn new(program: &'p Proving<'p>, refine_sites: &'p [(usize, usize)]) -> Unit<'p> {
         Unit {
             program,
+            written: None,
             validating: Vec::new(),
             in_one: false,
             valid_when: None,
@@ -4244,6 +4254,7 @@ impl<'p> Unit<'p> {
             },
             Expr::Call { function, args, .. } => {
                 let args: Vec<Sym> = args.iter().map(|a| self.eval(env, a, path)).collect();
+                self.asks_given(e, &args, path);
                 let place = changes::site_of(e);
                 let name = self.function(*function).name.clone();
                 self.within(env, None, place, What::Function(name), |unit| {
@@ -4469,6 +4480,9 @@ impl<'p> Unit<'p> {
             // §7.29.7).
             Expr::Case { choice, case, of } => {
                 let mut value = self.eval(env, of, path);
+                if let Sym::Record(_, held) = &value {
+                    self.asks_given(e, &held.clone(), path);
+                }
                 let types = self.program.choices[*choice].cases.clone();
                 if self.program.choices[*choice].name.starts_with("function(")
                     && !within(&value, &mut { LARGE_FUNCTION })
@@ -4902,6 +4916,8 @@ impl<'p> Unit<'p> {
             path,
             term: held.to_string(),
             approximate: self.unsure(),
+            aside: false,
+            called_with: None,
         });
     }
 
@@ -4959,6 +4975,8 @@ impl<'p> Unit<'p> {
             path: facts.to_vec(),
             term,
             approximate: self.unsure(),
+            aside: false,
+            called_with: None,
         });
     }
 
@@ -8153,6 +8171,8 @@ impl<'p> Unit<'p> {
                     path: Vec::new(),
                     term: "true".to_string(),
                     approximate: false,
+                    aside: false,
+                    called_with: None,
                 },
             );
             // Only declarations and facts about the lists named.
@@ -9472,6 +9492,8 @@ impl<'p> Unit<'p> {
                     path: facts.to_vec(),
                     term,
                     approximate: self.unsure(),
+                    aside: false,
+                    called_with: None,
                 });
             }
         }
@@ -9508,6 +9530,11 @@ impl<'p> Unit<'p> {
                 let term = self.quietly(|unit| unit.guessed(env, keeps));
                 each.push(term);
             }
+            // What is asked of an item in the round is known of it where it is one of the
+            // list that the rounds walk.
+            if self.reads_calls() {
+                self.known_items(env, keeps, &kept);
+            }
             round.push(kept);
         }
         env.lets[slot] = Some(Sym::Int(step.clone()));
@@ -9538,6 +9565,8 @@ impl<'p> Unit<'p> {
                     path: facts.clone(),
                     term,
                     approximate: true,
+                    aside: false,
+                    called_with: None,
                 });
             }
             self.rounds_keep(env, parts, Some(&facts), None);
@@ -9659,6 +9688,8 @@ impl<'p> Unit<'p> {
                 path: facts.to_vec(),
                 term,
                 approximate: true,
+                aside: false,
+                called_with: None,
             });
         }
     }
@@ -9898,6 +9929,8 @@ impl<'p> Unit<'p> {
                 path: facts.to_vec(),
                 term,
                 approximate: self.unsure(),
+                aside: false,
+                called_with: None,
             });
         }
     }
@@ -10218,6 +10251,8 @@ impl<'p> Unit<'p> {
                     path: facts.to_vec(),
                     term,
                     approximate: self.unsure(),
+                    aside: false,
+                    called_with: None,
                 });
             }
             return built;
@@ -10236,6 +10271,8 @@ impl<'p> Unit<'p> {
                 path: facts.to_vec(),
                 term,
                 approximate: self.unsure(),
+                aside: false,
+                called_with: None,
             });
             return value;
         }
@@ -10268,6 +10305,8 @@ impl<'p> Unit<'p> {
                 path: facts.to_vec(),
                 term: format!("(and (>= {position} 0) (< {position} {count}))"),
                 approximate,
+                aside: false,
+                called_with: None,
             });
             return value;
         }
@@ -10286,6 +10325,8 @@ impl<'p> Unit<'p> {
                 path: facts.to_vec(),
                 term: format!("(> {divisor} 0)"),
                 approximate: self.unsure(),
+                aside: false,
+                called_with: None,
             });
             return value;
         }
@@ -10321,6 +10362,8 @@ impl<'p> Unit<'p> {
                             path: facts.to_vec(),
                             term,
                             approximate: self.unsure(),
+                            aside: false,
+                            called_with: None,
                         });
                     }
                 }
@@ -10348,6 +10391,8 @@ impl<'p> Unit<'p> {
                     path: facts.to_vec(),
                     term,
                     approximate: self.unsure(),
+                    aside: false,
+                    called_with: None,
                 });
             }
             if self.stack.first().is_some_and(|r| r.function == *function) {
@@ -10357,6 +10402,7 @@ impl<'p> Unit<'p> {
                     args: args.clone(),
                 });
             }
+            self.asks_given(of, &args, path);
             return self.call(*function, args);
         }
         let built = self.eval(env, of, path);
@@ -10374,6 +10420,8 @@ impl<'p> Unit<'p> {
                     path: facts.to_vec(),
                     term,
                     approximate: self.unsure(),
+                    aside: false,
+                    called_with: None,
                 });
             }
         }
@@ -10564,6 +10612,8 @@ impl Unit<'_> {
                         measure(m, &call.args)
                     ),
                     approximate: true,
+                    aside: false,
+                    called_with: None,
                 };
                 let script = self.script(usize::MAX, assumed, &obligation);
                 match solve(&script) {
@@ -11667,6 +11717,9 @@ struct Subject<'p> {
     /// Proved without what the invariants say of the entities and
     /// aggregates it is given (`Unit::relies_on_rules`).
     without_rules: bool,
+    /// Only what the functions written in it need is proved: a constant whose run
+    /// checked the rest (SPEC.md §7.42.6.2).
+    only_written: bool,
     path: &'p str,
     sites: &'p [Span],
     params: Vec<(&'p str, &'p Ty)>,
@@ -11682,6 +11735,12 @@ impl<'p> Subject<'p> {
             Body::Action(function) => function.file(site),
             _ => self.path,
         }
+    }
+
+    /// The file and the place of `site`, also where that is in a function that is
+    /// written in it.
+    fn place(&self, program: &'p Proving<'_>, site: usize) -> (&'p str, Span) {
+        inside::elsewhere(program, site).unwrap_or_else(|| (self.file(site), self.sites[site]))
     }
 
     /// `diagnostic`, of the rule `asked` that is false at its site when the body is given
@@ -11730,6 +11789,7 @@ fn function_subject<'p>(
     let function = &program.functions[index];
     Subject {
         without_rules,
+        only_written: false,
         path: &function.path,
         sites: &function.sites,
         // With their refinements (SPEC.md §7.23.5).
@@ -11748,6 +11808,7 @@ fn command_subject<'p>(program: &'p Proving<'p>, index: usize) -> Subject<'p> {
     let command = &program.commands[index];
     Subject {
         without_rules: false,
+        only_written: false,
         path: &command.path,
         sites: &command.sites,
         params: (command.params.iter())
@@ -11764,6 +11825,7 @@ fn command_subject<'p>(program: &'p Proving<'p>, index: usize) -> Subject<'p> {
 fn invariant_subject<'p>(program: &'p Proving<'p>, invariant: &'p Invariant) -> Subject<'p> {
     Subject {
         without_rules: false,
+        only_written: false,
         path: &invariant.path,
         sites: &invariant.sites,
         params: match invariant.refinement {
@@ -11811,6 +11873,7 @@ fn own_rules<'p>(program: &'p Proving<'p>) -> Vec<(&'p OwnRule, Ty)> {
 fn rule_subject<'p>(rule: &'p OwnRule, whole: &'p Ty) -> Subject<'p> {
     Subject {
         without_rules: false,
+        only_written: false,
         path: &rule.path,
         sites: &rule.sites,
         params: vec![("", whole)],
@@ -11896,6 +11959,7 @@ fn begun_given<'p>(
     unit.changes_owner = matches!(subject.body, Body::Action(f) if f.makes().is_none());
     unit.tries = matches!(subject.body, Body::Action(_));
     unit.settled = Some(settled);
+    unit.asks_written(subject);
     unit.unknown_entities = subject.without_rules;
     unit.inputs = inputs;
     unit.texts = texts;
@@ -12050,9 +12114,14 @@ impl<'p> Unit<'p> {
                     path: needed,
                     term,
                     approximate: self.approximate,
+                    aside: false,
+                    called_with: None,
                 });
             }
             Body::Function(_) | Body::Command(_) | Body::Action(_) => self.body(env, subject),
+        }
+        if subject.only_written {
+            self.leave_own_out();
         }
     }
 }
@@ -12199,6 +12268,39 @@ impl<'p> Compared<'p> {
     }
 }
 
+/// The rule that `goal` asks about, as it is reported.
+fn rule_of(goal: &Goal) -> Option<Rule> {
+    Some(match goal {
+        Goal::Invariant { value, name } => Rule {
+            kind: "invariant",
+            name: name.clone(),
+            of: value.clone(),
+        },
+        Goal::Requires { function, name } => Rule {
+            kind: "requires",
+            name: name.clone(),
+            of: declared_name(function).to_string(),
+        },
+        Goal::Ensures { function, name } => Rule {
+            kind: "ensures",
+            name: name.clone(),
+            of: declared_name(function).to_string(),
+        },
+        Goal::Loop { function, name, .. } => Rule {
+            kind: "loop-invariant",
+            name: name.clone(),
+            of: declared_name(function).to_string(),
+        },
+        Goal::Agrees { function, shape } => Rule {
+            kind: "agrees",
+            name: shape.clone(),
+            of: declared_name(function).to_string(),
+        },
+        Goal::Needs(need) => need.rule.clone(),
+        Goal::Begins(_) | Goal::Ends(_) | Goal::Apart(_) => return None,
+    })
+}
+
 fn prove_subject(
     program: &Proving<'_>,
     subject: &Subject<'_>,
@@ -12245,6 +12347,9 @@ fn prove_subject(
     let ended = OnceCell::new();
     let mut answered = Answered::of(subject, program, &unit.obligations);
     for (index, obligation) in unit.obligations.iter().enumerate() {
+        if obligation.aside {
+            continue;
+        }
         let (answer_of, alike) = answered.next(obligation);
         if let Body::Action(function) = subject.body
             && follows_from_call(&unit, function, obligation, &keep)
@@ -12299,10 +12404,7 @@ fn prove_subject(
             _ => None,
         });
         if let Some(script) = alone {
-            let (file, at) = (
-                subject.file(obligation.site),
-                subject.sites[obligation.site],
-            );
+            let (file, at) = subject.place(program, obligation.site);
             certify::record(file, at, NOT_THE_SAME, None, &script);
             continue;
         }
@@ -12321,10 +12423,7 @@ fn prove_subject(
                 && !fragile(used)
             {
                 if let Some(script) = script {
-                    let (file, at) = (
-                        subject.file(obligation.site),
-                        subject.sites[obligation.site],
-                    );
+                    let (file, at) = subject.place(program, obligation.site);
                     let what = "the invariants where the call begins";
                     certify::record(file, at, what, None, &script);
                 }
@@ -12349,10 +12448,7 @@ fn prove_subject(
                 }
                 continue;
             };
-            let (file, at) = (
-                subject.file(obligation.site),
-                subject.sites[obligation.site],
-            );
+            let (file, at) = subject.place(program, obligation.site);
             for script in &scripts {
                 certify::record(file, at, NOT_THE_SAME, None, script);
             }
@@ -12391,35 +12487,7 @@ fn prove_subject(
             Goal::Needs(need) => need.what.clone(),
             Goal::Begins(_) | Goal::Ends(_) | Goal::Apart(_) => unreachable!("read apart"),
         };
-        let rule = match &obligation.goal {
-            Goal::Invariant { value, name } => Rule {
-                kind: "invariant",
-                name: name.clone(),
-                of: value.clone(),
-            },
-            Goal::Requires { function, name } => Rule {
-                kind: "requires",
-                name: name.clone(),
-                of: declared_name(function).to_string(),
-            },
-            Goal::Ensures { function, name } => Rule {
-                kind: "ensures",
-                name: name.clone(),
-                of: declared_name(function).to_string(),
-            },
-            Goal::Loop { function, name, .. } => Rule {
-                kind: "loop-invariant",
-                name: name.clone(),
-                of: declared_name(function).to_string(),
-            },
-            Goal::Agrees { function, shape } => Rule {
-                kind: "agrees",
-                name: shape.clone(),
-                of: declared_name(function).to_string(),
-            },
-            Goal::Needs(need) => need.rule.clone(),
-            Goal::Begins(_) | Goal::Ends(_) | Goal::Apart(_) => unreachable!("read apart"),
-        };
+        let rule = rule_of(&obligation.goal).expect("read apart");
         let (holds, fails, tried, written) = match &obligation.goal {
             Goal::Needs(need) => (&*need.holds, &*need.fails, need.tried, Some(&need.written)),
             _ => ("holds", "does not hold", None, None),
@@ -12439,8 +12507,7 @@ fn prove_subject(
         }
         let agrees = matches!(obligation.goal, Goal::Agrees { .. });
         let ensures = matches!(obligation.goal, Goal::Ensures { .. });
-        let span = subject.sites[obligation.site];
-        let file = subject.file(obligation.site);
+        let (file, span) = subject.place(program, obligation.site);
         // Where some facts are about loops the goal does not read, a
         // proof is first looked for quickly (a tenth of the budget) with
         // every fact, then with only the facts about what the goal reads:
@@ -12612,18 +12679,29 @@ fn prove_subject(
                 // Any run that comes to it breaks it.
                 let types: Vec<Ty> = subject.params.iter().map(|(_, ty)| (*ty).clone()).collect();
                 let script = unit.comes_there(index, assumed, &obligation.path);
-                let given = unit.values((&script, ""), &types, &env.params);
                 let asked = Asked {
                     site: obligation.site,
                     of_call: false,
                     rule: &rule,
                     kept: None,
                 };
-                diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
+                diagnostic = match (unit.inside(obligation, (&script, "")))
+                    .filter(inside::Inside::is_written)
+                {
+                    Some(inside) => inside.pointed(program, asked, diagnostic, &mut steps),
+                    None => {
+                        let given = unit.values((&script, ""), &types, &env.params);
+                        subject.pointed(program, &given, asked, diagnostic, &mut steps)
+                    }
+                };
                 out.push(diagnostic.with_rule(rule, Vec::new()));
             }
             Answer::Broken(model) => {
-                let values = unit.example(&model);
+                let mut values = unit.example(&model);
+                let inside = unit.inside(obligation, (&script, &model));
+                if let Some(inside) = &inside {
+                    inside.shown(program, &mut values);
+                }
                 let example = values
                     .iter()
                     .map(|v| format!("{} = {}", v.name, v.value))
@@ -12651,14 +12729,19 @@ fn prove_subject(
                     diagnostic = diagnostic.with_related(path, *at, *said);
                 }
                 let types: Vec<Ty> = subject.params.iter().map(|(_, ty)| (*ty).clone()).collect();
-                let given = unit.values((&script, &model), &types, &env.params);
                 let asked = Asked {
                     site: obligation.site,
                     of_call: false,
                     rule: &rule,
                     kept: None,
                 };
-                diagnostic = subject.pointed(program, &given, asked, diagnostic, &mut steps);
+                diagnostic = match inside.filter(inside::Inside::is_written) {
+                    Some(inside) => inside.pointed(program, asked, diagnostic, &mut steps),
+                    None => {
+                        let given = unit.values((&script, &model), &types, &env.params);
+                        subject.pointed(program, &given, asked, diagnostic, &mut steps)
+                    }
+                };
                 out.push(diagnostic.with_rule(rule, values));
             }
             // It holds where the `invariants` do that are reported.
@@ -12750,6 +12833,10 @@ fn prove_subject(
             let said = out[before..].to_vec();
             settled.answered.insert(answer_of, (alike, said));
         }
+    }
+    // What is not asked where it is written is reported as it was of any values.
+    if let Some(written) = &unit.written {
+        out.extend(written.left_out(program, subject));
     }
     // What it leaves to its callers, and no call can give it.
     let open = (wanted.iter()).filter_map(|(id, proved)| (!proved).then_some(*id));
@@ -12919,86 +13006,75 @@ pub fn prove_part_with(
     part: Part<'_>,
     progress: &(dyn Fn(Progress) + Sync),
 ) -> (Vec<Diagnostic>, Vec<certify::Proved>) {
-    let whole = &*boxed::boxed(program);
+    let given = program;
+    let whole = &*boxed::boxed(given);
     let settled = Settled::default();
     let failing = failing::AllFound::default();
     let (program, mut proved) = match part {
         Part::Only(_) => (Proving::of(whole), Vec::new()),
         _ => guess::with_kept_rounds(Proving::of(whole)),
     };
-    let by_calls = program.reading(Items::ByCalls);
-    let in_rounds: OnceCell<Proving<'_>> = OnceCell::new();
-    let turns = proofs(&program, part, &settled);
+    let lambdas = program.lambdas.clone();
+    let groups = inside::made(&program, part);
+    let made: BTreeSet<usize> = groups.iter().flatten().copied().collect();
+    let constants = match part {
+        Part::Except(skip) => skip,
+        _ => &[],
+    };
     // In a turn of its own: what is found here changes no proof.
     let failing_jobs = failing_jobs(&program, part, &failing);
-    let total = turns.iter().map(Vec::len).sum::<usize>() + failing_jobs.len();
+    let rest = Which::But(&made);
+    let rest: usize = (proofs(&program, part, &settled, rest).iter().map(Vec::len)).sum();
+    let total = made.len() + rest + failing_jobs.len();
     progress(Progress { done: 0, total });
     let done = std::sync::atomic::AtomicUsize::new(0);
     let one_more = || {
         let done = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         progress(Progress { done, total });
     };
-    let mut outcomes: Vec<Vec<Outcome>> = Vec::new();
-    let mut with_more = || {
-        in_rounds.get_or_init(|| {
-            let program = Proving::of(whole).reading(Items::InRounds);
-            let (program, more) = match part {
-                Part::Only(_) => (program, Vec::new()),
-                _ => guess::with_kept_rounds(program),
-            };
-            proved.extend(more);
-            program
-        })
+    let mut passes = Passes {
+        whole,
+        part,
+        settled: &settled,
+        one_more: &one_more,
+        program: program.asking(&lambdas),
+        in_rounds: None,
+        proved: Vec::new(),
     };
-    for (turn, jobs) in turns.iter().enumerate() {
-        let runs: Vec<&Run<'_>> = jobs.iter().map(|job| &job.run).collect();
-        let mut outcomes_here = in_parallel(&runs, &one_more);
-        // Before the next turn, which goes by what was proved in this one.
-        let left: Vec<bool> = outcomes_here.iter().map(|outcome| outcome.left).collect();
-        if outcomes_here.iter().any(Outcome::wants_more) {
-            let again = proofs(with_more(), part, &settled);
-            prove_again(&again[turn], &mut outcomes_here, |_, o| o.wants_more());
-        }
-        if (outcomes_here.iter().zip(&left)).any(|(o, left)| *left && o.open() > 0) {
-            let again = proofs(&by_calls, part, &settled);
-            prove_again(&again[turn], &mut outcomes_here, |k, o| {
-                left[k] && o.open() > 0
-            });
-        }
-        outcomes.push(outcomes_here);
+    let mut outcomes: Vec<Vec<Outcome>> = Vec::new();
+    let mut out = Vec::new();
+    // What is written where it is given first, and what is not proved of it for
+    // whatever it may be given there (SPEC.md §7.46.25).
+    let mut lambdas = lambdas;
+    for group in &groups {
+        let mut of_group = passes.prove(Which::Only(group), &lambdas);
+        let of_each = of_group.iter_mut().flatten();
+        lambdas = Arc::new(lambdas.with_open(group.iter().copied().zip(of_each)));
+        outcomes.extend(of_group);
     }
-    // What is left is tried with what the rounds of the loops may keep guessed.
-    let mut guessed = with_guesses(&by_calls, part, &settled, &turns, &mut outcomes, |o| {
-        o.open() > 0
-    });
-    if let Some(program) = in_rounds.get() {
-        let more = with_guesses(
-            program,
-            part,
-            &settled,
-            &turns,
-            &mut outcomes,
-            Outcome::wants_more,
-        );
-        if let Some((_, more_proved)) = &mut guessed
-            && let Some((program, more)) = more
-        {
-            more_proved.extend(more);
-            guessed = guessed.map(|(_, proved)| (program, proved));
-        }
-    }
-    if let Some((program, more)) = guessed {
-        for (jobs, outcomes) in turns.iter().zip(&mut outcomes) {
-            for (job, outcome) in jobs.iter().zip(outcomes) {
-                missing::said(&program, &job.reads, &mut outcome.diagnostics);
-            }
-        }
-        proved.extend(more);
+    outcomes.extend(passes.prove(Which::But(&made), &lambdas));
+    proved.extend(passes.proved);
+    if !lambdas.all_proved() {
+        let as_written = inside::as_written(given);
+        let as_written = &*boxed::boxed(&as_written);
+        let lambdas = Arc::new(lambdas.moved_to(as_written));
+        let writes = lambdas.written_by(as_written, constants);
+        let mut passes = Passes {
+            whole: as_written,
+            part: Part::Only(&[]),
+            settled: &settled,
+            one_more: &|| {},
+            program: Proving::of(as_written),
+            in_rounds: None,
+            proved: Vec::new(),
+        };
+        outcomes.extend(passes.prove(Which::Written(&writes), &lambdas));
+        proved.extend(passes.proved);
+        out.extend(lambdas.written_nowhere(as_written));
     }
     let runs: Vec<&Run<'_>> = failing_jobs.iter().collect();
     outcomes.push(in_parallel(&runs, &one_more));
     drop(failing_jobs);
-    let mut out = Vec::new();
     for outcome in outcomes.into_iter().flatten() {
         out.extend(outcome.diagnostics);
         proved.extend(outcome.proved);
@@ -13006,6 +13082,137 @@ pub fn prove_part_with(
     out.extend(failing.diagnostics());
     said_there(&mut out);
     (finished(out), proved)
+}
+
+/// Which of the functions are proved.
+#[derive(Clone, Copy)]
+enum Which<'p> {
+    /// Only these, and nothing else.
+    Only(&'p BTreeSet<usize>),
+    /// All but these, and the rest of the program.
+    But(&'p BTreeSet<usize>),
+    /// Of these only what the functions written in them need, and nothing else.
+    Written(&'p BTreeSet<usize>),
+}
+
+/// The ways the proofs of a program are tried, one after the other.
+struct Passes<'a, 's> {
+    whole: &'a Program,
+    part: Part<'s>,
+    settled: &'s Settled,
+    one_more: &'s (dyn Fn() + Sync),
+    program: Proving<'a>,
+    /// With calls read for what they give, once it is wanted.
+    in_rounds: Option<Proving<'a>>,
+    proved: Vec<certify::Proved>,
+}
+
+impl<'a> Passes<'a, '_> {
+    /// Proves `which`, in turns, where those of `lambdas` that are not proved are asked
+    /// where they are given.
+    fn prove(&mut self, which: Which<'_>, lambdas: &Arc<inside::Lambdas>) -> Vec<Vec<Outcome>> {
+        let (part, settled) = (self.part, self.settled);
+        let program = self.program.asking(lambdas);
+        let by_calls = program.reading(Items::ByCalls);
+        let turns = proofs(&program, part, settled, which);
+        let mut in_rounds: Option<Proving<'_>> = None;
+        let mut outcomes: Vec<Vec<Outcome>> = Vec::new();
+        for (turn, jobs) in turns.iter().enumerate() {
+            let runs: Vec<&Run<'_>> = jobs.iter().map(|job| &job.run).collect();
+            let mut outcomes_here = in_parallel(&runs, self.one_more);
+            // Before the next turn, which goes by what was proved in this one.
+            let left: Vec<bool> = outcomes_here.iter().map(|outcome| outcome.left).collect();
+            if outcomes_here.iter().any(Outcome::wants_more) {
+                let with_more = in_rounds.get_or_insert_with(|| self.in_rounds().asking(lambdas));
+                let again = proofs(with_more, part, settled, which);
+                prove_again(&again[turn], &mut outcomes_here, |_, o| o.wants_more());
+            }
+            if (outcomes_here.iter().zip(&left)).any(|(o, left)| *left && o.open() > 0) {
+                let again = proofs(&by_calls, part, settled, which);
+                prove_again(&again[turn], &mut outcomes_here, |k, o| {
+                    left[k] && o.open() > 0
+                });
+            }
+            outcomes.push(outcomes_here);
+        }
+        // What is left is tried with what the rounds of the loops may keep guessed.
+        let mut guessed =
+            self.with_guesses(&by_calls, which, &turns, &mut outcomes, |o| o.open() > 0);
+        if let Some(program) = &in_rounds {
+            let wanted = Outcome::wants_more;
+            let more = self.with_guesses(program, which, &turns, &mut outcomes, wanted);
+            if let Some((_, more_proved)) = &mut guessed
+                && let Some((program, more)) = more
+            {
+                more_proved.extend(more);
+                guessed = guessed.map(|(_, proved)| (program, proved));
+            }
+        }
+        if let Some((program, more)) = guessed {
+            for (jobs, outcomes) in turns.iter().zip(&mut outcomes) {
+                for (job, outcome) in jobs.iter().zip(outcomes) {
+                    missing::said(&program, &job.reads, &mut outcome.diagnostics);
+                }
+            }
+            self.proved.extend(more);
+        }
+        outcomes
+    }
+
+    /// [`Self::in_rounds`], made when it is first asked for.
+    fn in_rounds(&mut self) -> &Proving<'a> {
+        let (whole, part) = (self.whole, self.part);
+        let more = &mut self.proved;
+        self.in_rounds.get_or_insert_with(|| {
+            let program = Proving::of(whole).reading(Items::InRounds);
+            match part {
+                Part::Only(_) => program,
+                _ => {
+                    let (program, proved) = guess::with_kept_rounds(program);
+                    more.extend(proved);
+                    program
+                }
+            }
+        })
+    }
+
+    /// Proves again which of `outcomes`, those of `turns`, are `wanted`, with what the
+    /// rounds of the loops that they read may keep guessed (SPEC.md §7.46.16): only once they
+    /// were not proved without, so that a program that is takes no longer. `program` with
+    /// what is guessed, and what was proved of it; `None` where nothing is wanted.
+    fn with_guesses<'b>(
+        &self,
+        program: &Proving<'b>,
+        which: Which<'_>,
+        turns: &[Vec<Job<'_>>],
+        outcomes: &mut [Vec<Outcome>],
+        wanted: impl Fn(&Outcome) -> bool,
+    ) -> Option<(Proving<'b>, Vec<certify::Proved>)> {
+        let mut places: Vec<(usize, usize)> = Vec::new();
+        let mut reads: Vec<Reads<'_>> = Vec::new();
+        for (turn, (jobs, outcomes)) in turns.iter().zip(&*outcomes).enumerate() {
+            for (k, (job, outcome)) in jobs.iter().zip(outcomes).enumerate() {
+                if wanted(outcome) {
+                    places.push((turn, k));
+                    reads.push(job.reads.clone());
+                }
+            }
+        }
+        if reads.is_empty() {
+            return None;
+        }
+        let (program, helps, proved) = guess::guessed(program, &reads);
+        let helped: HashSet<(usize, usize)> = (places.into_iter().zip(helps))
+            .filter_map(|(place, helps)| helps.then_some(place))
+            .collect();
+        if !helped.is_empty() {
+            let again = proofs(&program, self.part, self.settled, which);
+            for (turn, (jobs, outcomes)) in again.iter().zip(outcomes).enumerate() {
+                prove_again(jobs, outcomes, |k, _| helped.contains(&(turn, k)));
+            }
+        }
+        Some((program, proved))
+    }
 }
 
 thread_local! {
@@ -13052,44 +13259,6 @@ impl Outcome {
     }
 }
 
-/// Proves again which of `outcomes`, those of `turns`, are `wanted`, with what the
-/// rounds of the loops that they read may keep guessed (SPEC.md §7.46.16): only once they
-/// were not proved without, so that a program that is takes no longer. `program` with
-/// what is guessed, and what was proved of it; `None` where nothing is wanted.
-fn with_guesses<'a>(
-    program: &Proving<'a>,
-    part: Part<'_>,
-    settled: &Settled,
-    turns: &[Vec<Job<'_>>],
-    outcomes: &mut [Vec<Outcome>],
-    wanted: impl Fn(&Outcome) -> bool,
-) -> Option<(Proving<'a>, Vec<certify::Proved>)> {
-    let mut places: Vec<(usize, usize)> = Vec::new();
-    let mut reads: Vec<Reads<'_>> = Vec::new();
-    for (turn, (jobs, outcomes)) in turns.iter().zip(&*outcomes).enumerate() {
-        for (k, (job, outcome)) in jobs.iter().zip(outcomes).enumerate() {
-            if wanted(outcome) {
-                places.push((turn, k));
-                reads.push(job.reads.clone());
-            }
-        }
-    }
-    if reads.is_empty() {
-        return None;
-    }
-    let (program, helps, proved) = guess::guessed(program, &reads);
-    let helped: HashSet<(usize, usize)> = (places.into_iter().zip(helps))
-        .filter_map(|(place, helps)| helps.then_some(place))
-        .collect();
-    if !helped.is_empty() {
-        let again = proofs(&program, part, settled);
-        for (turn, (jobs, outcomes)) in again.iter().zip(outcomes).enumerate() {
-            prove_again(jobs, outcomes, |k, _| helped.contains(&(turn, k)));
-        }
-    }
-    Some((program, proved))
-}
-
 /// Runs the `jobs` whose `outcomes` are `wanted`, and keeps what says that less is not
 /// proved.
 fn prove_again(
@@ -13108,9 +13277,17 @@ fn prove_again(
 
 /// The proofs of what `part` names, those of each turn after those of the turns
 /// before it.
-fn proofs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> Vec<Vec<Job<'p>>> {
-    let mut turns = body_jobs(program, part, settled);
-    turns.push(jobs(program, part, settled));
+fn proofs<'p>(
+    program: &'p Proving<'p>,
+    part: Part<'p>,
+    settled: &'p Settled,
+    which: Which<'p>,
+) -> Vec<Vec<Job<'p>>> {
+    let mut turns = match which {
+        Which::Only(_) | Which::Written(_) => Vec::new(),
+        Which::But(_) => body_jobs(program, part, settled),
+    };
+    turns.push(jobs(program, part, settled, which));
     turns
 }
 
@@ -13229,6 +13406,7 @@ fn body_jobs<'p>(
 fn action_subject(function: &Function) -> Subject<'_> {
     Subject {
         without_rules: false,
+        only_written: false,
         path: &function.path,
         sites: &function.sites,
         params: (function.params.iter())
@@ -13243,14 +13421,22 @@ fn action_subject(function: &Function) -> Subject<'_> {
 
 /// The proofs of the obligations `part` names, one per declaration, in
 /// the order they were always proved in.
-fn jobs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> Vec<Job<'p>> {
+fn jobs<'p>(
+    program: &'p Proving<'p>,
+    part: Part<'p>,
+    settled: &'p Settled,
+    which: Which<'p>,
+) -> Vec<Job<'p>> {
     let mut jobs: Vec<Job<'p>> = Vec::new();
     let mut add = |job: Job<'p>| jobs.push(job);
     for index in 0..program.functions.len() {
-        let wanted = match part {
-            Part::All => true,
-            Part::Except(skip) => !skip.contains(&index),
-            Part::Only(only) => only.contains(&index),
+        let only_written = matches!(which, Which::Written(_));
+        let wanted = match (which, part) {
+            (Which::Only(only) | Which::Written(only), _) => only.contains(&index),
+            (Which::But(made), _) if made.contains(&index) => false,
+            (_, Part::All) => true,
+            (_, Part::Except(skip)) => !skip.contains(&index),
+            (_, Part::Only(only)) => only.contains(&index),
         };
         // The bodies of constructors are proved with those of actions.
         if !wanted || program.functions[index].role != Role::Plain {
@@ -13259,14 +13445,17 @@ fn jobs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> V
         add(Job::new(
             Reads::body(&program.functions[index]),
             move |out| {
-                let subject = function_subject(program, index, false);
+                let subject = Subject {
+                    only_written,
+                    ..function_subject(program, index, false)
+                };
                 let before = out.len();
                 prove_subject(program, &subject, settled, out);
                 at_what_was_given(program, &program.functions[index], &mut out[before..]);
             },
         ));
     }
-    if let Part::Only(_) = part {
+    if matches!(part, Part::Only(_)) || !matches!(which, Which::But(_)) {
         return jobs;
     }
     // The commands: their parameters and answers are valid
@@ -13311,6 +13500,7 @@ fn jobs<'p>(program: &'p Proving<'p>, part: Part<'p>, settled: &'p Settled) -> V
         add(Job::new(Reads::rule(&agreement.expr), move |out| {
             let subject = Subject {
                 without_rules: false,
+                only_written: false,
                 path: &agreement.path,
                 sites: &agreement.sites,
                 params: names
@@ -13356,6 +13546,7 @@ fn failing_jobs<'p>(
     for (function, body) in changed.map(|f| (f, Body::Action(f))).chain(commands) {
         subjects.push(Subject {
             without_rules: false,
+            only_written: false,
             path: &function.path,
             sites: &function.sites,
             params: (function.params.iter())

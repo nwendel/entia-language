@@ -1,0 +1,3 @@
+function oneForEach(ns: List<Int>): List<function(Int): Int> {
+    return ns |> select(lambda n => lambda m => rest(n) + m)
+}

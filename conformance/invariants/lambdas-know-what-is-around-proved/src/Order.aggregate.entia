@@ -1,0 +1,9 @@
+aggregate Order {
+    identity number: Int
+    lines: List<Line>
+    total: Int
+
+    invariants {
+        firstFits: count(lines) > 0 implies lines |> all(lambda line => line.prices |> at(0) >= 0)
+    }
+}

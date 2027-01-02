@@ -1,0 +1,7 @@
+function inEnsuresOfAll(ns: List<Int>): Int {
+    requires {
+        big: ns |> any(lambda n => n > 5)
+    }
+
+    return ns |> promisesAll(lambda m => rest(m))
+}

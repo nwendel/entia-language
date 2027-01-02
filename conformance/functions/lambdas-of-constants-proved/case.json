@@ -1,0 +1,10 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25",
+    "7.42.6"
+  ],
+  "description": "A lambda in a constant needs only what is so of what it is called with there: by a list function, by its name, by a function of the program and its rules, and for a result with a rule of its own.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

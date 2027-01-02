@@ -1,0 +1,3 @@
+function quietly(n: Int, change: function(Int): Int): Int {
+    return n |> quiet(lambda m => change(m))
+}

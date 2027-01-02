@@ -1,0 +1,1 @@
+constant firstOfAll := rowsOfAll |> select(lambda row => row |> at(0))

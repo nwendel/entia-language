@@ -1,0 +1,6 @@
+function inAnIf(limits: List<Int>, ns: List<Int>): Bool {
+    if count(limits) > 0 {
+        return ns |> all(lambda n => n > limits |> at(0))
+    }
+    return true
+}

@@ -39,7 +39,7 @@ limits of type parameters, `Ordered`, and functions that share a name
 Value>` (§7.49), **L5** `countBy` and the standard value `Counted` (§7.41.5), **G35** `areUnique`: whether each key comes once (§7.41.5), **L6** `allPaired`: two lists tested item by item (§7.41.6), **B1** deployables: what `entia build` produces and where it
 starts (§13), **Y1** `ensures`: what a function promises of its result,
 with loops that search and the items of lists read exactly by the proofs
-(§7.43), **V3** sums and counts read exactly by the proofs (§7.46), **G36** all items pass when as many pass as there are (§7.46.23), **G37** what an invariant says of made lists is known of every item of a list (§7.46.24).
+(§7.43), **V3** sums and counts read exactly by the proofs (§7.46), **G36** all items pass when as many pass as there are (§7.46.23), **G37** what an invariant says of made lists is known of every item of a list (§7.46.24), **G38** what a lambda needs is proved with what is known where it is written (§7.46.25).
 
 Naming (Niklas, 2026-11-30): an **aggregate** is the unit that is loaded,
 saved and checked as a whole; it has its own file, its actions and its
@@ -6394,10 +6394,9 @@ type, `same(Int)`. **[Lean: nothing new reaches the run form]**
 
 7.39.6 **Proofs.** What §7.19 proves is proved for each function of
 §7.39.5, as for a type parameter limited by a shape (§7.24.3). The
-expression of a lambda is proved as the body of its function: what it
-builds and calls must hold for every value of its names and of what it
-reads, knowing their types only, not what the function it is written in
-knows at the call. A diagnostic of such a proof is at the lambda. A
+expression of a lambda is proved as the body of its function, with what the
+function it is written in knows there and with what the lambda is called with
+(§7.46.25). A diagnostic of such a proof is at the lambda. A
 call of a function that was given a lambda is read with that lambda:
 what `twice(start, lambda n => n + start)` gives is known to the
 proofs of the function it is written in.
@@ -8762,10 +8761,44 @@ function optionOf(texts: List<QuestionText>, position: Int, picked: Int): Questi
 - **Only where it is needed.** A body is first read with such calls as the same function on the same arguments. What is not soon proved so is read again with what they give, then once more without it and with all the time a proof may take, and at last with guesses (§7.46.16), without it and with it.
   So what was proved without is still proved: what calls give can be much to read (that each key of a list comes once, said with `countBy`), and a proof that needs none of it may be lost among it. What was proved in one reading is not asked again in the next.
 
-**Not yet**, and `E0311`: unique keys said by position (`i >= 0 and ... and not (i = j) implies not (... = ...)`) of a list inside another list, and a lambda that needs what is known around it, such as that `position` is in the list for
-`(texts |> at(position)).texts |> all(lambda text => not (isOpen(text)))` with `isOpen` given as a parameter that the value holds. Both are steps of their own in PLAN.md.
+**Not yet**, and `E0311`: unique keys said by position (`i >= 0 and ... and not (i = j) implies not (... = ...)`) of a list inside another list, which is a step of its own in PLAN.md. (A lambda that needs what is known around it: §7.46.25.)
 
 **[Lean: `Entia.Sums.every_item_named`, for one position or several; `Entia.Sums.made_equal` is what two equal made lists say.]**
+
+7.46.25 **A lambda knows what is known where it is written (G38, 2027-01-02).** Step 4 of the plan to close the gap between the language and the prover. Nothing new is written. These were called false (`E0310`), since the expression of a lambda was proved for anything of its types:
+
+```entia
+function firstOpen(boxes: List<Box>): List<Item> {
+    requires {
+        some: boxes |> all(lambda box => box.items |> any(lambda item => item.open))
+    }
+
+    return boxes |> select(lambda box => box.items |> first(lambda item => item.open))
+}
+
+function firsts(rows: List<List<Int>>): List<Int> {
+    return rows |> where(lambda row => count(row) > 0) |> select(lambda row => row |> at(0))
+}
+```
+
+- **The rule.** What the expression of a lambda needs (the `requires` of what it calls, the invariants of what it builds, a position that is in a list) has to hold where the lambda is called, with what it is called with and with all that is known where it is written: what the body knows there from its `requires`, an `if`, a `let`, a loop,
+  the left side of an `and`, `or` or `implies`, a check, and the invariants of what it reads. It holds the same for a function that is given by its name.
+- **Everywhere a lambda can be written**: in functions, commands, actions, constructors, deletions, constants, and in the rules of a `requires`, an `ensures`, a loop, a value, an entity and an aggregate; in a lambda in a lambda, at any depth. A rule still knows nothing of the rules beside it (§7.19.9), in a lambda neither.
+- **What it is called with** is read where the function that it is given to calls it: `select` with each item of the list, `twice` with `n` and with what that gives, one that calls it in an `if` only where the test holds, and one that gives it on to another where that one calls it. So that the item is one of the list's is not something the build knows
+  of `select`, `where` or `first` by their names: it is the same for a function of the program. A rule of that function that calls the lambda, in its `requires`, its `ensures` or a loop, calls it as its body does: a promise of what the lambda calls is known only where it may be called. Where such a function builds a list of the items in its rounds and calls the lambda with those, they are items of the first list still (§7.46.16), as `orderBy` does.
+- **A function that calls itself** and is given the lambda each time may call it with anything of its types: what it knows of what is around the lambda it still has. That is not followed further, so what is not proved so is `E0311`.
+- **A lambda that is kept** (§7.50) is called later, by what is not known, with anything of its types. It has to be right for that, with what is known where it is written of what it reads: those are values, which do not change, so it is so whenever it is called. What a variable holds is what it held when the lambda was written.
+  A lambda that is given to a function that keeps it has to be right for both.
+- **First for anything.** A lambda is first proved for anything of its types, as before. What is proved so is not asked again where it is written, and only what is not is asked there. A lambda that nothing calls needs nothing.
+- **The error** is at the place in the lambda, as before. Its example says what the lambda is called with and then what the function around it is given: `does not hold here when count(box.items) = 0, count(boxes) = 1`. Where the function is given by its name, the error is at that name, and the example says what its parameters are.
+- **A constant** is proved for this as it is written, though it is worked out (§7.42.6): the run that works it out does not check the `requires` of what a lambda in it calls.
+- **The run form** says of each use of a function which functions it was given, and where a name stands for one (§7.39.5); only the proofs read it.
+
+**Not yet**, and `E0311`: a lambda that is called with what the rounds of a loop add up, where what it needs of that follows only from a rule about the items that the function around it has (`sumsSoFar(ns, lambda sum => rest(sum))` with every item above 5): the loop has no rule that says it, and the function with the loop cannot know it. And the lambda of a function that calls itself, where it is right only for what it is called with (`walk(ns, 0, lambda n => rest(n))` with every item above 5).
+
+How what a function calls a lambda with is known once a call is proved only from promises is open (PLAN.md, step 7): today it is read from the body.
+
+**[Lean: `Entia.Given.runs_iff_called`: a body ends well exactly where the function it is given does for everything the body calls it with; `Entia.Given.runs_of_any` for one that is kept.]**
 
 7.47 **Is the example reachable? (V4, 2026-12-13).** Niklas, 2026-12-13:
 "do v4". The proof of a change action (§7.44.3) is about one action: it
@@ -9442,7 +9475,8 @@ little. A field type states what
 every function kept in it promises (`next: function(Positive):
 Positive`), and each function is proved to keep that promise where it is
 written: the expression of a lambda is proved as the body of its
-function, for every value of its names and of what it reads (§7.39.6). A
+function, for every value of its names, with what is known of what it reads
+where it is written, which stays so (§7.46.25). A
 rule that needs more of an unknown kept function is `E0311`. Evaluation
 still always ends (§7.17.6): a cycle of calls through the function of a
 kept type (a kept function that may call, through others, a function

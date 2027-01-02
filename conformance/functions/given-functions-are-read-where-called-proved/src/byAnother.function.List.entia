@@ -1,0 +1,7 @@
+function byAnother(rows: List<List<Int>>): List<Int> {
+    requires {
+        full: rows |> all(lambda row => count(row) > 0)
+    }
+
+    return rows |> passedOn(lambda row => row |> at(0))
+}

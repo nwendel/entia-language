@@ -1,0 +1,9 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "The same in an action, a command, a constant and the rules of a value, an entity and an aggregate: the invariants of what is read are known in a lambda too.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

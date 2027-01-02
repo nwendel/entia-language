@@ -1,0 +1,8 @@
+entity Line {
+    identity number: Int
+    prices: List<Int>
+
+    invariants {
+        some: count(prices) > 0
+    }
+}

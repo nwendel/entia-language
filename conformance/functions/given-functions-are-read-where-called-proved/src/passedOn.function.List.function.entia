@@ -1,0 +1,3 @@
+function passedOn(rows: List<List<Int>>, change: function(List<Int>): Int): List<Int> {
+    return rows |> mapped(lambda row => change(row) + 1)
+}

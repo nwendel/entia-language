@@ -1,0 +1,3 @@
+function firsts(table: Table): List<Int> {
+    return table.rows |> select(lambda row => row |> at(0))
+}

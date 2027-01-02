@@ -1,0 +1,3 @@
+function onTheRight(limits: List<Int>, ns: List<Int>): Bool {
+    return count(limits) > 0 and (ns |> any(lambda n => n > limits |> at(0)))
+}

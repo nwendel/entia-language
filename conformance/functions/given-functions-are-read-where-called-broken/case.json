@@ -1,0 +1,26 @@
+{
+  "milestone": "G38",
+  "spec": [
+    "7.46.25"
+  ],
+  "description": "An own function that calls the lambda with what it must not get: a row with one item, and its own result.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "byLoop.function.List.entia",
+      "line": 6,
+      "column": 51,
+      "related": [
+        "byLoop.function.List.entia:6:41"
+      ]
+    },
+    {
+      "code": "E0310",
+      "file": "twiceRest.function.Int.entia",
+      "line": 6,
+      "column": 40,
+      "related": []
+    }
+  ]
+}

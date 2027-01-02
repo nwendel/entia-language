@@ -1,0 +1,7 @@
+function deep(all: List<List<List<Int>>>): List<List<Int>> {
+    requires {
+        full: all |> all(lambda rows => rows |> all(lambda row => count(row) > 0))
+    }
+
+    return all |> select(lambda rows => rows |> select(lambda row => row |> at(0)))
+}

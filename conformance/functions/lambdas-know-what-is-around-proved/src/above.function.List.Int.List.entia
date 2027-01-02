@@ -1,0 +1,7 @@
+function above(limits: List<Int>, position: Int, ns: List<Int>): List<Int> {
+    requires {
+        there: position >= 0 and position < count(limits)
+    }
+
+    return ns |> where(lambda n => n > limits |> at(position))
+}

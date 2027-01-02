@@ -1,0 +1,7 @@
+function promisesIt(n: Int, change: function(Int): Int): Int {
+    ensures {
+        same: change(n) = change(n) and result = 1
+    }
+
+    return 1
+}

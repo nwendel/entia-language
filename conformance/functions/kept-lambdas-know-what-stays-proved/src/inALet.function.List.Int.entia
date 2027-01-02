@@ -1,0 +1,8 @@
+function inALet(limits: List<Int>, n: Int): Int {
+    requires {
+        some: count(limits) > 0
+    }
+
+    let more := lambda m: Int => m + (limits |> at(0))
+    return more(more(n))
+}

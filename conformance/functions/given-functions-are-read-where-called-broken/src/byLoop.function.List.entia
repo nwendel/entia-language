@@ -1,0 +1,7 @@
+function byLoop(rows: List<List<Int>>): List<Int> {
+    requires {
+        full: rows |> all(lambda row => count(row) > 0)
+    }
+
+    return rows |> mapped(lambda row => row |> at(1))
+}

@@ -1,0 +1,7 @@
+action Order.addAs(line: Identity<Line>) {
+    requires {
+        there: self.lines |> any(lambda one => one.number = line)
+    }
+
+    self.total := self.lines |> count(lambda one => count(one.prices) > count(self.lines[line].prices))
+}
