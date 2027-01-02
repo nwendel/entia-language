@@ -91,7 +91,7 @@ Done of it, the newest first:
   keys: what a type promises holds of every item of a list, whatever function the promise calls: one with a loop, one that calls itself, or one known by its `ensures`. So any two made lists compared with `=`, by `select`, `where` or a loop of the program's own, in lists in lists, options, choices, entities of an aggregate and values that contain themselves.
   The count has a new place for it, a value read out of a list: 55 of its 66 programs are proved, 32 before. With it 1,288 of 1,375 (94 %) in the repository, from 1,265, and 46 of 50 of the questionnaire app, from 45: 1,334 of 1,425 together, from 1,310; none is lost. The app written so checks in 11 seconds (9 with `allPaired`).
   A body is read with what such calls give only when it is not soon proved without, so that nothing that was proved is lost among it.
-  Left, each in a step that is queued: unique keys by position in such a list (step 5), and a lambda that needs what is known around it (step 4).
+  Left, each in a step that is queued: unique keys by position in such a list (step 5), and a lambda that needs what is known around it (step 4); and what a function that calls itself promises, used inside `all` in a body of its own (step 7).
 - Step 2, "As many pass as there are" gives "all pass" (G36, SPEC §7.46.23): `questions |> where(isOpen) |> count() = questions |> count()` gives `questions |> all(isOpen)`, and `= 0` that none is open. The rule is one about sums, not about
   `all` or `count`: where each term of a sum is at most the other's and the sums are as much, each term is as much. So it also gives "each open one is late" from as many of both as of the first, and holds for any list and test, the other way round,
   in lists in lists, in an `if`, an invariant, an action and a loop that counts. The count: 1,233 of 1,309 (94 %) in the repository, from 1,163, and the questionnaire app's 45 of 50 as before (the five all fail in `answer`): 1,278 of 1,359 (94 %) together, from 1,208. Checks take about as long as before.
@@ -415,7 +415,8 @@ Then, before step 7 (queued by Niklas 2026-12-31, "queue it", and again 2027-01-
 
 B. Callers see only promises.
 
-7. A function that is one `return` promises its expression; any other function of a program is seen only through its `ensures`. A promise is used inside `all` and `any` too. The error says what was needed and what was known. About 50 test programs get an `ensures` written; the questionnaire app needs none but for `answer`. M to L.
+7. A function that is one `return` promises its expression; any other function of a program is seen only through its `ensures`. A promise is used inside `all` and `any` too
+   (left by step 3: `ns |> all(lambda n => twice(n) >= n)` in an `ensures` is `E0311` where `twice` calls itself and promises `result >= number`; of what a value read out of a list keeps it is known). The error says what was needed and what was known. About 50 test programs get an `ensures` written; the questionnaire app needs none but for `answer`. M to L.
 8. Words that promises need and Entia lacks: two lists have the same items, a list is in order, something holds at every position. Each an ordinary function in `standard`, each shown to Niklas on a card of its own before it is built;
    if one needs more than a promise, its card says that it would be `intrinsic`. M.
 
