@@ -1,0 +1,23 @@
+function lastOfMany(part1: List<Question>, part2: List<Question>, part3: List<Question>, part4: List<Question>, part5: List<Question>, part6: List<Question>, part7: List<Question>, part8: List<Question>, part9: List<Question>, part10: List<Question>, part11: List<Question>, part12: List<Question>, part13: List<Question>): Int {
+    requires {
+        given1: part1 |> where(isOpen) |> count() = part1 |> count()
+        given2: part2 |> where(isOpen) |> count() = part2 |> count()
+        given3: part3 |> where(isOpen) |> count() = part3 |> count()
+        given4: part4 |> where(isOpen) |> count() = part4 |> count()
+        given5: part5 |> where(isOpen) |> count() = part5 |> count()
+        given6: part6 |> where(isOpen) |> count() = part6 |> count()
+        given7: part7 |> where(isOpen) |> count() = part7 |> count()
+        given8: part8 |> where(isOpen) |> count() = part8 |> count()
+        given9: part9 |> where(isOpen) |> count() = part9 |> count()
+        given10: part10 |> where(isOpen) |> count() = part10 |> count()
+        given11: part11 |> where(isOpen) |> count() = part11 |> count()
+        given12: part12 |> where(isOpen) |> count() = part12 |> count()
+        given13: part13 |> where(isOpen) |> count() = part13 |> count()
+    }
+
+    ensures {
+        claim: part13 |> all(isOpen)
+    }
+
+    return 1
+}

@@ -1,0 +1,3 @@
+function isLate(question: Question): Bool {
+    return question.late
+}
