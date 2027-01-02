@@ -89,7 +89,8 @@ Done of it, the newest first:
 
 - Step 2, "As many pass as there are" gives "all pass" (G36, SPEC §7.46.23): `questions |> where(isOpen) |> count() = questions |> count()` gives `questions |> all(isOpen)`, and `= 0` that none is open. The rule is one about sums, not about
   `all` or `count`: where each term of a sum is at most the other's and the sums are as much, each term is as much. So it also gives "each open one is late" from as many of both as of the first, and holds for any list and test, the other way round,
-  in lists in lists, in an `if`, an invariant, an action and a loop that counts. The count: 1,233 of 1,309 (94 %) in the repository, from 1,163; the questionnaire app is counted before the merge.
+  in lists in lists, in an `if`, an invariant, an action and a loop that counts. The count: 1,233 of 1,309 (94 %) in the repository, from 1,163, and the questionnaire app's 45 of 50 as before (the five all fail in `answer`): 1,278 of 1,359 (94 %) together, from 1,208.
+  Checks take no longer: the app 9 to 10 seconds, from 11 to 12.
   Left out: a list that `orderBy` gives inside another list, of which the build does not know that it has the same items, for this rule or any other (step 10).
 - Step 1, "Count what the prover can prove": the programs of the trials are in `count/`, and a job beside the others in the GitHub checks says when one of them is proved that was not, or no longer is,
   and fails when a false promise is proved. On main e3714688: 1,163 of 1,309 (89 %) in the repository, and 45 of 50 of the questionnaire app's own rules and functions, each rewritten another way; 1,208 of 1,359 (89 %) together.
