@@ -9,9 +9,9 @@ function graded(grades: List<Grade>): Int {
     for each grade in grades {
         if grade = Grade.passed {
             total := total + step
+            let was := step
             step := next
-        } else {
-            next := 3
+            next := was
         }
     }
     return total

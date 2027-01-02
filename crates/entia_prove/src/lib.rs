@@ -56,7 +56,7 @@ mod turned;
 pub use contradict::{Contradictions, contradictions};
 
 use boxed::Told;
-use changes::{Before, Cell, Changes, Ending, Shared, site_of};
+use changes::{Before, Cell, Changes, Ending, Left, Shared, site_of};
 use contradict::RuleId;
 use failing::What;
 use guess::{Guess, Items, Proving, Reads};
@@ -6656,6 +6656,7 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         (from, to): (&str, &str),
         changes: &Changes<'_>,
+        told: Option<Left<'_>>,
         group: &[usize],
     ) -> Option<Vec<(usize, Sym)>> {
         // Inside another reading "for every position" a sum depends on
@@ -6694,8 +6695,10 @@ impl<'p> Unit<'p> {
         let mark = self.mark();
         self.rounds.push(round.clone());
         after.lets[parts.slot] = Some(Sym::Int(round.clone()));
-        self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
+        let left = self.left_before(env, parts, (from, &round), changes, told);
+        named.extend(left.into_iter().filter(|(k, _)| !group.contains(k)));
+        self.round_begins(&mut after, changes, &round, &named);
         let since = self.lists.len();
         let names: Vec<&str> = markers.iter().map(|m| &m.1[..]).collect();
         let reached = self.round_ran(parts.body, &names);
@@ -6774,7 +6777,7 @@ impl<'p> Unit<'p> {
         parts: &Loop<'_>,
         (from, to): (&str, &str),
         changes: &Changes<'_>,
-        group: &[usize],
+        (group, told): (&[usize], Option<Left<'_>>),
         other: &mut Vec<usize>,
     ) -> Option<Vec<(usize, Sym)>> {
         // This reading of the loop (one body may be read for many calls).
@@ -6828,7 +6831,7 @@ impl<'p> Unit<'p> {
         }
         let round = self.each_name();
         let range = format!("(and (<= {from} {round}) (<= {round} {to}))");
-        let named: Vec<(usize, Before)> = (lists.iter())
+        let mut named: Vec<(usize, Before)> = (lists.iter())
             .map(|l| (l.k, Sym::Items(l.marker.clone(), Some(l.since))))
             .map(|(k, sym)| (k, Before::Unknown(sym)))
             .collect();
@@ -6836,9 +6839,11 @@ impl<'p> Unit<'p> {
         let guards = self.guards.len();
         let mark = self.mark();
         after.lets[parts.slot] = Some(Sym::Int(round.clone()));
-        self.round_begins(&mut after, changes, &round, &named);
         self.guards.push(range);
         self.rounds.push(round.clone());
+        let left = self.left_before(env, parts, (from, &round), changes, told);
+        named.extend(left.into_iter().filter(|(k, _)| !group.contains(k)));
+        self.round_begins(&mut after, changes, &round, &named);
         let since = self.lists.len();
         let names: Vec<&str> = lists.iter().map(|l| l.name.as_str()).collect();
         let reached = self.round_ran(parts.body, &names);
@@ -10767,11 +10772,12 @@ impl Lemma {
 
 /// Looks for a proof of a lemma in `budget` steps, with only the facts nearest to what
 /// is asked: it is then found, or not, whatever else there is to know (SPEC.md §7.43.5).
+/// Then with what the sums say of their rounds that count (§7.46.26).
 fn solve_near(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
     let near = [
         near::nearest(script),
-        sums.with_near_firsts(script, false),
-        sums.with_near_firsts(script, true),
+        sums.with_near_firsts(script),
+        sums.with_counted(script),
     ];
     (near.into_iter().flatten())
         .find_map(|more| proved_plainly(&more, budget))
@@ -10781,8 +10787,7 @@ fn solve_near(script: &str, sums: &sums::Sums, budget: u32) -> Answer {
 }
 
 /// Looks for a proof of a lemma only, with a tenth of the budget: first with the
-/// nearest facts, then without the first rounds of the sums (SPEC.md §7.46.8), then
-/// with them.
+/// nearest facts and what the sums say of their rounds that count, then as it is.
 fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
     if sums.lemmas.tried(script) {
         return Answer::Unknown;
@@ -10793,22 +10798,26 @@ fn solve_lemma(script: &str, sums: &sums::Sums) -> Answer {
     if sums.lemmas.failed(goal_of(script)) {
         return Answer::Unknown;
     }
-    let all = [sums.with_firsts_only(script), sums.with_firsts(script)];
-    let mut answer = Answer::Unknown;
-    let tries = [Some(script.to_string())].into_iter().chain(all);
-    for more in tries.flatten() {
-        answer = solve_quickly(&more, sums);
-        if let Answer::Proved(used, proved) = answer {
-            let proved = proved.or_else(|| (more != script).then_some(more));
-            return Answer::Proved(used, proved);
-        }
+    let plain = solve_quickly(script, sums);
+    if let Answer::Proved(..) = plain {
+        return plain;
     }
     sums.lemmas.fails(goal_of(script));
     sums.lemmas.not_again(script);
-    answer
+    plain
 }
 
 fn solve_sums_alone(script: &str, sums: &sums::Sums, want: Want) -> Answer {
+    // What a few steps prove of two rounds that count (SPEC.md §7.46.26) comes first: what is
+    // tried after it may take all of its time.
+    if let Some(two) = sums.with_two(script) {
+        if let answer @ Answer::Proved(..) = solve_sums_once(script, sums, Want::Quick) {
+            return answer;
+        }
+        if let Some((used, proved)) = proved_plainly(&two, BUDGET / 20) {
+            return Answer::Proved(used, Some(proved));
+        }
+    }
     // More of the sums only when it is not proved without that.
     let all = sums.with_more(script, sums::More::All);
     let tried = all.is_some();
@@ -10826,23 +10835,22 @@ fn solve_sums_alone(script: &str, sums: &sums::Sums, want: Want) -> Answer {
             }
         }
     }
-    // With the first round of each sum for the positions the goal's rules
-    // read (SPEC.md §7.46.8) only when it is not proved without them: a
-    // proof is not given more to read than it needs. Without them, only
-    // a proof is looked for (examples are looked for with them).
-    let Some(more) = sums.with_firsts(script) else {
+    // With what the sums say of their rounds that count, and the first round of the others
+    // for the positions the goal's rules read (SPEC.md §7.46.8, §7.46.26), only when it is
+    // not proved without them: a proof is not given more to read than it needs.
+    let Some(more) = sums.with_counted(script) else {
         return solve_sums_once(script, sums, want);
     };
     if !tried && let answer @ Answer::Proved(..) = solve_sums_once(script, sums, Want::Quick) {
         return answer;
     }
-    // The first rounds alone, then also two rounds that count (SPEC.md
-    // §7.46.9), each only when the proof needs it.
-    if let Some(only) = sums.with_firsts_only(script)
-        && only != more
-        && let Answer::Proved(used, proved) = solve_sums_once(&only, sums, Want::Quick)
+    // What its sums say of their rounds follows from the rest: an example is found more
+    // easily without it.
+    if want == Want::Example
+        && sums.are_in(script)
+        && let example @ Answer::Broken(..) = small_example(script, sums, whole_budget(script))
     {
-        return Answer::Proved(used, Some(proved.unwrap_or(only)));
+        return example;
     }
     match solve_sums_once(&more, sums, want) {
         Answer::Proved(used, proved) => Answer::Proved(used, Some(proved.unwrap_or(more))),

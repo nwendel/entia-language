@@ -1,0 +1,11 @@
+function noneOpen(questions: List<Question>): Int {
+    requires {
+        given: openCounted(questions)
+    }
+
+    ensures {
+        claim: (questions |> count(lambda question => question.open)) = 0
+    }
+
+    return 1
+}

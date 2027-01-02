@@ -1,0 +1,11 @@
+function notNext(questions: List<Question>): Int {
+    requires {
+        given: nextDiffers(questions)
+    }
+
+    ensures {
+        claim: twoLoops(questions)
+    }
+
+    return 1
+}

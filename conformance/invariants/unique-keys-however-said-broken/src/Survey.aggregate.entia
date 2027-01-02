@@ -1,0 +1,8 @@
+aggregate Survey {
+    identity number: Int
+    questions: List<Question>
+
+    invariants {
+        keysOnce: seenInAVar(questions)
+    }
+}

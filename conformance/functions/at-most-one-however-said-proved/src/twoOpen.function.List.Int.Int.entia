@@ -1,0 +1,11 @@
+function twoOpen(questions: List<Question>, i: Int, j: Int): Int {
+    requires {
+        both: i >= 0 and i < j and j < count(questions) and (questions |> at(i)).open and (questions |> at(j)).open
+    }
+
+    ensures {
+        claim: count(questions |> where(lambda question => question.open)) >= 2
+    }
+
+    return 1
+}

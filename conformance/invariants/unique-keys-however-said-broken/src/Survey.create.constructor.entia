@@ -1,0 +1,6 @@
+constructor Survey.create(number: Identity<Survey>) {
+    return Survey {
+        number := number
+        questions := []
+    }
+}

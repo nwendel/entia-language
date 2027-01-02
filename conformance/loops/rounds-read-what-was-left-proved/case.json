@@ -1,0 +1,9 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "A round may read what the rounds before it left in another `var`, in a test, a `return` or what it puts in a third, one after the other: what they left is known where the whole loop's is.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

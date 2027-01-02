@@ -1,0 +1,11 @@
+function toDeepTwoLoops(surveys: List<Survey>): Int {
+    requires {
+        given: surveys |> all(lambda survey => survey.forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key)))
+    }
+
+    ensures {
+        claim: surveys |> all(lambda survey => survey.forms |> all(lambda form => twoLoops(form.questions)))
+    }
+
+    return 1
+}

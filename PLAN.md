@@ -87,6 +87,12 @@ Running: the plan "Close the gap between language and prover" (Niklas 2027-01-02
 
 Done of it, the newest first:
 
+- Step 5, "Prove unique keys everywhere" (G39, SPEC §7.46.26): that each key comes once is known however it is said. `areUnique`, a count, `countBy`, two different positions, two loops in each other, and a loop that keeps what it has `seen` (with `return`, or with the answer in a `var`) each give the others, for any list and key, in lists in lists, in rules, functions, actions and commands.
+  Two rules, neither about keys. A count is at least 1 exactly where a first round counts and at least 2 exactly where a second does, so "at most one is open" is the same case. And what a round of a loop reads of what the rounds before it left in another `var` is known where what the whole loop leaves there is, one `var` after the other.
+  No name of a function is known for it. The older, narrower form of the first rule is gone.
+  The second rule reads more than unique keys: several test programs about a rule that a loop was missing are now proved without one, and those tests ask for another.
+  The count: 1,418 of the 1,429 programs there were, from 1,351, with each of the 67 it was about; 96 more are in it now, also about "at most one is open", of which main proved 12. Together 1,514 of 1,525 (99 %), from 1,363. None is lost, none that is false is proved. @APP@
+  Left, limits there will always be: two `var`s that each read the other, such as two that change places every round, need the loop's `invariants`; a key that is a list or has one in it, since that two such are equal is itself something to prove of every item (also so before, for `areUnique`); a key that is multiplied (`item.size * 3`), only from a loop that keeps what it has seen; and loops so many in each other that reading them again and again would take too long are read as before.
 - Step 4, "Know more inside a lambda" (G38, SPEC §7.46.25): what a lambda needs is proved with what is known where it is written, and with what it is called with. `boxes |> select(lambda box => box.items |> first(lambda item => item.open))` is proved where each box has an open item, and so is
   `rows |> where(lambda row => count(row) > 0) |> select(lambda row => row |> at(0))`. Everywhere a lambda can be written, at any depth, for a function given by its name, and for functions of the program that take one, also through another or by themselves. No name of a function is known for it.
   A lambda that is kept and called later still has to be right for anything of its types, with what is known of what it reads, as values do not change. An error now says what the lambda is called with.
@@ -98,7 +104,7 @@ Done of it, the newest first:
   keys: what a type promises holds of every item of a list, whatever function the promise calls: one with a loop, one that calls itself, or one known by its `ensures`. So any two made lists compared with `=`, by `select`, `where` or a loop of the program's own, in lists in lists, options, choices, entities of an aggregate and values that contain themselves.
   The count has a new place for it, a value read out of a list: 55 of its 66 programs are proved, 32 before. With it 1,288 of 1,375 (94 %) in the repository, from 1,265, and 46 of 50 of the questionnaire app, from 45: 1,334 of 1,425 together, from 1,310; none is lost. The app written so checks in 11 seconds (9 with `allPaired`).
   A body is read with what such calls give only when it is not soon proved without, so that nothing that was proved is lost among it.
-  Left, each in a step that is queued: unique keys by position in such a list (step 5); and what a function that calls itself promises, used inside `all` in a body of its own (step 7).
+  Left: what a function that calls itself promises, used inside `all` in a body of its own (step 7). (Unique keys by position in such a list: done in step 5.)
 - Step 2, "As many pass as there are" gives "all pass" (G36, SPEC §7.46.23): `questions |> where(isOpen) |> count() = questions |> count()` gives `questions |> all(isOpen)`, and `= 0` that none is open. The rule is one about sums, not about
   `all` or `count`: where each term of a sum is at most the other's and the sums are as much, each term is as much. So it also gives "each open one is late" from as many of both as of the first, and holds for any list and test, the other way round,
   in lists in lists, in an `if`, an invariant, an action and a loop that counts. The count: 1,233 of 1,309 (94 %) in the repository, from 1,163, and the questionnaire app's 45 of 50 as before (the five all fail in `answer`): 1,278 of 1,359 (94 %) together, from 1,208. Checks take about as long as before.
@@ -406,13 +412,13 @@ Decided by Niklas:
 
 Each step is merged by itself after its own review and reports the count; Niklas can stop after any. Size in pull requests: S is 1, M is 2 or 3, L is 4 to 6.
 
-A. Holes in the prover as it is (Niklas said "Go"). Step 2 closed 70 of the 151 that the count said are not proved; that steps 4 and 5 close most of the rest is expected, not shown.
+A. Holes in the prover as it is (Niklas said "Go"). Step 2 closed 70 of the 151 that the count said are not proved; steps 4 and 5 closed all but 11 of the rest.
 
 1. (Done, see above: "Count what the prover can prove".)
 2. (Done, see above: "As many pass as there are" gives "all pass".)
 3. (Done, see above: "Prove lists with equal keys".)
 4. (Done, see above: "Know more inside a lambda".)
-5. Unique keys said with a loop, and unique keys inside another list. M.
+5. (Done, see above: "Prove unique keys everywhere".)
 6. The error for two overlapping cutoff rules points at those two rules. S.
 
 Then, before step 7 (queued by Niklas 2026-12-31, "queue it", and again 2027-01-02):
@@ -462,6 +468,8 @@ C. Lists described once.
 D. Loops.
 
 14. A loop that is a list function in disguise is read as one, with no guessing: a running total, appending with or without an `if`, a flag, a count, the highest, a `return` in the loop. By its shape, never by a name. M.
+    Found in the questionnaire app (2027-01-02), for this step or step 15: what a function with a loop has checked of the order of a list ("this question comes before every one it skips") is not used in each round of another loop over the same list.
+    `askedQuestions` could be one line, `definition.questions |> where(lambda question => question |> isAsked(definition.skipRules, answers))`, but `answer` is then `E0311` on both its promises: that an answer leaves the earlier questions as they were is not known. One loop rule that was tried was not proved either, and took long to check; a better one may be enough. The app builds without this.
 15. A written loop rule says what is true of the list when the loop is done, and the build checks it round by round with the items so far in place of the list. Niklas sees it on a card with his own loops first. S to M.
 16. The guessing is removed, and 32 test programs get a written rule. Niklas decides after 15. M.
 

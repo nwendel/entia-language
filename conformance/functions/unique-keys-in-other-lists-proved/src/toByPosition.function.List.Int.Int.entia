@@ -1,0 +1,11 @@
+function toByPosition(forms: List<Form>, i: Int, j: Int): Int {
+    requires {
+        given: forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+    }
+
+    ensures {
+        claim: forms |> all(lambda form => i >= 0 and i < count(form.questions) and j >= 0 and j < count(form.questions) and not (i = j) implies not ((form.questions |> at(i)).key = (form.questions |> at(j)).key))
+    }
+
+    return 1
+}

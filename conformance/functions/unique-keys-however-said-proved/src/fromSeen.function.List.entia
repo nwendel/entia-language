@@ -1,0 +1,11 @@
+function fromSeen(questions: List<Question>): Int {
+    requires {
+        given: seenBefore(questions)
+    }
+
+    ensures {
+        claim: questions |> areUnique(lambda question => question.key)
+    }
+
+    return 1
+}

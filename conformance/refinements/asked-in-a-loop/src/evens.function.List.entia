@@ -9,8 +9,9 @@ function evens(ns: List<Int>): Int {
     for each n in ns {
         if n > 0 {
             sum := sum + step
+            let was := step
             step := next
-            next := 6
+            next := was
         }
     }
     return sum

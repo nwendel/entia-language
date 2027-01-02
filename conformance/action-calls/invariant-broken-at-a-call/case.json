@@ -19,11 +19,10 @@
     {
       "code": "E0310",
       "file": "Order.addInLoop.action.entia",
-      "line": 4,
-      "column": 23,
+      "line": 5,
+      "column": 9,
       "related": [
-        "Order.touch.action.entia:1:14",
-        "Order.addInLoop.action.entia:3:27"
+        "Order.touch.action.entia:1:14"
       ]
     },
     {

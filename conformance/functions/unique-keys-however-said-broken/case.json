@@ -1,0 +1,45 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "What does not say that each key comes once does not give it: another field, at most two of each, a position against itself, one of the lists, and only the item before.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "notNext.function.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "otherField.function.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "samePosition.function.List.Int.Int.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "someForm.function.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "twoOfEach.function.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+function added(form: Form, question: Question): Form {
+    requires {
+        new: not (form.questions |> any(lambda other => other.text = question.text))
+    }
+
+    return Form {
+        questions := form.questions |> append(question)
+    }
+}

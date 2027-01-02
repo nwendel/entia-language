@@ -1,0 +1,8 @@
+action Survey.add(question: Question) {
+    requires {
+        new: not (self.questions |> any(lambda other => other.text = question.text))
+        closed: question.points > 0
+    }
+
+    self.questions.append(question)
+}

@@ -1,0 +1,7 @@
+function known(survey: Survey): Bool {
+    ensures {
+        yes: result
+    }
+
+    return survey.questions |> areUnique(lambda question => question.key)
+}

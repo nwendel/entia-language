@@ -3777,9 +3777,8 @@ impl Tries {
         let nearest = near::nearest(&script);
         let scripts = [
             (nearest.clone(), Models::None),
-            (sums.with_near_firsts(&script, false), Models::None),
-            (sums.with_near_firsts(&script, true), Models::None),
-            (sums.with_firsts_only(&script), Models::None),
+            (sums.with_near_firsts(&script), Models::None),
+            (sums.with_counted(&script), Models::None),
             (nearest, Models::Few),
             (Some(script), Models::Few),
         ];

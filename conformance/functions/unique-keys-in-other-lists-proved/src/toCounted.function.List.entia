@@ -1,0 +1,11 @@
+function toCounted(forms: List<Form>): Int {
+    requires {
+        given: forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+    }
+
+    ensures {
+        claim: forms |> all(lambda form => form.questions |> all(lambda question => (form.questions |> count(lambda other => other.key = question.key)) = 1))
+    }
+
+    return 1
+}

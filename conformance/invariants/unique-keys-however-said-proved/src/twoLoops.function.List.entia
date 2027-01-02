@@ -1,0 +1,10 @@
+function twoLoops(questions: List<Question>): Bool {
+    for each i in 1 to count(questions) - 1 {
+        for each j in 0 to i - 1 {
+            if (questions |> at(i)).key = (questions |> at(j)).key {
+                return false
+            }
+        }
+    }
+    return true
+}

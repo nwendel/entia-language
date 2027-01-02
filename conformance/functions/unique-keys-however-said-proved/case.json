@@ -1,0 +1,10 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26",
+    "7.41.5"
+  ],
+  "description": "That each key comes once may be said with `areUnique`, a count, `countBy`, two positions, two loops in each other, or a loop that keeps what it has seen; each gives the others.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

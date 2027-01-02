@@ -1,0 +1,11 @@
+function toSeenInAVar(forms: List<Form>): Int {
+    requires {
+        given: forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+    }
+
+    ensures {
+        claim: forms |> all(lambda form => seenInAVar(form.questions))
+    }
+
+    return 1
+}

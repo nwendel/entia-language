@@ -1,0 +1,11 @@
+function fromPairsInside(forms: List<Form>): Int {
+    requires {
+        given: forms |> all(lambda form => openPairs(form.questions))
+    }
+
+    ensures {
+        claim: forms |> all(lambda form => (form.questions |> count(lambda question => question.open)) <= 1)
+    }
+
+    return 1
+}

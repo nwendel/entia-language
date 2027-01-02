@@ -1,0 +1,31 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "At most one is not at most two, not none, and not exactly one.",
+  "verdict": "rejected",
+  "diagnostics": [
+    {
+      "code": "E0310",
+      "file": "exactlyOne.function.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "noneOpen.function.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    },
+    {
+      "code": "E0310",
+      "file": "twoOpen.function.List.entia",
+      "line": 7,
+      "column": 9,
+      "related": []
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+function twoOfEach(questions: List<Question>): Int {
+    requires {
+        given: questions |> all(lambda question => (questions |> count(lambda other => other.key = question.key)) <= 2)
+    }
+
+    ensures {
+        claim: seenBefore(questions)
+    }
+
+    return 1
+}

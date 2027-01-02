@@ -1,0 +1,7 @@
+value Form {
+    questions: List<Question>
+
+    invariants {
+        keysOnce: twoLoops(questions)
+    }
+}

@@ -1,0 +1,10 @@
+function openPairs(questions: List<Question>): Bool {
+    for each i in 1 to count(questions) - 1 {
+        for each j in 0 to i - 1 {
+            if (questions |> at(i)).open and (questions |> at(j)).open {
+                return false
+            }
+        }
+    }
+    return true
+}

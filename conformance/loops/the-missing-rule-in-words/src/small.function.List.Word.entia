@@ -11,9 +11,9 @@ function small(words: List<Word>, more: Word): Bool {
             good := false
         }
         if word.size > 0 {
+            let was := top
             top := next
-        } else {
-            next := 3
+            next := was
         }
     }
     return good

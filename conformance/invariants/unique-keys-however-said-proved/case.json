@@ -1,0 +1,9 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "Said so in an invariant, it is known of what is read, and kept by an action, a function and a command that say it another way.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

@@ -1,0 +1,7 @@
+function knownOfEach(survey: Survey): Bool {
+    ensures {
+        yes: result
+    }
+
+    return survey.forms |> all(lambda form => form.questions |> areUnique(lambda question => question.key))
+}

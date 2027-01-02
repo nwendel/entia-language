@@ -9,9 +9,9 @@ function said(words: List<String>): Int {
     for each word in words {
         if word = "it's \"x\" or \{y}" {
             total := total + step
+            let was := step
             step := next
-        } else {
-            next := 3
+            next := was
         }
     }
     return total

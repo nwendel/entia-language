@@ -6341,6 +6341,16 @@ Step 4 of the plan to close the gap (SPEC §7.46.25).
 - **Silence is an error.** The review found that the rules of a function that is given a lambda were read without asking the lambda, and that a constant was not asked once it was worked out. So every place in the function that calls the lambda, gives it on or keeps it has to have asked; where one has not, the lambda has to be right for anything. Constants are proved for this as they are written.
 - **Read from the body, in one place** (`Unit::read_calls_of`). Niklas's rule for step 7 is that a call is proved only from promises, never from the body. Both ways to keep that rule stay possible: the build works out "what it calls this with" as a promise of each function, or one writes it. It is his to decide (PLAN, step 7).
 
+## Unique keys, however they are said (G39, 2027-01-02)
+
+Step 5 of the plan to close the gap (SPEC §7.46.26).
+
+- **Not a rule about keys.** "At most one counts" and "no two different rounds count" are the same fact about a count, whatever it counts. The build names the first round and the second as functions of what the count is told (the key), so that two items with one key name the same two rounds. Named by the position that asks, as before, each round named would ask again, without end.
+- **A round knows what the rounds before it left** where the whole loop's result is known: the same reading, with the round before as the last. That makes the `seen` loop exact, and every chain of `var`s that read each other one way. Two that read each other both ways stay with `invariants`.
+- **The narrow form went.** The facts about two rounds for one position, and the first round for the counts that the new rule covers, are gone; the first round alone stays for a count whose range reads a position that the count is not told.
+- **Wrong programs must stay quick.** An example is looked for without the new facts, as they follow from the rest and only make it harder to find.
+- **Loops in loops are read again** for each loop around them that asks what came before. That is counted, and given up at a fixed number, where the loop is read as before. Eight loops in each other were lost until then.
+
 ## Databases and queries (talked through 2026-12-30, nothing queued)
 
 Decided by Niklas:

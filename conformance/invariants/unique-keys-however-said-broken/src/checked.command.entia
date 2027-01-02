@@ -1,0 +1,13 @@
+command checked(questions: List<Question>): Int {
+    var seen: List<String> := []
+    for each question in questions {
+        if seen |> contains(question.text) {
+            return 0
+        }
+        seen := seen |> append(question.text)
+    }
+    let form := Form {
+        questions := questions
+    }
+    return count(form.questions)
+}

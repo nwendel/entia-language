@@ -1,0 +1,11 @@
+function toCounted(questions: List<Question>): Int {
+    requires {
+        given: (questions |> count(lambda question => question.open)) <= 1
+    }
+
+    ensures {
+        claim: openCounted(questions)
+    }
+
+    return 1
+}

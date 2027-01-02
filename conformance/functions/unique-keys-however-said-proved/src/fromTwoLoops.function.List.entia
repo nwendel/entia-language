@@ -1,0 +1,11 @@
+function fromTwoLoops(questions: List<Question>): Int {
+    requires {
+        given: twoLoops(questions)
+    }
+
+    ensures {
+        claim: questions |> areUnique(lambda question => question.key)
+    }
+
+    return 1
+}

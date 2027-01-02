@@ -1,0 +1,11 @@
+function betweenLoops(questions: List<Question>): Int {
+    requires {
+        given: seenInAVar(questions)
+    }
+
+    ensures {
+        claim: twoLoops(questions)
+    }
+
+    return 1
+}

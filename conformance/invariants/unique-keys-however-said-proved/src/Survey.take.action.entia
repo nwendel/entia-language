@@ -1,0 +1,8 @@
+action Survey.take(questions: List<Question>) {
+    requires {
+        once: questions |> areUnique(lambda question => question.key)
+        few: (questions |> count(lambda question => question.open)) <= 1
+    }
+
+    self.questions := questions
+}

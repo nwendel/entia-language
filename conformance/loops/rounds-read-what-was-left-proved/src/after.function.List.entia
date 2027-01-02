@@ -1,0 +1,18 @@
+function after(marks: List<Int>): Int {
+    ensures {
+        fewer: marks |> count(lambda mark => mark > 3) = 0 implies result = 0
+        most: result <= count(marks)
+    }
+
+    var begun := false
+    var more := 0
+    for each mark in marks {
+        if begun {
+            more := more + 1
+        }
+        if mark > 3 {
+            begun := true
+        }
+    }
+    return more
+}

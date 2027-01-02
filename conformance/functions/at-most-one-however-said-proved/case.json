@@ -1,0 +1,9 @@
+{
+  "milestone": "G39",
+  "spec": [
+    "7.46.26"
+  ],
+  "description": "It is not about keys: at most one item passes a test, said with a count, two positions, a flag, or a loop that counts as it goes.",
+  "verdict": "accepted",
+  "diagnostics": []
+}

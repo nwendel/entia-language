@@ -1,0 +1,11 @@
+function fromCounted(questions: List<Question>): Int {
+    requires {
+        given: questions |> all(lambda question => (questions |> count(lambda other => other.key = question.key)) = 1)
+    }
+
+    ensures {
+        claim: questions |> areUnique(lambda question => question.key)
+    }
+
+    return 1
+}

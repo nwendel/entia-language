@@ -97,6 +97,59 @@ UNIQUE_SEEN = """function uniqueSeen(items: List<Thing>): Bool {
 }
 """
 
+UNIQUE_FLAG = """function uniqueFlag(items: List<Thing>): Bool {
+    var seen: List<String> := []
+    var unique := true
+    for each q in items {
+        if seen |> contains(q.key) {
+            unique := false
+        }
+        seen := seen |> append(q.key)
+    }
+    return unique
+}
+"""
+
+ONE_LOOP = """function oneLoop(items: List<Thing>): Bool {
+    for each i in 1 to count(items) - 1 {
+        for each j in 0 to i - 1 {
+            if (items |> at(i)).open and (items |> at(j)).open {
+                return false
+            }
+        }
+    }
+    return true
+}
+"""
+
+ONE_FOUND = """function oneFound(items: List<Thing>): Bool {
+    var found := false
+    for each q in items {
+        if q.open {
+            if found {
+                return false
+            }
+            found := true
+        }
+    }
+    return true
+}
+"""
+
+ONE_COUNTED = """function oneCounted(items: List<Thing>): Bool {
+    var found := 0
+    for each q in items {
+        if q.open {
+            found := found + 1
+        }
+        if found > 1 {
+            return false
+        }
+    }
+    return true
+}
+"""
+
 SAME_LOOP = """function sameLoop(items: List<Thing>, others: List<Thing>): Bool {
     if not (count(items) = count(others)) {
         return false
@@ -153,6 +206,14 @@ IDEAS = {
         ("countBy", f"XS |> countBy({KEY}) |> all(lambda counted => counted.count = 1)"),
         ("loop-in-loop", "uniqueLoop(XS)", UNIQUE_LOOP),
         ("loop-seen", "uniqueSeen(XS)", UNIQUE_SEEN),
+        ("loop-seen-flag", "uniqueFlag(XS)", UNIQUE_FLAG),
+    ],
+    "at-most-one": [
+        ("count<=1", f"(XS |> count({OPEN})) <= 1"),
+        ("where<=1", f"count(XS |> where({OPEN})) <= 1"),
+        ("loop-in-loop", "oneLoop(XS)", ONE_LOOP),
+        ("loop-found", "oneFound(XS)", ONE_FOUND),
+        ("loop-count", "oneCounted(XS)", ONE_COUNTED),
     ],
     "same-keys": [
         ("allPaired", "XS |> allPaired(YS, lambda x, y => x.key = y.key)"),

@@ -9,8 +9,9 @@ function sevens(ns: List<Int>): Int {
     for each n in ns {
         if n is Even {
             sum := sum + step
+            let was := step
             step := next
-            next := 4
+            next := was
         }
     }
     return sum
